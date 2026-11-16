@@ -549,7 +549,7 @@ func (c *checker) node(n *frontend.Node) {
 		c.arrayLiteral(n)
 	case "ElementAccessExpression":
 		if n.Op == "?." {
-			c.report(n.Start, "cap.unsupported-syntax", "可选元素访问 ?.[] 不在本阶段子集内")
+			c.optionalIndex(n)
 			return
 		}
 		c.indexAccess(n)
@@ -1749,6 +1749,49 @@ func (c *checker) indexAccess(n *frontend.Node) {
 	default:
 		c.report(n.Start, "cap.unsupported-syntax", "索引访问只支持数组和元组；字符串索引等待 S2.4 的空值表示")
 	}
+}
+
+// optionalIndex 检查 xs?.[i]。左侧必须是可空联合，可执行成员是数组，结果必须
+// 是 T | undefined；下标只在左侧非空时求值，但仍要接受能力检查。
+func (c *checker) optionalIndex(n *frontend.Node) {
+	if len(n.Children) != 2 || n.Type == nil {
+		c.report(n.Start, "cap.unsupported-syntax", "可选元素访问缺少对象、下标或结果类型")
+		return
+	}
+	base, index := &n.Children[0], &n.Children[1]
+	if base.Type == nil {
+		c.report(n.Start, "cap.bad-type", "可选元素访问的对象缺少类型摘要")
+		return
+	}
+	baseType := c.facts.ResolveType(base.Type)
+	if storage := c.storageType(base); storage != nil {
+		baseType = storage
+	}
+	payload, _, ok := nullableUnion(baseType)
+	if !ok {
+		c.report(n.Start, "cap.bad-type", "可选元素访问的左侧需要 T[] | null 或 T[] | undefined，实际为 %s", describeType(baseType))
+		return
+	}
+	payload = c.facts.ResolveType(payload)
+	if payload.Kind != frontend.KindArray {
+		c.report(n.Start, "cap.bad-type", "可选元素访问只支持数组，实际为 %s", describeType(payload))
+		return
+	}
+	if reason := c.arrayProblem(payload, 0); reason != "" {
+		c.report(n.Start, "cap.bad-type", "可选元素访问数组的%s", reason)
+		return
+	}
+	resultPayload, nullish, ok := nullableUnion(c.facts.ResolveType(n.Type))
+	if !ok || nullish != frontend.KindUndefined {
+		c.report(n.Start, "cap.bad-type", "可选元素访问的结果需要 T | undefined，实际为 %s", describeType(n.Type))
+		return
+	}
+	if !frontend.SameType(c.facts.ResolveType(resultPayload), c.facts.ResolveType(payload.Element)) {
+		c.report(n.Start, "cap.bad-type", "可选元素访问结果是 %s，数组元素是 %s", describeType(resultPayload), describeType(payload.Element))
+		return
+	}
+	c.numberOperand(index, "可选元素访问的下标")
+	c.valueNode(base, "可选元素访问的对象")
 }
 
 // literalIndex 取出元组索引要求的非负整数数字字面量。

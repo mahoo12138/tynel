@@ -1,6 +1,6 @@
 # RFC：联合、`null` / `undefined` 与缩窄
 
-> 状态：S2.0 已确认；可空联合第一个切片、S3.1 空值合并 `??` 与 S3.5 可选链 `?.` 的对象字段/`length` 已实现，多成员联合、`?.[]` / `?.()`、嵌套链与可选属性待后续
+> 状态：S2.0 已确认；可空联合第一个切片、S3.1 `??`、S3.5 `?.` 的对象字段/`length` 与 S3.6 数组 `?.[]` 已实现，多成员联合、`?.()`、嵌套链与可选属性待后续
 > 关联：[Stage 2 计划](../../plans/stage-2.md)、[Stage 3 计划](../../plans/stage-3.md)、[NIR schema 3](../../design/nir-schema-3-types.md)、[语义索引](README.md)
 
 ## 1. 目标
@@ -61,11 +61,12 @@ TynelUnion(A | B) {
 
 - 对象 `T | null` / `T | undefined` 上的必填字段；
 - `string | undefined` 和 `T[] | undefined` 上的 `length`；
+- 数组 `T[] | null` / `T[] | undefined` 上的 `?.[i]`，下标是 `number`；
 - 左侧是标识符、参数或返回可空联合的调用。
 
-仍拒绝 `?.[]`、`?.()`、嵌套可选链、左侧为非空具体类型，以及 `number | null | undefined` 这类多成员结果。可选属性仍未实现，因此字段本身不能带 `?`。
+可选元素访问的下标只在左侧非空时求值；空值分支直接得到 `undefined`。仍拒绝 `?.()`、嵌套可选链、元组和字符串的可选索引、左侧为非空具体类型，以及 `number | null | undefined` 这类多成员结果。可选属性仍未实现，因此字段本身不能带 `?`。
 
-降低同样复用 `is`、`select`、`unwrap`、`wrap`、`field`、`strlen` 和 `len`：非空分支拆箱后取字段或长度并装箱，空值分支装箱 `undefined`。
+降低同样复用 `is`、`select`、`unwrap`、`wrap`、`field`、`strlen`、`len` 和 `index`：非空分支拆箱后取字段、长度或元素并装箱，空值分支装箱 `undefined`。
 
 ## 4. NIR schema 3 影响
 
@@ -73,7 +74,7 @@ TynelUnion(A | B) {
 - 增加 `null` / `undefined` 常量操作；
 - 增加标签检查、联合构造和按成员拆箱的操作；
 - `??` 复用 `is`、`select` 和 `unwrap`，不增加新的 NIR 操作；
-- `?.` 复用 `is`、`select`、`unwrap`、`wrap`、`field`、`strlen` 和 `len`，不增加新的 NIR 操作；
+- `?.` 复用 `is`、`select`、`unwrap`、`wrap`、`field`、`strlen`、`len` 和 `index`，不增加新的 NIR 操作；
 - 缩窄在降低阶段转成显式分支，不把 TypeScript 的流分析留到运行时；
 - 调试段的类型引用联合类型 ID。
 
@@ -91,7 +92,8 @@ TynelUnion(A | B) {
 - 判别联合的两个分支；
 - `??` 的短路、单次求值与副作用顺序；左侧非空时右侧不执行；
 - `?.` 的对象字段、string/数组 `length`、单次求值和空值分支；
-- `?.[]`、`?.()` 和嵌套链仍按拒绝路径验证；
+- 数组 `?.[]` 的下标惰性与空值分支；
+- `?.()`、嵌套链、元组/字符串可选索引仍按拒绝路径验证；
 - 缺失属性与显式 `undefined` 的区分；
 - 类型错误：未缩窄就访问成员、标签不匹配；
 - NIR 回放和原生输出。
@@ -102,7 +104,7 @@ TynelUnion(A | B) {
 2. **联合表示**：使用 `tag int32` 加按最大成员对齐的 payload；简单的 `T | undefined` / `T | null` 已落地，多成员判别联合待后续。
 3. **可选属性**：存在性标记与 `undefined` 表示共用，读取缺失可选属性返回 `undefined`。
 4. **索引越界**：字符串和后续数组的 JS 兼容路径返回 `undefined`；首版数组仍按对象数组 RFC 的运行时边界错误处理，S2.4 已有空值表示，统一语义待复评。
-5. **短路**：`??` 已按 JavaScript 短路语义实现；`?.` 的对象字段与 `length` 也已落地，`?.[]` / `?.()` 和嵌套链留到后续切片。
+5. **短路**：`??` 已按 JavaScript 短路语义实现；`?.` 的对象字段、`length` 和数组 `?.[]` 也已落地，`?.()` 和嵌套链留到后续切片。
 
 ## 8. 复评条件
 

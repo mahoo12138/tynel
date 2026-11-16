@@ -1327,6 +1327,124 @@ func (l *lowerer) optionalAccess(n *frontend.Node, sc *scope, depth int) (*nir.E
 	return localExpr(resultName, l.pos(n.Start)), pre, nil
 }
 
+// optionalIndex 降低 xs?.[i]。左侧只求值一次；下标只放在 select 的非空分支里，
+// 所以左侧为空时下标表达式不会执行。非空分支拆箱后生成 index，再装箱成结果
+// 联合；空值分支装箱 undefined。
+func (l *lowerer) optionalIndex(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
+	if len(n.Children) != 2 || n.Type == nil {
+		return nil, nil, l.fail(n.Start, "lower.unsupported-array", "可选元素访问缺少对象、下标或结果类型")
+	}
+	base, index := &n.Children[0], &n.Children[1]
+	if base.Type == nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选元素访问的对象缺少类型摘要")
+	}
+	resultID, err := l.types.id(n.Type)
+	if err != nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选元素访问的结果：%v", err)
+	}
+	resultDef := l.types.unionDef(resultID)
+	if resultDef == nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选元素访问的结果不是联合类型")
+	}
+	payloadID, resultNullish, ok := nullishMembers(resultDef)
+	if !ok || resultNullish != nir.TypeUndefined {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选元素访问的结果需要 T | undefined")
+	}
+	baseReadID, err := l.valueReadType(base)
+	if err != nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选元素访问的对象：%v", err)
+	}
+	baseDef := l.types.unionDef(baseReadID)
+	if baseDef == nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选元素访问的左侧不是可空联合")
+	}
+	basePayloadID, baseNullishID, ok := nullishMembers(baseDef)
+	if !ok {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选元素访问的左侧需要两成员可空联合")
+	}
+	array := l.types.arrayDef(basePayloadID)
+	if array == nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选元素访问只支持数组")
+	}
+	if array.Element != payloadID {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "数组元素类型与可选元素访问结果不一致")
+	}
+	if err := l.typedValue(index, nir.TypeNumber, "可选元素访问的下标"); err != nil {
+		return nil, nil, err
+	}
+	value, pre, err := l.storageValue(base, sc, depth+1)
+	if err != nil {
+		return nil, nil, err
+	}
+	name := l.tempName()
+	pre = append(pre, l.emitTemp(sc, name, value, l.pos(base.Start), baseReadID))
+	baseRef := localExpr(name, l.pos(base.Start))
+
+	thenScope := l.childScope(sc, nir.DebugScopePrelude, n)
+	arrayName := l.tempName()
+	l.addTempBinding(thenScope, arrayName, basePayloadID, l.pos(n.Start))
+	thenPre := []nir.Stmt{{
+		Op:    nir.OpUnwrap,
+		Name:  arrayName,
+		Type:  basePayloadID,
+		Value: baseRef,
+		Pos:   l.pos(n.Start),
+	}}
+	indexValue, indexPre, err := l.expr(index, thenScope, depth+1)
+	if err != nil {
+		return nil, nil, err
+	}
+	thenPre = append(thenPre, indexPre...)
+	indexName := l.tempName()
+	thenPre = append(thenPre, l.emitTemp(thenScope, indexName, indexValue, l.pos(index.Start), nir.TypeNumber))
+	elementName := l.tempName()
+	l.addTempBinding(thenScope, elementName, payloadID, l.pos(n.Start))
+	thenPre = append(thenPre, nir.Stmt{
+		Op:    nir.OpIndex,
+		Name:  elementName,
+		Type:  payloadID,
+		Value: localExpr(arrayName, l.pos(n.Start)),
+		Index: localExpr(indexName, l.pos(index.Start)),
+		Pos:   l.pos(n.Start),
+	})
+	accessName := l.tempName()
+	l.addTempBinding(thenScope, accessName, resultID, l.pos(n.Start))
+	thenPre = append(thenPre, nir.Stmt{
+		Op:    nir.OpWrap,
+		Name:  accessName,
+		Type:  resultID,
+		Value: localExpr(elementName, l.pos(n.Start)),
+		Pos:   l.pos(n.Start),
+	})
+
+	elseScope := l.childScope(sc, nir.DebugScopePrelude, n)
+	undefinedName := l.tempName()
+	l.addTempBinding(elseScope, undefinedName, resultID, l.pos(n.Start))
+	elsePre := []nir.Stmt{{
+		Op:    nir.OpWrap,
+		Name:  undefinedName,
+		Type:  resultID,
+		Value: &nir.Expr{Op: nir.OpUndefined, Pos: l.pos(n.Start)},
+		Pos:   l.pos(n.Start),
+	}}
+
+	resultName := l.tempName()
+	l.addTempBinding(sc, resultName, resultID, l.pos(n.Start))
+	test := &nir.Expr{Op: nir.OpIs, Type: baseNullishID, Operand: baseRef, Pos: l.pos(n.Start)}
+	pre = append(pre, nir.Stmt{
+		Op:        nir.OpSelect,
+		Name:      resultName,
+		Cond:      &nir.Expr{Op: nir.OpNot, Operand: test, Pos: l.pos(n.Start)},
+		Then:      thenPre,
+		ThenValue: localExpr(accessName, l.pos(n.Start)),
+		Else:      elsePre,
+		ElseValue: localExpr(undefinedName, l.pos(n.Start)),
+		Type:      resultID,
+		Pos:       l.pos(n.Start),
+	})
+	return localExpr(resultName, l.pos(n.Start)), pre, nil
+}
+
 // arrayLiteral 降低数组或元组字面量。每个元素先按源码顺序求值并物化成临时
 // 值，再生成一条 array/tuple 语句；这样后面的元素不会因为准备语句提前而跑到
 // 前面元素之前。
@@ -1409,7 +1527,7 @@ func (l *lowerer) arrayLength(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 // 由 index 语句做运行时边界检查；元组索引必须是编译期整数，越界在降低前拒绝。
 func (l *lowerer) indexAccess(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	if n.Op == "?." {
-		return nil, nil, l.fail(n.Start, "lower.bad-operator", "可选元素访问 ?.[] 不在本阶段子集内")
+		return l.optionalIndex(n, sc, depth)
 	}
 	if len(n.Children) != 2 {
 		return nil, nil, l.fail(n.Start, "lower.unsupported-array", "索引访问有 %d 个子节点", len(n.Children))
