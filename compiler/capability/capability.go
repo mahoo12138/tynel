@@ -562,7 +562,9 @@ func (c *checker) node(n *frontend.Node) {
 		c.report(n.Start, "cap.unsupported-syntax", "模板字符串插值不在本阶段子集内")
 	case "ForStatement":
 		c.forStatement(n)
-	case "DoStatement", "ForInStatement", "ForOfStatement", "SwitchStatement", "TryStatement", "ThrowStatement":
+	case "ForOfStatement":
+		c.forOfStatement(n)
+	case "DoStatement", "ForInStatement", "SwitchStatement", "TryStatement", "ThrowStatement":
 		c.report(n.Start, "cap.unsupported-syntax", "控制流 %s 不在本阶段子集内", n.Kind)
 	case "NewExpression":
 		c.report(n.Start, "cap.unsupported-syntax", "new 表达式不在本阶段子集内")
@@ -900,6 +902,56 @@ func (c *checker) forStatement(n *frontend.Node) {
 	}
 	c.loopDepth++
 	c.node(&n.Children[len(n.Children)-1])
+	c.loopDepth--
+}
+
+// forOfStatement 检查 for (const x of xs)。可迭代对象只支持同质数组，
+// 循环变量必须是单个 const 或 let，元素类型与声明类型一致；循环体按普通
+// 语句检查，break / continue 仍由 loopDepth 约束。
+func (c *checker) forOfStatement(n *frontend.Node) {
+	if !c.inFunction {
+		c.report(n.Start, "cap.unsupported-syntax", "模块级 for...of 不在本阶段子集内")
+		return
+	}
+	if len(n.Children) != 3 {
+		c.report(n.Start, "cap.unsupported-syntax", "for...of 有 %d 个子节点；需要循环变量、可迭代对象和循环体", len(n.Children))
+		return
+	}
+	list, iterable, body := &n.Children[0], &n.Children[1], &n.Children[2]
+	if list.Kind != "VariableDeclarationList" || len(list.Children) != 1 {
+		c.report(list.Start, "cap.unsupported-syntax", "for...of 的循环变量只支持一个 const 或 let 声明")
+		return
+	}
+	declNode := &list.Children[0]
+	if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
+		c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量缺少局部声明；解构与 var 不在本阶段子集内")
+		return
+	}
+	decl, ok := c.facts.Declaration(declNode.Decl)
+	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
+		c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量必须是 const 或 let")
+		return
+	}
+	if iterable.Type == nil {
+		c.report(iterable.Start, "cap.bad-type", "for...of 的可迭代对象缺少类型摘要")
+		return
+	}
+	typ := c.facts.ResolveType(iterable.Type)
+	if typ.Kind != frontend.KindArray {
+		c.report(iterable.Start, "cap.unsupported-syntax", "for...of 只支持数组，实际为 %s", describeType(typ))
+		return
+	}
+	if typ.Element == nil {
+		c.report(iterable.Start, "cap.bad-type", "for...of 的数组缺少元素类型")
+		return
+	}
+	if decl.Type == nil || !frontend.SameType(c.facts.ResolveType(decl.Type), c.facts.ResolveType(typ.Element)) {
+		c.report(declNode.Start, "cap.bad-type", "for...of 的循环变量类型 %s 与数组元素类型 %s 不一致", describeType(decl.Type), describeType(typ.Element))
+		return
+	}
+	c.valueNode(iterable, "for...of 的可迭代对象")
+	c.loopDepth++
+	c.node(body)
 	c.loopDepth--
 }
 

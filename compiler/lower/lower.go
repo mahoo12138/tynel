@@ -212,10 +212,12 @@ type lowerer struct {
 }
 
 // loopFrame 是当前函数里的一个循环。while 没有更新表达式；for 记录更新，
-// 以便在 continue 跳转前补执行一次。
+// 以便在 continue 跳转前补执行一次。for...of 没有源码更新表达式，用
+// continues 保存隐藏下标的递增语句。
 type loopFrame struct {
-	id     int
-	update *frontend.Node
+	id        int
+	update    *frontend.Node
+	continues []nir.Stmt
 }
 
 // genericInstance 是一次泛型函数的单态化结果。函数体可能正在降低，缓存项
@@ -603,6 +605,8 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 		return l.whileStatement(stmt, sc)
 	case "ForStatement":
 		return l.forStatement(stmt, sc)
+	case "ForOfStatement":
+		return l.forOfStatement(stmt, sc)
 	case "BreakStatement", "ContinueStatement":
 		return l.jumpStatement(stmt, sc)
 	case "VariableStatement":
@@ -779,6 +783,113 @@ func (l *lowerer) forUpdate(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 	return l.assignment(n, sc)
 }
 
+// forOfStatement 降低 for (const x of xs)。可迭代对象只求值一次并物化成
+// 临时数组；循环用隐藏下标从 0 走到 length，每轮用 index 读出元素并绑定
+// 循环变量。continue 跳转前先递增下标，与 for 的更新表达式共用同一处理。
+func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+	if len(stmt.Children) != 3 {
+		return nil, l.fail(stmt.Start, "lower.bad-arity", "for...of 有 %d 个子节点；需要循环变量、可迭代对象和循环体", len(stmt.Children))
+	}
+	list, iterable, bodyNode := &stmt.Children[0], &stmt.Children[1], &stmt.Children[2]
+	if list.Kind != "VariableDeclarationList" || len(list.Children) != 1 {
+		return nil, l.fail(list.Start, "lower.bad-declaration", "for...of 的循环变量只支持一个声明")
+	}
+	declNode := &list.Children[0]
+	if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
+		return nil, l.fail(declNode.Start, "lower.bad-declaration", "for...of 的循环变量缺少声明身份")
+	}
+	decl, ok := l.facts.Declaration(declNode.Decl)
+	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
+		return nil, l.fail(declNode.Start, "lower.bad-declaration", "for...of 的循环变量必须是 const 或 let")
+	}
+	if iterable.Type == nil {
+		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 的可迭代对象缺少类型摘要")
+	}
+	arrayID, err := l.types.id(iterable.Type)
+	if err != nil {
+		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 的可迭代对象：%v", err)
+	}
+	array := l.types.arrayDef(arrayID)
+	if array == nil {
+		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 只支持数组")
+	}
+	if decl.Type == nil {
+		return nil, l.fail(declNode.Start, "lower.bad-type", "for...of 的循环变量缺少类型摘要")
+	}
+	declID, err := l.types.id(decl.Type)
+	if err != nil {
+		return nil, l.fail(decl.Start, "lower.bad-type", "for...of 的循环变量 %q：%v", decl.Name, err)
+	}
+	if declID != array.Element {
+		return nil, l.fail(decl.Start, "lower.bad-type", "for...of 的循环变量类型与数组元素类型不一致")
+	}
+	value, pre, err := l.expr(iterable, sc, 1)
+	if err != nil {
+		return nil, err
+	}
+	arrayName := l.tempName()
+	pre = append(pre, l.emitTemp(sc, arrayName, value, l.pos(iterable.Start), arrayID))
+	indexName := l.tempName()
+	// 隐藏下标必须可变；用带 mutable 的 let 而不是 emitTemp 的只读临时值。
+	pre = append(pre, l.emitLet(sc, indexName, numberExpr(0, l.pos(stmt.Start)), l.pos(stmt.Start), "", nir.DebugLocalTemporary, nir.TypeNumber, true))
+
+	id := l.nextLoop + 1
+	l.nextLoop = id
+	indexNext := nir.Stmt{
+		Op:   nir.OpSet,
+		Name: indexName,
+		Value: &nir.Expr{
+			Op:       nir.OpBinary,
+			Operator: "+",
+			Left:     localExpr(indexName, l.pos(stmt.Start)),
+			Right:    numberExpr(1, l.pos(stmt.Start)),
+			Pos:      l.pos(stmt.Start),
+		},
+		Pos: l.pos(stmt.Start),
+	}
+	bodyScope := l.childScope(sc, nir.DebugScopeLoop, bodyNode)
+	l.nextFor++
+	name := fmt.Sprintf("%s$for%d", decl.Name, l.nextFor)
+	if !bodyScope.define(decl.ID, name, decl.Mutable) {
+		return nil, l.fail(decl.Start, "lower.duplicate-name", "for...of 的循环变量 %q 重复定义", decl.Name)
+	}
+	elementName := l.tempName()
+	l.addTempBinding(bodyScope, elementName, array.Element, l.pos(declNode.Start))
+	// index 绑定的是只读元素；循环变量另建成普通 let，let x 才能在循环体里
+	// 重新赋值，const 仍保持只读。
+	body := []nir.Stmt{{
+		Op:    nir.OpIndex,
+		Name:  elementName,
+		Type:  array.Element,
+		Value: localExpr(arrayName, l.pos(iterable.Start)),
+		Index: localExpr(indexName, l.pos(stmt.Start)),
+		Pos:   l.pos(declNode.Start),
+	}}
+	body = append(body, l.emitLet(bodyScope, name, localExpr(elementName, l.pos(declNode.Start)), l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, array.Element, decl.Mutable))
+	l.loops = append(l.loops, loopFrame{id: id, continues: []nir.Stmt{indexNext}})
+	stmts, err := l.branchStmts(bodyNode, bodyScope)
+	l.loops = l.loops[:len(l.loops)-1]
+	if err != nil {
+		return nil, err
+	}
+	body = append(body, stmts...)
+	body = append(body, indexNext)
+	cond := &nir.Expr{
+		Op:       nir.OpCompare,
+		Operator: "<",
+		Left:     localExpr(indexName, l.pos(stmt.Start)),
+		Right:    &nir.Expr{Op: nir.OpLen, Operand: localExpr(arrayName, l.pos(iterable.Start)), Pos: l.pos(stmt.Start)},
+		Pos:      l.pos(stmt.Start),
+	}
+	return append(pre, nir.Stmt{
+		Op:   nir.OpWhile,
+		Cond: cond,
+		Body: body,
+		ID:   id,
+		Pos:  l.pos(stmt.Start),
+	}), nil
+}
+
 // jumpStatement 降低无标签 break / continue。目标永远是当前最内层循环；
 // 带标签的写法直接拒绝，循环外的跳转也拒绝。
 func (l *lowerer) jumpStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
@@ -803,6 +914,7 @@ func (l *lowerer) jumpStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, err
 			}
 			out = append(out, update...)
 		}
+		out = append(out, frame.continues...)
 	}
 	return append(out, nir.Stmt{
 		Op:     op,
@@ -1638,6 +1750,11 @@ func baseNode(n *frontend.Node) *frontend.Node {
 // localExpr 构造一个引用局部值的表达式。
 func localExpr(name string, pos *nir.Pos) *nir.Expr {
 	return &nir.Expr{Op: nir.OpLocal, Name: name, Pos: pos}
+}
+
+// numberExpr 构造一个 number 字面量表达式。
+func numberExpr(value float64, pos *nir.Pos) *nir.Expr {
+	return &nir.Expr{Op: nir.OpNumber, Bits: nir.BitsOf(value), Pos: pos}
 }
 
 // stringLength 降低 `s.length`。它只接受 string 上的 length 属性；结果按

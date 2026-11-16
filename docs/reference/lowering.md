@@ -167,7 +167,7 @@ bridge 对这两种被丢弃的表达式处理不同：`void` 调用本身就是
 
 `while (cond) { body }` 降成 NIR 的 `while`。条件的准备语句（短路、三元式、带副作用的调用）放进 `condPre`，条件本身放进 `cond`，循环体放进 `body`。验证器每轮先执行 `condPre`，再检查 `cond`；`body` 用独立的子作用域，循环体里的 `let` 不会泄漏到循环外。
 
-循环体可以包含赋值、`if`、嵌套 `while` 和经典 `for`。返回路径分析不把 `while` 当成“一定执行”：只有循环体里的 `return` 不算完整返回，函数末尾仍要有 `return`。`break` / `continue` 的跳转见下一节。
+循环体可以包含赋值、`if`、嵌套 `while`、经典 `for` 和 `for...of`。返回路径分析不把 `while` 当成“一定执行”：只有循环体里的 `return` 不算完整返回，函数末尾仍要有 `return`。`break` / `continue` 的跳转见下一节。
 
 ## for 循环
 
@@ -177,9 +177,15 @@ NIR 没有语句级块作用域包住初始化，因此循环变量使用 `i$for
 
 `continue` 在 JavaScript 里先执行更新再检查条件；NIR 的 `continue` 只回到条件检查。降低器在循环栈里记录 for 的更新表达式，遇到指向该 for 的 `continue` 时先降低一次更新再生成 `continue`。正常路径的更新只放在循环体末尾，两个位置互斥，更新每次迭代只执行一次。`break` 和 `return` 跳过更新。
 
+## for...of 循环
+
+`for (const x of xs) { body }` 同样不新增 NIR 操作。可迭代对象先求值一次并物化成临时数组；降低器生成一个隐藏的可变下标（从 0 开始），条件写成 `index < len(array)`，循环体开头用 `index` 读出元素，再绑定成循环变量 `x$forN`，循环体末尾递增下标。隐藏下标的递增语句同时登记在循环栈里，`continue` 在跳转前补执行一次，语义与 for 的更新表达式相同；`break` 和 `return` 跳过递增。
+
+循环变量是普通 `let`：`const` 保持只读，`let` 允许在循环体内重新赋值。元素读取本身使用只读的 `index` 绑定，循环变量另起一个名字，避免把只读绑定误当成可写变量。可迭代对象只求值一次，`for (const x of make())` 不会每轮调用 `make()`。
+
 ## break 与 continue
 
-降低器维护一个循环栈。进入循环时分配一个正整数 id 并压栈，退出时弹出；`break` / `continue` 取栈顶作为 `target`，所以它们只作用于最近循环。`continue` 不是跳到循环体末尾，而是回到条件检查；bridge 生成的 Go `continue` 也回到 `for` 的开头，条件准备因此重新执行。for 的 `continue` 在回到条件检查之前补执行更新。
+降低器维护一个循环栈。进入循环时分配一个正整数 id 并压栈，退出时弹出；`break` / `continue` 取栈顶作为 `target`，所以它们只作用于最近循环。`continue` 不是跳到循环体末尾，而是回到条件检查；bridge 生成的 Go `continue` 也回到 `for` 的开头，条件准备因此重新执行。for 和 for...of 的 `continue` 在回到条件检查之前补执行更新。
 
 带标签的 `break outer;` 会绕过“最近循环”的规则，能力检查按 `cap.labeled-jump` 拒绝，降低器也不会处理。循环外的跳转由 TypeScript 先报 `TS1107`；手写 NIR 里的错误目标由验证器报 `nir.loop-target`。
 

@@ -42,7 +42,7 @@
 | 布尔短路 | `&&` / `||` 左侧求值一次；未选中的右侧不执行；结果绑定到临时值 | [短路求值](../../reference/short-circuit.md)、[03.05 验收](../../validation/03-05-short.md) |
 | 三元式 | 条件求值一次；只有选中的分支执行；两臂必须同为标量、同一对象形状、同一数组或同一元组 | [三元式](../../reference/ternary.md)、[03.06 验收](../../validation/03-06-ternary.md) |
 | 声明与可变性 | `const` 不可赋值；`let` 必须带初值；赋值右值先求值再写入；赋值只作为独立语句 | [声明与可变存储](../../reference/mutability.md)、[04.01 验收](../../validation/04-01-mutability.md) |
-| 循环与跳转 | `while` 每轮重新检查条件，可能零次执行；`break` / `continue` 只作用于最近循环；循环体有独立作用域 | [循环跳转](../../reference/jumps.md)、[04.03 验收](../../validation/04-03-while.md) |
+| 循环与跳转 | `while` 每轮重新检查条件，可能零次执行；经典 `for` 与同质数组 `for...of` 可用；`break` / `continue` 只作用于最近循环；循环体有独立作用域 | [循环跳转](../../reference/jumps.md)、[04.03 验收](../../validation/04-03-while.md) |
 | 递归与调用层 | 直接递归和相互递归共用签名预登记规则；每层调用持有独立参数和局部值 | [递归与调用层](../../reference/recursion.md)、[04.05 验收](../../validation/04-05-recursion.md) |
 | 模块绑定 | 命名导入绑定到导出声明的完整身份；类型导入不产生运行时绑定 | [跨模块名称绑定](../../reference/module-bindings.md)、[05.04 验收](../../validation/05-04-bindings.md) |
 | 模块初始化 | 按源码导入顺序深度优先；共享依赖只执行一次；纯类型依赖不执行 | [初始化顺序](../../reference/init-order.md)、[05.05 验收](../../validation/05-05-init.md) |
