@@ -525,6 +525,10 @@ func (c *checker) node(n *frontend.Node) {
 	case "CallExpression":
 		c.call(n)
 	case "PropertyAccessExpression":
+		if n.Op == "?." {
+			c.optionalAccess(n)
+			return
+		}
 		base := baseNode(n)
 		if n.Name == "length" && base != nil && base.Type != nil {
 			switch c.facts.ResolveType(base.Type).Kind {
@@ -544,6 +548,10 @@ func (c *checker) node(n *frontend.Node) {
 	case "ArrayLiteralExpression":
 		c.arrayLiteral(n)
 	case "ElementAccessExpression":
+		if n.Op == "?." {
+			c.report(n.Start, "cap.unsupported-syntax", "可选元素访问 ?.[] 不在本阶段子集内")
+			return
+		}
 		c.indexAccess(n)
 	case "NullKeyword", "UndefinedKeyword":
 		// 空值本身只有类型；它只能出现在联合赋值、返回和空值比较里。
@@ -979,6 +987,10 @@ func (c *checker) resolvesImport(module, exported, local string) bool {
 }
 
 func (c *checker) call(n *frontend.Node) {
+	if n.Op == "?." {
+		c.report(n.Start, "cap.unsupported-syntax", "可选调用 ?.() 不在本阶段子集内")
+		return
+	}
 	if len(n.Children) == 0 {
 		c.report(n.Start, "cap.unsupported-syntax", "调用缺少被调用者")
 		return
@@ -1306,6 +1318,80 @@ func (c *checker) objectField(n *frontend.Node) {
 		return
 	}
 	c.node(base)
+}
+
+// optionalAccess 检查 obj?.field 与 s?.length。左侧必须是可空联合，结果必须
+// 是 T | undefined；只支持对象必填字段和 string / 数组的 length。
+func (c *checker) optionalAccess(n *frontend.Node) {
+	if n.Name == "" || len(n.Children) != 1 {
+		c.report(n.Start, "cap.unsupported-syntax", "可选属性访问缺少名字或对象")
+		return
+	}
+	base := &n.Children[0]
+	if base.Type == nil {
+		c.report(n.Start, "cap.bad-type", "可选属性访问的对象缺少类型摘要")
+		return
+	}
+	baseType := c.facts.ResolveType(base.Type)
+	if storage := c.storageType(base); storage != nil {
+		baseType = storage
+	}
+	payload, _, ok := nullableUnion(baseType)
+	if !ok {
+		c.report(n.Start, "cap.bad-type", "可选属性访问的左侧需要 T | null 或 T | undefined，实际为 %s", describeType(baseType))
+		return
+	}
+	payload = c.facts.ResolveType(payload)
+	if n.Type == nil {
+		c.report(n.Start, "cap.bad-type", "可选属性访问缺少结果类型")
+		return
+	}
+	resultType := c.facts.ResolveType(n.Type)
+	resultPayload, nullish, ok := nullableUnion(resultType)
+	if !ok || nullish != frontend.KindUndefined {
+		c.report(n.Start, "cap.bad-type", "可选属性访问的结果需要 T | undefined，实际为 %s", describeType(resultType))
+		return
+	}
+	resultPayload = c.facts.ResolveType(resultPayload)
+	if n.Name == "length" {
+		switch payload.Kind {
+		case frontend.KindString, frontend.KindArray:
+			if resultPayload.Kind != frontend.KindNumber {
+				c.report(n.Start, "cap.bad-type", "可选 length 的结果需要 number | undefined")
+				return
+			}
+			c.valueNode(base, "可选属性访问的对象")
+			return
+		}
+	}
+	if payload.Kind != frontend.KindObject {
+		c.report(n.Start, "cap.unsupported-syntax", "可选属性访问 %q 只支持对象字段、string 或数组的 length", n.Name)
+		return
+	}
+	if reason := c.objectProblem(payload, 0); reason != "" {
+		c.report(n.Start, "cap.bad-type", "可选属性访问对象的%s", reason)
+		return
+	}
+	var prop *frontend.Property
+	for i := range payload.Properties {
+		if payload.Properties[i].Name == n.Name {
+			prop = &payload.Properties[i]
+			break
+		}
+	}
+	if prop == nil {
+		c.report(n.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(payload), n.Name)
+		return
+	}
+	if prop.Optional {
+		c.report(n.Start, "cap.unsupported-optional-property", "可选属性 %q 需要 undefined 表示，本阶段不支持", n.Name)
+		return
+	}
+	if !frontend.SameType(c.facts.ResolveType(&prop.Type), resultPayload) {
+		c.report(n.Start, "cap.bad-type", "属性 %q 的类型是 %s，可选访问结果需要 %s", n.Name, describeType(&prop.Type), describeType(resultPayload))
+		return
+	}
+	c.valueNode(base, "可选属性访问的对象")
 }
 
 // objectProblem 返回对象类型不能进入当前切片的原因；空串表示可以。

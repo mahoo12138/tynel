@@ -1012,6 +1012,9 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 	case "ElementAccessExpression":
 		return l.indexAccess(n, sc, depth)
 	case "PropertyAccessExpression":
+		if n.Op == "?." {
+			return l.optionalAccess(n, sc, depth)
+		}
 		if n.Name == "length" && baseNode(n) != nil && baseNode(n).Type != nil {
 			switch l.facts.ResolveType(baseNode(n).Type).Kind {
 			case frontend.KindString:
@@ -1203,6 +1206,127 @@ func (l *lowerer) objectField(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 	return &nir.Expr{Op: nir.OpField, Name: n.Name, Operand: value, Pos: l.pos(n.Start)}, pre, nil
 }
 
+// optionalAccess 降低 obj?.field 与 s?.length。左侧只求值一次；select 的非空
+// 分支先拆箱再取字段/长度，空值分支把 undefined 包成结果联合。
+func (l *lowerer) optionalAccess(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
+	if n.Name == "" || len(n.Children) != 1 {
+		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "可选属性访问缺少名字或对象")
+	}
+	base := &n.Children[0]
+	if base.Type == nil || n.Type == nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选属性访问缺少类型摘要")
+	}
+	resultID, err := l.types.id(n.Type)
+	if err != nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选属性访问的结果：%v", err)
+	}
+	resultDef := l.types.unionDef(resultID)
+	if resultDef == nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选属性访问的结果不是联合类型")
+	}
+	payloadID, resultNullish, ok := nullishMembers(resultDef)
+	if !ok || resultNullish != nir.TypeUndefined {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选属性访问的结果需要 T | undefined")
+	}
+	baseReadID, err := l.valueReadType(base)
+	if err != nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选属性访问的对象：%v", err)
+	}
+	baseDef := l.types.unionDef(baseReadID)
+	if baseDef == nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选属性访问的左侧不是可空联合")
+	}
+	basePayloadID, baseNullishID, ok := nullishMembers(baseDef)
+	if !ok {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选属性访问的左侧需要两成员可空联合")
+	}
+	value, pre, err := l.storageValue(base, sc, depth+1)
+	if err != nil {
+		return nil, nil, err
+	}
+	name := l.tempName()
+	pre = append(pre, l.emitTemp(sc, name, value, l.pos(base.Start), baseReadID))
+	baseRef := localExpr(name, l.pos(base.Start))
+
+	thenScope := l.childScope(sc, nir.DebugScopePrelude, n)
+	valueName := l.tempName()
+	l.addTempBinding(thenScope, valueName, basePayloadID, l.pos(n.Start))
+	thenPre := []nir.Stmt{{
+		Op:    nir.OpUnwrap,
+		Name:  valueName,
+		Type:  basePayloadID,
+		Value: baseRef,
+		Pos:   l.pos(n.Start),
+	}}
+	var access *nir.Expr
+	switch {
+	case l.types.objectDef(basePayloadID) != nil:
+		def := l.types.objectDef(basePayloadID)
+		var prop *nir.TypeProperty
+		for i := range def.Properties {
+			if def.Properties[i].Name == n.Name {
+				prop = &def.Properties[i]
+				break
+			}
+		}
+		if prop == nil {
+			return nil, nil, l.fail(n.Start, "lower.unknown-field", "类型 %s 没有属性 %q", l.typeLabel(basePayloadID), n.Name)
+		}
+		if prop.Type != payloadID {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "属性 %q 的类型与可选访问结果不一致", n.Name)
+		}
+		access = &nir.Expr{Op: nir.OpField, Name: n.Name, Operand: localExpr(valueName, l.pos(n.Start)), Pos: l.pos(n.Start)}
+	case basePayloadID == nir.TypeString && n.Name == "length":
+		if payloadID != nir.TypeNumber {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "可选 length 的结果需要 number | undefined")
+		}
+		access = &nir.Expr{Op: nir.OpStrlen, Operand: localExpr(valueName, l.pos(n.Start)), Pos: l.pos(n.Start)}
+	case l.types.arrayDef(basePayloadID) != nil && n.Name == "length":
+		if payloadID != nir.TypeNumber {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "可选 length 的结果需要 number | undefined")
+		}
+		access = &nir.Expr{Op: nir.OpLen, Operand: localExpr(valueName, l.pos(n.Start)), Pos: l.pos(n.Start)}
+	default:
+		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "可选属性访问 %q 只支持对象字段、string 或数组的 length", n.Name)
+	}
+	accessName := l.tempName()
+	l.addTempBinding(thenScope, accessName, resultID, l.pos(n.Start))
+	thenPre = append(thenPre, nir.Stmt{
+		Op:    nir.OpWrap,
+		Name:  accessName,
+		Type:  resultID,
+		Value: access,
+		Pos:   l.pos(n.Start),
+	})
+
+	elseScope := l.childScope(sc, nir.DebugScopePrelude, n)
+	undefinedName := l.tempName()
+	l.addTempBinding(elseScope, undefinedName, resultID, l.pos(n.Start))
+	elsePre := []nir.Stmt{{
+		Op:    nir.OpWrap,
+		Name:  undefinedName,
+		Type:  resultID,
+		Value: &nir.Expr{Op: nir.OpUndefined, Pos: l.pos(n.Start)},
+		Pos:   l.pos(n.Start),
+	}}
+
+	resultName := l.tempName()
+	l.addTempBinding(sc, resultName, resultID, l.pos(n.Start))
+	test := &nir.Expr{Op: nir.OpIs, Type: baseNullishID, Operand: baseRef, Pos: l.pos(n.Start)}
+	pre = append(pre, nir.Stmt{
+		Op:        nir.OpSelect,
+		Name:      resultName,
+		Cond:      &nir.Expr{Op: nir.OpNot, Operand: test, Pos: l.pos(n.Start)},
+		Then:      thenPre,
+		ThenValue: localExpr(accessName, l.pos(n.Start)),
+		Else:      elsePre,
+		ElseValue: localExpr(undefinedName, l.pos(n.Start)),
+		Type:      resultID,
+		Pos:       l.pos(n.Start),
+	})
+	return localExpr(resultName, l.pos(n.Start)), pre, nil
+}
+
 // arrayLiteral 降低数组或元组字面量。每个元素先按源码顺序求值并物化成临时
 // 值，再生成一条 array/tuple 语句；这样后面的元素不会因为准备语句提前而跑到
 // 前面元素之前。
@@ -1284,6 +1408,9 @@ func (l *lowerer) arrayLength(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 // indexAccess 降低数组和元组的索引读取。数组索引先求值对象再求值下标，随后
 // 由 index 语句做运行时边界检查；元组索引必须是编译期整数，越界在降低前拒绝。
 func (l *lowerer) indexAccess(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
+	if n.Op == "?." {
+		return nil, nil, l.fail(n.Start, "lower.bad-operator", "可选元素访问 ?.[] 不在本阶段子集内")
+	}
 	if len(n.Children) != 2 {
 		return nil, nil, l.fail(n.Start, "lower.unsupported-array", "索引访问有 %d 个子节点", len(n.Children))
 	}
@@ -1704,6 +1831,9 @@ func (l *lowerer) unary(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []ni
 }
 
 func (l *lowerer) call(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
+	if n.Op == "?." {
+		return nil, nil, l.fail(n.Start, "lower.bad-operator", "可选调用 ?.() 不在本阶段子集内")
+	}
 	if len(n.Children) == 0 {
 		return nil, nil, l.fail(n.Start, "lower.bad-arity", "调用没有实参列表")
 	}

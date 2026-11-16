@@ -656,6 +656,11 @@ func (b *factBuilder) target(sym *ast.Symbol) (module, name string) {
 
 func (b *factBuilder) call(node *ast.Node) {
 	call := node.AsCallExpression()
+	if call.QuestionDotToken != nil {
+		// 可选调用不在子集内，能力检查会根据语法结点拒绝。这里不登记成普通
+		// 直接调用，否则事实校验会把联合类型的被调用者当成内部故障。
+		return
+	}
 	callee := 0
 	module, name := "", ""
 	if ast.IsIdentifier(call.Expression) {
@@ -917,6 +922,22 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 			}
 		}
 		out.Type = &typ
+	}
+	// 可选链的 `?.` 不是独立节点，而是属性访问、元素访问或调用上的
+	// QuestionDotToken。用 op 记录它，让能力检查和降低不必再从类型反推。
+	switch {
+	case ast.IsPropertyAccessExpression(node):
+		if node.AsPropertyAccessExpression().QuestionDotToken != nil {
+			out.Op = "?."
+		}
+	case ast.IsElementAccessExpression(node):
+		if node.AsElementAccessExpression().QuestionDotToken != nil {
+			out.Op = "?."
+		}
+	case ast.IsCallExpression(node):
+		if node.AsCallExpression().QuestionDotToken != nil {
+			out.Op = "?."
+		}
 	}
 	switch {
 	case ast.IsParenthesizedExpression(node):

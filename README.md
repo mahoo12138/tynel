@@ -109,3 +109,5 @@ S3.2 经典 `for` 循环第一个切片已实现：`for (let i = 0; cond; i = i 
 S3.3 尾部可选参数第一个切片已实现：`b?: number` 的参数类型是 `number | undefined`，调用点省略或显式传 `undefined` 都由降低器补 `wrap undefined`，函数体用 `??` 或空值比较处理。多个连续尾部可选参数、字符串可选参数和循环组合都能生成原生程序。默认参数、泛型函数的可选参数、函数类型里的可选参数和剩余参数仍拒绝。规则见[能力检查](docs/reference/capability.md)与[降低器](docs/reference/lowering.md)，验收见[S3.3 验收记录](docs/validation/s3-03-optional-parameters.md)。
 
 S3.4 块体箭头与匿名函数表达式已实现：无捕获的 `(x: number): number => { ... }` 和 `function (x: number): number { ... }` 会提升成 `_arrow_N` 合成函数；块内 `const` / `let`、`if`、经典 `for`、赋值和 `return` 都按普通函数体降低。事实层补上了匿名函数体和模块级初始化里的局部声明。闭包捕获、`void` 匿名函数、命名嵌套函数和函数值身份比较仍拒绝。规则见[函数与闭包 RFC](docs/language/semantics/functions.md)与[降低器](docs/reference/lowering.md)，验收见[S3.4 验收记录](docs/validation/s3-04-block-functions.md)。
+
+S3.5 可选链 `?.` 第一个切片已实现：`obj?.field`、`s?.length` 和 `arr?.length` 在左侧为空值时直接得到 `undefined`，否则才访问字段或长度。左侧只求值一次，结果类型是 `T | undefined`，可与 `??` 组合；NIR 复用 `is`、`select`、`unwrap`、`wrap`、`field`、`strlen` 和 `len`。事实层用 `op: "?."` 标记可选链。`?.[]`、`?.()`、嵌套链、非空具体类型左侧和可选属性仍拒绝。规则见[联合与空值 RFC](docs/language/semantics/unions-null.md)与[降低器](docs/reference/lowering.md)，验收见[S3.5 验收记录](docs/validation/s3-05-optional-chaining.md)。

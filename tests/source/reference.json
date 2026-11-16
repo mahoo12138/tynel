@@ -15,6 +15,7 @@
     "nullish": {"comparison": "shared"},
     "for": {"comparison": "shared"},
     "optional": {"comparison": "shared"},
+    "optional-chain": {"comparison": "shared"},
     "function-value": {"comparison": "shared"},
     "function-block": {"comparison": "shared"},
     "generic": {"comparison": "shared"},
