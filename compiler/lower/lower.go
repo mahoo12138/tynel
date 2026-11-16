@@ -1950,7 +1950,7 @@ func (l *lowerer) unary(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []ni
 
 func (l *lowerer) call(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	if n.Op == "?." {
-		return nil, nil, l.fail(n.Start, "lower.bad-operator", "可选调用 ?.() 不在本阶段子集内")
+		return l.optionalCall(n, sc, depth)
 	}
 	if len(n.Children) == 0 {
 		return nil, nil, l.fail(n.Start, "lower.bad-arity", "调用没有实参列表")
@@ -2248,6 +2248,124 @@ func (l *lowerer) indirectCall(n, callee *frontend.Node, sc *scope, depth int) (
 	}
 	pre := append(basePre, argPre...)
 	return &nir.Expr{Op: nir.OpInvoke, Callee: base, Args: exprs, Type: def.Result, Pos: l.pos(n.Start)}, pre, nil
+}
+
+// optionalCall 降低 fn?.(args)。被调用者只求值一次；实参只放在 select 的
+// 非空分支里，因此左侧为空时不会被求值。非空分支先拆箱出函数值，再按源码
+// 顺序降低实参并生成 invoke，最后把结果装箱成 T | undefined；空值分支只装箱
+// undefined。
+func (l *lowerer) optionalCall(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
+	if len(n.Children) == 0 || n.Type == nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-arity", "可选调用缺少被调用者或结果类型")
+	}
+	callee, args := &n.Children[0], n.Children[1:]
+	if callee.Type == nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选调用的被调用者缺少类型摘要")
+	}
+	resultID, err := l.types.id(n.Type)
+	if err != nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选调用的结果：%v", err)
+	}
+	resultDef := l.types.unionDef(resultID)
+	if resultDef == nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选调用的结果不是联合类型")
+	}
+	payloadID, resultNullish, ok := nullishMembers(resultDef)
+	if !ok || resultNullish != nir.TypeUndefined {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选调用的结果需要 T | undefined")
+	}
+	calleeReadID, err := l.valueReadType(callee)
+	if err != nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选调用的被调用者：%v", err)
+	}
+	calleeDef := l.types.unionDef(calleeReadID)
+	if calleeDef == nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选调用的被调用者不是可空联合")
+	}
+	funcID, calleeNullishID, ok := nullishMembers(calleeDef)
+	if !ok {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选调用的被调用者需要两成员可空联合")
+	}
+	def := l.types.functionDef(funcID)
+	if def == nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选调用的被调用者不是函数值")
+	}
+	if def.Result == nir.TypeVoid {
+		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "void 函数值的可选调用不在本阶段子集内")
+	}
+	if def.Result != payloadID {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "函数返回类型与可选调用结果不一致")
+	}
+	if len(args) != len(def.Params) {
+		return nil, nil, l.fail(n.Start, "lower.bad-arity", "可选调用给了 %d 个实参，函数类型需要 %d 个", len(args), len(def.Params))
+	}
+	value, pre, err := l.storageValue(callee, sc, depth+1)
+	if err != nil {
+		return nil, nil, err
+	}
+	name := l.tempName()
+	pre = append(pre, l.emitTemp(sc, name, value, l.pos(callee.Start), calleeReadID))
+	baseRef := localExpr(name, l.pos(callee.Start))
+
+	thenScope := l.childScope(sc, nir.DebugScopePrelude, n)
+	functionName := l.tempName()
+	l.addTempBinding(thenScope, functionName, funcID, l.pos(n.Start))
+	thenPre := []nir.Stmt{{
+		Op:    nir.OpUnwrap,
+		Name:  functionName,
+		Type:  funcID,
+		Value: baseRef,
+		Pos:   l.pos(n.Start),
+	}}
+	exprs, argPre, err := l.callArguments(args, def.Params, thenScope, depth+1)
+	if err != nil {
+		return nil, nil, err
+	}
+	thenPre = append(thenPre, argPre...)
+	callName := l.tempName()
+	thenPre = append(thenPre, l.emitTemp(thenScope, callName, &nir.Expr{
+		Op:     nir.OpInvoke,
+		Callee: localExpr(functionName, l.pos(n.Start)),
+		Args:   exprs,
+		Type:   def.Result,
+		Pos:    l.pos(n.Start),
+	}, l.pos(n.Start), def.Result))
+	accessName := l.tempName()
+	l.addTempBinding(thenScope, accessName, resultID, l.pos(n.Start))
+	thenPre = append(thenPre, nir.Stmt{
+		Op:    nir.OpWrap,
+		Name:  accessName,
+		Type:  resultID,
+		Value: localExpr(callName, l.pos(n.Start)),
+		Pos:   l.pos(n.Start),
+	})
+
+	elseScope := l.childScope(sc, nir.DebugScopePrelude, n)
+	undefinedName := l.tempName()
+	l.addTempBinding(elseScope, undefinedName, resultID, l.pos(n.Start))
+	elsePre := []nir.Stmt{{
+		Op:    nir.OpWrap,
+		Name:  undefinedName,
+		Type:  resultID,
+		Value: &nir.Expr{Op: nir.OpUndefined, Pos: l.pos(n.Start)},
+		Pos:   l.pos(n.Start),
+	}}
+
+	resultName := l.tempName()
+	l.addTempBinding(sc, resultName, resultID, l.pos(n.Start))
+	test := &nir.Expr{Op: nir.OpIs, Type: calleeNullishID, Operand: baseRef, Pos: l.pos(n.Start)}
+	pre = append(pre, nir.Stmt{
+		Op:        nir.OpSelect,
+		Name:      resultName,
+		Cond:      &nir.Expr{Op: nir.OpNot, Operand: test, Pos: l.pos(n.Start)},
+		Then:      thenPre,
+		ThenValue: localExpr(accessName, l.pos(n.Start)),
+		Else:      elsePre,
+		ElseValue: localExpr(undefinedName, l.pos(n.Start)),
+		Type:      resultID,
+		Pos:       l.pos(n.Start),
+	})
+	return localExpr(resultName, l.pos(n.Start)), pre, nil
 }
 
 // callArguments 按源码顺序降低实参，并在某个实参带准备语句时先把前面的实参

@@ -17,6 +17,7 @@
     "optional": {"comparison": "shared"},
     "optional-chain": {"comparison": "shared"},
     "optional-index": {"comparison": "shared"},
+    "optional-call": {"comparison": "shared"},
     "function-value": {"comparison": "shared"},
     "function-block": {"comparison": "shared"},
     "generic": {"comparison": "shared"},

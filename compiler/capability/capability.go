@@ -988,7 +988,7 @@ func (c *checker) resolvesImport(module, exported, local string) bool {
 
 func (c *checker) call(n *frontend.Node) {
 	if n.Op == "?." {
-		c.report(n.Start, "cap.unsupported-syntax", "可选调用 ?.() 不在本阶段子集内")
+		c.optionalCall(n)
 		return
 	}
 	if len(n.Children) == 0 {
@@ -1058,6 +1058,67 @@ func (c *checker) call(n *frontend.Node) {
 			return
 		}
 		c.report(n.Start, "cap.unknown-callee", "调用目标不是直接函数名")
+	}
+}
+
+// optionalCall 检查 fn?.(args)。被调用者必须按存储类型是可空联合，可执行成员
+// 是返回非 void 的函数类型；结果必须是 T | undefined。实参按函数类型的参数表
+// 逐个核对，但它们只在非空分支求值。
+func (c *checker) optionalCall(n *frontend.Node) {
+	if len(n.Children) == 0 {
+		c.report(n.Start, "cap.unsupported-syntax", "可选调用缺少被调用者")
+		return
+	}
+	callee := &n.Children[0]
+	args := n.Children[1:]
+	if callee.Type == nil {
+		c.report(n.Start, "cap.bad-type", "可选调用的被调用者缺少类型摘要")
+		return
+	}
+	calleeType := c.facts.ResolveType(callee.Type)
+	if storage := c.storageType(callee); storage != nil {
+		calleeType = storage
+	}
+	payload, _, ok := nullableUnion(calleeType)
+	if !ok {
+		c.report(n.Start, "cap.bad-type", "可选调用的被调用者需要 T | null 或 T | undefined，实际为 %s", describeType(calleeType))
+		return
+	}
+	payload = c.facts.ResolveType(payload)
+	if payload.Kind != frontend.KindFunction {
+		c.report(n.Start, "cap.unsupported-syntax", "可选调用只支持可空函数值")
+		return
+	}
+	if reason := c.functionProblem(payload, 0); reason != "" {
+		c.report(n.Start, "cap.bad-type", "可选调用的函数值%s", reason)
+		return
+	}
+	if payload.Result == nil || payload.Result.Kind == frontend.KindVoid {
+		c.report(n.Start, "cap.unsupported-syntax", "void 函数值的可选调用不在本阶段子集内")
+		return
+	}
+	if n.Type == nil {
+		c.report(n.Start, "cap.bad-type", "可选调用缺少结果类型")
+		return
+	}
+	resultType := c.facts.ResolveType(n.Type)
+	resultPayload, nullish, ok := nullableUnion(resultType)
+	if !ok || nullish != frontend.KindUndefined {
+		c.report(n.Start, "cap.bad-type", "可选调用的结果需要 T | undefined，实际为 %s", describeType(resultType))
+		return
+	}
+	resultPayload = c.facts.ResolveType(resultPayload)
+	if !frontend.SameType(resultPayload, c.facts.ResolveType(payload.Result)) {
+		c.report(n.Start, "cap.bad-type", "可选调用的结果是 %s，函数返回 %s", describeType(resultPayload), describeType(payload.Result))
+		return
+	}
+	if len(args) != len(payload.Params) {
+		c.report(n.Start, "cap.arg-count", "可选调用给了 %d 个实参，函数类型需要 %d 个", len(args), len(payload.Params))
+		return
+	}
+	c.node(callee)
+	for i := range args {
+		c.typedValue(&args[i], &payload.Params[i].Type, "可选调用的实参")
 	}
 }
 

@@ -657,8 +657,9 @@ func (b *factBuilder) target(sym *ast.Symbol) (module, name string) {
 func (b *factBuilder) call(node *ast.Node) {
 	call := node.AsCallExpression()
 	if call.QuestionDotToken != nil {
-		// 可选调用不在子集内，能力检查会根据语法结点拒绝。这里不登记成普通
-		// 直接调用，否则事实校验会把联合类型的被调用者当成内部故障。
+		// 可选调用不登记成普通直接调用：被调用者是联合类型，能力检查与降低按
+		// 语法结点和存储类型处理。登记成普通调用会让事实校验把联合被调用者
+		// 当成内部故障。
 		return
 	}
 	callee := 0

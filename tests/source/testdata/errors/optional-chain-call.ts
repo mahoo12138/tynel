@@ -1,4 +1,4 @@
-function call(fn: (() => number) | undefined): void {
+function call(fn: (() => void) | undefined): void {
   fn?.();
 }
 
