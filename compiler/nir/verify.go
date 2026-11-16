@@ -157,11 +157,6 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 			if !ok || def.Kind != TypeKindObject {
 				return failAt("nir.type-kind", s.Pos, "object 的 type 不是 object 类型：%s", typeName(s.Type))
 			}
-			for i := range def.Properties {
-				if def.Properties[i].Optional {
-					return failAt("nir.object-field", s.Pos, "类型 %s 的可选属性 %q 需要 undefined 表示", typeName(s.Type), def.Properties[i].Name)
-				}
-			}
 			if len(s.Fields) != len(def.Properties) {
 				return failAt("nir.missing", s.Pos, "对象字面量有 %d 个字段，类型 %s 需要 %d 个", len(s.Fields), typeName(s.Type), len(def.Properties))
 			}
@@ -651,9 +646,6 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 		prop, ok := objectProperty(c.types, base, e.Name)
 		if !ok {
 			return 0, failAt("nir.unknown-field", e.Pos, "类型 %s 没有属性 %q", typeName(base), e.Name)
-		}
-		if prop.Optional {
-			return 0, failAt("nir.object-field", e.Pos, "可选属性 %q 需要 undefined 表示", e.Name)
 		}
 		return prop.Type, nil
 	case OpIs:

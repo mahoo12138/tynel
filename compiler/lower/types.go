@@ -148,9 +148,6 @@ func (t *typeTable) object(typ *frontend.Type, depth int) (int, error) {
 		if prop.Name == "" {
 			return 0, fmt.Errorf("对象属性缺少名字")
 		}
-		if prop.Optional {
-			return 0, fmt.Errorf("可选属性 %q 需要 undefined 表示", prop.Name)
-		}
 		fieldID, err := t.idDepth(&prop.Type, depth+1)
 		if err != nil {
 			return 0, err
@@ -158,8 +155,21 @@ func (t *typeTable) object(typ *frontend.Type, depth int) (int, error) {
 		if fieldID == nir.TypeVoid {
 			return 0, fmt.Errorf("对象属性 %q 不能是 void", prop.Name)
 		}
-		fmt.Fprintf(&key, "%s:%d;", prop.Name, fieldID)
-		def.Properties = append(def.Properties, nir.TypeProperty{Name: prop.Name, Type: fieldID})
+		if prop.Optional {
+			// 可选属性用联合里的 undefined 表示缺失；布局仍是固定字段，
+			// 对象字面量省略字段时由降低器显式装箱 undefined。
+			if !t.isUnionMember(fieldID, nir.TypeUndefined) {
+				return 0, fmt.Errorf("可选属性 %q 需要包含 undefined 的联合类型", prop.Name)
+			}
+		}
+		// 可选与必填即使字段类型相同也是不同形状：可选允许省略字段，
+		// 是否允许省略不能只由类型 ID 推出来。
+		marker := ""
+		if prop.Optional {
+			marker = "?"
+		}
+		fmt.Fprintf(&key, "%s%s:%d;", prop.Name, marker, fieldID)
+		def.Properties = append(def.Properties, nir.TypeProperty{Name: prop.Name, Type: fieldID, Optional: prop.Optional})
 	}
 	key.WriteString("}")
 	if id, ok := t.byKey[key.String()]; ok {

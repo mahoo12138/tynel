@@ -342,9 +342,6 @@ func (s *supportSymbols) object(id typeID) (*objectInfo, error) {
 	}
 	fields := make([]*types.Field, 0, len(def.Properties))
 	for _, prop := range def.Properties {
-		if prop.Optional {
-			return nil, fmt.Errorf("对象类型 id %d 的属性 %q 是可选属性；当前切片只支持必填属性", id, prop.Name)
-		}
 		fieldType, err := s.typeFor(prop.Type)
 		if err != nil {
 			return nil, fmt.Errorf("对象类型 id %d 的属性 %q：%w", id, prop.Name, err)

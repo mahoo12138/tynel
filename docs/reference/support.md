@@ -1,6 +1,6 @@
 # 操作支持表
 
-这张表描述当前已实现的支持范围，起点是 `mvp/06-compiler-mvp`（Tynel Language Preview 0），并包含 Stage 2 已经落地的字符串最小闭环、静态对象、数组/元组、可空联合、函数值、泛型函数第一个切片、Runtime ABI v1 布局快照，以及 Stage 3 的空值合并 `??`、经典 `for` 循环、`for...of` 数组迭代、尾部可选参数、块体匿名函数、可选链 `?.`、可选元素访问 `?.[]` 和可选调用 `?.()`。长期方向与三层兼容状态见[语言宪章](../../LANGUAGE.md)和 [TypeScript 兼容性矩阵](../language/compatibility.md)。`支持` 表示有源码夹具和验证记录；`拒绝` 表示能力检查或 TypeScript 会明确报错；`计划` 表示尚未实现，不能靠推测当成可用。完整能力矩阵见[06.07 验收记录](../validation/06-07-mvp.md)，命令入口见[命令行参考](cli.md)。
+这张表描述当前已实现的支持范围，起点是 `mvp/06-compiler-mvp`（Tynel Language Preview 0），并包含 Stage 2 已经落地的字符串最小闭环、静态对象、数组/元组、可空联合、函数值、泛型函数第一个切片、Runtime ABI v1 布局快照，以及 Stage 3 的空值合并 `??`、经典 `for` 循环、`for...of` 数组迭代、尾部可选参数、块体匿名函数、可选链 `?.`、可选元素访问 `?.[]`、可选调用 `?.()` 和可选属性。长期方向与三层兼容状态见[语言宪章](../../LANGUAGE.md)和 [TypeScript 兼容性矩阵](../language/compatibility.md)。`支持` 表示有源码夹具和验证记录；`拒绝` 表示能力检查或 TypeScript 会明确报错；`计划` 表示尚未实现，不能靠推测当成可用。完整能力矩阵见[06.07 验收记录](../validation/06-07-mvp.md)，命令入口见[命令行参考](cli.md)。
 
 ## 值
 
@@ -10,7 +10,7 @@
 | `boolean` | 支持 | `true` / `false`，输出拼写与 TypeScript 一致 |
 | `void` | 支持 | 只用于函数结果和 `return` |
 | `string` | 部分支持 | 字面量、无插值模板、`+` 拼接、`===` / `!==`、`length` 和 `console.log` 可用；索引、`slice`、模板插值和字符串方法仍拒绝。语义见[字符串 RFC](../language/semantics/strings.md) |
-| 静态对象 | 部分支持 | 必填属性、对象字面量、字段读取和引用身份可用；可选属性、字段写入、对象输出和结构性放宽仍拒绝。见[对象与数组 RFC](../language/semantics/objects-arrays.md) |
+| 静态对象 | 部分支持 | 必填属性、对象字面量、字段读取和引用身份可用；可选属性读取与省略字段的字面量可用，显式 `undefined` 字段值、字段写入、对象输出和结构性放宽仍拒绝。见[对象与数组 RFC](../language/semantics/objects-arrays.md) |
 | 数组 | 部分支持 | 同质数组字面量、索引读取、`length`、参数/返回值/局部值可用；索引越界按数据错误退出 6；方法、展开、赋值、扩容和身份比较仍拒绝 |
 | 元组 | 部分支持 | 定长字面量与编译期整数索引可用；空元组、变量索引和越界拒绝。见[对象与数组 RFC](../language/semantics/objects-arrays.md) |
 | 可空联合 | 部分支持 | `T \| null` / `T \| undefined` 的赋值、参数、返回值、空值比较和 `??` 可用；多成员联合、判别联合和 `?.` 仍拒绝。见[联合与空值 RFC](../language/semantics/unions-null.md) |
@@ -75,7 +75,8 @@
 | 可选链 `?.` | 部分支持 | `obj?.field`、`s?.length`、`arr?.length` 可用；左侧需可空联合，结果 `T \| undefined`。嵌套链和多成员结果仍拒绝 |
 | 可选元素访问 `?.[]` | 部分支持 | 数组 `xs?.[i]` 可用；左侧需可空联合，下标惰性求值，结果 `T \| undefined`。元组和字符串索引仍拒绝 |
 | 可选调用 `?.()` | 部分支持 | 可空函数值 `fn?.(args)` 可用；实参只在非空分支求值，结果 `R \| undefined`。`void` 函数值、非联合左侧和多成员结果仍拒绝 |
-| 可选属性、字段写入 | 拒绝 | 可选属性等待 `undefined`；字段写入属于第二个对象切片 |
+| 可选属性 | 部分支持 | `y?: T` 存储为 `T \| undefined`；`o.y` / `o?.y` 得到 `T \| undefined`，对象字面量可以省略字段。显式 `undefined` 字段值、字段写入和多成员可选类型仍拒绝 |
+| 字段写入 | 拒绝 | 属于第二个对象切片 |
 | 模板字符串插值、字符串方法 | 拒绝 | `cap.unsupported-syntax` / `cap.unknown-callee` |
 | 赋值表达式 | 拒绝 | `cap.assignment-value`，赋值只能作为独立语句 |
 

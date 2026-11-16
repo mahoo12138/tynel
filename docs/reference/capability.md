@@ -60,9 +60,9 @@ function neverCalled(n: number): number {
 | 语句 | `return`、表达式语句、语句块、`if` / `else` / `else if`、`while`、经典 `for`、数组 `for...of`、`break` / `continue`、分支内 `const` 与已初始化的 `let`、独立的简单赋值 | 表达式语句的结果被丢弃；`if` / `while` / `for` 的条件必须是 `boolean`；`for` 的初始化必须是单个 `let`，更新只支持简单赋值；`for...of` 只接受同质数组和单个 `const` / `let` 变量；`break` / `continue` 只能作用于最近循环 |
 | 输出 | `console.log(<number 或 boolean 或 string>)` | 必须是内置 `console`，见下 |
 | 字符串 | 字面量、无插值模板、`+` 拼接、`===` / `!==`、`s.length` | 索引、`slice`、模板插值和字符串方法仍拒绝；`s.length` 的结果是 `number`，按 UTF-16 code unit 计数 |
-| 对象 | 静态形状的对象字面量、字段读取、对象引用相等、对象参数/返回值/常量/局部值 | 只支持必填属性；可选属性、字段写入、对象输出和结构性放宽仍拒绝；对象 `===` 比较引用身份 |
+| 对象 | 静态形状的对象字面量、必填与可选属性读取、对象引用相等、对象参数/返回值/常量/局部值 | 可选属性的存储是 `T \| undefined`；显式 `undefined` 字段值、字段写入、对象输出和结构性放宽仍拒绝；对象 `===` 比较引用身份 |
 | 数组与元组 | 同质数组字面量、索引读取、`length`、数组参数/返回值/局部值；元组字面量与常量索引 | 数组越界是运行时数据错误；数组方法、展开、赋值、扩容和身份比较仍拒绝；元组索引必须是编译期整数，空元组拒绝 |
-| 可空联合 | `T \| null`、`T \| undefined` 的赋值、参数、返回值和局部值；与空值的 `===` / `!==`；前端缩窄后的成员读取；`??` 空值合并；`obj?.field`、`s?.length`、数组 `xs?.[i]` 与可空函数值 `fn?.(args)` | 多成员联合、判别联合、嵌套可选链、元组/字符串可选索引、`void` 函数值的可选调用和可选属性仍拒绝；联合本身不能输出 |
+| 可空联合 | `T \| null`、`T \| undefined` 的赋值、参数、返回值和局部值；与空值的 `===` / `!==`；前端缩窄后的成员读取；`??` 空值合并；`obj?.field`、`s?.length`、数组 `xs?.[i]`、可空函数值 `fn?.(args)` 与可选属性 | 多成员联合、判别联合、嵌套可选链、元组/字符串可选索引和 `void` 函数值的可选调用仍拒绝；联合本身不能输出 |
 
 `boolean` 现在是完整的标量：可以作为常量、参数、返回值和输出。`!` 只对 `boolean` 取反；TypeScript 允许 `!1`，但本阶段不把数字的真假转换带进原生后端，`!1` 按 `cap.bad-type` 拒绝。
 
@@ -70,7 +70,7 @@ function neverCalled(n: number): number {
 
 `+` 在两个操作数都是 `string` 时降低为 `concat`；两个都是 `number` 时是浮点加法。`"a" + 1` 在 TypeScript 里合法（结果是 string，会隐式转换），本阶段按 `cap.bad-type` 拒绝，不生成 `toString` 调用。字符串的 `===` / `!==` 按 UTF-16 code unit 内容比较，不做隐式转换。
 
-对象第一个切片只支持静态形状和必填属性。`{ x: 1 }` 和 `{ x: 1, y: 2 }` 是不同形状；把一个更宽的对象变量传给只要求窄形状的参数时，TypeScript 允许，但本阶段按 `cap.object-shape` 拒绝，因为需要字段复制或截断。两个分别构造但内容相同的对象 `===` 是 false，`p === p` 是 true。`p.x = 3` 属于字段写入，按 `cap.assign-target` 拒绝；`console.log(p)` 按 `cap.bad-console-call` 拒绝。
+对象第一个切片只支持静态形状。`{ x: 1 }` 和 `{ x: 1, y: 2 }` 是不同形状；把一个更宽的对象变量传给只要求窄形状的参数时，TypeScript 允许，但本阶段按 `cap.object-shape` 拒绝，因为需要字段复制或截断。可选属性 `y?: T` 的存储是 `T | undefined`：`o.y` 和 `o?.y` 都得到 `T | undefined`，对象字面量可以省略可选字段，降低器补 `wrap undefined`。字面量按目标形状检查，已写出的字段必须存在且匹配，缺失字段只能是可选属性；显式 `undefined` 作为字段值、可选属性的类型是多成员联合（`y?: number | null`）、字段写入和结构性放宽仍拒绝。两个分别构造但内容相同的对象 `===` 是 false，`p === p` 是 true。`p.x = 3` 属于字段写入，按 `cap.assign-target` 拒绝；`console.log(p)` 按 `cap.bad-console-call` 拒绝。
 
 数组只支持同质元素和静态形状。数组字面量按源码顺序求值，`length` 返回当前元素个数；索引先求值数组再求值下标，运行时检查整数性和边界，越界按数据错误退出 6，而不是返回 `undefined`。`console.log(xs)`、`xs === xs`、`xs.push(3)`、`[...xs]` 和把数组当可变存储写回都不在子集内。元组索引必须是编译期非负整数；变量下标、越界和空元组都在能力检查阶段拒绝。
 
@@ -78,7 +78,7 @@ function neverCalled(n: number): number {
 
 `??` 要求左侧是可空联合或非空具体类型，右侧能赋给可执行成员，结果类型就是该成员。`const b: number | null = null; const n = b ?? 7` 合法：引用处的 `b` 已被前端缩窄成 `null`，但能力检查和降低都按存储的联合类型生成一次标签检查。左侧是多成员联合存储（如 `number | string | null`）按 `cap.bad-type` 拒绝；右侧类型放不进可执行成员（`value ?? 0` 中的 `value: string | null`）同样拒绝。
 
-`?.` 只支持对象必填字段、string / 数组的 `length`、数组的 `?.[i]` 和可空函数值的 `?.(args)`，左侧必须是可空联合，结果必须是 `T | undefined`。`p?.x` 在 `p: Point | null` 上可用；空值分支不执行字段访问。数组可选索引的下标只放在非空分支求值，空值时不执行。可选调用按函数类型的参数表核对实参，但实参只在非空分支求值；结果必须等于函数返回类型加 `undefined`。左侧是非空具体类型（`const s = "abc"; s?.length`）按 `cap.bad-type` 拒绝；`void` 函数值按 `cap.unsupported-syntax` 拒绝；嵌套可选链、元组/字符串可选索引和 `number | null | undefined` 这类多成员结果仍拒绝。
+`?.` 只支持对象必填/可选字段、string / 数组的 `length`、数组的 `?.[i]` 和可空函数值的 `?.(args)`，左侧必须是可空联合，结果必须是 `T | undefined`。`p?.x` 在 `p: Point | null` 上可用；空值分支不执行字段访问。可选字段读取本身已经存储为 `T | undefined`，非空分支直接复用该联合，不再包第二层。数组可选索引的下标只放在非空分支求值，空值时不执行。可选调用按函数类型的参数表核对实参，但实参只在非空分支求值；结果必须等于函数返回类型加 `undefined`。左侧是非空具体类型（`const s = "abc"; s?.length`）按 `cap.bad-type` 拒绝；`void` 函数值按 `cap.unsupported-syntax` 拒绝；嵌套可选链、元组/字符串可选索引和 `number | null | undefined` 这类多成员结果仍拒绝。
 
 函数值只支持无捕获的函数：顶层函数可以直接作为值；箭头函数可以是表达式体或块体；匿名函数表达式必须有块体。它们都只能引用自己的参数和顶层函数。`const inc = (x: number): number => x + 1`、`const inc = function (x: number): number { return x + 1; }` 和 `const inc = (x: number): number => { return x + 1; }` 都可以；`const n = 1; const inc = (x: number) => x + n` 以及引用外层局部值的函数表达式按 `cap.closure` 拒绝。`(): void => ...` 和 `function (): void { ... }` 仍按 `cap.unsupported-syntax` 拒绝。函数值可以作为参数、返回值、局部值和三元式结果，调用时按函数类型的参数表核对实参；`console.log(f)` 按 `cap.bad-console-call` 拒绝，`f === g` 按 `cap.bad-type` 拒绝。
 
@@ -152,10 +152,9 @@ const x = announce(1);     // 拒绝：void 没有值可以绑
 | `cap.unsupported-parameter` | 参数带默认值，或泛型函数带可选参数；尾部可选参数本身已支持 |
 | `cap.arg-count` | 实参个数不在 `Arity` 允许的范围内（必填参数个数到形参总数） |
 | `cap.void-value` | 把 void 调用当作值使用：实参、操作数、返回值、常量初始值 |
-| `cap.bad-type` | 声明的类型不在本阶段范围内，例如多成员联合、带可选参数或不可执行成员的函数类型、带可选属性的对象或元素不可执行的数组；或 `!` 的操作数不是 `boolean`、`if` 的条件不是 `boolean`、`&&` / `\|\|` 的操作数不是 `boolean`、`+` 的两侧不是同类标量 |
+| `cap.bad-type` | 声明的类型不在本阶段范围内，例如多成员联合、带可选参数或不可执行成员的函数类型、可选属性类型不是两成员 `T \| undefined`、元素不可执行的数组；或 `!` 的操作数不是 `boolean`、`if` 的条件不是 `boolean`、`&&` / `\|\|` 的操作数不是 `boolean`、`+` 的两侧不是同类标量 |
 | `cap.object-shape` | 对象形状不同但 TypeScript 允许结构性赋值；当前切片要求形状完全相同 |
 | `cap.unknown-field` | 属性访问引用了对象类型里不存在的字段 |
-| `cap.unsupported-optional-property` | 读取可选属性；需要先有 `undefined` 表示 |
 | `cap.duplicate-field` | 对象字面量里同一个字段出现两次 |
 | `cap.index-bounds` | 元组索引超出元素个数 |
 

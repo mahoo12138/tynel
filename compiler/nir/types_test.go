@@ -291,17 +291,25 @@ func TestObjectStatementRejectsBadFields(t *testing.T) {
 	}
 }
 
-func TestObjectOptionalPropertyDeferred(t *testing.T) {
-	m := typedModule(TypeDef{
-		ID: 8, Kind: TypeKindObject, Name: "Option",
-		Properties: []TypeProperty{{Name: "x", Type: TypeNumber}, {Name: "y", Type: TypeNumber, Optional: true}},
-	})
+func TestObjectOptionalProperty(t *testing.T) {
+	m := typedModule(
+		TypeDef{ID: 9, Kind: TypeKindUnion, Members: []int{TypeUndefined, TypeNumber}},
+		TypeDef{
+			ID: 8, Kind: TypeKindObject, Name: "Option",
+			Properties: []TypeProperty{{Name: "x", Type: TypeNumber}, {Name: "y", Type: 9, Optional: true}},
+		},
+	)
 	m.Functions[0].Body = []Stmt{
-		{Op: OpObject, Name: "value", Type: 8, Fields: []ObjectField{{Name: "x", Value: num(1)}}},
+		{Op: OpWrap, Name: "y", Type: 9, Value: ptrExpr(Expr{Op: OpUndefined})},
+		{Op: OpObject, Name: "value", Type: 8, Fields: []ObjectField{
+			{Name: "x", Value: num(1)},
+			{Name: "y", Value: Expr{Op: OpLocal, Name: "y"}},
+		}},
+		{Op: OpPrint, Value: ptrExpr(Expr{Op: OpField, Name: "x", Operand: ptrExpr(Expr{Op: OpLocal, Name: "value"})})},
+		{Op: OpReturn},
 	}
-	err := Verify(m)
-	if got := diagnosticCode(err); got != "nir.object-field" {
-		t.Fatalf("可选属性应按 nir.object-field 拒绝，实际 %s（%v）", got, err)
+	if err := Verify(m); err != nil {
+		t.Fatalf("可选属性对象模块应通过验证：%v", err)
 	}
 }
 

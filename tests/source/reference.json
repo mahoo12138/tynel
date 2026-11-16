@@ -10,6 +10,7 @@
     "add": {"comparison": "shared"},
     "string": {"comparison": "shared"},
     "object": {"comparison": "shared"},
+    "optional-property": {"comparison": "shared"},
     "array": {"comparison": "shared"},
     "nullable": {"comparison": "shared"},
     "nullish": {"comparison": "shared"},

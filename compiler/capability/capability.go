@@ -291,12 +291,8 @@ func (c *checker) node(n *frontend.Node) {
 		if len(n.Children) == 1 {
 			value := &n.Children[0]
 			c.valueNode(value, "返回值")
-			if value.Type != nil && c.resultType != nil {
-				want := c.facts.ResolveType(c.resultType)
-				got := c.facts.ResolveType(value.Type)
-				if want.Kind == frontend.KindObject && got.Kind == frontend.KindObject && !frontend.SameType(want, got) {
-					c.report(value.Start, "cap.object-shape", "返回值需要 %s，实际为 %s；结构性放宽需要对象转换，本阶段只支持相同形状", describeType(want), describeType(got))
-				}
+			if c.resultType != nil {
+				c.checkSameShape(value, c.resultType, "返回值")
 			}
 		}
 	case "ExpressionStatement":
@@ -388,7 +384,10 @@ func (c *checker) node(n *frontend.Node) {
 			c.report(n.Start, "cap.bad-type", "局部值 %q 缺少类型摘要", decl.Name)
 			return
 		}
-		c.checkSameShape(&n.Children[0], decl.Type, "局部值 "+decl.Name)
+		if n.Children[0].Kind != "ObjectLiteralExpression" && n.Children[0].Kind != "ArrayLiteralExpression" {
+			// 字面量的目标形状由 typedValue 统一检查，避免重复报告。
+			c.checkSameShape(&n.Children[0], decl.Type, "局部值 "+decl.Name)
+		}
 		c.typedValue(&n.Children[0], decl.Type, "局部值 "+decl.Name)
 	case "PostfixUnaryExpression":
 		c.report(n.Start, "cap.inc-dec", "自增自减 %q 不在本阶段子集内", n.Op)
@@ -628,6 +627,14 @@ func (c *checker) typedValue(n *frontend.Node, want *frontend.Type, what string)
 	}
 	if n.Type != nil && n.Type.Kind == frontend.KindVoid {
 		c.report(n.Start, "cap.void-value", "%s需要一个值，但这里是 void 调用", what)
+		return
+	}
+	// 字面量的自身形状只包含写出来的字段；目标对象带可选属性时，省略字段
+	// 是合法的，不能按「相同形状」拒绝。按目标形状检查后，字面量仍按自己的
+	// 类型做普通检查。
+	if n.Kind == "ObjectLiteralExpression" || n.Kind == "ArrayLiteralExpression" {
+		c.checkSameShape(n, want, what)
+		c.node(n)
 		return
 	}
 	if n.Type == nil || !c.assignableTo(n.Type, want) {
@@ -1299,19 +1306,33 @@ func (c *checker) builtinConsole(base *frontend.Node) bool {
 	return true
 }
 
-// checkSameShape 拒绝形状不同但 TypeScript 允许的结构性放宽。当前切片只
-// 支持相同形状，避免生成需要字段复制、截断或元素转换的隐式转换。
+// checkSameShape 拒绝形状不同但 TypeScript 允许的结构性放宽。对象和数组
+// 字面量按目标形状检查：目标带可选属性时允许省略字段，已给字段逐个核对；
+// 非字面量值仍要求相同形状。
 func (c *checker) checkSameShape(value *frontend.Node, want *frontend.Type, what string) {
 	if value == nil || value.Type == nil || want == nil {
 		return
 	}
 	gotType := c.facts.ResolveType(value.Type)
 	wantType := c.facts.ResolveType(want)
-	if payload, _, ok := nullableUnion(wantType); ok {
-		// 可空联合的可执行成员按同一形状检查；装箱由降低器完成。
-		if frontend.SameType(gotType, c.facts.ResolveType(payload)) {
+	if frontend.SameType(gotType, wantType) {
+		return
+	}
+	if payload, nullish, ok := nullableUnion(wantType); ok {
+		// 可空联合的可执行成员按同一形状检查；空值成员本身合法，装箱由
+		// 降低器完成。
+		if gotType.Kind == nullish {
 			return
 		}
+		wantType = c.facts.ResolveType(payload)
+	}
+	if value.Kind == "ObjectLiteralExpression" && wantType.Kind == frontend.KindObject {
+		c.checkObjectLiteralShape(value, wantType, what)
+		return
+	}
+	if value.Kind == "ArrayLiteralExpression" && wantType.Kind == frontend.KindArray {
+		c.checkArrayLiteralShape(value, wantType, what)
+		return
 	}
 	if expectComposite(gotType.Kind) == "" && expectComposite(wantType.Kind) == "" {
 		return
@@ -1324,6 +1345,58 @@ func (c *checker) checkSameShape(value *frontend.Node, want *frontend.Type, what
 		return
 	}
 	c.report(value.Start, "cap.bad-type", "%s需要 %s，实际为 %s；数组和元组当前只支持相同形状", what, describeType(wantType), describeType(gotType))
+}
+
+// checkObjectLiteralShape 按目标对象形状检查一个字面量。已写出的字段必须
+// 存在且逐个匹配；缺失的字段只能是可选属性。字段值的可执行性仍由字面量
+// 自己的 objectLiteral 检查覆盖。
+func (c *checker) checkObjectLiteralShape(value *frontend.Node, want *frontend.Type, what string) {
+	if reason := c.objectProblem(want, 0); reason != "" {
+		c.report(value.Start, "cap.bad-type", "%s需要 %s，但目标对象%s", what, describeType(want), reason)
+		return
+	}
+	seen := make(map[string]bool, len(value.Children))
+	for i := range value.Children {
+		field := &value.Children[i]
+		if field.Kind != "PropertyAssignment" || field.Name == "" || len(field.Children) != 1 {
+			c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是 name: value 形式")
+			continue
+		}
+		if seen[field.Name] {
+			c.report(field.Start, "cap.duplicate-field", "对象字段 %q 重复", field.Name)
+			continue
+		}
+		seen[field.Name] = true
+		prop := propertyNamed(want, field.Name)
+		if prop == nil {
+			c.report(field.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(want), field.Name)
+			continue
+		}
+		c.checkSameShape(&field.Children[0], &prop.Type, "对象字段 "+field.Name)
+	}
+	for i := range want.Properties {
+		prop := &want.Properties[i]
+		if !prop.Optional && !seen[prop.Name] {
+			c.report(value.Start, "cap.unsupported-syntax", "对象字面量缺少必填字段 %q", prop.Name)
+		}
+	}
+}
+
+// checkArrayLiteralShape 按目标数组形状检查元素。元素仍逐个走同一套形状
+// 检查，因此对象元素可以借助目标形状省略可选字段。
+func (c *checker) checkArrayLiteralShape(value *frontend.Node, want *frontend.Type, what string) {
+	if reason := c.arrayProblem(want, 0); reason != "" {
+		c.report(value.Start, "cap.bad-type", "%s需要 %s，但目标数组%s", what, describeType(want), reason)
+		return
+	}
+	for i := range value.Children {
+		child := &value.Children[i]
+		if child.Kind == "SpreadElement" || child.Kind == "OmittedExpression" {
+			c.report(child.Start, "cap.unsupported-syntax", "数组字面量只接受逐个列出的元素")
+			continue
+		}
+		c.checkSameShape(child, want.Element, "数组元素")
+	}
 }
 
 // expectComposite 报告哪些类别需要走形状检查。标量由 TypeScript 和降低器
@@ -1352,8 +1425,8 @@ func (c *checker) objectLiteral(n *frontend.Node) {
 		c.report(n.Start, "cap.bad-type", "对象字面量的%s", reason)
 		return
 	}
-	if len(n.Children) != len(typ.Properties) {
-		c.report(n.Start, "cap.unsupported-syntax", "对象字面量有 %d 个可读字段，类型需要 %d 个；方法、访问器与展开不在本阶段子集内", len(n.Children), len(typ.Properties))
+	if len(n.Children) > len(typ.Properties) {
+		c.report(n.Start, "cap.unsupported-syntax", "对象字面量有 %d 个可读字段，类型只有 %d 个属性；方法、访问器与展开不在本阶段子集内", len(n.Children), len(typ.Properties))
 		return
 	}
 	seen := make(map[string]bool, len(n.Children))
@@ -1373,6 +1446,12 @@ func (c *checker) objectLiteral(n *frontend.Node) {
 			c.checkSameShape(value, &prop.Type, "对象字段 "+field.Name)
 		}
 		c.valueNode(value, "对象字段 "+field.Name)
+	}
+	for i := range typ.Properties {
+		prop := &typ.Properties[i]
+		if !prop.Optional && !seen[prop.Name] {
+			c.report(n.Start, "cap.unsupported-syntax", "对象字面量缺少必填字段 %q", prop.Name)
+		}
 	}
 }
 
@@ -1420,10 +1499,6 @@ func (c *checker) objectField(n *frontend.Node) {
 	}
 	if prop == nil {
 		c.report(n.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(baseType), n.Name)
-		return
-	}
-	if prop.Optional {
-		c.report(n.Start, "cap.unsupported-optional-property", "可选属性 %q 需要 undefined 表示，本阶段不支持", n.Name)
 		return
 	}
 	if n.Type == nil || !frontend.SameType(c.facts.ResolveType(n.Type), c.facts.ResolveType(&prop.Type)) {
@@ -1497,7 +1572,16 @@ func (c *checker) optionalAccess(n *frontend.Node) {
 		return
 	}
 	if prop.Optional {
-		c.report(n.Start, "cap.unsupported-optional-property", "可选属性 %q 需要 undefined 表示，本阶段不支持", n.Name)
+		propPayload, propNullish, ok := nullableUnion(c.facts.ResolveType(&prop.Type))
+		if !ok || propNullish != frontend.KindUndefined {
+			c.report(n.Start, "cap.bad-type", "可选属性 %q 的类型需要 T | undefined", n.Name)
+			return
+		}
+		if !frontend.SameType(c.facts.ResolveType(propPayload), resultPayload) {
+			c.report(n.Start, "cap.bad-type", "可选属性 %q 的类型是 %s，可选访问结果需要 %s", n.Name, describeType(&prop.Type), describeType(resultPayload))
+			return
+		}
+		c.valueNode(base, "可选属性访问的对象")
 		return
 	}
 	if !frontend.SameType(c.facts.ResolveType(&prop.Type), resultPayload) {
@@ -1529,7 +1613,17 @@ func (c *checker) objectProblem(t *frontend.Type, depth int) string {
 		}
 		seen[prop.Name] = true
 		if prop.Optional {
-			return "可选属性 " + prop.Name + " 需要 undefined 表示"
+			// 可选属性的存储是 T | undefined；布局仍是固定字段，缺失由
+			// 降低器装箱 undefined。payload 仍要落在可执行子集内。
+			resolved := c.facts.ResolveType(&prop.Type)
+			payload, nullish, ok := nullableUnion(resolved)
+			if !ok || nullish != frontend.KindUndefined {
+				return "可选属性 " + prop.Name + " 需要 T | undefined"
+			}
+			if reason := c.valueProblem(payload, depth+1); reason != "" {
+				return "可选属性 " + prop.Name + " 的" + reason
+			}
+			continue
 		}
 		if reason := c.valueProblem(&prop.Type, depth+1); reason != "" {
 			return "属性 " + prop.Name + " 的" + reason

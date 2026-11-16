@@ -410,7 +410,7 @@ go test ./compiler/nir -run 'Version|Replay|Type|String|Debug'
 | 函数值 | `func` 的目标函数必须存在，签名与 `type` 指向的函数类型一致；`invoke` 的被调用者必须是函数类型，实参个数与类型匹配，`type` 等于函数类型的返回类型 |
 | 类型 | 字面量是 `number`、`bool` 或 `string`；参数取它声明的类型；四则运算的结果是 `number`；`concat` 的结果是 `string`，`strlen` 的结果是 `number`，`len` 的结果是 `number`；`compare` 的结果是 `bool`，输入按运算符分组；`not` 的操作数与结果都是 `bool`；调用表达式的类型是被调函数的返回类型 |
 | 类型表 | 内置 ID 1–7 不能被覆盖；复合 ID >= 8 且唯一；引用必须存在；`void` 只能作为函数结果 |
-| 对象 | `object` 语句的字段必须覆盖目标类型的所有必填属性；字段名存在且不重复；`field` 只能读取已存在的必填属性；当前切片拒绝可选属性 |
+| 对象 | `object` 语句的字段必须覆盖目标类型的所有属性；字段名存在且不重复；`field` 只读取已存在的属性。可选属性的类型是 `T \| undefined`，字段值仍是完整槽位 |
 | 数组与元组 | `array` 的每个元素与 `element` 同类型；`tuple` 的元素个数和逐位置类型与 `elements` 一致；`index` 的数组下标是 `number`，元组下标是范围内整数数字字面量；结果类型与元素类型一致 |
 | 联合 | `wrap` 的值必须是 `union` 的成员；`unwrap` 的目标必须是成员；`is` 的目标必须是成员；`null` / `undefined` 只能作为联合成员值使用 |
 | 分支 | `if` 的 `cond` 必须是 `bool`；`then` 与 `else` 各自在子作用域里检查 |
@@ -468,7 +468,7 @@ go test ./compiler/nir -run 'Version|Replay|Type|String|Debug'
 | `nir.type-ref` | 格式 | 类型字段引用了不存在的类型 ID |
 | `nir.type-void` | 格式 | `void` 出现在参数、属性、元素、成员、局部变量或 `select` 结果位置 |
 | `nir.unknown-field` | 语义 | `object` 或 `field` 引用了目标对象类型里不存在的属性 |
-| `nir.object-field` | 语义 | 对象字段类型不符、缺少必填字段，或读取了可选属性 |
+| `nir.object-field` | 语义 | 对象字段类型不符或缺少字段；可选属性的字段值仍必须是 `T \| undefined` |
 | `nir.array-item` | 语义 | `array` 的元素类型与 `element` 不同 |
 | `nir.tuple-item` | 语义 | `tuple` 的元素个数或逐位置类型与 `elements` 不同 |
 | `nir.index-type` | 语义 | `index` 的数组下标不是 `number`、元组下标不是整数数字字面量，或结果类型与元素不同 |

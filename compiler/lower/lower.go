@@ -1250,29 +1250,66 @@ func (l *lowerer) objectLiteral(n *frontend.Node, sc *scope, depth int) (*nir.Ex
 	if def == nil {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "对象字面量的类型不是 object")
 	}
-	if len(n.Children) != len(def.Properties) {
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "对象字面量有 %d 个字段，类型需要 %d 个", len(n.Children), len(def.Properties))
+	return l.objectLiteralAs(n, id, def, sc, depth)
+}
+
+// objectLiteralAs 按目标对象布局降低字面量。已写出的字段按源码顺序求值，
+// 每个字段都按属性类型装箱；目标带可选属性时，省略的字段补 wrap undefined。
+// 这样对象字面量的自身类型可以只包含写出来的字段，而运行时布局仍是固定
+// 字段，读取可选属性总会得到 T | undefined。
+func (l *lowerer) objectLiteralAs(n *frontend.Node, typeID int, def *nir.TypeDef, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
+	props := make(map[string]*nir.TypeProperty, len(def.Properties))
+	for i := range def.Properties {
+		props[def.Properties[i].Name] = &def.Properties[i]
 	}
 	var pre []nir.Stmt
-	fields := make([]nir.ObjectField, 0, len(n.Children))
+	fields := make([]nir.ObjectField, 0, len(def.Properties))
+	seen := make(map[string]bool, len(n.Children))
 	for i := range n.Children {
 		child := &n.Children[i]
 		if child.Kind != "PropertyAssignment" || child.Name == "" || len(child.Children) != 1 {
 			return nil, nil, l.fail(child.Start, "lower.unsupported-object", "对象字段必须是 name: value 形式")
 		}
+		if seen[child.Name] {
+			return nil, nil, l.fail(child.Start, "lower.duplicate-name", "对象字段 %q 重复", child.Name)
+		}
+		seen[child.Name] = true
+		prop := props[child.Name]
+		if prop == nil {
+			return nil, nil, l.fail(child.Start, "lower.unknown-field", "类型 %s 没有属性 %q", l.typeLabel(typeID), child.Name)
+		}
 		valueNode := &child.Children[0]
-		value, valuePre, err := l.expr(valueNode, sc, depth+1)
+		value, valuePre, err := l.valueAs(valueNode, prop.Type, "对象字段 "+child.Name, sc, depth+1)
 		if err != nil {
 			return nil, nil, err
 		}
 		pre = append(pre, valuePre...)
 		name := l.tempName()
-		pre = append(pre, l.emitTemp(sc, name, value, l.pos(valueNode.Start), l.nodeNirType(valueNode)))
+		pre = append(pre, l.emitTemp(sc, name, value, l.pos(valueNode.Start), prop.Type))
 		fields = append(fields, nir.ObjectField{Name: child.Name, Value: *localExpr(name, l.pos(valueNode.Start))})
 	}
+	for i := range def.Properties {
+		prop := &def.Properties[i]
+		if seen[prop.Name] {
+			continue
+		}
+		if !prop.Optional {
+			return nil, nil, l.fail(n.Start, "lower.missing-field", "对象字面量缺少必填字段 %q", prop.Name)
+		}
+		name := l.tempName()
+		l.addTempBinding(sc, name, prop.Type, l.pos(n.Start))
+		pre = append(pre, nir.Stmt{
+			Op:    nir.OpWrap,
+			Name:  name,
+			Type:  prop.Type,
+			Value: &nir.Expr{Op: nir.OpUndefined, Pos: l.pos(n.Start)},
+			Pos:   l.pos(n.Start),
+		})
+		fields = append(fields, nir.ObjectField{Name: prop.Name, Value: *localExpr(name, l.pos(n.Start))})
+	}
 	name := l.tempName()
-	l.addTempBinding(sc, name, id, l.pos(n.Start))
-	pre = append(pre, nir.Stmt{Op: nir.OpObject, Name: name, Type: id, Fields: fields, Pos: l.pos(n.Start)})
+	l.addTempBinding(sc, name, typeID, l.pos(n.Start))
+	pre = append(pre, nir.Stmt{Op: nir.OpObject, Name: name, Type: typeID, Fields: fields, Pos: l.pos(n.Start)})
 	return localExpr(name, l.pos(n.Start)), pre, nil
 }
 
@@ -1371,6 +1408,7 @@ func (l *lowerer) optionalAccess(n *frontend.Node, sc *scope, depth int) (*nir.E
 		Pos:   l.pos(n.Start),
 	}}
 	var access *nir.Expr
+	optionalProp := false
 	switch {
 	case l.types.objectDef(basePayloadID) != nil:
 		def := l.types.objectDef(basePayloadID)
@@ -1384,7 +1422,13 @@ func (l *lowerer) optionalAccess(n *frontend.Node, sc *scope, depth int) (*nir.E
 		if prop == nil {
 			return nil, nil, l.fail(n.Start, "lower.unknown-field", "类型 %s 没有属性 %q", l.typeLabel(basePayloadID), n.Name)
 		}
-		if prop.Type != payloadID {
+		if prop.Optional {
+			// 可选属性已按 T | undefined 存储，读出的联合就是结果类型。
+			if prop.Type != resultID {
+				return nil, nil, l.fail(n.Start, "lower.bad-type", "可选属性 %q 的类型与可选访问结果不一致", n.Name)
+			}
+			optionalProp = true
+		} else if prop.Type != payloadID {
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "属性 %q 的类型与可选访问结果不一致", n.Name)
 		}
 		access = &nir.Expr{Op: nir.OpField, Name: n.Name, Operand: localExpr(valueName, l.pos(n.Start)), Pos: l.pos(n.Start)}
@@ -1402,14 +1446,19 @@ func (l *lowerer) optionalAccess(n *frontend.Node, sc *scope, depth int) (*nir.E
 		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "可选属性访问 %q 只支持对象字段、string 或数组的 length", n.Name)
 	}
 	accessName := l.tempName()
-	l.addTempBinding(thenScope, accessName, resultID, l.pos(n.Start))
-	thenPre = append(thenPre, nir.Stmt{
-		Op:    nir.OpWrap,
-		Name:  accessName,
-		Type:  resultID,
-		Value: access,
-		Pos:   l.pos(n.Start),
-	})
+	if optionalProp {
+		// 字段值已经是结果联合，直接绑定；不能再 wrap 一层。
+		thenPre = append(thenPre, l.emitTemp(thenScope, accessName, access, l.pos(n.Start), resultID))
+	} else {
+		l.addTempBinding(thenScope, accessName, resultID, l.pos(n.Start))
+		thenPre = append(thenPre, nir.Stmt{
+			Op:    nir.OpWrap,
+			Name:  accessName,
+			Type:  resultID,
+			Value: access,
+			Pos:   l.pos(n.Start),
+		})
+	}
 
 	elseScope := l.childScope(sc, nir.DebugScopePrelude, n)
 	undefinedName := l.tempName()
@@ -1569,17 +1618,13 @@ func (l *lowerer) arrayLiteral(n *frontend.Node, sc *scope, depth int) (*nir.Exp
 	if err != nil {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "数组字面量：%v", err)
 	}
-	var wants []int
-	op := nir.OpArray
 	switch typ.Kind {
 	case frontend.KindArray:
 		def := l.types.arrayDef(id)
 		if def == nil {
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "数组字面量的类型不是 array")
 		}
-		for range n.Children {
-			wants = append(wants, def.Element)
-		}
+		return l.arrayLiteralAs(n, id, def.Element, sc, depth)
 	case frontend.KindTuple:
 		def := l.types.tupleDef(id)
 		if def == nil {
@@ -1588,10 +1633,35 @@ func (l *lowerer) arrayLiteral(n *frontend.Node, sc *scope, depth int) (*nir.Exp
 		if len(n.Children) != len(def.Elements) {
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "元组字面量有 %d 个元素，类型需要 %d 个", len(n.Children), len(def.Elements))
 		}
-		wants = def.Elements
-		op = nir.OpTuple
-	default:
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "数组字面量的类型是 %s", typ.Kind)
+		var pre []nir.Stmt
+		items := make([]nir.Expr, 0, len(n.Children))
+		for i := range n.Children {
+			child := &n.Children[i]
+			if child.Kind == "SpreadElement" || child.Kind == "OmittedExpression" {
+				return nil, nil, l.fail(child.Start, "lower.unsupported-array", "元组字面量只接受逐个列出的元素")
+			}
+			value, valuePre, err := l.valueAs(child, def.Elements[i], "元组元素", sc, depth+1)
+			if err != nil {
+				return nil, nil, err
+			}
+			pre = append(pre, valuePre...)
+			name := l.tempName()
+			pre = append(pre, l.emitTemp(sc, name, value, l.pos(child.Start), def.Elements[i]))
+			items = append(items, *localExpr(name, l.pos(child.Start)))
+		}
+		name := l.tempName()
+		l.addTempBinding(sc, name, id, l.pos(n.Start))
+		pre = append(pre, nir.Stmt{Op: nir.OpTuple, Name: name, Type: id, Items: items, Pos: l.pos(n.Start)})
+		return localExpr(name, l.pos(n.Start)), pre, nil
+	}
+	return nil, nil, l.fail(n.Start, "lower.bad-type", "数组字面量的类型是 %s", typ.Kind)
+}
+
+// arrayLiteralAs 按目标数组类型降低元素。目标元素带可选属性时，元素字面量
+// 会继续按目标形状降低，省略字段由 objectLiteralAs 补 undefined。
+func (l *lowerer) arrayLiteralAs(n *frontend.Node, typeID, elementID int, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
+	if n.Kind != "ArrayLiteralExpression" {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "数组字面量节点是 %s", n.Kind)
 	}
 	var pre []nir.Stmt
 	items := make([]nir.Expr, 0, len(n.Children))
@@ -1600,21 +1670,18 @@ func (l *lowerer) arrayLiteral(n *frontend.Node, sc *scope, depth int) (*nir.Exp
 		if child.Kind == "SpreadElement" || child.Kind == "OmittedExpression" {
 			return nil, nil, l.fail(child.Start, "lower.unsupported-array", "数组字面量只接受逐个列出的元素")
 		}
-		if err := l.typedValue(child, wants[i], "数组元素"); err != nil {
-			return nil, nil, err
-		}
-		value, valuePre, err := l.expr(child, sc, depth+1)
+		value, valuePre, err := l.valueAs(child, elementID, "数组元素", sc, depth+1)
 		if err != nil {
 			return nil, nil, err
 		}
 		pre = append(pre, valuePre...)
 		name := l.tempName()
-		pre = append(pre, l.emitTemp(sc, name, value, l.pos(child.Start), wants[i]))
+		pre = append(pre, l.emitTemp(sc, name, value, l.pos(child.Start), elementID))
 		items = append(items, *localExpr(name, l.pos(child.Start)))
 	}
 	name := l.tempName()
-	l.addTempBinding(sc, name, id, l.pos(n.Start))
-	pre = append(pre, nir.Stmt{Op: op, Name: name, Type: id, Items: items, Pos: l.pos(n.Start)})
+	l.addTempBinding(sc, name, typeID, l.pos(n.Start))
+	pre = append(pre, nir.Stmt{Op: nir.OpArray, Name: name, Type: typeID, Items: items, Pos: l.pos(n.Start)})
 	return localExpr(name, l.pos(n.Start)), pre, nil
 }
 
@@ -2504,14 +2571,16 @@ func (l *lowerer) callArguments(args []frontend.Node, paramIDs []int, sc *scope,
 		for _, j := range pending {
 			name := l.tempName()
 			value := exprs[j]
-			pre = append(pre, l.emitTemp(sc, name, &value, l.pos(args[j].Start), l.nodeNirType(&args[j])))
+			// valueAs 已经按形参类型装箱；字面量的自身类型可能比目标窄，
+			// 物化时使用形参类型，调试信息才不会写出错误的局部类型。
+			pre = append(pre, l.emitTemp(sc, name, &value, l.pos(args[j].Start), paramIDs[j]))
 			exprs[j] = nir.Expr{Op: nir.OpLocal, Name: name}
 		}
 		pending = nil
 		pre = append(pre, argPre...)
 		name := l.tempName()
 		value := exprs[i]
-		pre = append(pre, l.emitTemp(sc, name, &value, l.pos(args[i].Start), l.nodeNirType(&args[i])))
+		pre = append(pre, l.emitTemp(sc, name, &value, l.pos(args[i].Start), paramIDs[i]))
 		exprs[i] = nir.Expr{Op: nir.OpLocal, Name: name}
 	}
 	return exprs, pre, nil
@@ -2803,6 +2872,38 @@ func (l *lowerer) valueAs(n *frontend.Node, want int, what string, sc *scope, de
 	if n == nil || n.Type == nil {
 		return nil, nil, l.fail(nodeStart(n), "lower.bad-type", "%s 缺少类型摘要", what)
 	}
+	// 字面量的自身形状只包含写出来的字段；目标带可选属性时，必须按目标
+	// 形状构造对象，缺失字段才能补 undefined。可空联合先取可执行成员。
+	target := want
+	if def := l.types.unionDef(want); def != nil {
+		if payload, _, ok := nullishMembers(def); ok {
+			target = payload
+		}
+	}
+	if n.Kind == "ObjectLiteralExpression" {
+		if def := l.types.objectDef(target); def != nil {
+			value, pre, err := l.objectLiteralAs(n, target, def, sc, depth)
+			if err != nil {
+				return nil, nil, err
+			}
+			if target == want {
+				return value, pre, nil
+			}
+			return l.wrapValue(value, want, n.Start, sc, pre)
+		}
+	}
+	if n.Kind == "ArrayLiteralExpression" {
+		if def := l.types.arrayDef(target); def != nil {
+			value, pre, err := l.arrayLiteralAs(n, target, def.Element, sc, depth)
+			if err != nil {
+				return nil, nil, err
+			}
+			if target == want {
+				return value, pre, nil
+			}
+			return l.wrapValue(value, want, n.Start, sc, pre)
+		}
+	}
 	got, err := l.valueReadType(n)
 	if err != nil {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "%s：%v", what, err)
@@ -2817,10 +2918,15 @@ func (l *lowerer) valueAs(n *frontend.Node, want int, what string, sc *scope, de
 	if err != nil {
 		return nil, nil, err
 	}
+	return l.wrapValue(value, want, n.Start, sc, pre)
+}
+
+// wrapValue 把一个可执行成员装箱成可空联合，并物化成临时值。
+func (l *lowerer) wrapValue(value *nir.Expr, want int, offset int, sc *scope, pre []nir.Stmt) (*nir.Expr, []nir.Stmt, error) {
 	name := l.tempName()
-	l.addTempBinding(sc, name, want, l.pos(n.Start))
-	pre = append(pre, nir.Stmt{Op: nir.OpWrap, Name: name, Type: want, Value: value, Pos: l.pos(n.Start)})
-	return localExpr(name, l.pos(n.Start)), pre, nil
+	l.addTempBinding(sc, name, want, l.pos(offset))
+	pre = append(pre, nir.Stmt{Op: nir.OpWrap, Name: name, Type: want, Value: value, Pos: l.pos(offset)})
+	return localExpr(name, l.pos(offset)), pre, nil
 }
 
 // valueReadType 返回一个值位置实际会产生的类型 ID。标识符可能被前端缩窄成
