@@ -32,7 +32,7 @@
 | 静态对象（部分定义） | 静态形状、必填属性、对象字面量、字段读取和引用身份；对象 `===` 不比较内容 | [对象与数组 RFC](objects-arrays.md)、[S2.2 验收](../../validation/s2-02-objects.md) |
 | 数组与元组（部分定义） | 同质数组与定长元组；字面量按源码顺序求值，索引先求值数组再求值下标；`length` 返回当前元素个数；数组越界按数据错误退出 6，元组越界在编译期拒绝 | [对象与数组 RFC](objects-arrays.md)、[S2.3 验收](../../validation/s2-03-arrays.md) |
 | 可空联合（部分定义） | `T \| null` / `T \| undefined`；空值比较生成标签检查；前端缩窄后的成员读取由降低器显式拆箱；标签不一致按数据错误退出 6 | [联合与空值 RFC](unions-null.md)、[S2.4 验收](../../validation/s2-04-nullable-unions.md) |
-| 函数值（部分定义） | 无捕获箭头提升成合成具名函数；顶层函数值、函数类型参数/返回值和间接调用；函数值不能输出，也没有身份比较 | [函数与闭包 RFC](functions.md)、[S2.5 验收](../../validation/s2-05-function-values.md) |
+| 函数值（部分定义） | 无捕获箭头（表达式体或块体）与匿名函数表达式提升成合成具名函数；顶层函数值、函数类型参数/返回值和间接调用；函数值不能输出，也没有身份比较 | [函数与闭包 RFC](functions.md)、[S2.5 验收](../../validation/s2-05-function-values.md)、[S3.4 验收](../../validation/s3-04-block-functions.md) |
 | 泛型函数（部分定义） | 调用点从实参推断类型实参，按具体类型单态化成独立函数；NIR 不保留类型参数；泛型接口和约束驱动操作未定义 | [泛型 RFC](generics.md)、[S2.6 验收](../../validation/s2-06-generics.md) |
 | `boolean` | `true` / `false` 是独立标量；不做数字真假转换；`!` 只接受 `boolean` | [03.01 验收](../../validation/03-01-boolean.md) |
 | `void` | 只表示「没有值」；只能作为函数返回类型和调用语句的结果 | [输出格式](../../reference/output.md)、[02.06 验收](../../validation/02-06-void.md) |
@@ -62,7 +62,7 @@
 | 对象模型（扩展） | 已确认 | 可选属性与显式 `undefined`；字段写入；结构性放宽和对象复制规则 | [对象与数组 RFC](objects-arrays.md) |
 | 数组模型（扩展） | 已确认 | 数组方法、扩容、切片共享与身份比较；首版只做同质字面量、索引和长度 | [对象与数组 RFC](objects-arrays.md) |
 | 联合、`null` 与 `undefined`（扩展） | 已确认；S3.1 已实现 `??` | 多成员与判别联合；`?.`；可选属性与显式 `undefined` 的区分；`in` / `typeof` 缩窄 | [联合与空值 RFC](unions-null.md) |
-| 函数值与闭包（扩展） | 已确认 | 闭包捕获与生命周期；块体与 `void` 箭头；函数值身份比较；跨模块函数值 ABI；函数类型兼容 | [函数与闭包 RFC](functions.md) |
+| 函数值与闭包（扩展） | 已确认；S3.4 已实现无捕获块体匿名函数 | 闭包捕获与生命周期；`void` 匿名函数；函数值身份比较；跨模块函数值 ABI；函数类型兼容 | [函数与闭包 RFC](functions.md) |
 | 泛型表示（扩展） | 已确认 | 泛型接口/别名；显式类型实参与默认类型参数；约束驱动操作；实例缓存与代码体积 | [泛型 RFC](generics.md) |
 | 异常与错误模型 | 未定义 | 语言级异常、`Result` 类型或两者并存；栈展开；跨模块和跨 ABI 行为 | 阶段 3 / 4 RFC |
 | 异步与 Promise | 未定义 | Promise 语义；事件循环或调度器；`async` / `await` 的求值顺序；与原生 I/O 的关系 | 阶段 3 / 4 RFC |

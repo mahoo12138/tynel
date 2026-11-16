@@ -558,10 +558,10 @@ func (c *checker) node(n *frontend.Node) {
 		c.report(n.Start, "cap.unsupported-syntax", "控制流 %s 不在本阶段子集内", n.Kind)
 	case "NewExpression":
 		c.report(n.Start, "cap.unsupported-syntax", "new 表达式不在本阶段子集内")
-	case "ArrowFunction":
-		c.arrowFunction(n)
-	case "FunctionExpression", "ClassExpression":
-		c.report(n.Start, "cap.unsupported-syntax", "嵌套函数与类不在本阶段子集内")
+	case "ArrowFunction", "FunctionExpression":
+		c.anonymousFunction(n)
+	case "ClassExpression":
+		c.report(n.Start, "cap.unsupported-syntax", "类表达式不在本阶段子集内")
 	case "FunctionDeclaration":
 		// 顶层具名函数已被前端提取成声明；骨架里的函数声明是匿名、默认导出或嵌套声明。
 		c.report(n.Start, "cap.unsupported-syntax", "函数声明不在本阶段子集内；只支持顶层具名函数声明")
@@ -1445,27 +1445,36 @@ func (c *checker) functionProblem(t *frontend.Type, depth int) string {
 	return ""
 }
 
-// arrowFunction 检查无捕获的表达式体箭头函数。闭包捕获、块体和 void 结果
-// 留给后续切片。
-func (c *checker) arrowFunction(n *frontend.Node) {
+// anonymousFunction 检查箭头函数与匿名函数表达式。两者共享函数类型、参数
+// 和捕获规则；区别只在函数表达式必须有块体，箭头函数还可以是表达式体。
+// 闭包捕获和 void 结果留给后续切片。
+func (c *checker) anonymousFunction(n *frontend.Node) {
+	label := "箭头函数"
+	if n.Kind == "FunctionExpression" {
+		label = "函数表达式"
+	}
 	if n.Type == nil || n.Type.Kind != frontend.KindFunction {
-		c.report(n.Start, "cap.bad-type", "箭头函数缺少函数类型摘要")
+		c.report(n.Start, "cap.bad-type", "%s缺少函数类型摘要", label)
 		return
 	}
 	resolved := c.facts.ResolveType(n.Type)
 	if reason := c.functionProblem(resolved, 0); reason != "" {
-		c.report(n.Start, "cap.bad-type", "箭头函数的%s", reason)
+		c.report(n.Start, "cap.bad-type", "%s的%s", label, reason)
 		return
 	}
 	if resolved.Result != nil && resolved.Result.Kind == frontend.KindVoid {
-		c.report(n.Start, "cap.unsupported-syntax", "void 箭头函数不在本阶段子集内")
+		c.report(n.Start, "cap.unsupported-syntax", "void %s不在本阶段子集内", label)
 		return
 	}
-	if len(n.Children) != 1 || n.Children[0].Kind == "Block" {
-		c.report(n.Start, "cap.unsupported-syntax", "块体箭头函数不在本阶段子集内")
+	if len(n.Children) != 1 {
+		c.report(n.Start, "cap.unsupported-syntax", "%s有 %d 个子节点", label, len(n.Children))
 		return
 	}
 	body := &n.Children[0]
+	if n.Kind == "FunctionExpression" && body.Kind != "Block" {
+		c.report(n.Start, "cap.unsupported-syntax", "函数表达式必须有块体")
+		return
+	}
 	params := make(map[string]bool, len(resolved.Params))
 	for i := range resolved.Params {
 		name := resolved.Params[i].Name
@@ -1474,18 +1483,27 @@ func (c *checker) arrowFunction(n *frontend.Node) {
 		}
 		params[name] = true
 	}
-	if c.arrowCapture(n, params) {
-		c.report(n.Start, "cap.closure", "箭头函数捕获外层值不在本阶段子集内")
+	if c.anonymousCapture(n, params) {
+		c.report(n.Start, "cap.closure", "%s捕获外层值不在本阶段子集内", label)
 		return
 	}
 	c.arrowParams = append(c.arrowParams, params)
-	c.typedValue(body, resolved.Result, "箭头函数返回值")
-	c.arrowParams = c.arrowParams[:len(c.arrowParams)-1]
+	defer func() { c.arrowParams = c.arrowParams[:len(c.arrowParams)-1] }()
+	if body.Kind == "Block" {
+		savedResult, savedInFunction, savedLoopDepth := c.resultType, c.inFunction, c.loopDepth
+		c.resultType = resolved.Result
+		c.inFunction = true
+		c.loopDepth = 0
+		c.node(body)
+		c.resultType, c.inFunction, c.loopDepth = savedResult, savedInFunction, savedLoopDepth
+		return
+	}
+	c.typedValue(body, resolved.Result, label+"返回值")
 }
 
-// arrowCapture 报告箭头函数是否引用了外层局部值。顶层函数声明不是捕获：
+// anonymousCapture 报告匿名函数是否引用了外层局部值。顶层函数声明不是捕获：
 // 它们没有闭包环境，函数值可以直接指向代码入口。
-func (c *checker) arrowCapture(n *frontend.Node, params map[string]bool) bool {
+func (c *checker) anonymousCapture(n *frontend.Node, params map[string]bool) bool {
 	captured := false
 	var walk func(*frontend.Node)
 	walk = func(x *frontend.Node) {

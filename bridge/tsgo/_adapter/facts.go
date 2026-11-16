@@ -580,6 +580,9 @@ func (b *factBuilder) fillVariable(item pending) {
 	if decl.Initializer == nil {
 		return
 	}
+	// 模块级 const 的初始化表达式可能是块体箭头或函数表达式；它们的函数体
+	// 里也有 const / let，必须在转骨架之前登记，否则局部值的 Decl 会是 0。
+	b.declareLocals(decl.Initializer)
 	b.payload.Declarations[item.index].Body = b.bodyNode(decl.Initializer)
 	b.walk(decl.Initializer)
 }
@@ -919,6 +922,15 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 	case ast.IsParenthesizedExpression(node):
 		// 括号不改变求值顺序，也不该在骨架里占一层；直接返回里面的表达式。
 		return b.bodyNode(node.AsParenthesizedExpression().Expression)
+	case ast.IsArrowFunction(node), ast.IsFunctionExpression(node):
+		// 函数体的 Block 被 ast.IsStatement 当成「函数体」排除，不会出现在通用
+		// 子节点遍历里；这里显式收一次。表达式体箭头也走同一条路径，避免重复。
+		if body := node.Body(); body != nil {
+			if child := b.bodyNode(body); child != nil {
+				out.Children = append(out.Children, *child)
+			}
+		}
+		return out
 	case ast.IsIdentifier(node):
 		out.Name = node.Text()
 		if !b.declNameNodes[node] {

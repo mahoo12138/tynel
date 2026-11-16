@@ -55,7 +55,7 @@ function neverCalled(n: number): number {
 | 声明 | 顶层具名 `function`、必填参数与尾部可选参数、顶层 `const`、函数体内 `const` 与已初始化的 `let` | 参数、常量与局部值限 `number`、`boolean`、`string`、静态对象、同质数组、定长元组、可空联合或函数类型，返回值再加 `void`；可选参数的类型必须是 `T \| undefined`；默认参数、泛型函数的可选参数、模块级 `let` 与 `var` 拒绝；匿名、默认导出与嵌套函数声明按 `cap.unsupported-syntax` 拒绝；固定入口名 `main` 不能由用户占用 |
 | 运算 | `+` `-` `*` `/`，数字字面量上的一元 `-` `+`、`!`，比较 `<` `<=` `>` `>=` `===` `!==`，短路 `&&` `\|\|`，三元式 `? :` | 有序比较只接受 `number`；严格相等要求两侧同为 `number`、`boolean`、`string` 或同一个对象形状；`+` 只接受两个 `number` 或两个 `string`；`&&` / `\|\|` 两侧都必须是 `boolean`；三元式的条件必须是 `boolean`，两臂同类型；一元 `-` / `+` 不接受变量或一般表达式 |
 | 调用 | 本文件内声明的函数、经值导入绑定到项目模块导出的函数，或函数类型的值；实参个数与形参一致 | 间接调用要求被调用者确实是函数类型；方法调用和标准库全局函数不支持 |
-| 函数值 | 顶层函数作为值、无捕获的表达式体箭头函数、函数类型参数/返回值/局部值、三元式两臂同签名、通过函数值调用 | 闭包捕获、块体箭头、`void` 箭头函数和函数表达式仍拒绝；函数值不能输出，也还没有身份比较 |
+| 函数值 | 顶层函数作为值、无捕获的箭头函数（表达式体或块体）、匿名函数表达式、函数类型参数/返回值/局部值、三元式两臂同签名、通过函数值调用 | 闭包捕获、`void` 箭头 / `void` 函数表达式和命名嵌套函数仍拒绝；函数值不能输出，也还没有身份比较 |
 | 泛型函数 | 泛型函数声明、调用点从实参推断类型实参、单态化后的具体参数和返回值 | 泛型函数未实例化不能作为值；泛型类型别名、泛型接口、无法推断的类型参数和依赖约束的运算仍拒绝 |
 | 语句 | `return`、表达式语句、语句块、`if` / `else` / `else if`、`while`、经典 `for`、`break` / `continue`、分支内 `const` 与已初始化的 `let`、独立的简单赋值 | 表达式语句的结果被丢弃；`if` / `while` / `for` 的条件必须是 `boolean`；`for` 的初始化必须是单个 `let`，更新只支持简单赋值；`break` / `continue` 只能作用于最近循环 |
 | 输出 | `console.log(<number 或 boolean 或 string>)` | 必须是内置 `console`，见下 |
@@ -78,7 +78,7 @@ function neverCalled(n: number): number {
 
 `??` 要求左侧是可空联合或非空具体类型，右侧能赋给可执行成员，结果类型就是该成员。`const b: number | null = null; const n = b ?? 7` 合法：引用处的 `b` 已被前端缩窄成 `null`，但能力检查和降低都按存储的联合类型生成一次标签检查。左侧是多成员联合存储（如 `number | string | null`）按 `cap.bad-type` 拒绝；右侧类型放不进可执行成员（`value ?? 0` 中的 `value: string | null`）同样拒绝。`x?.length` 仍不在子集内。
 
-函数值第一个切片只支持无捕获的函数：顶层函数可以直接作为值，箭头函数必须是表达式体且只引用自己的参数和顶层函数。`const inc = (x: number): number => x + 1` 可以；`const n = 1; const inc = (x: number) => x + n` 按 `cap.closure` 拒绝；`() => { return 1; }` 按 `cap.unsupported-syntax` 拒绝，`(): void => ...` 也尚未支持。函数值可以作为参数、返回值、局部值和三元式结果，调用时按函数类型的参数表核对实参；`console.log(f)` 按 `cap.bad-console-call` 拒绝，`f === g` 按 `cap.bad-type` 拒绝。
+函数值只支持无捕获的函数：顶层函数可以直接作为值；箭头函数可以是表达式体或块体；匿名函数表达式必须有块体。它们都只能引用自己的参数和顶层函数。`const inc = (x: number): number => x + 1`、`const inc = function (x: number): number { return x + 1; }` 和 `const inc = (x: number): number => { return x + 1; }` 都可以；`const n = 1; const inc = (x: number) => x + n` 以及引用外层局部值的函数表达式按 `cap.closure` 拒绝。`(): void => ...` 和 `function (): void { ... }` 仍按 `cap.unsupported-syntax` 拒绝。函数值可以作为参数、返回值、局部值和三元式结果，调用时按函数类型的参数表核对实参；`console.log(f)` 按 `cap.bad-console-call` 拒绝，`f === g` 按 `cap.bad-type` 拒绝。
 
 泛型函数第一个切片只支持调用点能直接推断的类型参数。`function identity<T>(value: T): T` 可以用 `identity(42)` 和 `identity("hi")` 分别实例化成 `identity$t1` 与 `identity$t4`；类型参数可以出现在参数、数组、元组、对象属性和函数类型里。泛型函数不能直接作为值（`const f = identity` 按 `cap.unsupported-syntax` 拒绝），类型参数推断不出来（`empty()`）或出现在联合里按 `cap.bad-type` 拒绝。约束由 TypeScript 在调用点检查，本轮不读取约束；`T extends number` 不会让 `value + 1` 自动通过，运算符仍要求具体 `number`。
 
@@ -128,7 +128,7 @@ const x = announce(1);     // 拒绝：void 没有值可以绑
 | `cap.type-escape` | `as`、`<T>x`、后缀 `!`（非空断言）、`satisfies` 这类绕过检查的写法 |
 | `cap.unsupported-syntax` | 数组展开与空槽、字段形式不是 `name: value` 的对象字面量、变量元组索引、`for` / `do`、未初始化的 `let`、`var`、`new`、嵌套函数、匿名或默认导出的函数声明、泛型类型别名和未实例化的泛型函数值等本阶段不支持的语法 |
 | `cap.unknown-callee` | 调用目标不是本文件声明的函数、不是函数值、不是 `console.log`，也没有对上一条值导入绑定的项目模块导出 |
-| `cap.closure` | 箭头函数引用了外层局部值或外层箭头参数；第一个函数值切片只支持无捕获函数 |
+| `cap.closure` | 箭头函数或匿名函数表达式引用了外层局部值或外层匿名函数参数；当前只支持无捕获函数 |
 | `cap.forbidden-global` | 调用 `eval` |
 | `cap.shadowed-console` | `console` 被本地声明或导入绑定遮蔽，不是内置全局对象 |
 | `cap.bad-console-call` | `console.log` 的参数不是恰好一个 `number`、`boolean` 或 `string`（对象、数组、元组、函数值和未缩窄联合没有输出格式） |

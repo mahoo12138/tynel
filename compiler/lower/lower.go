@@ -945,7 +945,7 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		return &nir.Expr{Op: nir.OpNull, Pos: l.pos(n.Start)}, nil, nil
 	case "UndefinedKeyword":
 		return &nir.Expr{Op: nir.OpUndefined, Pos: l.pos(n.Start)}, nil, nil
-	case "ArrowFunction":
+	case "ArrowFunction", "FunctionExpression":
 		return l.liftArrow(n, depth)
 	case "StringLiteral", "NoSubstitutionTemplateLiteral":
 		if n.Type == nil || n.Type.Kind != frontend.KindString {
@@ -2034,25 +2034,32 @@ func (l *lowerer) callArguments(args []frontend.Node, paramIDs []int, sc *scope,
 	return exprs, pre, nil
 }
 
-// liftArrow 把无捕获的箭头函数提升成合成具名函数，并返回一个函数值表达式。
-// NIR 没有匿名函数节点：函数体必须先有名字才能被间接调用。
+// liftArrow 把无捕获的箭头函数或匿名函数表达式提升成合成具名函数，并返回
+// 一个函数值表达式。NIR 没有匿名函数节点：函数体必须先有名字才能被间接调用。
 func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt, error) {
+	label := "箭头函数"
+	if n.Kind == "FunctionExpression" {
+		label = "函数表达式"
+	}
 	if n.Type == nil || n.Type.Kind != frontend.KindFunction {
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "箭头函数缺少函数类型摘要")
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "%s缺少函数类型摘要", label)
 	}
 	funcID, err := l.types.id(n.Type)
 	if err != nil {
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "箭头函数：%v", err)
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "%s：%v", label, err)
 	}
 	def := l.types.functionDef(funcID)
 	if def == nil {
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "箭头函数的类型不是 function 类型")
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "%s的类型不是 function 类型", label)
 	}
 	resolved := l.facts.ResolveType(n.Type)
-	if len(n.Children) != 1 || n.Children[0].Kind == "Block" {
-		return nil, nil, l.fail(n.Start, "lower.unsupported-arrow", "块体箭头函数不在本阶段子集内")
+	if len(n.Children) != 1 {
+		return nil, nil, l.fail(n.Start, "lower.unsupported-arrow", "%s缺少函数体", label)
 	}
 	bodyNode := &n.Children[0]
+	if n.Kind == "FunctionExpression" && bodyNode.Kind != "Block" {
+		return nil, nil, l.fail(n.Start, "lower.unsupported-arrow", "函数表达式必须有块体")
+	}
 
 	name := l.arrowName()
 	savedResult, savedDebug, savedScope, savedLoops := l.result, l.debugFn, l.nextScope, l.loops
@@ -2070,18 +2077,18 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 		if params[paramName] {
 			l.finishDebugFunction()
 			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)
-			return nil, nil, l.fail(n.Start, "lower.duplicate-name", "箭头函数参数 %q 重复", paramName)
+			return nil, nil, l.fail(n.Start, "lower.duplicate-name", "%s参数 %q 重复", label, paramName)
 		}
 		paramID, err := l.types.id(&resolved.Params[i].Type)
 		if err != nil {
 			l.finishDebugFunction()
 			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)
-			return nil, nil, l.fail(n.Start, "lower.bad-type", "箭头函数参数：%v", err)
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "%s参数：%v", label, err)
 		}
 		if paramID == nir.TypeVoid {
 			l.finishDebugFunction()
 			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)
-			return nil, nil, l.fail(n.Start, "lower.bad-type", "箭头函数参数不能是 void")
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "%s参数不能是 void", label)
 		}
 		params[paramName] = true
 		fn.Params = append(fn.Params, nir.Param{Name: paramName, Type: paramID, Pos: l.pos(n.Start)})
@@ -2089,21 +2096,32 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 	}
 	l.arrowParams = append(l.arrowParams, params)
 	l.result = def.Result
-	value, pre, err := l.valueAs(bodyNode, def.Result, "箭头函数返回值", sc, depth+1)
-	l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
-	if err != nil {
-		l.finishDebugFunction()
-		l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)
-		return nil, nil, err
-	}
-	fn.Body = pre
-	if def.Result == nir.TypeVoid {
-		fn.Body = append(fn.Body,
-			nir.Stmt{Op: nir.OpDiscard, Value: value, Pos: l.pos(bodyNode.Start)},
-			nir.Stmt{Op: nir.OpReturn, Pos: l.pos(n.Start)},
-		)
+	if bodyNode.Kind == "Block" {
+		body, err := l.block(bodyNode, sc, def.Result)
+		l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
+		if err != nil {
+			l.finishDebugFunction()
+			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)
+			return nil, nil, err
+		}
+		fn.Body = body
 	} else {
-		fn.Body = append(fn.Body, nir.Stmt{Op: nir.OpReturn, Value: value, Pos: l.pos(bodyNode.Start)})
+		value, pre, err := l.valueAs(bodyNode, def.Result, label+"返回值", sc, depth+1)
+		l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
+		if err != nil {
+			l.finishDebugFunction()
+			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)
+			return nil, nil, err
+		}
+		fn.Body = pre
+		if def.Result == nir.TypeVoid {
+			fn.Body = append(fn.Body,
+				nir.Stmt{Op: nir.OpDiscard, Value: value, Pos: l.pos(bodyNode.Start)},
+				nir.Stmt{Op: nir.OpReturn, Pos: l.pos(n.Start)},
+			)
+		} else {
+			fn.Body = append(fn.Body, nir.Stmt{Op: nir.OpReturn, Value: value, Pos: l.pos(bodyNode.Start)})
+		}
 	}
 	l.finishDebugFunction()
 	l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)

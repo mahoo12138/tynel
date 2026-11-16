@@ -16,6 +16,7 @@
     "for": {"comparison": "shared"},
     "optional": {"comparison": "shared"},
     "function-value": {"comparison": "shared"},
+    "function-block": {"comparison": "shared"},
     "generic": {"comparison": "shared"},
     "let-string": {"comparison": "shared"},
     "order": {"comparison": "shared"},
