@@ -947,3 +947,93 @@ func TestAmbientDeclarationsAreRejected(t *testing.T) {
 	)
 	wantCode(t, check(t, facts), "cap.unsupported-declaration")
 }
+
+// TestStdlibMathCapability 确认能力检查按「本文件值导入 + 标准库绑定」校验：
+// 合法常量与签名匹配的直接调用通过；原生函数直接作函数值、实参个数不符或全局
+// Math.* 调用都必须被拒绝，不能漏进降低阶段。
+func TestStdlibMathCapability(t *testing.T) {
+	number := frontend.Type{Kind: frontend.KindNumber}
+	piRef := ident("myPI", 0)
+	piRef.Start = 20
+	absCall := typed("CallExpression", frontend.KindNumber, ident("abs", 0), typed("NumericLiteral", frontend.KindNumber))
+	absCall.Start = 30
+	absCall.Children[0].Start = 30
+
+	body := node("Block",
+		node("ReturnStatement", binary("+", piRef, absCall)),
+	)
+	facts := &frontend.Facts{
+		SchemaVersion: 1,
+		Session:       "s",
+		File:          "/tmp/t.ts",
+		ModulePath:    "/tmp/t.ts",
+		Imports: []frontend.Import{
+			{Module: "@tynel/math", Imported: "PI", Local: "myPI", Start: 0, Length: 1},
+			{Module: "@tynel/math", Imported: "abs", Local: "abs", Start: 1, Length: 1},
+		},
+		References: []frontend.Reference{
+			{Name: "myPI", Start: 20, Length: 4, TargetModule: "@tynel/math", TargetName: "PI"},
+		},
+		Calls: []frontend.Call{
+			{Start: 30, Length: 6, CalleeModule: "@tynel/math", CalleeName: "abs", Result: number, Arguments: []frontend.Type{number}},
+		},
+		Declarations: []frontend.Declaration{
+			{ID: 1, Kind: frontend.DeclFunction, Name: "calc", Start: 0, Length: 10, Result: &number, Body: &body},
+		},
+	}
+	if findings := check(t, facts); len(findings) != 0 {
+		t.Fatalf("合法标准库常量与直接调用应通过：%v", codes(findings))
+	}
+
+	// 原生函数直接作为函数值应被拒绝。
+	badValue := ident("abs", 0)
+	badValue.Start = 40
+	badValue.Type = &frontend.Type{Kind: frontend.KindFunction, Params: []frontend.Field{{Type: number}}, Result: &number}
+	valueFacts := &frontend.Facts{
+		SchemaVersion: 1,
+		Session:       "s",
+		File:          "/tmp/t.ts",
+		ModulePath:    "/tmp/t.ts",
+		Imports:       []frontend.Import{{Module: "@tynel/math", Imported: "abs", Local: "abs", Start: 0, Length: 1}},
+		References:    []frontend.Reference{{Name: "abs", Start: 40, Length: 3, TargetModule: "@tynel/math", TargetName: "abs"}},
+		Declarations: []frontend.Declaration{
+			{ID: 1, Kind: frontend.DeclConst, Name: "fn", Start: 0, Length: 10, Type: badValue.Type, Body: &badValue},
+		},
+	}
+	wantCode(t, check(t, valueFacts), "cap.unsupported-syntax")
+
+	// 实参个数不对时即使越过前端也应在能力检查报 cap.arg-count。
+	arityCall := typed("CallExpression", frontend.KindNumber,
+		ident("abs", 0),
+		typed("NumericLiteral", frontend.KindNumber),
+		typed("NumericLiteral", frontend.KindNumber),
+	)
+	arityCall.Start = 50
+	arityBody := node("Block", node("ReturnStatement", arityCall))
+	arityFacts := &frontend.Facts{
+		SchemaVersion: 1,
+		Session:       "s",
+		File:          "/tmp/t.ts",
+		ModulePath:    "/tmp/t.ts",
+		Imports:       []frontend.Import{{Module: "@tynel/math", Imported: "abs", Local: "abs", Start: 0, Length: 1}},
+		Calls:         []frontend.Call{{Start: 50, Length: 8, CalleeModule: "@tynel/math", CalleeName: "abs", Result: number, Arguments: []frontend.Type{number, number}}},
+		Declarations:  []frontend.Declaration{{ID: 1, Kind: frontend.DeclFunction, Name: "bad", Start: 0, Length: 10, Result: &number, Body: &arityBody}},
+	}
+	wantCode(t, check(t, arityFacts), "cap.arg-count")
+
+	// 全局 Math.abs 不再放行。
+	mathMember := node("PropertyAccessExpression", ident("Math", 0))
+	mathMember.Type = &frontend.Type{Kind: frontend.KindFunction, Params: []frontend.Field{{Type: number}}, Result: &number}
+	mathMember.Name = "abs"
+	globalCall := typed("CallExpression", frontend.KindNumber, mathMember, typed("NumericLiteral", frontend.KindNumber))
+	globalCall.Start = 60
+	globalBody := node("Block", node("ReturnStatement", globalCall))
+	globalFacts := &frontend.Facts{
+		SchemaVersion: 1,
+		Session:       "s",
+		File:          "/tmp/t.ts",
+		ModulePath:    "/tmp/t.ts",
+		Declarations:  []frontend.Declaration{{ID: 1, Kind: frontend.DeclFunction, Name: "g", Start: 0, Length: 10, Result: &number, Body: &globalBody}},
+	}
+	wantCode(t, check(t, globalFacts), "cap.unknown-callee")
+}

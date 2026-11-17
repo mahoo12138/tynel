@@ -192,22 +192,23 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | --- | --- | --- | --- | --- | --- |
 | `console.log`（一个 `number` 或 `boolean` 参数） | `tsgo` | `Tynel` | `已验证` | `supported` | 恰好一个参数，核对内置 `console` 来源。见[能力白名单](../reference/capability.md) |
 | 全局 `isFinite`、`NaN`、`Infinity` 等 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unknown-callee` / `cap.unknown-name` |
-| `Math` 与内置对象 | `tsgo` | `未定义` | `未实现` | `planned` | 标准库阶段以 `@tynel/math` 等形式提供 |
+| 全局 `Math` 与内置对象 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unknown-callee`；数学能力改由 `@tynel/math` 命名导入提供 |
 | Node.js API | `—` | `未定义` | `未实现` | `not-targeted` | 不承诺 Node 兼容 |
-| `@tynel/*` 标准库 | `—` | `未定义` | `未实现` | `planned` | 阶段 4；公共 API 由 Tynel 定义 |
+| `@tynel/math` 标准库 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.1 已实现 `8` 个 binary64 常量与 `22` 个数学函数（命名与重命名导入，ECMA-262 `round`/`pow` 边界）；原生函数暂不直接作函数值，见 [S4.1 验收](../validation/s4-01-math-module.md) |
+| 其余 `@tynel/*` 标准库 | `—` | `未定义` | `未实现` | `planned` | 阶段 4 后续切片（`@tynel/text`、`@tynel/io`、`@tynel/fs` 等）；未知 `@tynel/*` 按源码错误拒绝 |
 | 语言级异常 | `tsgo` | `未定义` | `未定义` | `deferred` | 需要决定异常、`Result` 或两者并存 |
 | Promise 与异步调度 | `tsgo` | `未定义` | `未定义` | `deferred` | 需要事件循环或调度器契约 |
 | 用户态并发 | `—` | `未定义` | `未定义` | `deferred` | Go 调度器只是实现基座，公共语义待 RFC |
 | GC 与内存管理 | `—` | `未定义` | `已验证` | `supported` | ABI v1 预览借用 Go GC；对象/字符串/数组指针保持 GC 可见，隐藏指针被禁止。长期独立 GC 与生产级 ABI 仍是 `deferred`。见[Runtime ABI v1](../reference/runtime-abi.md) |
 | Runtime ABI | `—` | `未定义` | `已验证` | `supported` | `tynel dump abi` 与构建记录 `runtimeABI` 固定 `tynel-runtime-abi/1`；只验证 `darwin/arm64` |
-| FFI 与 Native ABI | `—` | `未定义` | `未实现` | `planned` | 阶段 4；使用稳定 native ID，不暴露 Go 符号 |
+| Native ABI v1（基础）与 FFI | `—` | `Tynel` | `已验证` | `supported` | S4.1 建立 `tynel-native-abi/1`（`tynel dump natives`、NIR `OpNative` 与 `darwin/arm64` 纯数学原语）；通用 C FFI / 跨语言生命周期仍 `deferred` |
 
 ## 9. 工具与平台
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
 | `version` / `check` / `build` / `run` | `supported` | 命令契约见[命令行参考](../reference/cli.md) |
-| `dump abi` / `facts` / `nir` / `graph` / `modules` / `init` | `supported` | 开发调试接口；`dump abi` 输出 ABI v1 布局快照 |
+| `dump abi` / `natives` / `facts` / `nir` / `graph` / `modules` / `init` | `supported` | 开发调试接口；`dump abi` / `dump natives` 分别输出 Runtime ABI v1 与 Native ABI v1 快照 |
 | `build-ir` 与 NIR 回放 | `supported` | 见[NIR 到机器码](../reference/bridge.md) |
 | 构建身份与构建事务 | `supported` | 见[构建身份](../reference/build-identity.md)、[构建事务](../reference/build-transactions.md) |
 | `darwin/arm64` | `supported` | 唯一已验证目标 |

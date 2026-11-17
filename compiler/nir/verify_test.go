@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/compiler/natives"
 )
 
 func num(f float64) Expr     { return Number(f) }
@@ -612,5 +613,37 @@ func TestVerifyRejectsOverDepthInMemory(t *testing.T) {
 func TestVerifyRejectsNilModule(t *testing.T) {
 	if err := Verify(nil); err == nil {
 		t.Fatal("空模块应被拒绝")
+	}
+}
+
+func TestNativeTypeAlignmentAndVerify(t *testing.T) {
+	if natives.TypeNumber != TypeNumber || natives.TypeBool != TypeBool ||
+		natives.TypeVoid != TypeVoid || natives.TypeString != TypeString {
+		t.Fatalf("natives 类型标签与 NIR 内置 ID 不一致")
+	}
+
+	valid := module("main", mainWith(
+		printStmt(Expr{Op: OpNative, Function: "tynel.math.abs", Args: []Expr{num(-5)}, Type: TypeNumber}),
+		printStmt(Expr{Op: OpNative, Function: "tynel.math.pow", Args: []Expr{num(2), num(3)}, Type: TypeNumber}),
+	))
+	if err := Verify(valid); err != nil {
+		t.Fatalf("合法 native 调用应通过验证：%v", err)
+	}
+
+	badCases := []struct {
+		name string
+		expr Expr
+		code string
+	}{
+		{"未知原生 ID", Expr{Op: OpNative, Function: "tynel.math.nope", Args: []Expr{num(1)}, Type: TypeNumber}, "nir.unknown-native"},
+		{"实参数量不对", Expr{Op: OpNative, Function: "tynel.math.abs", Args: []Expr{num(1), num(2)}, Type: TypeNumber}, "nir.arg-count"},
+		{"实参类型不对", Expr{Op: OpNative, Function: "tynel.math.abs", Args: []Expr{boolLit(true)}, Type: TypeNumber}, "nir.arg-type"},
+		{"结果类型不对", Expr{Op: OpNative, Function: "tynel.math.abs", Args: []Expr{num(1)}, Type: TypeBool}, "nir.result-type"},
+	}
+	for _, c := range badCases {
+		err := Verify(module("main", mainWith(printStmt(c.expr))))
+		if err == nil || !strings.Contains(err.Error(), c.code) {
+			t.Errorf("%s：期望 %s，实际 %v", c.name, c.code, err)
+		}
 	}
 }

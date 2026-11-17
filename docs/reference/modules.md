@@ -27,8 +27,9 @@ import type { Money } from "./types.ts";
 | `tynel build --root examples/quote main.ts -o out/quote` | 入口是 `examples/quote/main.ts` |
 | `import { discount } from "./discount.ts"` | 目标在 `main.ts` 同目录 |
 | `import { x } from "../shared/x.ts"` | 允许，但不能越出项目根 |
+| `import { PI, abs } from "@tynel/math"` | 解析到编译器内置标准库模块，不读取磁盘或 `node_modules` |
 
-裸模块名、绝对路径导入、目录导入和省略 `.ts` 都拒绝，不做后缀推断或 `node_modules` 搜索。完整规则见[项目根与路径解析](project-paths.md)。
+除白名单内的内置 `@tynel/*` 模块之外，普通裸模块名、绝对路径导入、目录导入和省略 `.ts` 都拒绝，不做后缀推断或 `node_modules` 搜索；未注册的 `@tynel/*`（如 `@tynel/nope`）在检查与依赖图阶段明确报源码错误。完整规则见[项目根与路径解析](project-paths.md)。
 
 ## 导入与导出
 
@@ -153,8 +154,9 @@ main.ts 先导入 discount.ts，再导入 shipping.ts
 
 ## 边界
 
-- 只有显式相对 `.ts` 导入；没有 `tsconfig.json`、`paths`、`baseUrl`、包管理器或 `node_modules`。
+- 只有显式相对 `.ts` 导入与白名单内的编译器内置 `@tynel/*` 模块；没有 `tsconfig.json`、`paths`、`baseUrl`、包管理器或 `node_modules`。
 - 只有命名导入、命名导出和导入重命名；没有默认导入、命名空间导入、再导出、CommonJS 或动态导入。
+- `@tynel/*` 的标准库摘要通过 `graph.Stdlib`、构建工具链 `stdlibSha256` 与 `nativeABI` 进入构建记录，无需向用户目录写入虚拟文件。
 - 函数不能捕获模块级 `const`；模块级 `let`、顶层 `if` 和顶层语句块不在子集内。
 - 不读取时间、环境变量或网络状态进入构建身份；产物不依赖 Node 或 Go 工具链运行。
 - 只在 `darwin/arm64` 上验证。

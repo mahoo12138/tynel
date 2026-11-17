@@ -1,0 +1,188 @@
+// Package stdlib 定义 Tynel 内置标准库（@tynel/*）的公共声明与导出映射。
+//
+// 它独立于项目文件根目录，由编译器随自身分发：前端借助这里的虚拟 .d.ts
+// 声明进行完整 TypeScript 类型检查，依赖图、能力检查与降低阶段据此识别并绑定
+// 编译期常量与 Native ABI 原语。
+package stdlib
+
+import (
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+
+	"github.com/Mahoo12138/tynel/compiler/frontend"
+	"github.com/Mahoo12138/tynel/compiler/natives"
+)
+
+// Prefix 是全部编译器内置标准库模块说明符的保留前缀。
+const Prefix = "@tynel/"
+
+//go:embed declarations/math.d.ts
+var mathDeclaration []byte
+
+// ExportKind 区分标准库导出的绑定形式。
+type ExportKind string
+
+const (
+	// ExportConstant 是纯编译期常量，直接按 64 位位模式内联，不占用运行时全局变量。
+	ExportConstant ExportKind = "constant"
+	// ExportNative 是指向 Native ABI 的原生绑定函数。
+	ExportNative ExportKind = "native"
+)
+
+// Export 描述一个标准库模块中的单个命名导出。
+type Export struct {
+	Name     string
+	Kind     ExportKind
+	TypeKind frontend.Kind
+	Bits     string // 仅 ExportConstant（number）使用
+	NativeID string // 仅 ExportNative 使用
+	TypeOnly bool
+}
+
+// Module 描述一个注册的内置标准库模块。
+type Module struct {
+	Specifier   string
+	VirtualPath string
+	Declaration []byte
+	SHA256      string
+	Exports     map[string]Export
+}
+
+// Export 按导出名查找成员。
+func (m *Module) Export(name string) (Export, bool) {
+	if m == nil {
+		return Export{}, false
+	}
+	e, ok := m.Exports[name]
+	return e, ok
+}
+
+var catalog = buildCatalog()
+
+func buildCatalog() map[string]*Module {
+	mathConsts := []struct {
+		name  string
+		value float64
+	}{
+		{"PI", math.Pi},
+		{"E", math.E},
+		{"LN2", math.Ln2},
+		{"LN10", math.Ln10},
+		{"LOG2E", math.Log2E},
+		{"LOG10E", math.Log10E},
+		{"SQRT1_2", 1 / math.Sqrt2},
+		{"SQRT2", math.Sqrt2},
+	}
+	mathFuncs := []string{
+		"abs", "floor", "ceil", "trunc", "round", "sign",
+		"sqrt", "sin", "cos", "tan", "asin", "acos", "atan",
+		"exp", "log", "log2", "log10",
+		"min", "max", "pow", "atan2", "hypot",
+	}
+
+	exports := make(map[string]Export, len(mathConsts)+len(mathFuncs))
+	for _, c := range mathConsts {
+		exports[c.name] = Export{
+			Name:     c.name,
+			Kind:     ExportConstant,
+			TypeKind: frontend.KindNumber,
+			Bits:     fmt.Sprintf("0x%016x", math.Float64bits(c.value)),
+		}
+	}
+	for _, name := range mathFuncs {
+		exports[name] = Export{
+			Name:     name,
+			Kind:     ExportNative,
+			TypeKind: frontend.KindFunction,
+			NativeID: "tynel.math." + name,
+		}
+	}
+
+	mathMod := &Module{
+		Specifier:   "@tynel/math",
+		VirtualPath: "/__tynel__/stdlib/math.d.ts",
+		Declaration: append([]byte{}, mathDeclaration...),
+		Exports:     exports,
+	}
+	mathMod.SHA256 = hashModule(mathMod)
+	return map[string]*Module{
+		mathMod.Specifier: mathMod,
+	}
+}
+
+func hashModule(m *Module) string {
+	h := sha256.New()
+	h.Write([]byte(m.Specifier))
+	h.Write([]byte{0})
+	h.Write([]byte(m.VirtualPath))
+	h.Write([]byte{0})
+	h.Write(m.Declaration)
+	h.Write([]byte{0})
+	keys := make([]string, 0, len(m.Exports))
+	for k := range m.Exports {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		exp := m.Exports[k]
+		fmt.Fprintf(h, "%s:%s:%s:%s:%s\n", exp.Name, exp.Kind, exp.TypeKind, exp.Bits, exp.NativeID)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// IsSpecifier 报告模块说明符是否落在内置 @tynel/* 命名空间下。
+func IsSpecifier(specifier string) bool {
+	return strings.HasPrefix(specifier, Prefix)
+}
+
+// Lookup 按标准库说明符查找已注册模块。
+func Lookup(specifier string) (*Module, bool) {
+	m, ok := catalog[specifier]
+	return m, ok
+}
+
+// LookupExport 按模块说明符与导出名查找导出项。
+func LookupExport(specifier, exported string) (*Module, Export, bool) {
+	m, ok := catalog[specifier]
+	if !ok {
+		return nil, Export{}, false
+	}
+	exp, ok := m.Exports[exported]
+	if !ok {
+		return nil, Export{}, false
+	}
+	return m, exp, true
+}
+
+// Modules 按说明符升序返回全部已注册的标准库模块。
+func Modules() []*Module {
+	keys := make([]string, 0, len(catalog))
+	for k := range catalog {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]*Module, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, catalog[k])
+	}
+	return out
+}
+
+// Digest 计算全部内置标准库声明与 Native ABI 绑定的联合 SHA256 摘要。
+func Digest() string {
+	h := sha256.New()
+	for _, mod := range Modules() {
+		h.Write([]byte(mod.Specifier))
+		h.Write([]byte{0})
+		h.Write([]byte(mod.SHA256))
+		h.Write([]byte{'\n'})
+	}
+	h.Write([]byte("natives\x00"))
+	h.Write([]byte(natives.Digest()))
+	return hex.EncodeToString(h.Sum(nil))
+}

@@ -18,7 +18,9 @@ import (
 
 	"github.com/Mahoo12138/tynel/compiler/abi"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/compiler/natives"
 	"github.com/Mahoo12138/tynel/compiler/nir"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
 	"github.com/Mahoo12138/tynel/internal/release"
 	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
@@ -79,6 +81,7 @@ type Record struct {
 		Target  string `json:"target"`
 	} `json:"toolchain"`
 	RuntimeABI string `json:"runtimeABI"`
+	NativeABI  string `json:"nativeABI,omitempty"`
 	Tools      struct {
 		Go             string `json:"go"`
 		Compiler       string `json:"compiler"`
@@ -235,6 +238,7 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 		CompilerSHA256: compilerSHA,
 		ToolexecSHA256: toolexecSHA,
 		SupportSHA256:  supportSHA,
+		StdlibSHA256:   stdlib.Digest(),
 	})
 	if err != nil {
 		return nil, err
@@ -386,6 +390,7 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	record.Toolchain.Version = report.LockedVersion
 	record.Toolchain.Target = report.Target
 	record.RuntimeABI = abi.VersionString()
+	record.NativeABI = natives.VersionString()
 	record.Tools.Go = goTool
 	record.Tools.Compiler = compiler
 	record.Tools.CompilerSHA256 = compilerSHA

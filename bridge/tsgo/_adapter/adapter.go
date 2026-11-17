@@ -23,6 +23,7 @@ import (
 
 	"github.com/microsoft/typescript-go/internal/ast"
 	"github.com/microsoft/typescript-go/internal/bundled"
+	"github.com/microsoft/typescript-go/internal/collections"
 	"github.com/microsoft/typescript-go/internal/compiler"
 	"github.com/microsoft/typescript-go/internal/core"
 	"github.com/microsoft/typescript-go/internal/tsoptions"
@@ -40,6 +41,15 @@ type Input struct {
 	Source   []byte
 }
 
+// StdlibModule 描述一个随编译器内置的 @tynel/* 标准库声明模块。
+// Specifier 是标准库说明符（如 "@tynel/math"），FileName 是其在内存 VFS 中的
+// 虚拟绝对路径，Source 是对应的 .d.ts 声明字节。
+type StdlibModule struct {
+	Specifier string
+	FileName  string
+	Source    []byte
+}
+
 // Options 是一次检查的全部输入。
 //
 // Source 是调用方已经读好的字节快照：Open 不再访问磁盘，因此检查期间即使
@@ -52,6 +62,7 @@ type Options struct {
 	FileName string
 	Source   []byte
 	Files    []Input
+	Stdlib   []StdlibModule
 }
 
 // Import 是一条导入声明。Resolved 是 tsgo 模块解析给出的绝对文件名；
@@ -84,11 +95,20 @@ type Diagnostic struct {
 // 一个会话对应一次检查。关闭后句柄被清空，后续查询返回 ErrSessionClosed，
 // 这样「会话结束后还能读到旧程序」不会变成隐式行为。
 type Session struct {
-	mu      sync.Mutex
-	closed  bool
-	id      string
-	program *compiler.Program
-	file    *ast.SourceFile
+	mu           sync.Mutex
+	closed       bool
+	id           string
+	program      *compiler.Program
+	file         *ast.SourceFile
+	stdlibByFile map[string]string // 虚拟 .d.ts 绝对路径 → 标准库说明符（如 @tynel/math）
+}
+
+// normalizeModulePath 将内置标准库虚拟路径归一化为其规范说明符，避免内部路径外泄。
+func (s *Session) normalizeModulePath(resolved string) string {
+	if spec, ok := s.stdlibByFile[resolved]; ok {
+		return spec
+	}
+	return resolved
 }
 
 // Open 为一个单文件程序建立检查会话。
@@ -135,13 +155,34 @@ func Open(opts Options) (*Session, error) {
 		return nil, fmt.Errorf("tyneladapter: 程序没有入口文件 %s", name)
 	}
 
-	fs := bundled.WrapFS(vfstest.FromMap(files, true))
 	options := &core.CompilerOptions{
 		Target:                     core.ScriptTargetESNext,
 		Strict:                     core.TSTrue,
 		NoEmit:                     core.TSTrue,
 		AllowImportingTsExtensions: core.TSTrue,
 	}
+	stdlibByFile := make(map[string]string, len(opts.Stdlib))
+	if len(opts.Stdlib) > 0 {
+		paths := collections.NewOrderedMapWithSizeHint[string, []string](len(opts.Stdlib))
+		for _, lib := range opts.Stdlib {
+			if lib.Specifier == "" || lib.FileName == "" {
+				return nil, errors.New("tyneladapter: Stdlib 模块缺少 Specifier 或 FileName")
+			}
+			vname := tspath.NormalizeSlashes(lib.FileName)
+			if !tspath.IsRootedDiskPath(vname) {
+				return nil, fmt.Errorf("tyneladapter: Stdlib FileName 必须是绝对路径：%q", lib.FileName)
+			}
+			if _, dup := files[vname]; dup {
+				return nil, fmt.Errorf("tyneladapter: 源文件 %s 与标准库路径冲突", vname)
+			}
+			files[vname] = string(lib.Source)
+			stdlibByFile[vname] = lib.Specifier
+			paths.Set(lib.Specifier, []string{vname})
+		}
+		options.Paths = paths
+		options.PathsBasePath = "/"
+	}
+	fs := bundled.WrapFS(vfstest.FromMap(files, true))
 	program := compiler.NewProgram(compiler.ProgramOptions{
 		Config: &tsoptions.ParsedCommandLine{
 			ParsedConfig: &core.ParsedOptions{
@@ -161,7 +202,7 @@ func Open(opts Options) (*Session, error) {
 	if file == nil {
 		return nil, fmt.Errorf("tyneladapter: 程序没有载入 %s", name)
 	}
-	return &Session{id: newSessionID(), program: program, file: file}, nil
+	return &Session{id: newSessionID(), program: program, file: file, stdlibByFile: stdlibByFile}, nil
 }
 
 // Diagnostics 返回程序级、语法和语义诊断，顺序是程序级在前、文件级在后。
@@ -226,7 +267,7 @@ func (s *Session) Imports() ([]Import, error) {
 				literal := decl.ModuleSpecifier.AsStringLiteral()
 				resolved := ""
 				if m := s.program.GetResolvedModuleFromModuleSpecifier(s.file, decl.ModuleSpecifier); m != nil {
-					resolved = m.ResolvedFileName
+					resolved = s.normalizeModulePath(m.ResolvedFileName)
 				}
 				out = append(out, Import{
 					Specifier: literal.Text,

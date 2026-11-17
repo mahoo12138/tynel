@@ -178,6 +178,7 @@ func (s *Session) Facts() ([]byte, error) {
 		file:          s.file,
 		program:       s.program,
 		checker:       chk,
+		stdlibByFile:  s.stdlibByFile,
 		ids:           make(map[*ast.Symbol]int),
 		declNameNodes: make(map[*ast.Node]bool),
 		payload: factsPayload{
@@ -199,10 +200,18 @@ type factBuilder struct {
 	file          *ast.SourceFile
 	program       *compiler.Program
 	checker       *checker.Checker
+	stdlibByFile  map[string]string
 	ids           map[*ast.Symbol]int
 	declNameNodes map[*ast.Node]bool
 	nextID        int
 	payload       factsPayload
+}
+
+func (b *factBuilder) normalizeModule(fileName string) string {
+	if spec, ok := b.stdlibByFile[fileName]; ok {
+		return spec
+	}
+	return fileName
 }
 
 // startOf 返回节点第一个有效记号的位置，跳过前导空白与注释。
@@ -339,7 +348,7 @@ func (b *factBuilder) declareImport(node *ast.Node) {
 	module := ""
 	if decl.ModuleSpecifier != nil {
 		if resolved := b.program.GetResolvedModuleFromModuleSpecifier(b.file, decl.ModuleSpecifier); resolved != nil {
-			module = resolved.ResolvedFileName
+			module = b.normalizeModule(resolved.ResolvedFileName)
 		}
 		if module == "" && ast.IsStringLiteralLike(decl.ModuleSpecifier) {
 			module = decl.ModuleSpecifier.AsStringLiteral().Text
@@ -648,7 +657,7 @@ func (b *factBuilder) target(sym *ast.Symbol) (module, name string) {
 			continue
 		}
 		if declName := decl.Name(); declName != nil {
-			return file.FileName(), declName.Text()
+			return b.normalizeModule(file.FileName()), declName.Text()
 		}
 	}
 	return "", ""

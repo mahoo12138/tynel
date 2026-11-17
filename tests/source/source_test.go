@@ -533,15 +533,21 @@ func TestNodeReference(t *testing.T) {
 		}
 		t.Run(spec.Name, func(t *testing.T) {
 			ran++
-			got := runNode(t, node, caseFile(root, spec))
 			switch entry.Comparison {
 			case "shared":
+				got := runNode(t, node, caseFile(root, spec))
 				if got != spec.Stdout {
 					t.Fatalf("%s：Node 输出 %q，清单参考 %q", spec.Name, got, spec.Stdout)
 				}
 			case "spelling":
+				got := runNode(t, node, caseFile(root, spec))
 				if normalizeSpelling(spec.Stdout) != got {
 					t.Fatalf("%s：归一拼写后仍与 Node 不同：%q != %q", spec.Name, normalizeSpelling(spec.Stdout), got)
+				}
+			case "tynel-stdlib":
+				got := runNodeWithStdlib(t, node, caseFile(root, spec))
+				if normalizeSpelling(spec.Stdout) != got {
+					t.Fatalf("%s：带 @tynel/* 打桩运行后仍与 Node 不同：%q != %q", spec.Name, normalizeSpelling(spec.Stdout), got)
 				}
 			default:
 				t.Fatalf("%s：未知的对照方式 %q", spec.Name, entry.Comparison)
@@ -555,14 +561,51 @@ func TestNodeReference(t *testing.T) {
 
 func runNode(t *testing.T, node, file string) string {
 	t.Helper()
+	return runNodeWithArgs(t, node, "--experimental-strip-types", file)
+}
+
+func runNodeWithStdlib(t *testing.T, node, file string) string {
+	t.Helper()
+	dir := t.TempDir()
+	hooksPath := filepath.Join(dir, "hooks.mjs")
+	registerPath := filepath.Join(dir, "register.mjs")
+	hooks := `export async function resolve(specifier, context, nextResolve) {
+  if (specifier === "@tynel/math") {
+    return { url: "tynel-stdlib:math", shortCircuit: true };
+  }
+  return nextResolve(specifier, context);
+}
+export async function load(url, context, nextLoad) {
+  if (url === "tynel-stdlib:math") {
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: "export const { PI, E, LN2, LN10, LOG2E, LOG10E, SQRT1_2, SQRT2, abs, floor, ceil, trunc, round, sign, sqrt, sin, cos, tan, asin, acos, atan, exp, log, log2, log10, min, max, pow, atan2, hypot } = Math;",
+    };
+  }
+  return nextLoad(url, context);
+}
+`
+	register := "import { register } from \"node:module\";\nregister(\"./hooks.mjs\", import.meta.url);\n"
+	if err := os.WriteFile(hooksPath, []byte(hooks), 0o600); err != nil {
+		t.Fatalf("写入 Node stdlib hook 失败：%v", err)
+	}
+	if err := os.WriteFile(registerPath, []byte(register), 0o600); err != nil {
+		t.Fatalf("写入 Node stdlib register 失败：%v", err)
+	}
+	return runNodeWithArgs(t, node, "--experimental-strip-types", "--import", registerPath, file)
+}
+
+func runNodeWithArgs(t *testing.T, node string, args ...string) string {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--experimental-strip-types", file)
+	cmd := exec.CommandContext(ctx, node, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		t.Fatalf("node 运行 %s 失败：%v\n%s", file, err, stderr.String())
+		t.Fatalf("node 运行 %v 失败：%v\n%s", args, err, stderr.String())
 	}
 	return stdout.String()
 }

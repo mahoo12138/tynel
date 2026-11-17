@@ -1,6 +1,6 @@
 # 操作支持表
 
-这张表描述当前已实现的支持范围，起点是 `mvp/06-compiler-mvp`（Tynel Language Preview 0），并包含 Stage 2 已经落地的字符串最小闭环、静态对象、数组/元组、可空联合、函数值、泛型函数第一个切片、Runtime ABI v1 布局快照，以及 Stage 3 的空值合并 `??`、经典 `for` 循环、`for...of` 数组迭代、`do...while`、循环标签、复合赋值与自增自减、尾部可选参数、块体匿名函数、可选链 `?.`、可选元素访问 `?.[]`、可选调用 `?.()` 和可选属性。长期方向与三层兼容状态见[语言宪章](../../LANGUAGE.md)和 [TypeScript 兼容性矩阵](../language/compatibility.md)。`支持` 表示有源码夹具和验证记录；`拒绝` 表示能力检查或 TypeScript 会明确报错；`计划` 表示尚未实现，不能靠推测当成可用。完整能力矩阵见[06.07 验收记录](../validation/06-07-mvp.md)，命令入口见[命令行参考](cli.md)。
+这张表描述当前已实现的支持范围，起点是 `mvp/06-compiler-mvp`（Tynel Language Preview 0），并包含 Stage 2 已经落地的字符串最小闭环、静态对象、数组/元组、可空联合、函数值、泛型函数第一个切片、Runtime ABI v1 布局快照，Stage 3 的空值合并 `??`、经典 `for` 循环、`for...of` 数组迭代、`do...while`、循环标签、复合赋值与自增自减、尾部可选参数、块体匿名函数、可选链 `?.`、可选元素访问 `?.[]`、可选调用 `?.()` 与可选属性，以及 Stage 4 的 `@tynel/math` 标准库与 Native ABI v1 基础。长期方向与三层兼容状态见[语言宪章](../../LANGUAGE.md)和 [TypeScript 兼容性矩阵](../language/compatibility.md)。`支持` 表示有源码夹具和验证记录；`拒绝` 表示能力检查或 TypeScript 会明确报错；`计划` 表示尚未实现，不能靠推测当成可用。完整能力矩阵见[06.07 验收记录](../validation/06-07-mvp.md)，命令入口见[命令行参考](cli.md)。
 
 ## 值
 
@@ -40,6 +40,7 @@
 | 泛型函数 | 部分支持 | `function identity<T>(value: T): T`；调用点推断类型实参并单态化成 `identity$t1` 这样的实例；泛型接口、默认类型参数和约束驱动操作仍拒绝 |
 | 泛型类型别名 | 拒绝 | `cap.unsupported-syntax`；第一个泛型切片只做函数 |
 | Runtime ABI v1 | 部分支持 | `tynel dump abi` 输出布局快照；构建记录写 `runtimeABI`；GC 可见指针、退出状态和跨模块布局有回归。见[Runtime ABI v1](runtime-abi.md) |
+| Native ABI v1 与 `@tynel/math` | 部分支持 | `tynel dump natives` 输出 `tynel-native-abi/1`；`@tynel/math` 导出 8 个 binary64 常量与 22 个一元/二元数学函数（命名与重命名导入），可在顶层、函数与泛型函数中使用；未知 `@tynel/*` 报源码错误，原生函数直接作函数值、命名空间/默认导入及全局 `Math.*` 仍拒绝 |
 | 多成员联合、`any` 别名 | 拒绝 | `cap.bad-type` / `cap.any` |
 | 模块级 `let` | 拒绝 | `cap.module-let`，模块体只接受 `const` |
 | 局部 `var` | 拒绝 | `cap.unsupported-syntax` |
@@ -110,6 +111,7 @@
 | `tynel check` | 支持 | 类型检查 + 能力检查；入口按项目根解析 |
 | `tynel build` | 支持 | 生成原生程序与构建记录 |
 | `tynel run` | 支持 | 构建后运行本次产物 |
+| `tynel dump abi` / `tynel dump natives` | 支持 | 输出 Runtime ABI v1 或 Native ABI v1 契约快照 |
 | `tynel dump facts` | 支持 | 查看前端事实 |
 | `tynel dump nir` | 支持 | 导出通过验证的 NIR |
 | `tynel dump graph` | 支持 | 输出文件图、边和类型边标记 |

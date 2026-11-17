@@ -52,6 +52,25 @@ func (f *Facts) Validate() error {
 			if err := requireType("函数 "+d.Name, d.Result, d.Type); err != nil {
 				return err
 			}
+		case DeclStdlib:
+			if d.Module == "" {
+				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "标准库声明 %q 缺少 Module", d.Name)
+			}
+			if (d.Type == nil && d.Result == nil) || (d.Type != nil && d.Result != nil) {
+				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "标准库声明 %q 必须恰好携带 Type 或 Result 之一", d.Name)
+			}
+			if d.Type != nil {
+				nodes := 0
+				if err := validateType(d.Type, "标准库 "+d.Name, 0, &nodes); err != nil {
+					return err
+				}
+			}
+			if d.Result != nil {
+				nodes := 0
+				if err := validateType(d.Result, "标准库 "+d.Name, 0, &nodes); err != nil {
+					return err
+				}
+			}
 		case DeclParameter, DeclConst, DeclLocal, DeclLet, DeclModuleLet, DeclVar:
 			if err := requireType(d.Kind.String()+" "+d.Name, d.Type, d.Result); err != nil {
 				return err
@@ -167,6 +186,12 @@ func (f *Facts) Validate() error {
 			return diagnostic.New(diagnostic.Internal, "facts.unknown-target", "调用指向不存在的声明 ID %d", call.Callee)
 		}
 		if callee.Kind != DeclFunction {
+			if callee.Kind == DeclStdlib && callee.Result != nil {
+				if call.Result.Kind != callee.Result.Kind {
+					return diagnostic.New(diagnostic.Internal, "facts.result-type", "调用 %q 的返回类型摘要与标准库声明不一致", callee.Name)
+				}
+				continue
+			}
 			if callee.Type != nil && callee.Type.Kind == KindFunction {
 				if err := f.validateIndirectCall(call, callee); err != nil {
 					return err
@@ -398,6 +423,8 @@ func (k DeclKind) String() string {
 		return "模块级变量"
 	case DeclVar:
 		return "var 变量"
+	case DeclStdlib:
+		return "标准库"
 	}
 	return string(k)
 }

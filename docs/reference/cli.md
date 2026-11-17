@@ -44,7 +44,7 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `tynel dump abi\|facts\|nir\|graph\|modules\|init <file.ts> [--root <目录>]` | 输出 ABI 布局快照、前端事实、NIR、依赖图、符号表或初始化计划（JSON）；`abi` 不需要源文件 |
+| `tynel dump abi\|natives\|facts\|nir\|graph\|modules\|init <file.ts> [--root <目录>]` | 输出 ABI 布局快照、Native ABI 契约快照、前端事实、NIR、依赖图、符号表或初始化计划（JSON）；`abi` 与 `natives` 不需要源文件 |
 | `tynel build-ir <NIR> -o <路径> [--target <平台>]` | 把一份 NIR 编成原生程序，不读 TypeScript |
 | `tynel toolchain` | 列出 SDK 目录与 `go`、`compile`、`link`、`asm` 的实际路径 |
 | `tynel toolchain which <名>` | 只解析一个工具，输出绝对路径 |
@@ -170,7 +170,7 @@
 
 ## dump
 
-`dump` 的五个内容名只输出 JSON，没有进度日志。源码有错退出 1，超出原生子集退出 3，两种情况都不输出 JSON。`dump` 是调试接口，不是用户构建的必经步骤。
+`dump` 只写 JSON，没有进度日志（`abi` 与 `natives` 无需源文件）。源码有错退出 1，超出原生子集退出 3，两种情况都不输出 JSON。`dump` 是调试接口，不是用户构建的必经步骤。
 
 事实的字段、ID 与校验规则见[声明身份与事实](facts.md)，NIR 的格式见 [NIR 格式](nir.md)，依赖图见[模块图与依赖快照](module-graph.md)，模块符号表见[跨模块名称绑定](module-bindings.md)，初始化顺序见[模块初始化顺序](init-order.md)。
 

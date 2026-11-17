@@ -11,6 +11,7 @@ import (
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/frontend"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
 )
 
 // Ref 是一个跨模块声明引用。
@@ -69,6 +70,17 @@ func Build(entry *frontend.Facts, deps []*frontend.Facts) (*Table, error) {
 		bindings := map[string]Ref{}
 		for _, imp := range facts.Imports {
 			if imp.TypeOnly {
+				continue
+			}
+			if mod, ok := stdlib.Lookup(imp.Module); ok {
+				exp, found := mod.Export(imp.Imported)
+				if !found {
+					return nil, diagnostic.New(diagnostic.Source, "module.missing-export", "标准库模块 %s 没有导出 %q（被 %s 导入）", imp.Module, imp.Imported, path)
+				}
+				if exp.TypeOnly {
+					return nil, diagnostic.New(diagnostic.Source, "module.type-import", "标准库模块 %s 的值导入 %q 指向类型导出", imp.Module, imp.Imported)
+				}
+				bindings[imp.Local] = Ref{Module: mod.Specifier, ID: 0, Name: exp.Name}
 				continue
 			}
 			target, ok := t.Modules[imp.Module]

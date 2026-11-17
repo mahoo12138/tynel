@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/compiler/natives"
 )
 
 // Verify 检查模块的语义合法性，返回第一处错误。
@@ -644,6 +645,31 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.result-type", e.Pos, "invoke 的结果类型是 %s，函数类型返回 %s", typeName(e.Type), typeName(def.Result))
 		}
 		return e.Type, nil
+	case OpNative:
+		if e.Function == "" || e.Type == 0 {
+			return 0, failAt("nir.missing", e.Pos, "native 缺少 function 或 type")
+		}
+		binding, ok := natives.Lookup(e.Function)
+		if !ok {
+			return 0, failAt("nir.unknown-native", e.Pos, "未知的原生绑定 %q", e.Function)
+		}
+		if len(e.Args) != len(binding.Params) {
+			return 0, failAt("nir.arg-count", e.Pos, "原生调用 %q 需要 %d 个实参，实际 %d 个", e.Function, len(binding.Params), len(e.Args))
+		}
+		for i := range e.Args {
+			got, err := c.exprType(&e.Args[i], sc)
+			if err != nil {
+				return 0, err
+			}
+			if want := binding.Params[i]; got != want {
+				return 0, failAt("nir.arg-type", argPos(&e.Args[i], e.Pos),
+					"原生调用 %q 的第 %d 个实参需要 %s，实际为 %s", e.Function, i+1, typeName(want), typeName(got))
+			}
+		}
+		if e.Type != binding.Result {
+			return 0, failAt("nir.result-type", e.Pos, "原生调用 %q 的结果类型声明为 %s，实际返回 %s", e.Function, typeName(e.Type), typeName(binding.Result))
+		}
+		return binding.Result, nil
 	case OpField:
 		if e.Name == "" || e.Operand == nil {
 			return 0, failAt("nir.missing", e.Pos, "field 缺少 name 或 operand")

@@ -47,6 +47,32 @@ const (
 	supportCheckTag   = "tynelCheckUnionTag"
 )
 
+// nativeSupportMap 将稳定 Native ABI ID 映射到固定支持函数名。
+var nativeSupportMap = map[string]string{
+	"tynel.math.abs":   "tynelMathAbs",
+	"tynel.math.acos":  "tynelMathAcos",
+	"tynel.math.asin":  "tynelMathAsin",
+	"tynel.math.atan":  "tynelMathAtan",
+	"tynel.math.atan2": "tynelMathAtan2",
+	"tynel.math.ceil":  "tynelMathCeil",
+	"tynel.math.cos":   "tynelMathCos",
+	"tynel.math.exp":   "tynelMathExp",
+	"tynel.math.floor": "tynelMathFloor",
+	"tynel.math.hypot": "tynelMathHypot",
+	"tynel.math.log":   "tynelMathLog",
+	"tynel.math.log10": "tynelMathLog10",
+	"tynel.math.log2":  "tynelMathLog2",
+	"tynel.math.max":   "tynelMathMax",
+	"tynel.math.min":   "tynelMathMin",
+	"tynel.math.pow":   "tynelMathPow",
+	"tynel.math.round": "tynelMathRound",
+	"tynel.math.sign":  "tynelMathSign",
+	"tynel.math.sin":   "tynelMathSin",
+	"tynel.math.sqrt":  "tynelMathSqrt",
+	"tynel.math.tan":   "tynelMathTan",
+	"tynel.math.trunc": "tynelMathTrunc",
+}
+
 // NIR schema 3 的内置类型 ID。桥接包只实现当前后端能表示的类型。
 const (
 	typeNumber    = 1
@@ -203,6 +229,7 @@ type supportSymbols struct {
 	indexToInt  *ir.Name
 	bounds      *ir.Name
 	checkTag    *ir.Name
+	natives     map[string]*ir.Name
 	stringType  *types.Type
 	defs        map[int]typeDef
 	objects     map[int]*objectInfo
@@ -266,6 +293,7 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		unionByPtr: make(map[*types.Type]*unionInfo),
 		funcTypes:  make(map[int]*types.Type),
 		building:   make(map[int]bool),
+		natives:    make(map[string]*ir.Name, len(nativeSupportMap)),
 	}
 	for _, def := range defs {
 		s.defs[def.ID] = def
@@ -290,6 +318,13 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err
 		}
+	}
+	for id, fnName := range nativeSupportMap {
+		fn, err := lookup(fnName)
+		if err != nil {
+			return nil, err
+		}
+		s.natives[id] = fn
 	}
 	typeName, err := lookup(supportStringType)
 	if err != nil {
@@ -1363,6 +1398,20 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope) (ir.Node, error) {
 			args = append(args, a)
 		}
 		return ir.NewCallExpr(b.pos, ir.OCALL, base, args), nil
+	case "native":
+		target, ok := b.support.natives[e.Function]
+		if !ok {
+			return nil, fmt.Errorf("未知的原生绑定 %q", e.Function)
+		}
+		args := make([]ir.Node, 0, len(e.Args))
+		for i := range e.Args {
+			a, err := b.expr(&e.Args[i], sc)
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, a)
+		}
+		return ir.NewCallExpr(b.pos, ir.OCALL, target, args), nil
 	case "binary":
 		op, ok := binaryOps[e.Operator]
 		if !ok {
@@ -1465,7 +1514,7 @@ func (b *bodyBuilder) exprType(e *expr, sc *localScope) (*types.Type, error) {
 		return results[0].Type, nil
 	case "func":
 		return b.support.typeFor(typeID(e.Type))
-	case "invoke":
+	case "invoke", "native":
 		if e.Type == typeVoid {
 			return nil, fmt.Errorf("void 调用没有值类型")
 		}
@@ -1480,7 +1529,7 @@ func (b *bodyBuilder) isVoidCall(e *expr) bool {
 	if e == nil {
 		return false
 	}
-	if e.Op == "invoke" {
+	if e.Op == "invoke" || e.Op == "native" {
 		return e.Type == typeVoid
 	}
 	if e.Op != "call" {

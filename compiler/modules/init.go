@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
 )
 
 // InitEdge 是初始化计划里的一条模块依赖边。依赖来自每条导入声明：具名导入、
@@ -65,6 +66,11 @@ func Plan(t *Table) (*InitPlan, error) {
 			edge := InitEdge{From: path, To: dep.Module, Value: !dep.TypeOnly, Type: dep.TypeOnly, Start: dep.Start, Length: dep.Length}
 			if dep.TypeOnly {
 				plan.TypeEdges = append(plan.TypeEdges, edge)
+				continue
+			}
+			if _, ok := stdlib.Lookup(dep.Module); ok {
+				// 内置标准库模块由编译器提供，无需运行用户模块初始化体。
+				plan.ValueEdges = append(plan.ValueEdges, edge)
 				continue
 			}
 			if _, ok := t.Modules[dep.Module]; !ok {

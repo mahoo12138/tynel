@@ -10,7 +10,9 @@ import (
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/frontend"
+	"github.com/Mahoo12138/tynel/compiler/natives"
 	"github.com/Mahoo12138/tynel/compiler/source"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
 )
 
 // Unit 是一个模块的源码快照和事实。
@@ -100,13 +102,69 @@ func Build(units []Unit, order []string) (*Merged, error) {
 		File:          units[0].Facts.File,
 		ModulePath:    units[0].Facts.ModulePath,
 	}
+	type stdlibKey struct {
+		module string
+		name   string
+	}
+	stdlibDecls := map[stdlibKey]int{}
+	var extraDecls []frontend.Declaration
+	ensureStdlib := func(modName, exportName string) (int, bool) {
+		key := stdlibKey{module: modName, name: exportName}
+		if id, ok := stdlibDecls[key]; ok {
+			return id, true
+		}
+		mod, exp, ok := stdlib.LookupExport(modName, exportName)
+		if !ok {
+			return 0, false
+		}
+		nextID++
+		decl := frontend.Declaration{
+			ID:     nextID,
+			Module: mod.Specifier,
+			Kind:   frontend.DeclStdlib,
+			Name:   exp.Name,
+			Start:  0,
+			Length: 1,
+		}
+		if exp.Kind == stdlib.ExportConstant {
+			decl.Type = &frontend.Type{Kind: exp.TypeKind}
+		} else if exp.Kind == stdlib.ExportNative {
+			binding, ok := natives.Lookup(exp.NativeID)
+			if !ok {
+				nextID--
+				return 0, false
+			}
+			decl.Result = &frontend.Type{Kind: nativeKind(binding.Result)}
+		}
+		stdlibDecls[key] = decl.ID
+		extraDecls = append(extraDecls, decl)
+		return decl.ID, true
+	}
+
 	for _, unit := range units {
 		path := unit.Facts.ModulePath
+		unitStdlib := map[stdlibKey]map[string]bool{}
+		for _, imp := range unit.Facts.Imports {
+			if imp.TypeOnly {
+				continue
+			}
+			if _, _, ok := stdlib.LookupExport(imp.Module, imp.Imported); ok {
+				key := stdlibKey{module: imp.Module, name: imp.Imported}
+				if unitStdlib[key] == nil {
+					unitStdlib[key] = map[string]bool{}
+				}
+				unitStdlib[key][imp.Local] = true
+			}
+		}
 		refTargets := map[int]int{}
 		for _, ref := range unit.Facts.References {
 			if ref.TargetModule != "" && ref.TargetModule != path {
 				if id, ok := exports[ref.TargetModule][ref.TargetName]; ok {
 					refTargets[ref.Start] = id
+				} else if locals := unitStdlib[stdlibKey{module: ref.TargetModule, name: ref.TargetName}]; locals[ref.Name] {
+					if id, ok := ensureStdlib(ref.TargetModule, ref.TargetName); ok {
+						refTargets[ref.Start] = id
+					}
 				}
 			} else {
 				refTargets[ref.Start] = remapID(ref.Target, ids[path])
@@ -117,6 +175,10 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			if call.CalleeModule != "" && call.CalleeModule != path {
 				if id, ok := exports[call.CalleeModule][call.CalleeName]; ok {
 					callTargets[call.Start] = id
+				} else if len(unitStdlib[stdlibKey{module: call.CalleeModule, name: call.CalleeName}]) > 0 {
+					if id, ok := ensureStdlib(call.CalleeModule, call.CalleeName); ok {
+						callTargets[call.Start] = id
+					}
 				}
 			} else {
 				callTargets[call.Start] = remapID(call.Callee, ids[path])
@@ -144,6 +206,8 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			if call.CalleeModule != "" && call.CalleeModule != path {
 				if id, ok := exports[call.CalleeModule][call.CalleeName]; ok {
 					copy.Callee = id
+				} else if id, ok := callTargets[call.Start]; ok {
+					copy.Callee = id
 				}
 			} else {
 				copy.Callee = remapID(call.Callee, ids[path])
@@ -159,8 +223,23 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			merged.Exports = append(merged.Exports, copy)
 		}
 	}
+	merged.Declarations = append(merged.Declarations, extraDecls...)
 	m.Facts = merged
 	return m, nil
+}
+
+func nativeKind(typeID int) frontend.Kind {
+	switch typeID {
+	case natives.TypeNumber:
+		return frontend.KindNumber
+	case natives.TypeBool:
+		return frontend.KindBoolean
+	case natives.TypeVoid:
+		return frontend.KindVoid
+	case natives.TypeString:
+		return frontend.KindString
+	}
+	return frontend.KindOther
 }
 
 func unitSchema(units []Unit) int {

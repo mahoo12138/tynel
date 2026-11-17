@@ -731,6 +731,19 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 			for i := range e.Args {
 				stack = append(stack, item{&e.Args[i], fmt.Sprintf("%s.args[%d]", it.path, i), it.depth + 1})
 			}
+		case OpNative:
+			if err := onlyFields(e, it.path, "function,args,type"); err != nil {
+				return err
+			}
+			if e.Function == "" {
+				return badf("nir.missing", "%s 的 native 缺少 function", it.path)
+			}
+			if e.Type == 0 {
+				return badf("nir.missing", "%s 的 native 缺少 type", it.path)
+			}
+			for i := range e.Args {
+				stack = append(stack, item{&e.Args[i], fmt.Sprintf("%s.args[%d]", it.path, i), it.depth + 1})
+			}
 		case OpBinary:
 			if err := onlyFields(e, it.path, "operator,left,right"); err != nil {
 				return err
@@ -762,7 +775,7 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 		case "":
 			return badf("nir.missing", "%s 缺少 op", it.path)
 		default:
-			return badf("nir.bad-op", "%s.op 为 %q，只接受 number、bool、string、null、undefined、param、local、call、func、invoke、binary、concat、strlen、len、field、is、compare 或 not", it.path, e.Op)
+			return badf("nir.bad-op", "%s.op 为 %q，只接受 number、bool、string、null、undefined、param、local、call、func、invoke、native、binary、concat、strlen、len、field、is、compare 或 not", it.path, e.Op)
 		}
 	}
 	return nil

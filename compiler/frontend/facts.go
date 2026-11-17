@@ -27,11 +27,12 @@ const (
 	DeclLet       DeclKind = "let"
 	DeclModuleLet DeclKind = "module-let"
 	DeclVar       DeclKind = "var"
+	DeclStdlib    DeclKind = "stdlib"
 )
 
 func (k DeclKind) valid() bool {
 	switch k {
-	case DeclFunction, DeclParameter, DeclConst, DeclLocal, DeclLet, DeclModuleLet, DeclVar:
+	case DeclFunction, DeclParameter, DeclConst, DeclLocal, DeclLet, DeclModuleLet, DeclVar, DeclStdlib:
 		return true
 	}
 	return false

@@ -80,6 +80,10 @@
       "comparison": "spelling",
       "note": "无穷在 Tynel 写作 +Inf / -Inf，Node 写作 Infinity / -Infinity；归一拼写后应完全一致"
     },
-    "unary": {"comparison": "shared"}
+    "unary": {"comparison": "shared"},
+    "math": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 将 @tynel/math 映射到内建 Math 并做 ±Inf 拼写归一后逐字节一致"
+    }
   }
 }

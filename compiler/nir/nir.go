@@ -53,6 +53,7 @@ const (
 	OpCall      = "call"
 	OpFunc      = "func"
 	OpInvoke    = "invoke"
+	OpNative    = "native"
 	OpBinary    = "binary"
 	OpConcat    = "concat"
 	OpStrlen    = "strlen"
@@ -196,7 +197,7 @@ type Expr struct {
 	Left     *Expr           `json:"left,omitempty"`
 	Right    *Expr           `json:"right,omitempty"`
 	Operand  *Expr           `json:"operand,omitempty"`
-	Type     int             `json:"type,omitempty"` // 仅 is、func 或 invoke 使用：目标成员、函数类型或结果类型 ID
+	Type     int             `json:"type,omitempty"` // 仅 is、func、invoke 或 native 使用：目标成员、函数类型或结果类型 ID
 	Pos      *Pos            `json:"pos,omitempty"`
 }
 

@@ -257,7 +257,7 @@ func hashSources(root string) (map[string]string, error) {
 	sets := []sourceSet{
 		{dir: ConsumerDir, include: goSourceFile},
 		{dir: AdapterDir, include: goSourceFile},
-		{dir: "compiler", include: goSourceFile},
+		{dir: "compiler", include: compilerSourceFile},
 		{dir: TreeDir, include: frontendSourceFile},
 	}
 	for _, set := range sets {
@@ -316,6 +316,15 @@ func goSourceFile(_, name string) bool {
 		return false
 	}
 	return strings.HasSuffix(name, ".go") || name == "go.mod" || name == "go.sum"
+}
+
+// compilerSourceFile 除了 .go 之外还纳入标准库内置的 .d.ts 声明，避免改了
+// 公共声明却不触发前端宿主重建。
+func compilerSourceFile(rel, name string) bool {
+	if ignoredPath(rel) || strings.HasSuffix(name, "_test.go") {
+		return false
+	}
+	return strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".d.ts")
 }
 
 // frontendSourceFile 是上游模块参与宿主编译的文件：非测试 Go 源码、通过

@@ -16,8 +16,10 @@ import (
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/frontend"
+	"github.com/Mahoo12138/tynel/compiler/natives"
 	"github.com/Mahoo12138/tynel/compiler/nir"
 	"github.com/Mahoo12138/tynel/compiler/source"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
 )
 
 // Check 遍历事实里的每一个声明与函数体，返回能力限制诊断。
@@ -1117,11 +1119,23 @@ func (c *checker) identifier(n *frontend.Node) {
 		return
 	}
 	decl, ok := c.facts.Declaration(n.Target)
-	// 跨模块值引用只允许在模块初始化阶段；函数捕获模块值仍由
-	// module.captured-variable 拒绝。跨模块函数调用不受这条限制，它会被
-	// 重映射成 NIR 里的全局函数 ID，不需要闭包环境。
-	if (!ok || n.Target == 0) && !c.inFunction && c.crossModuleUse(n, n.Name) {
-		return
+	// 标准库常量是无状态编译期常量，允许在函数体内外读取；原生绑定函数在本切片中
+	// 不能直接作为一等函数值传递，需直接调用或由箭头函数包装。
+	if !ok || n.Target == 0 {
+		if mod, exp, ok := c.stdlibUse(n, n.Name); ok {
+			if exp.Kind == stdlib.ExportConstant {
+				return
+			}
+			c.report(n.Start, "cap.unsupported-syntax",
+				"标准库原生函数 %s.%s 不能直接作为函数值使用，请直接调用或包一层箭头函数", mod.Specifier, exp.Name)
+			return
+		}
+		// 跨模块值引用只允许在模块初始化阶段；函数捕获模块值仍由
+		// module.captured-variable 拒绝。跨模块函数调用不受这条限制，它会被
+		// 重映射成 NIR 里的全局函数 ID，不需要闭包环境。
+		if !c.inFunction && c.crossModuleUse(n, n.Name) {
+			return
+		}
 	}
 	if !ok || n.Target == 0 {
 		c.report(n.Start, "cap.unknown-name", "名称 %q 不是本文件里的参数或常量", n.Name)
@@ -1189,6 +1203,63 @@ func (c *checker) resolvesImport(module, exported, local string) bool {
 	return c.imports[importKey{module: module, exported: exported, local: local}]
 }
 
+// stdlibUse 判断一次引用或调用是否指向通过本文件值导入引入的内置标准库成员。
+func (c *checker) stdlibUse(n *frontend.Node, local string) (*stdlib.Module, stdlib.Export, bool) {
+	switch n.Kind {
+	case "Identifier":
+		for _, ref := range c.facts.References {
+			if ref.Start == n.Start && ref.Name == local && c.resolvesImport(ref.TargetModule, ref.TargetName, local) {
+				return stdlib.LookupExport(ref.TargetModule, ref.TargetName)
+			}
+		}
+	case "CallExpression":
+		for _, call := range c.facts.Calls {
+			if call.Start == n.Start && c.resolvesImport(call.CalleeModule, call.CalleeName, local) {
+				return stdlib.LookupExport(call.CalleeModule, call.CalleeName)
+			}
+		}
+	}
+	return nil, stdlib.Export{}, false
+}
+
+func (c *checker) stdlibCall(n *frontend.Node, mod *stdlib.Module, exp stdlib.Export, args []frontend.Node) {
+	if exp.Kind != stdlib.ExportNative {
+		c.report(n.Start, "cap.unknown-callee", "标准库成员 %s.%s 不是可调用函数", mod.Specifier, exp.Name)
+		return
+	}
+	binding, ok := natives.Lookup(exp.NativeID)
+	if !ok {
+		c.report(n.Start, "cap.unknown-callee", "标准库函数 %s.%s 缺少原生绑定 %q", mod.Specifier, exp.Name, exp.NativeID)
+		return
+	}
+	if !natives.SupportsTarget(binding, natives.DefaultTarget) {
+		c.report(n.Start, "cap.unsupported-syntax", "原生绑定 %q 不支持当前目标 %s", binding.ID, natives.DefaultTarget)
+		return
+	}
+	if len(args) != len(binding.Params) {
+		c.report(n.Start, "cap.arg-count", "调用 %q 给了 %d 个实参，标准库签名需要 %d 个", exp.Name, len(args), len(binding.Params))
+		return
+	}
+	for i := range args {
+		want := &frontend.Type{Kind: nativeKind(binding.Params[i])}
+		c.typedValue(&args[i], want, "调用 "+exp.Name+" 的实参")
+	}
+}
+
+func nativeKind(typeID int) frontend.Kind {
+	switch typeID {
+	case natives.TypeNumber:
+		return frontend.KindNumber
+	case natives.TypeBool:
+		return frontend.KindBoolean
+	case natives.TypeVoid:
+		return frontend.KindVoid
+	case natives.TypeString:
+		return frontend.KindString
+	}
+	return frontend.KindOther
+}
+
 func (c *checker) call(n *frontend.Node) {
 	if n.Op == "?." {
 		c.optionalCall(n)
@@ -1231,11 +1302,17 @@ func (c *checker) call(n *frontend.Node) {
 			}
 			return
 		}
-		if (!ok || callee.Target == 0) && c.crossModuleUse(n, callee.Name) {
-			for i := range args {
-				c.valueNode(&args[i], "调用 "+callee.Name+" 的实参")
+		if !ok || callee.Target == 0 {
+			if mod, exp, ok := c.stdlibUse(n, callee.Name); ok {
+				c.stdlibCall(n, mod, exp, args)
+				return
 			}
-			return
+			if c.crossModuleUse(n, callee.Name) {
+				for i := range args {
+					c.valueNode(&args[i], "调用 "+callee.Name+" 的实参")
+				}
+				return
+			}
 		}
 		if ok && callee.Type != nil && callee.Type.Kind == frontend.KindFunction {
 			c.indirectCall(n, callee, args)

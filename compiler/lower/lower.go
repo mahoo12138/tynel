@@ -16,8 +16,10 @@ import (
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/frontend"
+	"github.com/Mahoo12138/tynel/compiler/natives"
 	"github.com/Mahoo12138/tynel/compiler/nir"
 	"github.com/Mahoo12138/tynel/compiler/source"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
 )
 
 // EntryName 是模块入口的名字。用户函数不能占用它。
@@ -1402,9 +1404,18 @@ func (l *lowerer) identifier(n *frontend.Node, sc *scope, depth int) (*nir.Expr,
 	}
 	decl, ok := l.facts.Declaration(n.Target)
 	if !ok || n.Target == 0 {
+		if exp, ok := l.stdlibIdentifier(n); ok {
+			return l.lowerStdlibConst(n, exp)
+		}
 		return nil, nil, l.fail(n.Start, "lower.unknown-name", "名称 %q 不是本文件里的声明", n.Name)
 	}
 	switch decl.Kind {
+	case frontend.DeclStdlib:
+		exp, ok := l.stdlibDeclExport(decl)
+		if !ok {
+			return nil, nil, l.fail(n.Start, "lower.unknown-name", "标准库声明 %s.%s 不存在", decl.Module, decl.Name)
+		}
+		return l.lowerStdlibConst(n, exp)
 	case frontend.DeclParameter:
 		name, ok := sc.lookupParam(decl.ID)
 		if !ok {
@@ -2389,14 +2400,96 @@ func (l *lowerer) call(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 	}
 	callee := &n.Children[0]
 	if callee.Kind == "Identifier" {
-		if decl, ok := l.facts.Declaration(callee.Target); ok && decl.Kind == frontend.DeclFunction {
-			return l.directCall(n, callee, decl, sc, depth)
+		if decl, ok := l.facts.Declaration(callee.Target); ok {
+			switch decl.Kind {
+			case frontend.DeclFunction:
+				return l.directCall(n, callee, decl, sc, depth)
+			case frontend.DeclStdlib:
+				exp, ok := l.stdlibDeclExport(decl)
+				if !ok || exp.Kind != stdlib.ExportNative {
+					return nil, nil, l.fail(n.Start, "lower.unknown-callee", "标准库成员 %s.%s 不是可调用原生函数", decl.Module, decl.Name)
+				}
+				return l.nativeCall(n, exp.NativeID, sc, depth)
+			}
+		} else if callee.Target == 0 {
+			if exp, ok := l.stdlibCall(n, callee.Name); ok {
+				if exp.Kind != stdlib.ExportNative {
+					return nil, nil, l.fail(n.Start, "lower.unknown-callee", "标准库成员 %q 不是可调用原生函数", exp.Name)
+				}
+				return l.nativeCall(n, exp.NativeID, sc, depth)
+			}
 		}
 	}
 	if callee.Type != nil && callee.Type.Kind == frontend.KindFunction {
 		return l.indirectCall(n, callee, sc, depth)
 	}
 	return nil, nil, l.fail(n.Start, "lower.unknown-callee", "调用目标 %q 不是函数值", callee.Name)
+}
+
+func (l *lowerer) hasStdlibImport(module, exported, local string) bool {
+	if module == "" || exported == "" || local == "" {
+		return false
+	}
+	for _, imp := range l.facts.Imports {
+		if !imp.TypeOnly && imp.Module == module && imp.Imported == exported && imp.Local == local {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *lowerer) stdlibIdentifier(n *frontend.Node) (stdlib.Export, bool) {
+	for _, ref := range l.facts.References {
+		if ref.Start == n.Start && ref.Name == n.Name && l.hasStdlibImport(ref.TargetModule, ref.TargetName, n.Name) {
+			_, exp, ok := stdlib.LookupExport(ref.TargetModule, ref.TargetName)
+			return exp, ok
+		}
+	}
+	return stdlib.Export{}, false
+}
+
+func (l *lowerer) stdlibCall(n *frontend.Node, local string) (stdlib.Export, bool) {
+	for _, call := range l.facts.Calls {
+		if call.Start == n.Start && l.hasStdlibImport(call.CalleeModule, call.CalleeName, local) {
+			_, exp, ok := stdlib.LookupExport(call.CalleeModule, call.CalleeName)
+			return exp, ok
+		}
+	}
+	return stdlib.Export{}, false
+}
+
+func (l *lowerer) stdlibDeclExport(decl *frontend.Declaration) (stdlib.Export, bool) {
+	_, exp, ok := stdlib.LookupExport(decl.Module, decl.Name)
+	return exp, ok
+}
+
+func (l *lowerer) lowerStdlibConst(n *frontend.Node, exp stdlib.Export) (*nir.Expr, []nir.Stmt, error) {
+	if exp.Kind != stdlib.ExportConstant || exp.Bits == "" {
+		return nil, nil, l.fail(n.Start, "lower.unknown-name", "标准库导出 %q 不能作为常量读取", exp.Name)
+	}
+	return &nir.Expr{Op: nir.OpNumber, Bits: exp.Bits, Pos: l.pos(n.Start)}, nil, nil
+}
+
+func (l *lowerer) nativeCall(n *frontend.Node, nativeID string, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
+	binding, ok := natives.Lookup(nativeID)
+	if !ok {
+		return nil, nil, l.fail(n.Start, "lower.unknown-callee", "未知的原生绑定 %q", nativeID)
+	}
+	args := n.Children[1:]
+	if len(args) != len(binding.Params) {
+		return nil, nil, l.fail(n.Start, "lower.bad-arity", "原生调用 %q 给了 %d 个实参，声明需要 %d 个", nativeID, len(args), len(binding.Params))
+	}
+	exprs, pre, err := l.callArguments(args, binding.Params, sc, depth)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &nir.Expr{
+		Op:       nir.OpNative,
+		Function: binding.ID,
+		Args:     exprs,
+		Type:     binding.Result,
+		Pos:      l.pos(n.Start),
+	}, pre, nil
 }
 
 // directCall 降低对具名函数的直接调用。

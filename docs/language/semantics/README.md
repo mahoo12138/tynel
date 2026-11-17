@@ -48,6 +48,7 @@
 | 模块初始化 | 按源码导入顺序深度优先；共享依赖只执行一次；纯类型依赖不执行 | [初始化顺序](../../reference/init-order.md)、[05.05 验收](../../validation/05-05-init.md) |
 | 模块合并 | 全部模块合并成一个 NIR；模块函数加前缀，模块体变成 `__init$N`；入口按顺序调度 | [合并模块](../../reference/merged-program.md)、[05.06 验收](../../validation/05-06-merge.md) |
 | 输出 | `console.log` 只接受一个 `number`、`boolean` 或 `string`；有限值最短可回读，负零、NaN、正负无穷有固定拼写；字符串在输出边界转成 UTF-8 | [输出格式](../../reference/output.md)、[02.06 验收](../../validation/02-06-void.md) |
+| `@tynel/math` 与 Native ABI v1（部分定义） | 8 个编译期 binary64 常量与 22 个纯数学函数（命名与重命名导入），实参从左到右求值，`round` / `pow` / `min` / `max` 遵守 ECMA-262 与负零/NaN 规则；原生函数暂不可直接作函数值，全局 `Math` 保持拒绝 | [S4.1 规格](../../specs/s4-01-math-module/spec.md)、[S4.1 验收](../../validation/s4-01-math-module.md) |
 | 错误分类 | 源码错误、能力限制、数据错误和内部故障分开报告；没有语言级异常 | [诊断协议](../../reference/diagnostics.md)、[06.02 验收](../../validation/06-02-diagnostics.md) |
 | 内存与对象身份（部分定义） | 静态对象有用户可见的引用身份：`===` 比较指针，不比较字段；数组和元组暂时没有身份比较。ABI v1 预览固定了对象、数组、元组、联合和字符串的 GC 可见指针布局；长期独立 GC 契约仍未定义 | [Runtime ABI v1](../../reference/runtime-abi.md)、[S2.2 验收](../../validation/s2-02-objects.md)、[S2.3 验收](../../validation/s2-03-arrays.md) |
 
@@ -68,7 +69,7 @@
 | 异步与 Promise | 未定义 | Promise 语义；事件循环或调度器；`async` / `await` 的求值顺序；与原生 I/O 的关系 | 阶段 3 / 4 RFC |
 | 内存管理与 GC（预览） | 已确认 | ABI v1 已固定 GC 可见指针布局与退出状态；长期分配器、写屏障、独立 GC 和跨语言 ABI 仍待设计 | [Runtime ABI v1](../../reference/runtime-abi.md) |
 | 用户态并发 | 未定义 | 任务模型；共享内存与消息传递；是否暴露 goroutine 或 channel 类似概念 | 待定 |
-| FFI 与 Native ABI | 未定义 | 函数 ID、签名、效果声明、目标平台清单、ABI 版本；跨语言生命周期 | 阶段 4 RFC |
+| FFI 与 Native ABI | 部分定义（S4.1 已实现 `tynel-native-abi/1` 基础） | 通用 C FFI、I/O / 回调签名与跨语言生命周期待后续切片 | [S4.1 规格](../../specs/s4-01-math-module/spec.md) |
 | 定宽整数、`bigint`、取余与位运算 | 未定义 | 是否引入、以什么语法和运行时表示引入 | 待定 |
 
 ## 4. 语义文档的最低内容

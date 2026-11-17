@@ -325,3 +325,43 @@ func TestLoadAcceptsReplaceableResolver(t *testing.T) {
 		t.Fatalf("依赖边不对：%+v", g.Edges)
 	}
 }
+
+func TestLoadStdlibModuleAndTypeEdge(t *testing.T) {
+	root, entry := setup(t, map[string]string{
+		"main.ts": "import { PI, abs } from '@tynel/math'; import type { PI as P } from '@tynel/math';\n",
+	})
+	g, err := Load(root, entry, fakeScanner{
+		"main.ts": {
+			{Specifier: "@tynel/math", Start: 0, Length: 38, Resolved: "@tynel/math"},
+			{Specifier: "@tynel/math", Start: 39, Length: 40, TypeOnly: true, Resolved: "@tynel/math"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("@tynel/math 依赖载入失败：%v", err)
+	}
+	if len(g.Files) != 1 {
+		t.Fatalf("标准库不应计入项目文件列表：%+v", g.Files)
+	}
+	if len(g.Stdlib) != 1 || g.Stdlib[0].Specifier != "@tynel/math" || len(g.Stdlib[0].SHA256) != 64 {
+		t.Fatalf("标准库身份不对：%+v", g.Stdlib)
+	}
+	if len(g.Edges) != 2 || g.Edges[0].To != "@tynel/math" || !g.Edges[1].TypeOnly {
+		t.Fatalf("标准库依赖边不对：%+v", g.Edges)
+	}
+	report := g.Report()
+	if len(report.Stdlib) != 1 || report.Stdlib[0].Specifier != "@tynel/math" {
+		t.Fatalf("报告缺少标准库身份：%+v", report)
+	}
+}
+
+func TestLoadUnknownStdlibRejected(t *testing.T) {
+	root, entry := setup(t, map[string]string{
+		"main.ts": "import { abs } from '@tynel/nope';\n",
+	})
+	_, err := Load(root, entry, fakeScanner{
+		"main.ts": {{Specifier: "@tynel/nope", Start: 0, Length: 34}},
+	})
+	if code := codeOf(err); code != "stdlib.unknown-module" {
+		t.Fatalf("错误码为 %q（%v），期望 stdlib.unknown-module", code, err)
+	}
+}

@@ -164,3 +164,75 @@ func tynelCheckUnionTag(tag, expected int32) {
 		tynelDataError("联合标签 " + strconv.Itoa(int(tag)) + " 与期望的 " + strconv.Itoa(int(expected)) + " 不一致")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Native ABI v1: @tynel/math 固定运行时支持（IEEE 754 / ECMA-262 binary64）
+// ---------------------------------------------------------------------------
+
+func tynelMathAbs(x float64) float64   { return math.Abs(x) }
+func tynelMathFloor(x float64) float64 { return math.Floor(x) }
+func tynelMathCeil(x float64) float64  { return math.Ceil(x) }
+func tynelMathTrunc(x float64) float64 { return math.Trunc(x) }
+
+// tynelMathRound 按 ECMA-262 Math.round 语义向正无穷舍入，并在 [-0.5, 0) 时返回 -0。
+// Go 标准库 math.Round 会向远离零的方向舍入（如 math.Round(-2.5) == -3），因此不能直接复用。
+func tynelMathRound(x float64) float64 {
+	if math.IsNaN(x) || math.IsInf(x, 0) || x == 0 {
+		return x
+	}
+	if x >= -0.5 && x < 0 {
+		return math.Copysign(0, -1)
+	}
+	// |x| >= 2^52 时 IEEE 754 binary64 没有小数位，直接返回避免精度加减误差。
+	if math.Abs(x) >= 4503599627370496 {
+		return x
+	}
+	f := math.Floor(x)
+	if x-f >= 0.5 {
+		return f + 1
+	}
+	return f
+}
+
+func tynelMathSign(x float64) float64 {
+	if math.IsNaN(x) || x == 0 {
+		return x
+	}
+	if x < 0 {
+		return -1
+	}
+	return 1
+}
+
+func tynelMathSqrt(x float64) float64  { return math.Sqrt(x) }
+func tynelMathSin(x float64) float64   { return math.Sin(x) }
+func tynelMathCos(x float64) float64   { return math.Cos(x) }
+func tynelMathTan(x float64) float64   { return math.Tan(x) }
+func tynelMathAsin(x float64) float64  { return math.Asin(x) }
+func tynelMathAcos(x float64) float64  { return math.Acos(x) }
+func tynelMathAtan(x float64) float64  { return math.Atan(x) }
+func tynelMathExp(x float64) float64   { return math.Exp(x) }
+func tynelMathLog(x float64) float64   { return math.Log(x) }
+func tynelMathLog2(x float64) float64  { return math.Log2(x) }
+func tynelMathLog10(x float64) float64 { return math.Log10(x) }
+func tynelMathMin(a, b float64) float64 {
+	return math.Min(a, b)
+}
+func tynelMathMax(a, b float64) float64 {
+	return math.Max(a, b)
+}
+
+// tynelMathPow 修正 Go math.Pow 与 ECMA-262 Math.pow 的特殊值差异：
+// pow(1, NaN) 与 pow(±1, ±Infinity) 必须返回 NaN。
+func tynelMathPow(base, exponent float64) float64 {
+	if math.IsNaN(exponent) {
+		return math.NaN()
+	}
+	if math.Abs(base) == 1 && math.IsInf(exponent, 0) {
+		return math.NaN()
+	}
+	return math.Pow(base, exponent)
+}
+
+func tynelMathAtan2(y, x float64) float64 { return math.Atan2(y, x) }
+func tynelMathHypot(a, b float64) float64 { return math.Hypot(a, b) }

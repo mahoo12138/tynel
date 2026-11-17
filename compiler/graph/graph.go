@@ -15,6 +15,7 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/project"
 	"github.com/Mahoo12138/tynel/compiler/source"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
 )
 
 // Import 是扫描器返回的一条导入声明。
@@ -49,21 +50,30 @@ type FileInfo struct {
 	SHA256 string `json:"sha256"`
 }
 
+// StdlibInfo 是图引用的内置标准库模块身份。它不参与用户磁盘文件的哈希校验，
+// 其实际内容摘要由编译器工具链和构建身份记录。
+type StdlibInfo struct {
+	Specifier string `json:"specifier"`
+	SHA256    string `json:"sha256"`
+}
+
 // Graph 是一次依赖载入的结果。Files 按发现顺序排列，Entry 是第一项；
 // 同一个文件只出现一次。
 type Graph struct {
-	Entry project.File
-	Files []project.File
-	Edges []Edge
-	Hash  string
+	Entry  project.File
+	Files  []project.File
+	Stdlib []StdlibInfo
+	Edges  []Edge
+	Hash   string
 }
 
 // Report 是给命令行输出的稳定形状，不含源字节。
 type Report struct {
-	Entry string     `json:"entry"`
-	Files []FileInfo `json:"files"`
-	Edges []Edge     `json:"edges"`
-	Hash  string     `json:"hash"`
+	Entry  string       `json:"entry"`
+	Files  []FileInfo   `json:"files"`
+	Stdlib []StdlibInfo `json:"stdlib,omitempty"`
+	Edges  []Edge       `json:"edges"`
+	Hash   string       `json:"hash"`
 }
 
 // Load 从 entry 出发递归载入依赖。遇到缺失目标、越界路径或值依赖环时返回
@@ -78,6 +88,7 @@ func Load(resolver project.Resolver, entry project.File, scan Scanner) (*Graph, 
 	}
 	g := &Graph{Entry: entry}
 	seen := make(map[string]bool)
+	seenStdlib := make(map[string]bool)
 
 	var visit func(project.File) error
 	visit = func(file project.File) error {
@@ -92,6 +103,29 @@ func Load(resolver project.Resolver, entry project.File, scan Scanner) (*Graph, 
 			return err
 		}
 		for _, imp := range imports {
+			if stdlib.IsSpecifier(imp.Specifier) {
+				mod, ok := stdlib.Lookup(imp.Specifier)
+				if !ok {
+					return diagnostic.New(diagnostic.Source, "stdlib.unknown-module", "找不到标准库模块 %q", imp.Specifier)
+				}
+				if imp.Resolved != "" && imp.Resolved != mod.Specifier {
+					return diagnostic.New(diagnostic.Source, "graph.resolution-mismatch",
+						"tsgo 把 %q 解析为 %s，标准库解析为 %s", imp.Specifier, imp.Resolved, mod.Specifier)
+				}
+				g.Edges = append(g.Edges, Edge{
+					From:      file.Path,
+					To:        mod.Specifier,
+					Specifier: imp.Specifier,
+					TypeOnly:  imp.TypeOnly,
+					Start:     imp.Start,
+					Length:    imp.Length,
+				})
+				if !seenStdlib[mod.Specifier] {
+					seenStdlib[mod.Specifier] = true
+					g.Stdlib = append(g.Stdlib, StdlibInfo{Specifier: mod.Specifier, SHA256: mod.SHA256})
+				}
+				continue
+			}
 			target, err := resolver.ResolveImport(file, imp.Specifier)
 			if err != nil {
 				return err
@@ -137,7 +171,7 @@ func checkValueCycle(g *Graph) error {
 	}
 	deps := make(map[string][]string)
 	for _, edge := range g.Edges {
-		if !edge.TypeOnly {
+		if !edge.TypeOnly && !stdlib.IsSpecifier(edge.To) {
 			deps[edge.From] = append(deps[edge.From], edge.To)
 		}
 	}
@@ -217,6 +251,9 @@ func (g *Graph) Report() Report {
 	report := Report{Entry: g.Entry.Path, Hash: g.Hash}
 	for _, file := range g.Files {
 		report.Files = append(report.Files, FileInfo{Path: file.Path, SHA256: file.SHA256})
+	}
+	if len(g.Stdlib) > 0 {
+		report.Stdlib = append([]StdlibInfo{}, g.Stdlib...)
 	}
 	report.Edges = append([]Edge{}, g.Edges...)
 	return report

@@ -159,6 +159,7 @@ deadlocals / escape / walk / SSA / obj / link
 | `not` | `ir.NewUnaryExpr`，对应 `ONOT`，操作数与结果都是 `bool` |
 | `compare`（string） | 调用 `tynelStringEqual` 逐 code unit 比较；`!==` 在外面套一层 `ONOT` |
 | `call` | `ir.NewCallExpr(pos, OCALL, callee.Nname, args)` |
+| `native` | 在 `loadSupport` 映射表中查找 Native ID 对应的固定支持符号，按 `args` 从左到右构造实参并生成 `ir.NewCallExpr(pos, OCALL, target, args)` |
 | `return` | `ir.NewReturnStmt` |
 | `if` | `ir.NewIfStmt`，`then` 与 `else` 各自构造成 `[]ir.Node` |
 | `short` | 一个 `ir.BlockStmt`：先把左侧赋给 bool 局部值，再用 `ir.NewIfStmt` 决定是否执行右侧准备块并把结果写回 |

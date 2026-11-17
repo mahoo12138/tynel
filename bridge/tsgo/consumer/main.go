@@ -30,6 +30,7 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/nir"
 	"github.com/Mahoo12138/tynel/compiler/pipeline"
 	"github.com/Mahoo12138/tynel/compiler/source"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
 	"github.com/microsoft/typescript-go/tyneladapter"
 )
 
@@ -196,9 +197,9 @@ func runPipeline(snapshot *source.Snapshot, deps []*source.Snapshot, want string
 		writeJSON(result)
 		return
 	}
-	if len(facts.Imports) > 0 || len(facts.Dependencies) > 0 {
-		// 跨模块程序由主命令行合并降低；单文件降低在这里看不到目标函数。
-		// 副作用导入没有绑定，但同样说明入口不能单独执行。
+	if hasUserDependencies(facts) {
+		// 跨模块程序由主命令行合并降低；单文件降低在这里看不到用户依赖模块的目标函数。
+		// 仅依赖内置 @tynel/* 标准库模块时可在单文件宿主内直接完成降低。
 		result.Summary.Verified = true
 		writeJSON(result)
 		return
@@ -277,12 +278,40 @@ func gate(snapshot *source.Snapshot) *frontend.Facts {
 	return facts
 }
 
+func stdlibModules() []tyneladapter.StdlibModule {
+	mods := stdlib.Modules()
+	out := make([]tyneladapter.StdlibModule, 0, len(mods))
+	for _, mod := range mods {
+		out = append(out, tyneladapter.StdlibModule{
+			Specifier: mod.Specifier,
+			FileName:  mod.VirtualPath,
+			Source:    mod.Declaration,
+		})
+	}
+	return out
+}
+
+func hasUserDependencies(facts *frontend.Facts) bool {
+	for _, imp := range facts.Imports {
+		if _, ok := stdlib.Lookup(imp.Module); !ok {
+			return true
+		}
+	}
+	for _, dep := range facts.Dependencies {
+		if _, ok := stdlib.Lookup(dep.Module); !ok {
+			return true
+		}
+	}
+	return false
+}
+
 // runImports 输出入口文件的导入声明，供依赖图构建器使用。它只读语法树，
 // 不执行检查，也不尝试解析文件系统。
 func runImports(snapshot *source.Snapshot) {
 	session, err := tyneladapter.Open(tyneladapter.Options{
 		FileName: snapshot.Path(),
 		Source:   snapshot.Bytes(),
+		Stdlib:   stdlibModules(),
 	})
 	if err != nil {
 		report(diagnostic.New(diagnostic.Environment, "frontend.session", "无法建立检查会话").WithDetail(err.Error()))
@@ -309,6 +338,7 @@ func openSession(entry *source.Snapshot, deps []*source.Snapshot) (*tyneladapter
 		FileName: entry.Path(),
 		Source:   entry.Bytes(),
 		Files:    inputs,
+		Stdlib:   stdlibModules(),
 	})
 }
 

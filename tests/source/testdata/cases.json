@@ -91,6 +91,7 @@
     {"name": "combo-early", "file": "combo-early.ts", "kind": "program", "stdout": "3\n0\n", "note": "循环内提前返回保留写入值"},
     {"name": "combo-mixed", "file": "combo-mixed.ts", "kind": "program", "stdout": "15\n6\n", "note": "循环、赋值、短路与三元式组合"},
     {"name": "temp-names", "file": "temp-names.ts", "kind": "program", "stdout": "false\n111\nfalse\n", "note": "用户标识符占用 _tmp_ 前缀时临时名仍不冲突"},
+    {"name": "math", "file": "math.ts", "kind": "program", "stdout": "3.141592653589793\n2.718281828459045\n0.6931471805599453\n2.302585092994046\n1.4426950408889634\n0.4342944819032518\n0.7071067811865476\n1.4142135623730951\n12.566370614359172\n42\n0\n3\n-4\n4\n-0\n-3\n-0\n3\n-2\n-0\n-0\n0\n-0\nNaN\n+Inf\n0\n1\n-1\n-1\n1\n0\n-0\nNaN\n3\n-0\nNaN\n0\n-1\n0\n0\n0\n0\n1\n1\n3\n3\n-4\n-0\nNaN\n3\n0\nNaN\n1024\nNaN\nNaN\nNaN\n1\n-0\n3.141592653589793\n5\n+Inf\n101\n102\n8\n10\n77\n5\n", "note": "@tynel/math 8 个常量与 22 个原生数学函数、ECMA-262 round/pow 边界及同名遮蔽"},
     {"name": "syntax-error", "file": "errors/syntax.ts", "kind": "source-error", "code": "1005", "note": "截断函数签名是语法错误"},
     {"name": "console-arity", "file": "errors/console-arity.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "受限输出只接受一个实参"},
     {"name": "global-call", "file": "errors/global-call.ts", "kind": "capability", "code": "cap.unknown-callee", "note": "标准库全局函数不是项目模块导出"},
@@ -187,6 +188,13 @@
     {"name": "switch", "file": "errors/switch.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "switch 尚未实现"},
     {"name": "default-export-anon", "file": "errors/default-export-anon.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "匿名默认导出函数不能在前端事实提取崩溃"},
     {"name": "default-export-named", "file": "errors/default-export-named.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "默认导出不是命名导出，即使带名字也拒绝"},
+    {"name": "stdlib-unknown-module", "file": "errors/stdlib-unknown-module.ts", "kind": "source-error", "code": "2307", "note": "未知的 @tynel/* 模块在单文件前端阶段按 TS2307 源码错误拒绝"},
+    {"name": "stdlib-unknown-export", "file": "errors/stdlib-unknown-export.ts", "kind": "source-error", "code": "2305", "note": "@tynel/math 不存在的导出名按 TS2305 源码错误拒绝"},
+    {"name": "stdlib-bad-arg", "file": "errors/stdlib-bad-arg.ts", "kind": "source-error", "code": "2345", "note": "@tynel/math 函数收到非 number 实参按 TS2345 源码错误拒绝"},
+    {"name": "stdlib-type-only", "file": "errors/stdlib-type-only.ts", "kind": "source-error", "code": "1361", "note": "import type 引入的值导出在运行时位置按 TS1361 源码错误拒绝"},
+    {"name": "stdlib-function-value", "file": "errors/stdlib-function-value.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "原生标准库函数禁止直接作为一等函数值使用"},
+    {"name": "stdlib-namespace", "file": "errors/stdlib-namespace.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "命名空间导入 @tynel/math 仍拒绝"},
+    {"name": "stdlib-global-math", "file": "errors/stdlib-global-math.ts", "kind": "capability", "code": "cap.unknown-callee", "note": "全局 Math.* 不再放行，必须从 @tynel/math 导入"},
     {"name": "missing-file", "file": "errors/missing.ts", "kind": "environment", "note": "文件不存在"}
   ]
 }

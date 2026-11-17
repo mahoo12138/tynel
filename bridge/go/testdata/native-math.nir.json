@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 3,
+  "types": [],
+  "entry": "main",
+  "functions": [
+    {
+      "name": "main",
+      "params": [],
+      "result": 3,
+      "body": [
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.math.abs",
+            "args": [
+              {"op": "number", "bits": "0xc014000000000000"}
+            ],
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.math.round",
+            "args": [
+              {"op": "number", "bits": "0xc004000000000000"}
+            ],
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.math.pow",
+            "args": [
+              {"op": "number", "bits": "0x4000000000000000"},
+              {"op": "number", "bits": "0x4024000000000000"}
+            ],
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.math.pow",
+            "args": [
+              {"op": "number", "bits": "0x3ff0000000000000"},
+              {"op": "number", "bits": "0x7ff8000000000000"}
+            ],
+            "type": 1
+          }
+        },
+        {"op": "return"}
+      ]
+    }
+  ]
+}

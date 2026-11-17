@@ -1,0 +1,277 @@
+{
+  "schemaVersion": 1,
+  "name": "tynel-native-abi",
+  "version": 1,
+  "target": "darwin/arm64",
+  "bindings": [
+    {
+      "id": "tynel.math.abs",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "绝对值"
+    },
+    {
+      "id": "tynel.math.acos",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "反余弦"
+    },
+    {
+      "id": "tynel.math.asin",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "反正弦"
+    },
+    {
+      "id": "tynel.math.atan",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "反正切"
+    },
+    {
+      "id": "tynel.math.atan2",
+      "params": [
+        1,
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "二维反正切 atan2(y, x)"
+    },
+    {
+      "id": "tynel.math.ceil",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "向上取整"
+    },
+    {
+      "id": "tynel.math.cos",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "余弦"
+    },
+    {
+      "id": "tynel.math.exp",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "自然指数 e^x"
+    },
+    {
+      "id": "tynel.math.floor",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "向下取整"
+    },
+    {
+      "id": "tynel.math.hypot",
+      "params": [
+        1,
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "欧几里得范数 sqrt(a^2 + b^2)"
+    },
+    {
+      "id": "tynel.math.log",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "自然对数 ln(x)"
+    },
+    {
+      "id": "tynel.math.log10",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "以 10 为底的对数"
+    },
+    {
+      "id": "tynel.math.log2",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "以 2 为底的对数"
+    },
+    {
+      "id": "tynel.math.max",
+      "params": [
+        1,
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "双参数较大值（处理 ±0 与 NaN）"
+    },
+    {
+      "id": "tynel.math.min",
+      "params": [
+        1,
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "双参数较小值（处理 ±0 与 NaN）"
+    },
+    {
+      "id": "tynel.math.pow",
+      "params": [
+        1,
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "ECMA-262 幂运算（base^exponent）"
+    },
+    {
+      "id": "tynel.math.round",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "ECMA-262 向正无穷舍入并保留 -0"
+    },
+    {
+      "id": "tynel.math.sign",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "符号函数（保留 ±0 与 NaN）"
+    },
+    {
+      "id": "tynel.math.sin",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "正弦"
+    },
+    {
+      "id": "tynel.math.sqrt",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "平方根（负数返回 NaN，-0 返回 -0）"
+    },
+    {
+      "id": "tynel.math.tan",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "正切"
+    },
+    {
+      "id": "tynel.math.trunc",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "向零截断小数部分"
+    }
+  ]
+}

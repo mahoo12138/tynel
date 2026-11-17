@@ -42,6 +42,7 @@ type Toolchain struct {
 	CompilerSHA256 string `json:"compilerSha256"`
 	ToolexecSHA256 string `json:"toolexecSha256"`
 	SupportSHA256  string `json:"supportSha256"`
+	StdlibSHA256   string `json:"stdlibSha256,omitempty"`
 }
 
 // Identity 是一次构建全部输入的内容身份。

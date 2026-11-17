@@ -268,6 +268,7 @@ go test ./compiler/nir -run 'Version|Replay|Type|String|Debug'
 | `call` | `function`，`args` 可选 | 直接调用具名函数 |
 | `func` | `function`、`type` | 把具名函数当成值；`type` 必须是对应的 `function` 类型 ID |
 | `invoke` | `callee`、`type`，`args` 可选 | 通过函数值调用；`callee` 必须是 `function` 类型，`type` 是结果类型 |
+| `native` | `function`、`type`，`args` 可选 | 调用在 Native ABI（`tynel-native-abi/1`）中登记的原生绑定；`type` 为期望返回类型 ID |
 | `binary` | `operator`、`left`、`right` | 算术运算，运算符限 `+`、`-`、`*`、`/`，结果是 `number` |
 | `concat` | `left`、`right` | 两个 `string` 按 UTF-16 code unit 拼接，结果是 `string` |
 | `strlen` | `operand` | `string` 的 UTF-16 code unit 数，结果是 `number` |
@@ -452,6 +453,7 @@ go test ./compiler/nir -run 'Version|Replay|Type|String|Debug'
 | `nir.duplicate-name` | 语义 | 函数名或参数名重复 |
 | `nir.unknown-param` | 语义 | 引用了当前函数不存在的参数 |
 | `nir.unknown-function` | 语义 | 调用了不存在的函数 |
+| `nir.unknown-native` | 语义 | `native` 引用了不在 Native ABI 注册表里的原生绑定 ID |
 | `nir.arg-count` | 语义 | 实参个数与形参不符 |
 | `nir.arg-type` | 语义 | 实参类型与形参不符 |
 | `nir.result-type` | 语义 | 返回值与函数声明不符，`void` 函数带返回值，`select` 的两条分支类型不同，或 `invoke` 的结果类型与函数类型不符 |
