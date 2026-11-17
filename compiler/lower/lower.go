@@ -200,6 +200,7 @@ type lowerer struct {
 	temp             int             // 短路结果与实参物化的临时名序号
 	reserved         map[string]bool // 用户声明占用的名字，临时名必须绕开
 	loops            []loopFrame     // 当前函数内由内到外的循环
+	nextLoopLabels   []string        // 待由下一层循环消费的标签
 	nextLoop         int             // 下一个循环 id
 	nextFor          int             // 下一个 for 循环变量的 NIR 名序号
 	debug            *nir.DebugInfo  // 整个模块的调试段
@@ -217,9 +218,18 @@ type lowerer struct {
 // continue 跳转前要先检查条件。
 type loopFrame struct {
 	id        int
+	labels    []string
 	update    *frontend.Node
 	continues []nir.Stmt
 	check     *frontend.Node
+}
+
+// takeLabels 取走悬挂在循环语句上的标签。标签语句在降低内层语句之前登记，
+// 循环构造器建立循环帧时消费一次；嵌套标签因此按由外到内的顺序累积。
+func (l *lowerer) takeLabels() []string {
+	labels := l.nextLoopLabels
+	l.nextLoopLabels = nil
+	return labels
 }
 
 // genericInstance 是一次泛型函数的单态化结果。函数体可能正在降低，缓存项
@@ -380,6 +390,7 @@ func (l *lowerer) addTempBinding(sc *scope, name string, typ int, pos *nir.Pos) 
 
 func (l *lowerer) function(decl *frontend.Declaration) (*nir.Function, error) {
 	l.loops = nil
+	l.nextLoopLabels = nil
 	l.currentModule = decl.Module
 	if snapshot := l.snapshots[decl.Module]; snapshot != nil {
 		l.snapshot = snapshot
@@ -611,6 +622,8 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 		return l.forOfStatement(stmt, sc)
 	case "DoStatement":
 		return l.doStatement(stmt, sc)
+	case "LabeledStatement":
+		return l.labeledStatement(stmt, sc)
 	case "BreakStatement", "ContinueStatement":
 		return l.jumpStatement(stmt, sc)
 	case "VariableStatement":
@@ -662,6 +675,7 @@ func (l *lowerer) branchStmts(node *frontend.Node, sc *scope) ([]nir.Stmt, error
 // whileStatement 降低 `while (cond) { body }`。条件的准备语句放进 CondPre，
 // 验证器和 bridge 会在每一轮重新执行它们；循环体单独开一个子作用域。
 func (l *lowerer) whileStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+	labels := l.takeLabels()
 	if len(stmt.Children) != 2 {
 		return nil, l.fail(stmt.Start, "lower.bad-arity", "while 有 %d 个子节点", len(stmt.Children))
 	}
@@ -676,7 +690,7 @@ func (l *lowerer) whileStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 	}
 	id := l.nextLoop + 1
 	l.nextLoop = id
-	l.loops = append(l.loops, loopFrame{id: id})
+	l.loops = append(l.loops, loopFrame{id: id, labels: labels})
 	body, err := l.branchStmts(bodyNode, l.childScope(sc, nir.DebugScopeLoop, bodyNode))
 	l.loops = l.loops[:len(l.loops)-1]
 	if err != nil {
@@ -697,6 +711,7 @@ func (l *lowerer) whileStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 // 直接跳回循环开头，否则会跳过条件；循环栈记录尾部条件，continue 前先执行
 // 同一检查。
 func (l *lowerer) doStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+	labels := l.takeLabels()
 	if len(stmt.Children) != 2 {
 		return nil, l.fail(stmt.Start, "lower.bad-arity", "do...while 有 %d 个子节点；需要循环体和条件", len(stmt.Children))
 	}
@@ -706,7 +721,7 @@ func (l *lowerer) doStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error
 	}
 	id := l.nextLoop + 1
 	l.nextLoop = id
-	l.loops = append(l.loops, loopFrame{id: id, check: condNode})
+	l.loops = append(l.loops, loopFrame{id: id, labels: labels, check: condNode})
 	body, err := l.branchStmts(bodyNode, l.childScope(sc, nir.DebugScopeLoop, bodyNode))
 	l.loops = l.loops[:len(l.loops)-1]
 	if err != nil {
@@ -736,6 +751,7 @@ func (l *lowerer) doStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error
 // forStatement 降低经典 for。初始化先执行一次，条件和准备语句进入 while 的
 // CondPre，循环体末尾追加更新；continue 的位置由 jumpStatement 补更新。
 func (l *lowerer) forStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+	labels := l.takeLabels()
 	if len(stmt.Children) != 3 && len(stmt.Children) != 4 {
 		return nil, l.fail(stmt.Start, "lower.bad-arity", "for 有 %d 个子节点；需要初始化和条件", len(stmt.Children))
 	}
@@ -763,7 +779,7 @@ func (l *lowerer) forStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, erro
 	}
 	id := l.nextLoop + 1
 	l.nextLoop = id
-	l.loops = append(l.loops, loopFrame{id: id, update: update})
+	l.loops = append(l.loops, loopFrame{id: id, labels: labels, update: update})
 	bodyScope := l.childScope(headerScope, nir.DebugScopeLoop, bodyNode)
 	body, err := l.branchStmts(bodyNode, bodyScope)
 	if err == nil && update != nil {
@@ -832,6 +848,7 @@ func (l *lowerer) forUpdate(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 // 临时数组；循环用隐藏下标从 0 走到 length，每轮用 index 读出元素并绑定
 // 循环变量。continue 跳转前先递增下标，与 for 的更新表达式共用同一处理。
 func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+	labels := l.takeLabels()
 	if len(stmt.Children) != 3 {
 		return nil, l.fail(stmt.Start, "lower.bad-arity", "for...of 有 %d 个子节点；需要循环变量、可迭代对象和循环体", len(stmt.Children))
 	}
@@ -911,7 +928,7 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 		Pos:   l.pos(declNode.Start),
 	}}
 	body = append(body, l.emitLet(bodyScope, name, localExpr(elementName, l.pos(declNode.Start)), l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, array.Element, decl.Mutable))
-	l.loops = append(l.loops, loopFrame{id: id, continues: []nir.Stmt{indexNext}})
+	l.loops = append(l.loops, loopFrame{id: id, labels: labels, continues: []nir.Stmt{indexNext}})
 	stmts, err := l.branchStmts(bodyNode, bodyScope)
 	l.loops = l.loops[:len(l.loops)-1]
 	if err != nil {
@@ -935,56 +952,112 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 	}), nil
 }
 
-// jumpStatement 降低无标签 break / continue。目标永远是当前最内层循环；
-// 带标签的写法直接拒绝，循环外的跳转也拒绝。
-func (l *lowerer) jumpStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
-	if len(stmt.Children) > 0 {
-		return nil, l.fail(stmt.Start, "lower.labeled-jump", "带标签的 %s 不在本阶段子集内", stmt.Kind)
+// labeledStatement 降低 `label: 语句`。本阶段只接受循环标签；标签不产生
+// 运行时值，只在降低内层循环期间登记，由循环构造器建立循环帧时消费。
+func (l *lowerer) labeledStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+	if len(stmt.Children) != 2 {
+		return nil, l.fail(stmt.Start, "lower.bad-arity", "标签语句有 %d 个子节点；需要标签名和一条语句", len(stmt.Children))
 	}
-	if len(l.loops) == 0 {
-		return nil, l.fail(stmt.Start, "lower.loop-target", "%s 不在循环里", stmt.Kind)
+	label := &stmt.Children[0]
+	if label.Kind != "Identifier" || label.Name == "" {
+		return nil, l.fail(label.Start, "lower.bad-label", "标签语句缺少标签名")
+	}
+	inner := &stmt.Children[1]
+	switch inner.Kind {
+	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement":
+	default:
+		return nil, l.fail(inner.Start, "lower.bad-label", "标签 %q 只能用于循环语句", label.Name)
+	}
+	prev := l.nextLoopLabels
+	l.nextLoopLabels = append(append([]string(nil), prev...), label.Name)
+	stmts, err := l.statement(inner, sc)
+	l.nextLoopLabels = prev
+	return stmts, err
+}
+
+// jumpStatement 降低 break / continue。不带标签时目标是当前最内层循环；
+// 带标签时从循环栈由内向外找带该标签的循环。continue 跳到下一轮条件检查
+// 之前，需要按目标循环补执行更新、隐藏下标递增或 do...while 的尾部条件。
+func (l *lowerer) jumpStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+	frame, err := l.jumpTarget(stmt)
+	if err != nil {
+		return nil, err
 	}
 	op := nir.OpBreak
-	frame := l.loops[len(l.loops)-1]
 	var out []nir.Stmt
 	if stmt.Kind == "ContinueStatement" {
 		op = nir.OpContinue
-		// JavaScript 的 continue 在跳到条件之前执行 for 的更新表达式。NIR 的
-		// continue 只回到条件检查，所以更新必须在这里补一次；每次 continue
-		// 独立降低，临时名不会和正常路径的更新冲突。
-		if frame.update != nil {
-			update, err := l.forUpdate(frame.update, sc)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, update...)
+		steps, err := l.continueSteps(frame, sc, stmt.Start)
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, frame.continues...)
-		// do...while 的 continue 先跳向尾部条件：条件为假时直接退出，不能
-		// 回到循环开头再执行一次循环体。
-		if frame.check != nil {
-			if err := l.typedOperand(frame.check, frontend.KindBoolean, "do...while 的条件"); err != nil {
-				return nil, err
-			}
-			checkScope := l.childScope(sc, nir.DebugScopePrelude, frame.check)
-			cond, condPre, err := l.expr(frame.check, checkScope, 1)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, condPre...)
-			out = append(out, nir.Stmt{
-				Op:   nir.OpIf,
-				Cond: &nir.Expr{Op: nir.OpNot, Operand: cond, Pos: l.pos(stmt.Start)},
-				Then: []nir.Stmt{{Op: nir.OpBreak, Target: frame.id, Pos: l.pos(stmt.Start)}},
-				Pos:  l.pos(stmt.Start),
-			})
-		}
+		out = append(out, steps...)
 	}
 	return append(out, nir.Stmt{
 		Op:     op,
 		Target: frame.id,
 		Pos:    l.pos(stmt.Start),
 	}), nil
+}
+
+// jumpTarget 解析跳转目标。无标签时是栈顶循环；带标签时是最近的、labels
+// 含该名字的循环。
+func (l *lowerer) jumpTarget(stmt *frontend.Node) (loopFrame, error) {
+	if len(stmt.Children) == 0 {
+		if len(l.loops) == 0 {
+			return loopFrame{}, l.fail(stmt.Start, "lower.loop-target", "%s 不在循环里", stmt.Kind)
+		}
+		return l.loops[len(l.loops)-1], nil
+	}
+	if len(stmt.Children) != 1 {
+		return loopFrame{}, l.fail(stmt.Start, "lower.bad-arity", "%s 有 %d 个标签子节点", stmt.Kind, len(stmt.Children))
+	}
+	label := &stmt.Children[0]
+	if label.Kind != "Identifier" || label.Name == "" {
+		return loopFrame{}, l.fail(label.Start, "lower.bad-label", "%s 的标签名缺失", stmt.Kind)
+	}
+	for i := len(l.loops) - 1; i >= 0; i-- {
+		for _, name := range l.loops[i].labels {
+			if name == label.Name {
+				return l.loops[i], nil
+			}
+		}
+	}
+	return loopFrame{}, l.fail(label.Start, "lower.bad-label", "%s 引用了未知标签 %q", stmt.Kind, label.Name)
+}
+
+// continueSteps 生成 continue 在跳到下一轮条件检查前必须执行的步骤。
+// JavaScript 的 continue 先走目标循环的更新：for 的更新表达式、for...of 的
+// 隐藏下标递增或 do...while 的尾部条件。每次 continue 独立降低，临时名不会
+// 与正常路径的更新冲突。
+func (l *lowerer) continueSteps(frame loopFrame, sc *scope, offset int) ([]nir.Stmt, error) {
+	var out []nir.Stmt
+	if frame.update != nil {
+		update, err := l.forUpdate(frame.update, sc)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, update...)
+	}
+	out = append(out, frame.continues...)
+	if frame.check != nil {
+		if err := l.typedOperand(frame.check, frontend.KindBoolean, "do...while 的条件"); err != nil {
+			return nil, err
+		}
+		checkScope := l.childScope(sc, nir.DebugScopePrelude, frame.check)
+		cond, condPre, err := l.expr(frame.check, checkScope, 1)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, condPre...)
+		out = append(out, nir.Stmt{
+			Op:   nir.OpIf,
+			Cond: &nir.Expr{Op: nir.OpNot, Operand: cond, Pos: l.pos(offset)},
+			Then: []nir.Stmt{{Op: nir.OpBreak, Target: frame.id, Pos: l.pos(offset)}},
+			Pos:  l.pos(offset),
+		})
+	}
+	return out, nil
 }
 
 // assignment 降低 `x = value;`。目标必须是当前作用域里的可变 let；右值先
@@ -2369,15 +2442,16 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 	instance := &genericInstance{name: name, fn: fn}
 	l.genericInstances[key] = instance
 
-	savedResult, savedDebug, savedScope, savedLoops := l.result, l.debugFn, l.nextScope, l.loops
+	savedResult, savedDebug, savedScope, savedLoops, savedLabels := l.result, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels
 	savedSnapshot, savedModule, savedInit := l.snapshot, l.currentModule, l.inInit
 	savedSubst, savedArrows := l.types.subst, l.arrowParams
 	restore := func() {
-		l.result, l.debugFn, l.nextScope, l.loops = savedResult, savedDebug, savedScope, savedLoops
+		l.result, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels = savedResult, savedDebug, savedScope, savedLoops, savedLabels
 		l.snapshot, l.currentModule, l.inInit = savedSnapshot, savedModule, savedInit
 		l.types.subst, l.arrowParams = savedSubst, savedArrows
 	}
 	l.loops = nil
+	l.nextLoopLabels = nil
 	l.inInit = false
 	l.arrowParams = nil
 	if snapshot := l.snapshots[decl.Module]; snapshot != nil {
@@ -2685,8 +2759,9 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 	}
 
 	name := l.arrowName()
-	savedResult, savedDebug, savedScope, savedLoops := l.result, l.debugFn, l.nextScope, l.loops
+	savedResult, savedDebug, savedScope, savedLoops, savedLabels := l.result, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels
 	l.loops = nil
+	l.nextLoopLabels = nil
 	l.beginDebugFunction(name)
 	fn := &nir.Function{Name: name, Result: def.Result, Pos: l.pos(n.Start)}
 	sc := l.rootScope(n.Start, n.Length)
@@ -2699,18 +2774,18 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 		}
 		if params[paramName] {
 			l.finishDebugFunction()
-			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)
+			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, l.fail(n.Start, "lower.duplicate-name", "%s参数 %q 重复", label, paramName)
 		}
 		paramID, err := l.types.id(&resolved.Params[i].Type)
 		if err != nil {
 			l.finishDebugFunction()
-			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)
+			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "%s参数：%v", label, err)
 		}
 		if paramID == nir.TypeVoid {
 			l.finishDebugFunction()
-			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)
+			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "%s参数不能是 void", label)
 		}
 		params[paramName] = true
@@ -2724,7 +2799,7 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 		l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
 		if err != nil {
 			l.finishDebugFunction()
-			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)
+			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, err
 		}
 		fn.Body = body
@@ -2733,7 +2808,7 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 		l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
 		if err != nil {
 			l.finishDebugFunction()
-			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)
+			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, err
 		}
 		fn.Body = pre
@@ -2747,16 +2822,17 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 		}
 	}
 	l.finishDebugFunction()
-	l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops)
+	l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 	l.lifted = append(l.lifted, *fn)
 	return &nir.Expr{Op: nir.OpFunc, Function: name, Type: funcID, Pos: l.pos(n.Start)}, nil, nil
 }
 
-func (l *lowerer) restoreFunctionState(result int, debug *nir.DebugFunction, scope int, loops []loopFrame) {
+func (l *lowerer) restoreFunctionState(result int, debug *nir.DebugFunction, scope int, loops []loopFrame, labels []string) {
 	l.result = result
 	l.debugFn = debug
 	l.nextScope = scope
 	l.loops = loops
+	l.nextLoopLabels = labels
 }
 
 // arrowName 分配一个不与用户声明冲突的合成函数名。

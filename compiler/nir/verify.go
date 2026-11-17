@@ -330,8 +330,17 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 				return err
 			}
 		case OpBreak, OpContinue:
-			if len(c.loops) == 0 || c.loops[len(c.loops)-1] != s.Target {
-				return failAt("nir.loop-target", s.Pos, "%s 的目标 %d 不是当前循环", s.Op, s.Target)
+			// 目标是任意外层循环：无标签跳转由降低阶段指向最内层，带标签
+			// 跳转可以指向更外层的循环，但必须仍在当前循环栈里。
+			inLoop := false
+			for _, id := range c.loops {
+				if id == s.Target {
+					inLoop = true
+					break
+				}
+			}
+			if !inLoop {
+				return failAt("nir.loop-target", s.Pos, "%s 的目标 %d 不是外层循环", s.Op, s.Target)
 			}
 		case OpIf:
 			got, err := c.exprType(s.Cond, sc)

@@ -193,9 +193,13 @@ NIR 没有语句级块作用域包住初始化，因此循环变量使用 `i$for
 
 ## break 与 continue
 
-降低器维护一个循环栈。进入循环时分配一个正整数 id 并压栈，退出时弹出；`break` / `continue` 取栈顶作为 `target`，所以它们只作用于最近循环。`continue` 不是跳到循环体末尾，而是回到条件检查；bridge 生成的 Go `continue` 也回到 `for` 的开头，条件准备因此重新执行。for 和 for...of 的 `continue` 在回到条件检查之前补执行更新；do...while 的 `continue` 先执行尾部条件检查，条件为假时直接退出。
+降低器维护一个循环栈。每个循环帧记录正整数 id、该循环上的标签、for 的更新表达式、for...of 的隐藏下标递增和 do...while 的尾部条件；进入循环时压栈，退出时弹出。
 
-带标签的 `break outer;` 会绕过“最近循环”的规则，能力检查按 `cap.labeled-jump` 拒绝，降低器也不会处理。循环外的跳转由 TypeScript 先报 `TS1107`；手写 NIR 里的错误目标由验证器报 `nir.loop-target`。
+不带标签的 `break` / `continue` 取栈顶，所以只作用于最近循环。带标签时从栈顶由内向外找 `labels` 含该名字的循环帧，找不到报 `lower.bad-label`。标签语句在降低内层循环之前登记名字，循环构造器建立帧时取走并清空，因此 `a: b: for (...)` 的帧记录 `[a, b]`，两个标签指向同一个循环。
+
+`continue` 不是跳到循环体末尾，而是回到目标循环的条件检查；因此它先执行目标循环的下一轮步骤：for 的更新表达式、for...of 的隐藏下标递增、do...while 的尾部条件。`break` 跳过这些步骤。bridge 生成的 Go `continue` 也回到 `for` 开头，条件准备因此重新执行。
+
+循环外的跳转由 TypeScript 先报 `TS1107`；手写 NIR 的目标不在当前循环栈里由验证器报 `nir.loop-target`。
 
 ## 一元负号与布尔取反
 
@@ -260,7 +264,7 @@ NIR 没有语句级块作用域包住初始化，因此循环变量使用 `i$for
 | `lower.assign-target` | 赋值目标不是直接名字 |
 | `lower.assign-immutable` | 赋值目标不是可变的 `let` |
 | `lower.assignment-value` | 赋值出现在表达式里 |
-| `lower.labeled-jump` | 带标签的 `break` / `continue` |
+| `lower.bad-label` | 标签语句缺少标签名，或带标签跳转找不到对应循环 |
 | `lower.loop-target` | `break` / `continue` 不在循环里 |
 | `lower.module-const-in-function` | 函数内引用模块级常量（需要全局变量，本阶段没有） |
 | `lower.function-value` | 函数作为值时缺少函数类型摘要，或其他不支持的声明种类作为值 |

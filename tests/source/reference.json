@@ -17,6 +17,7 @@
     "for": {"comparison": "shared"},
     "for-of": {"comparison": "shared"},
     "do-while": {"comparison": "shared"},
+    "labeled-loop": {"comparison": "shared"},
     "optional": {"comparison": "shared"},
     "optional-chain": {"comparison": "shared"},
     "optional-index": {"comparison": "shared"},

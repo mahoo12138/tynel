@@ -148,4 +148,11 @@ else
   fail "入口冲突的错误信息不符：$msg"
 fi
 
+# 17. 带标签跳转：break / continue 指向外层循环，Go 标签只在被跳转时生成。
+if out=$("$ROOT/bridge/go/run" "$ROOT/bridge/go/testdata/labeled-jump.nir.json" "$OUT/labeled-jump" 2>/dev/null) && [[ "$out" == $'1\n3' ]]; then
+  pass "break / continue 跳向外层循环"
+else
+  fail "带标签跳转输出 \"${out-}\"，期望 1、3"
+fi
+
 exit $FAILED

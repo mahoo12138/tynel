@@ -109,6 +109,7 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 		if decl.Body != nil {
 			c.inFunction = decl.Kind == frontend.DeclFunction
 			c.loopDepth = 0
+			c.labels = nil
 			c.resultType = decl.Result
 			c.node(decl.Body)
 			c.inFunction = false
@@ -121,6 +122,7 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 	if facts.Module != nil {
 		c.inFunction = false
 		c.loopDepth = 0
+		c.labels = nil
 		c.node(facts.Module)
 	}
 	return c.findings, c.err
@@ -134,6 +136,7 @@ type checker struct {
 	err           error
 	inFunction    bool
 	loopDepth     int
+	labels        []string
 	resultType    *frontend.Type
 	arrowParams   []map[string]bool
 	typeParams    map[string]bool
@@ -335,10 +338,21 @@ func (c *checker) node(n *frontend.Node) {
 		c.node(&n.Children[1])
 		c.loopDepth--
 	case "LabeledStatement":
-		c.report(n.Start, "cap.labeled-jump", "带标签的语句不在本阶段子集内")
+		c.labeledStatement(n)
 	case "BreakStatement", "ContinueStatement":
-		if len(n.Children) > 0 {
-			c.report(n.Start, "cap.labeled-jump", "带标签的 %s 不在本阶段子集内", n.Kind)
+		if len(n.Children) > 1 {
+			c.report(n.Start, "cap.unsupported-syntax", "%s 有 %d 个标签子节点", n.Kind, len(n.Children))
+			return
+		}
+		if len(n.Children) == 1 {
+			label := &n.Children[0]
+			if label.Kind != "Identifier" || label.Name == "" {
+				c.report(n.Start, "cap.bad-label", "%s 的标签名缺失", n.Kind)
+				return
+			}
+			if !c.hasLabel(label.Name) {
+				c.report(label.Start, "cap.bad-label", "%s 引用了未知标签 %q", n.Kind, label.Name)
+			}
 			return
 		}
 		if c.loopDepth == 0 {
@@ -856,6 +870,40 @@ func (c *checker) assignment(n *frontend.Node) {
 	}
 	c.valueNode(rhs, "赋值右侧")
 	c.node(rhs)
+}
+
+// labeledStatement 检查 `label: 语句`。本阶段只接受循环标签：标签让 break /
+// continue 能跨层指向某个循环，而块标签没有循环目标，按能力限制拒绝。
+func (c *checker) labeledStatement(n *frontend.Node) {
+	if len(n.Children) != 2 {
+		c.report(n.Start, "cap.unsupported-syntax", "标签语句有 %d 个子节点；需要标签名和一条语句", len(n.Children))
+		return
+	}
+	label := &n.Children[0]
+	if label.Kind != "Identifier" || label.Name == "" {
+		c.report(n.Start, "cap.bad-label", "标签语句缺少标签名")
+		return
+	}
+	inner := &n.Children[1]
+	switch inner.Kind {
+	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement":
+	default:
+		c.report(n.Start, "cap.unsupported-syntax", "标签 %q 只能用于循环语句；块和 if 标签不在本阶段子集内", label.Name)
+		return
+	}
+	c.labels = append(c.labels, label.Name)
+	c.node(inner)
+	c.labels = c.labels[:len(c.labels)-1]
+}
+
+// hasLabel 在当前函数的标签栈里由内向外查找。
+func (c *checker) hasLabel(name string) bool {
+	for i := len(c.labels) - 1; i >= 0; i-- {
+		if c.labels[i] == name {
+			return true
+		}
+	}
+	return false
 }
 
 // doStatement 检查 do { body } while (cond)。循环体至少执行一次；条件必须是
@@ -1803,12 +1851,13 @@ func (c *checker) anonymousFunction(n *frontend.Node) {
 	c.arrowParams = append(c.arrowParams, params)
 	defer func() { c.arrowParams = c.arrowParams[:len(c.arrowParams)-1] }()
 	if body.Kind == "Block" {
-		savedResult, savedInFunction, savedLoopDepth := c.resultType, c.inFunction, c.loopDepth
+		savedResult, savedInFunction, savedLoopDepth, savedLabels := c.resultType, c.inFunction, c.loopDepth, c.labels
 		c.resultType = resolved.Result
 		c.inFunction = true
 		c.loopDepth = 0
+		c.labels = nil
 		c.node(body)
-		c.resultType, c.inFunction, c.loopDepth = savedResult, savedInFunction, savedLoopDepth
+		c.resultType, c.inFunction, c.loopDepth, c.labels = savedResult, savedInFunction, savedLoopDepth, savedLabels
 		return
 	}
 	c.typedValue(body, resolved.Result, label+"返回值")

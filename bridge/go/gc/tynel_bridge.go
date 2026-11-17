@@ -592,25 +592,28 @@ func (s *localScope) define(name string, n *ir.Name) {
 // bodyBuilder 把一次函数体的构造状态集中在一起：函数、被调函数表、支持函数、
 // 参数表和已经用掉的 Go 局部变量名。
 type bodyBuilder struct {
-	fn        *ir.Func
-	funcs     map[string]*ir.Func
-	support   *supportSymbols
-	pos       src.XPos
-	params    map[string]*ir.Name
-	used      map[string]bool
-	discarded int
-	shadow    int
+	fn          *ir.Func
+	funcs       map[string]*ir.Func
+	support     *supportSymbols
+	pos         src.XPos
+	params      map[string]*ir.Name
+	used        map[string]bool
+	discarded   int
+	shadow      int
+	jumpTargets map[int]bool // 被 break / continue 指向的循环 id
 }
 
 func buildBody(fn *ir.Func, f function, funcs map[string]*ir.Func, support *supportSymbols, pos src.XPos) error {
 	b := &bodyBuilder{
-		fn:      fn,
-		funcs:   funcs,
-		support: support,
-		pos:     pos,
-		params:  make(map[string]*ir.Name, len(f.Params)),
-		used:    make(map[string]bool),
+		fn:          fn,
+		funcs:       funcs,
+		support:     support,
+		pos:         pos,
+		params:      make(map[string]*ir.Name, len(f.Params)),
+		used:        make(map[string]bool),
+		jumpTargets: make(map[int]bool),
 	}
+	collectJumpTargets(f.Body, b.jumpTargets)
 	root := &localScope{names: make(map[string]*ir.Name)}
 	for i, p := range f.Params {
 		if i >= len(fn.Dcl) {
@@ -674,6 +677,30 @@ func stmtsReturn(stmts []stmt) bool {
 		}
 	}
 	return false
+}
+
+// collectJumpTargets 收集函数体里 break / continue 指向的循环 id。只有被跳转
+// 指向的循环才加 Go 标签：Go 拒绝「定义了却没人用」的标签，而无标签跳转本身
+// 只能命中最近一层循环。
+func collectJumpTargets(stmts []stmt, out map[int]bool) {
+	for _, s := range stmts {
+		switch s.Op {
+		case "break", "continue":
+			out[s.Target] = true
+		case "if":
+			collectJumpTargets(s.Then, out)
+			collectJumpTargets(s.Else, out)
+		case "while":
+			collectJumpTargets(s.CondPre, out)
+			collectJumpTargets(s.Body, out)
+		}
+	}
+}
+
+// loopLabel 返回循环 id 对应的 Go 标签符号。循环 id 在同一函数内唯一，
+// 标签因此不会重名。
+func (b *bodyBuilder) loopLabel(id int) *types.Sym {
+	return typecheck.Lookup(fmt.Sprintf("_tynel_loop%d", id))
 }
 
 func (b *bodyBuilder) stmt(s stmt, sc *localScope) (ir.Node, error) {
@@ -1088,11 +1115,21 @@ func (b *bodyBuilder) stmt(s stmt, sc *localScope) (ir.Node, error) {
 			nil,
 		))
 		loopBody = append(loopBody, body...)
-		return ir.NewForStmt(b.pos, nil, nil, nil, loopBody, false), nil
-	case "break":
-		return ir.NewBranchStmt(b.pos, ir.OBREAK, nil), nil
-	case "continue":
-		return ir.NewBranchStmt(b.pos, ir.OCONTINUE, nil), nil
+		loop := ir.NewForStmt(b.pos, nil, nil, nil, loopBody, false)
+		if b.jumpTargets[s.ID] {
+			loop.Label = b.loopLabel(s.ID)
+		}
+		return loop, nil
+	case "break", "continue":
+		op := ir.OBREAK
+		if s.Op == "continue" {
+			op = ir.OCONTINUE
+		}
+		var label *types.Sym
+		if b.jumpTargets[s.Target] {
+			label = b.loopLabel(s.Target)
+		}
+		return ir.NewBranchStmt(b.pos, op, label), nil
 	default:
 		return nil, fmt.Errorf("不支持的语句 op %q", s.Op)
 	}

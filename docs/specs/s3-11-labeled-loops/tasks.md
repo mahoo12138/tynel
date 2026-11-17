@@ -1,0 +1,28 @@
+# S3.11 循环标签任务清单
+
+- [x] 1. 能力检查
+  - [x] 1.1 `checker` 增加 `labels []string`，在函数体、模块体、匿名函数块体边界清零/恢复。
+  - [x] 1.2 新增 `labeledStatement`：校验形状，只接受标签语句或四种循环，压栈、检查内层、弹栈。
+  - [x] 1.3 改写 `BreakStatement` / `ContinueStatement` 分支：单标签查找 `c.labels`，未知标签 `cap.bad-label`，无标签保持 `loopDepth`。
+- [x] 2. 降低与后端
+  - [x] 2.1 `lowerer` 增加 `nextLoopLabels`；`loopFrame` 增加 `labels`。
+  - [x] 2.2 `statement` 增加 `LabeledStatement` 分派，新增 `labeledStatement` 登记/恢复标签。
+  - [x] 2.3 新增 `takeLabels`，四个循环构造器建立帧时消费标签。
+  - [x] 2.4 新增 `jumpTarget` 与 `continueSteps`，重构 `jumpStatement` 支持标签目标与原有 continue 步骤。
+  - [x] 2.5 NIR 验证器放宽跳转目标到当前循环栈；bridge 只给被跳转指向的循环生成 Go 标签。
+- [x] 3. 测试
+  - [x] 3.1 新增 `tests/source/testdata/labeled-loop.ts`，覆盖七种正向形态。
+  - [x] 3.2 用 Node 22 运行并确认黄金输出 `12\n3\n24\n4\n22\n6\n13\n`。
+  - [x] 3.3 新增 `errors/labeled-block.ts`、`errors/labeled-module.ts`。
+  - [x] 3.4 删除 `errors/labeled-break.ts`、`errors/labeled-continue.ts`。
+  - [x] 3.5 更新 `cases.json` 与 `reference.json`，新增 bridge `labeled-jump` 用例。
+- [x] 4. 文档
+  - [x] 4.1 `docs/plans/stage-3.md` 新增 S3.11 并重排后续小节。
+  - [x] 4.2 更新 `support.md`、`compatibility.md`、`capability.md`、`lowering.md`、`jumps.md`、`bridge.md`、语义 README、`README.md`。
+  - [x] 4.3 新增 `docs/validation/s3-11-labeled-loops.md`。
+- [x] 5. 验证
+  - [x] 5.1 `gofmt -l compiler/capability compiler/lower`
+  - [x] 5.2 `git diff --check`
+  - [x] 5.3 `go test -p 1 -count=1 ./compiler/... ./cmd/... ./internal/... ./tests/...`
+  - [x] 5.4 `./bridge/go/build`、`./bridge/go/check`、`./bridge/tsgo/check`
+  - [x] 5.5 报告证据，等待用户确认提交。

@@ -92,13 +92,15 @@ function neverCalled(n: number): number {
 
 简单赋值只支持 `x = value;` 这种独立语句，目标必须是可变的 `let`，右值与目标同类型。给 `const`、参数或模块常量赋值报 `cap.assign-immutable`；赋值出现在表达式里报 `cap.assignment-value`；复合赋值报 `cap.compound-assignment`；`++` / `--` 报 `cap.inc-dec`。
 
-`while` 的条件必须是 `boolean`，循环体在函数体内，可以包含 `if`、赋值和嵌套 `while`。条件每轮重新求值，循环可能零次执行；模块级 `while` 报 `cap.unsupported-syntax`。`break` / `continue` 只作用于最近循环，带标签的写法报 `cap.labeled-jump`，循环外的跳转由 TypeScript 先报 `TS1107`。
+`while` 的条件必须是 `boolean`，循环体在函数体内，可以包含 `if`、赋值和嵌套 `while`。条件每轮重新求值，循环可能零次执行；模块级 `while` 报 `cap.unsupported-syntax`。`break` / `continue` 不带标签时只作用于最近循环；带标签时由内向外查找同名循环标签。循环外的跳转由 TypeScript 先报 `TS1107`。
 
 经典 `for` 只支持 `for (let i = 0; cond; i = i + 1)` 这一形状：初始化必须是单个可变的 `let` 声明，条件必须存在且为 `boolean`，更新可选且只接受简单赋值。表达式初始化（`for (i = 0; ...)`）、`const` / `var` 循环变量、一次声明多个变量和省略条件的写法按 `cap.unsupported-syntax` 拒绝；`i++` / `i--` 按 `cap.inc-dec` 拒绝；`for...in` 仍不在子集内。循环变量只在 `for` 头部、条件和循环体内可见，循环结束后同名局部值可以重新声明。
 
 `do...while` 的循环体至少执行一次，条件在每轮末尾求值且必须是 `boolean`。模块级 `do...while` 按 `cap.unsupported-syntax` 拒绝；循环体可以 `break` / `continue` / `return`，`continue` 会先检查条件再决定是否进入下一轮。
 
 `for...of` 只接受同质数组和单个 `const` / `let` 循环变量：`for (const x of xs)`、`for (let x of xs)` 都可以，变量类型必须等于数组元素类型。可迭代对象必须解析成数组；字符串、元组、`var` 循环变量和解构模式按 `cap.unsupported-syntax` 拒绝。循环体是普通语句块，可以 `break` / `continue` / `return` 和嵌套循环；循环变量只在循环体内可见。
+
+循环标签只允许修饰 `while`、`do...while`、经典 `for` 和 `for...of`，可以连续叠加（`a: b: for (...)`）。带标签的 `break` / `continue` 必须在当前函数的标签栈里找到同名标签，未知标签报 `cap.bad-label`。`outer: { ... }` 和 `outer: if (...) ...` 这类块标签、`if` 标签按 `cap.unsupported-syntax` 拒绝；模块级标签循环由内层循环的模块级检查拒绝。标签名字不占运行时存储，也不参与类型。
 
 ## 参数与实参数量
 
@@ -148,7 +150,7 @@ const x = announce(1);     // 拒绝：void 没有值可以绑
 | `cap.assignment-value` | 赋值出现在表达式里，例如 `const y = (x = 1)` |
 | `cap.compound-assignment` | 复合赋值 `+=`、`-=` 等 |
 | `cap.inc-dec` | 自增自减 `++` / `--` |
-| `cap.labeled-jump` | 带标签的 `break` / `continue` 或带标签语句 |
+| `cap.bad-label` | 标签语句缺少标签名，或带标签跳转引用了当前函数里不存在的标签 |
 | `cap.loop-target` | `break` / `continue` 不在循环里 |
 | `cap.unknown-name` | 引用了本文件之外的名称，且没有对上一条值导入绑定的项目模块导出 |
 | `cap.unsupported-parameter` | 参数带默认值，或泛型函数带可选参数；尾部可选参数本身已支持 |

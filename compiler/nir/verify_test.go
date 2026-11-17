@@ -87,6 +87,20 @@ func TestVerifyNestedCall(t *testing.T) {
 	}
 }
 
+func TestVerifyLabeledJump(t *testing.T) {
+	m := module("main", mainWith(
+		whileStmt(1, boolLit(false), nil, []Stmt{
+			whileStmt(2, boolLit(false), nil, []Stmt{
+				breakStmt(1),
+				continueStmt(1),
+			}),
+		}),
+	))
+	if err := Verify(m); err != nil {
+		t.Fatalf("跳向外层循环应通过验证：%v", err)
+	}
+}
+
 func TestVerifyEmptyVoidEntry(t *testing.T) {
 	if err := Verify(module("main", fn("main", TypeVoid, nil))); err != nil {
 		t.Fatalf("空 void 入口应通过验证：%v", err)
@@ -491,9 +505,9 @@ func TestVerifyRejectsSemanticErrors(t *testing.T) {
 			fn("f", TypeNumber, nil, whileStmt(1, boolLit(false), nil, []Stmt{ret(num(1))})),
 		), "nir.missing-return"},
 		{"break 在循环外", module("main", mainWith(breakStmt(1))), "nir.loop-target"},
-		{"break 目标不是当前循环", module("main", mainWith(
+		{"break 目标不在外层循环", module("main", mainWith(
 			whileStmt(1, boolLit(false), nil, []Stmt{
-				whileStmt(2, boolLit(false), nil, []Stmt{breakStmt(1)}),
+				whileStmt(2, boolLit(false), nil, []Stmt{breakStmt(3)}),
 			}),
 		)), "nir.loop-target"},
 		{"循环 id 重复", module("main", mainWith(
