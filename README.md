@@ -119,3 +119,5 @@ S3.7 可选调用 `?.()` 已实现：`fn?.(args)` 支持 `F | null` / `F | undef
 S3.8 数组 `for...of` 已实现：`for (const x of xs)` 和 `for (let x of xs)` 支持同质数组，可迭代对象只求值一次，元素类型必须与循环变量一致。循环体开头读出元素，`break` / `continue` / `return` 和嵌套循环都可生成原生程序；`continue` 在跳转前先递增隐藏下标。NIR 复用 `len`、`index`、`while` 和 `set`。字符串、元组、`var` 循环变量、解构和 `for...in` 仍拒绝。规则见[能力检查](docs/reference/capability.md)与[降低器](docs/reference/lowering.md)，验收见[S3.8 验收记录](docs/validation/s3-08-for-of.md)。
 
 S3.9 可选属性已实现：`y?: T` 存储为 `T | undefined`，`o.y` 和 `o?.y` 都得到 `T | undefined`；对象字面量可以省略可选字段，降低器补 `wrap undefined`。注解变量、返回值、实参、数组元素和嵌套对象上的字面量按目标形状构造，NIR 复用 `wrap` / `field` / `select`。显式 `undefined` 字段值、多成员可选类型、字段写入和结构性放宽仍拒绝。规则见[对象与数组 RFC](docs/language/semantics/objects-arrays.md)与[降低器](docs/reference/lowering.md)，验收见[S3.9 验收记录](docs/validation/s3-09-optional-properties.md)。
+
+S3.10 `do...while` 已实现：循环体至少执行一次，条件在每轮末尾重新求值。降低成 `while (true)` 加末尾 `if (!cond) break`；`continue` 在跳转前先执行一次相同的条件检查，条件为假时直接退出。`break` 和 `return` 跳过条件。NIR 复用 `while`、`if`、`not` 和 `break`。模块级 `do...while` 和条件不是 `boolean` 的写法仍拒绝。规则见[能力检查](docs/reference/capability.md)与[降低器](docs/reference/lowering.md)，验收见[S3.10 验收记录](docs/validation/s3-10-do-while.md)。

@@ -563,7 +563,9 @@ func (c *checker) node(n *frontend.Node) {
 		c.forStatement(n)
 	case "ForOfStatement":
 		c.forOfStatement(n)
-	case "DoStatement", "ForInStatement", "SwitchStatement", "TryStatement", "ThrowStatement":
+	case "DoStatement":
+		c.doStatement(n)
+	case "ForInStatement", "SwitchStatement", "TryStatement", "ThrowStatement":
 		c.report(n.Start, "cap.unsupported-syntax", "控制流 %s 不在本阶段子集内", n.Kind)
 	case "NewExpression":
 		c.report(n.Start, "cap.unsupported-syntax", "new 表达式不在本阶段子集内")
@@ -856,9 +858,27 @@ func (c *checker) assignment(n *frontend.Node) {
 	c.node(rhs)
 }
 
+// doStatement 检查 do { body } while (cond)。循环体至少执行一次；条件必须是
+// boolean，循环体按普通语句检查，break / continue 由 loopDepth 约束。
+func (c *checker) doStatement(n *frontend.Node) {
+	if !c.inFunction {
+		c.report(n.Start, "cap.unsupported-syntax", "模块级 do...while 不在本阶段子集内")
+		return
+	}
+	if len(n.Children) != 2 {
+		c.report(n.Start, "cap.unsupported-syntax", "do...while 有 %d 个子节点；需要循环体和条件", len(n.Children))
+		return
+	}
+	body, cond := &n.Children[0], &n.Children[1]
+	c.boolOperand(cond, "do...while 的条件")
+	c.loopDepth++
+	c.node(body)
+	c.loopDepth--
+}
+
 // forStatement 检查经典 for。初始化必须是单个可变的 let，条件必须存在且为
-// boolean；更新可选，只支持简单赋值。`for...of`、`for...in` 和省略条件的
-// 写法仍按能力限制拒绝。
+// boolean；更新可选，只支持简单赋值。for...in 和省略条件的写法仍按能力限制
+// 拒绝。
 func (c *checker) forStatement(n *frontend.Node) {
 	if !c.inFunction {
 		c.report(n.Start, "cap.unsupported-syntax", "模块级 for 不在本阶段子集内")

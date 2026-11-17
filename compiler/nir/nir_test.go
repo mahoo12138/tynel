@@ -414,3 +414,21 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+// TestBlockReturnsTrueLoop 确认恒真循环在循环体总是返回时也算返回；
+// 出现 break 时不能算，循环可能退出。
+func TestBlockReturnsTrueLoop(t *testing.T) {
+	cond := Bool(true)
+	loop := Stmt{
+		Op:   OpWhile,
+		Cond: &cond,
+		Body: []Stmt{{Op: OpReturn, Value: ptrExpr(Number(1))}},
+	}
+	if !BlockReturns([]Stmt{loop}) {
+		t.Fatal("恒真循环且循环体返回时应算作返回")
+	}
+	cond = Bool(false)
+	if BlockReturns([]Stmt{loop}) {
+		t.Fatal("条件不恒为真时不能算作必然返回")
+	}
+}

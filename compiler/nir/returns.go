@@ -22,8 +22,19 @@ func stmtReturns(s *Stmt) bool {
 	case OpIf:
 		return len(s.Then) > 0 && len(s.Else) > 0 &&
 			BlockReturns(s.Then) && BlockReturns(s.Else)
+	case OpWhile:
+		// 条件恒为真的循环不会自然结束；如果循环体每条路径都 return，
+		// 这个循环本身也一定以 return 结束。源级返回路径由 TypeScript
+		// 先行检查；这里只补上降低后 while(true) 的静态形状。
+		return conditionTrue(s.Cond) && BlockReturns(s.Body)
 	}
 	return false
+}
+
+// conditionTrue 报告一个条件表达式是否恒为 true。降低器生成的 do...while
+// 外层循环使用 bool true，这里只需识别这个形状。
+func conditionTrue(e *Expr) bool {
+	return e != nil && e.Op == OpBool && string(e.Value) == "true"
 }
 
 // FirstMissingReturn 返回第一条没有 return 的路径上的位置。nil 表示所有路径

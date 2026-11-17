@@ -213,11 +213,13 @@ type lowerer struct {
 
 // loopFrame 是当前函数里的一个循环。while 没有更新表达式；for 记录更新，
 // 以便在 continue 跳转前补执行一次。for...of 没有源码更新表达式，用
-// continues 保存隐藏下标的递增语句。
+// continues 保存隐藏下标的递增语句。do...while 用 check 保存尾部条件，
+// continue 跳转前要先检查条件。
 type loopFrame struct {
 	id        int
 	update    *frontend.Node
 	continues []nir.Stmt
+	check     *frontend.Node
 }
 
 // genericInstance 是一次泛型函数的单态化结果。函数体可能正在降低，缓存项
@@ -607,6 +609,8 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 		return l.forStatement(stmt, sc)
 	case "ForOfStatement":
 		return l.forOfStatement(stmt, sc)
+	case "DoStatement":
+		return l.doStatement(stmt, sc)
 	case "BreakStatement", "ContinueStatement":
 		return l.jumpStatement(stmt, sc)
 	case "VariableStatement":
@@ -685,6 +689,47 @@ func (l *lowerer) whileStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 		Body:    body,
 		ID:      id,
 		Pos:     l.pos(stmt.Start),
+	}}, nil
+}
+
+// doStatement 降低 do { body } while (cond)。它不新增 NIR 操作：循环体先
+// 无条件执行一次，再在每轮末尾检查条件，假值用 break 退出。continue 不能
+// 直接跳回循环开头，否则会跳过条件；循环栈记录尾部条件，continue 前先执行
+// 同一检查。
+func (l *lowerer) doStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+	if len(stmt.Children) != 2 {
+		return nil, l.fail(stmt.Start, "lower.bad-arity", "do...while 有 %d 个子节点；需要循环体和条件", len(stmt.Children))
+	}
+	bodyNode, condNode := &stmt.Children[0], &stmt.Children[1]
+	if err := l.typedOperand(condNode, frontend.KindBoolean, "do...while 的条件"); err != nil {
+		return nil, err
+	}
+	id := l.nextLoop + 1
+	l.nextLoop = id
+	l.loops = append(l.loops, loopFrame{id: id, check: condNode})
+	body, err := l.branchStmts(bodyNode, l.childScope(sc, nir.DebugScopeLoop, bodyNode))
+	l.loops = l.loops[:len(l.loops)-1]
+	if err != nil {
+		return nil, err
+	}
+	condScope := l.childScope(sc, nir.DebugScopePrelude, condNode)
+	cond, condPre, err := l.expr(condNode, condScope, 1)
+	if err != nil {
+		return nil, err
+	}
+	body = append(body, condPre...)
+	body = append(body, nir.Stmt{
+		Op:   nir.OpIf,
+		Cond: &nir.Expr{Op: nir.OpNot, Operand: cond, Pos: l.pos(condNode.Start)},
+		Then: []nir.Stmt{{Op: nir.OpBreak, Target: id, Pos: l.pos(condNode.Start)}},
+		Pos:  l.pos(condNode.Start),
+	})
+	return []nir.Stmt{{
+		Op:   nir.OpWhile,
+		Cond: boolExpr(true, l.pos(stmt.Start)),
+		Body: body,
+		ID:   id,
+		Pos:  l.pos(stmt.Start),
 	}}, nil
 }
 
@@ -915,6 +960,25 @@ func (l *lowerer) jumpStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, err
 			out = append(out, update...)
 		}
 		out = append(out, frame.continues...)
+		// do...while 的 continue 先跳向尾部条件：条件为假时直接退出，不能
+		// 回到循环开头再执行一次循环体。
+		if frame.check != nil {
+			if err := l.typedOperand(frame.check, frontend.KindBoolean, "do...while 的条件"); err != nil {
+				return nil, err
+			}
+			checkScope := l.childScope(sc, nir.DebugScopePrelude, frame.check)
+			cond, condPre, err := l.expr(frame.check, checkScope, 1)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, condPre...)
+			out = append(out, nir.Stmt{
+				Op:   nir.OpIf,
+				Cond: &nir.Expr{Op: nir.OpNot, Operand: cond, Pos: l.pos(stmt.Start)},
+				Then: []nir.Stmt{{Op: nir.OpBreak, Target: frame.id, Pos: l.pos(stmt.Start)}},
+				Pos:  l.pos(stmt.Start),
+			})
+		}
 	}
 	return append(out, nir.Stmt{
 		Op:     op,
@@ -1822,6 +1886,13 @@ func localExpr(name string, pos *nir.Pos) *nir.Expr {
 // numberExpr 构造一个 number 字面量表达式。
 func numberExpr(value float64, pos *nir.Pos) *nir.Expr {
 	return &nir.Expr{Op: nir.OpNumber, Bits: nir.BitsOf(value), Pos: pos}
+}
+
+// boolExpr 构造一个 boolean 字面量表达式。
+func boolExpr(value bool, pos *nir.Pos) *nir.Expr {
+	e := nir.Bool(value)
+	e.Pos = pos
+	return &e
 }
 
 // stringLength 降低 `s.length`。它只接受 string 上的 length 属性；结果按
