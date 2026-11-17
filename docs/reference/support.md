@@ -1,6 +1,6 @@
 # 操作支持表
 
-这张表描述当前已实现的支持范围，起点是 `mvp/06-compiler-mvp`（Tynel Language Preview 0），并包含 Stage 2 已经落地的字符串最小闭环、静态对象、数组/元组、可空联合、函数值、泛型函数第一个切片、Runtime ABI v1 布局快照，Stage 3 的空值合并 `??`、经典 `for` 循环、`for...of` 数组迭代、`do...while`、循环标签、复合赋值与自增自减、尾部可选参数、块体匿名函数、可选链 `?.`、可选元素访问 `?.[]`、可选调用 `?.()` 与可选属性，以及 Stage 4 的 `@tynel/math` 标准库与 Native ABI v1 基础。长期方向与三层兼容状态见[语言宪章](../../LANGUAGE.md)和 [TypeScript 兼容性矩阵](../language/compatibility.md)。`支持` 表示有源码夹具和验证记录；`拒绝` 表示能力检查或 TypeScript 会明确报错；`计划` 表示尚未实现，不能靠推测当成可用。完整能力矩阵见[06.07 验收记录](../validation/06-07-mvp.md)，命令入口见[命令行参考](cli.md)。
+这张表描述当前已实现的支持范围，起点是 `mvp/06-compiler-mvp`（Tynel Language Preview 0），并包含 Stage 2 已经落地的字符串最小闭环、静态对象、数组/元组、可空联合、函数值、泛型函数第一个切片、Runtime ABI v1 布局快照，Stage 3 的空值合并 `??`、经典 `for` 循环、`for...of` 数组迭代、`do...while`、循环标签、复合赋值与自增自减、尾部可选参数、块体匿名函数、可选链 `?.`、可选元素访问 `?.[]`、可选调用 `?.()` 与可选属性，以及 Stage 4 的 `@tynel/math`、`@tynel/text` 标准库与 Native ABI v1 基础。长期方向与三层兼容状态见[语言宪章](../../LANGUAGE.md)和 [TypeScript 兼容性矩阵](../language/compatibility.md)。`支持` 表示有源码夹具和验证记录；`拒绝` 表示能力检查或 TypeScript 会明确报错；`计划` 表示尚未实现，不能靠推测当成可用。完整能力矩阵见[06.07 验收记录](../validation/06-07-mvp.md)，命令入口见[命令行参考](cli.md)。
 
 ## 值
 
@@ -41,6 +41,7 @@
 | 泛型类型别名 | 拒绝 | `cap.unsupported-syntax`；第一个泛型切片只做函数 |
 | Runtime ABI v1 | 部分支持 | `tynel dump abi` 输出布局快照；构建记录写 `runtimeABI`；GC 可见指针、退出状态和跨模块布局有回归。见[Runtime ABI v1](runtime-abi.md) |
 | Native ABI v1 与 `@tynel/math` | 部分支持 | `tynel dump natives` 输出 `tynel-native-abi/1`；`@tynel/math` 导出 8 个 binary64 常量与 22 个一元/二元数学函数（命名与重命名导入），可在顶层、函数与泛型函数中使用；未知 `@tynel/*` 报源码错误，原生函数直接作函数值、命名空间/默认导入及全局 `Math.*` 仍拒绝 |
+| `@tynel/text` | 部分支持 | 导出 21 个定长纯 UTF-16 文本函数（`slice`、`sliceFrom`、`substring`、`substringFrom`、`indexOf`、`indexOfFrom`、`lastIndexOf`、`lastIndexOfFrom`、`includes`、`includesFrom`、`startsWith`、`startsWithAt`、`endsWith`、`endsWithAt`、`trim`、`trimStart`、`trimEnd`、`charAt`、`charCodeAt`、`fromCharCode`、`repeat`），保留孤立代理项与 ECMA-262 边界；`repeat` 负次数或 `+Inf` 按数据错误退出 `6`；字符串下标、`s.slice(...)` 方法与 `split` 仍拒绝 |
 | 多成员联合、`any` 别名 | 拒绝 | `cap.bad-type` / `cap.any` |
 | 模块级 `let` | 拒绝 | `cap.module-let`，模块体只接受 `const` |
 | 局部 `var` | 拒绝 | `cap.unsupported-syntax` |

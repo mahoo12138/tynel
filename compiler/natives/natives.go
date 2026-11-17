@@ -66,58 +66,78 @@ var registry = buildRegistry()
 
 func buildRegistry() map[string]Binding {
 	targets := []string{DefaultTarget}
-	mathUnary := []struct {
-		id  string
-		doc string
-	}{
-		{"tynel.math.abs", "绝对值"},
-		{"tynel.math.acos", "反余弦"},
-		{"tynel.math.asin", "反正弦"},
-		{"tynel.math.atan", "反正切"},
-		{"tynel.math.ceil", "向上取整"},
-		{"tynel.math.cos", "余弦"},
-		{"tynel.math.exp", "自然指数 e^x"},
-		{"tynel.math.floor", "向下取整"},
-		{"tynel.math.log", "自然对数 ln(x)"},
-		{"tynel.math.log10", "以 10 为底的对数"},
-		{"tynel.math.log2", "以 2 为底的对数"},
-		{"tynel.math.round", "ECMA-262 向正无穷舍入并保留 -0"},
-		{"tynel.math.sign", "符号函数（保留 ±0 与 NaN）"},
-		{"tynel.math.sin", "正弦"},
-		{"tynel.math.sqrt", "平方根（负数返回 NaN，-0 返回 -0）"},
-		{"tynel.math.tan", "正切"},
-		{"tynel.math.trunc", "向零截断小数部分"},
+	type bindingSpec struct {
+		id     string
+		params []int
+		result int
+		doc    string
 	}
-	mathBinary := []struct {
-		id  string
-		doc string
-	}{
-		{"tynel.math.atan2", "二维反正切 atan2(y, x)"},
-		{"tynel.math.hypot", "欧几里得范数 sqrt(a^2 + b^2)"},
-		{"tynel.math.max", "双参数较大值（处理 ±0 与 NaN）"},
-		{"tynel.math.min", "双参数较小值（处理 ±0 与 NaN）"},
-		{"tynel.math.pow", "ECMA-262 幂运算（base^exponent）"},
+	num1 := []int{TypeNumber}
+	num2 := []int{TypeNumber, TypeNumber}
+	str1 := []int{TypeString}
+	strNum := []int{TypeString, TypeNumber}
+	strNum2 := []int{TypeString, TypeNumber, TypeNumber}
+	str2 := []int{TypeString, TypeString}
+	str2Num := []int{TypeString, TypeString, TypeNumber}
+
+	specs := []bindingSpec{
+		// @tynel/math (22)
+		{"tynel.math.abs", num1, TypeNumber, "绝对值"},
+		{"tynel.math.acos", num1, TypeNumber, "反余弦"},
+		{"tynel.math.asin", num1, TypeNumber, "反正弦"},
+		{"tynel.math.atan", num1, TypeNumber, "反正切"},
+		{"tynel.math.ceil", num1, TypeNumber, "向上取整"},
+		{"tynel.math.cos", num1, TypeNumber, "余弦"},
+		{"tynel.math.exp", num1, TypeNumber, "自然指数 e^x"},
+		{"tynel.math.floor", num1, TypeNumber, "向下取整"},
+		{"tynel.math.log", num1, TypeNumber, "自然对数 ln(x)"},
+		{"tynel.math.log10", num1, TypeNumber, "以 10 为底的对数"},
+		{"tynel.math.log2", num1, TypeNumber, "以 2 为底的对数"},
+		{"tynel.math.round", num1, TypeNumber, "ECMA-262 向正无穷舍入并保留 -0"},
+		{"tynel.math.sign", num1, TypeNumber, "符号函数（保留 ±0 与 NaN）"},
+		{"tynel.math.sin", num1, TypeNumber, "正弦"},
+		{"tynel.math.sqrt", num1, TypeNumber, "平方根（负数返回 NaN，-0 返回 -0）"},
+		{"tynel.math.tan", num1, TypeNumber, "正切"},
+		{"tynel.math.trunc", num1, TypeNumber, "向零截断小数部分"},
+		{"tynel.math.atan2", num2, TypeNumber, "二维反正切 atan2(y, x)"},
+		{"tynel.math.hypot", num2, TypeNumber, "欧几里得范数 sqrt(a^2 + b^2)"},
+		{"tynel.math.max", num2, TypeNumber, "双参数较大值（处理 ±0 与 NaN）"},
+		{"tynel.math.min", num2, TypeNumber, "双参数较小值（处理 ±0 与 NaN）"},
+		{"tynel.math.pow", num2, TypeNumber, "ECMA-262 幂运算（base^exponent）"},
+
+		// @tynel/text (21)
+		{"tynel.text.char_at", strNum, TypeString, "返回指定 UTF-16 code unit 下标的单码元字符串；越界返回空串"},
+		{"tynel.text.char_code_at", strNum, TypeNumber, "返回指定 UTF-16 code unit 的 16 位编码；越界返回 NaN"},
+		{"tynel.text.ends_with", str2, TypeBool, "判定字符串是否以指定 UTF-16 子串结尾"},
+		{"tynel.text.ends_with_at", str2Num, TypeBool, "在指定终止 UTF-16 长度处判定前缀结尾匹配"},
+		{"tynel.text.from_char_code", num1, TypeString, "按 ECMA-262 ToUint16 构造单 UTF-16 code unit 字符串"},
+		{"tynel.text.includes", str2, TypeBool, "判定字符串是否包含指定 UTF-16 子串"},
+		{"tynel.text.includes_from", str2Num, TypeBool, "从指定 UTF-16 起始下标判定是否包含子串"},
+		{"tynel.text.index_of", str2, TypeNumber, "返回首次匹配的 UTF-16 code unit 下标，未命中返回 -1"},
+		{"tynel.text.index_of_from", str2Num, TypeNumber, "从指定 UTF-16 起始下标正向查找子串"},
+		{"tynel.text.last_index_of", str2, TypeNumber, "从末尾反向查找子串并按 UTF-16 下标返回"},
+		{"tynel.text.last_index_of_from", str2Num, TypeNumber, "从指定 UTF-16 下标反向查找子串（NaN 视为末尾）"},
+		{"tynel.text.repeat", strNum, TypeString, "按整数次数重复字符串；负数或 +Inf 按运行时数据错误退出 6"},
+		{"tynel.text.slice", strNum2, TypeString, "按 ECMA-262 slice 规则复制 UTF-16 子串（支持负下标）"},
+		{"tynel.text.slice_from", strNum, TypeString, "从指定 UTF-16 下标起复制到末尾（支持负下标）"},
+		{"tynel.text.starts_with", str2, TypeBool, "判定字符串是否以指定 UTF-16 子串开头"},
+		{"tynel.text.starts_with_at", str2Num, TypeBool, "从指定 UTF-16 起始下标判定前缀匹配"},
+		{"tynel.text.substring", strNum2, TypeString, "按 ECMA-262 substring 规则复制 UTF-16 子串（自动交换乱序端点）"},
+		{"tynel.text.substring_from", strNum, TypeString, "按 ECMA-262 substring 规则从起点复制到末尾"},
+		{"tynel.text.trim", str1, TypeString, "移除首尾 ECMA-262 空白与行终结符"},
+		{"tynel.text.trim_end", str1, TypeString, "移除尾部 ECMA-262 空白与行终结符"},
+		{"tynel.text.trim_start", str1, TypeString, "移除头部 ECMA-262 空白与行终结符"},
 	}
 
-	out := make(map[string]Binding, len(mathUnary)+len(mathBinary))
-	for _, item := range mathUnary {
-		out[item.id] = Binding{
-			ID:      item.id,
-			Params:  []int{TypeNumber},
-			Result:  TypeNumber,
+	out := make(map[string]Binding, len(specs))
+	for _, spec := range specs {
+		out[spec.id] = Binding{
+			ID:      spec.id,
+			Params:  append([]int{}, spec.params...),
+			Result:  spec.result,
 			Effect:  EffectPure,
 			Targets: append([]string{}, targets...),
-			Doc:     item.doc,
-		}
-	}
-	for _, item := range mathBinary {
-		out[item.id] = Binding{
-			ID:      item.id,
-			Params:  []int{TypeNumber, TypeNumber},
-			Result:  TypeNumber,
-			Effect:  EffectPure,
-			Targets: append([]string{}, targets...),
-			Doc:     item.doc,
+			Doc:     spec.doc,
 		}
 	}
 	return out

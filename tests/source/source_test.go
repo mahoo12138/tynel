@@ -573,6 +573,9 @@ func runNodeWithStdlib(t *testing.T, node, file string) string {
   if (specifier === "@tynel/math") {
     return { url: "tynel-stdlib:math", shortCircuit: true };
   }
+  if (specifier === "@tynel/text") {
+    return { url: "tynel-stdlib:text", shortCircuit: true };
+  }
   return nextResolve(specifier, context);
 }
 export async function load(url, context, nextLoad) {
@@ -581,6 +584,35 @@ export async function load(url, context, nextLoad) {
       format: "module",
       shortCircuit: true,
       source: "export const { PI, E, LN2, LN10, LOG2E, LOG10E, SQRT1_2, SQRT2, abs, floor, ceil, trunc, round, sign, sqrt, sin, cos, tan, asin, acos, atan, exp, log, log2, log10, min, max, pow, atan2, hypot } = Math;",
+    };
+  }
+  if (url === "tynel-stdlib:text") {
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: [
+        "export const slice = (s, start, end) => s.slice(start, end);",
+        "export const sliceFrom = (s, start) => s.slice(start);",
+        "export const substring = (s, start, end) => s.substring(start, end);",
+        "export const substringFrom = (s, start) => s.substring(start);",
+        "export const indexOf = (s, search) => s.indexOf(search);",
+        "export const indexOfFrom = (s, search, pos) => s.indexOf(search, pos);",
+        "export const lastIndexOf = (s, search) => s.lastIndexOf(search);",
+        "export const lastIndexOfFrom = (s, search, pos) => s.lastIndexOf(search, pos);",
+        "export const includes = (s, search) => s.includes(search);",
+        "export const includesFrom = (s, search, pos) => s.includes(search, pos);",
+        "export const startsWith = (s, search) => s.startsWith(search);",
+        "export const startsWithAt = (s, search, pos) => s.startsWith(search, pos);",
+        "export const endsWith = (s, search) => s.endsWith(search);",
+        "export const endsWithAt = (s, search, endPos) => s.endsWith(search, endPos);",
+        "export const trim = (s) => s.trim();",
+        "export const trimStart = (s) => s.trimStart();",
+        "export const trimEnd = (s) => s.trimEnd();",
+        "export const charAt = (s, idx) => s.charAt(idx);",
+        "export const charCodeAt = (s, idx) => s.charCodeAt(idx);",
+        "export const fromCharCode = (code) => String.fromCharCode(code);",
+        "export const repeat = (s, count) => s.repeat(count);",
+      ].join("\n"),
     };
   }
   return nextLoad(url, context);

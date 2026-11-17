@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,7 +28,7 @@ func TestDumpNativesCommand(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &snap); err != nil {
 		t.Fatalf("dump natives 输出不是合法 JSON：%v\n%s", err, stdout.String())
 	}
-	if snap.Name != natives.Name || snap.Version != natives.Version || len(snap.Bindings) != 22 {
+	if snap.Name != natives.Name || snap.Version != natives.Version || len(snap.Bindings) != len(natives.All()) {
 		t.Fatalf("Native ABI 快照内容不符：%+v", snap)
 	}
 }
@@ -182,4 +184,103 @@ func TestStdlibNegativeMultiFileCLI(t *testing.T) {
 			t.Fatalf("期望 cap.unsupported-syntax：%+v", env.Diagnostics)
 		}
 	})
+}
+
+func TestStdlibMathAndTextMultiFileCLI(t *testing.T) {
+	root := realRepoRoot(t)
+	dir, err := os.MkdirTemp(filepath.Join(root, ".work"), "stdlib-text-multi-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	writeSource(t, filepath.Join(dir, "textutil.ts"),
+		"import { trim as tTrim, sliceFrom, charCodeAt } from \"@tynel/text\";\n"+
+			"import { floor } from \"@tynel/math\";\n"+
+			"export function normHead(s: string): string {\n"+
+			"  return sliceFrom(tTrim(s), floor(1.9));\n"+
+			"}\n"+
+			"export function codeAt(s: string, i: number): number {\n"+
+			"  return charCodeAt(s, i);\n"+
+			"}\n",
+	)
+	writeSource(t, filepath.Join(dir, "main.ts"),
+		"import { startsWith, endsWithAt, repeat, fromCharCode } from \"@tynel/text\";\n"+
+			"import { abs } from \"@tynel/math\";\n"+
+			"import { normHead, codeAt } from \"./textutil.ts\";\n"+
+			"const h = normHead(\"  a😀世界  \");\n"+
+			"console.log(h);\n"+
+			"console.log(codeAt(h, 0));\n"+
+			"console.log(startsWith(h, fromCharCode(0xd83d)));\n"+
+			"console.log(endsWithAt(\"abcde\", \"cd\", 4));\n"+
+			"console.log(repeat(\"x\", abs(-3)));\n",
+	)
+
+	var out, errOut bytes.Buffer
+	if code := run([]string{"dump", "graph", "--root", dir, "main.ts"}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("dump graph 失败（%d）：%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), `"@tynel/math"`) || !strings.Contains(out.String(), `"@tynel/text"`) {
+		t.Fatalf("graph 应同时包含 @tynel/math 与 @tynel/text：%s", out.String())
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"dump", "nir", "--root", dir, "main.ts"}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("dump nir 失败（%d）：%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), `"tynel.text.trim"`) || !strings.Contains(out.String(), `"tynel.math.floor"`) {
+		t.Fatalf("dump nir 缺少预期的原生调用：%s", out.String())
+	}
+
+	output := filepath.Join(dir, "app")
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"build", "main.ts", "--root", dir, "-o", output}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("build 失败（%d）：%s", code, errOut.String())
+	}
+	wantOut := "😀世界\n55357\ntrue\ntrue\nxxx\n"
+	if got := runBuilt(t, output); got != wantOut {
+		t.Fatalf("运行产物输出 %q，期望 %q", got, wantOut)
+	}
+}
+
+func TestTextRepeatDataErrorExits6(t *testing.T) {
+	root := realRepoRoot(t)
+	cases := []struct {
+		name string
+		src  string
+	}{
+		{"negative count", "import { repeat } from \"@tynel/text\";\nconsole.log(repeat(\"x\", -1));\n"},
+		{"infinite count", "import { repeat } from \"@tynel/text\";\nconsole.log(repeat(\"x\", 1 / 0));\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, err := os.MkdirTemp(filepath.Join(root, ".work"), "text-repeat-err-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(dir) })
+			writeSource(t, filepath.Join(dir, "main.ts"), tc.src)
+
+			output := filepath.Join(dir, "app")
+			var out, errOut bytes.Buffer
+			if code := run([]string{"build", "main.ts", "--root", dir, "-o", output}, &out, &errOut); code != diagnostic.ExitOK {
+				t.Fatalf("build 失败（%d）：%s", code, errOut.String())
+			}
+
+			var runOut, runErr bytes.Buffer
+			cmd := exec.Command(output)
+			cmd.Stdout = &runOut
+			cmd.Stderr = &runErr
+			err = cmd.Run()
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 6 {
+				t.Fatalf("期望退出状态 6，实际 err=%v stderr=%s", err, runErr.String())
+			}
+			if !strings.Contains(runErr.String(), "tynel: 数据错误：") {
+				t.Fatalf("stderr 应包含 Tynel 数据错误提示，实际：%q", runErr.String())
+			}
+		})
+	}
 }

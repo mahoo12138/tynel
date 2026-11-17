@@ -272,6 +272,282 @@
         "darwin/arm64"
       ],
       "doc": "向零截断小数部分"
+    },
+    {
+      "id": "tynel.text.char_at",
+      "params": [
+        4,
+        1
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "返回指定 UTF-16 code unit 下标的单码元字符串；越界返回空串"
+    },
+    {
+      "id": "tynel.text.char_code_at",
+      "params": [
+        4,
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "返回指定 UTF-16 code unit 的 16 位编码；越界返回 NaN"
+    },
+    {
+      "id": "tynel.text.ends_with",
+      "params": [
+        4,
+        4
+      ],
+      "result": 2,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "判定字符串是否以指定 UTF-16 子串结尾"
+    },
+    {
+      "id": "tynel.text.ends_with_at",
+      "params": [
+        4,
+        4,
+        1
+      ],
+      "result": 2,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "在指定终止 UTF-16 长度处判定前缀结尾匹配"
+    },
+    {
+      "id": "tynel.text.from_char_code",
+      "params": [
+        1
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 ECMA-262 ToUint16 构造单 UTF-16 code unit 字符串"
+    },
+    {
+      "id": "tynel.text.includes",
+      "params": [
+        4,
+        4
+      ],
+      "result": 2,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "判定字符串是否包含指定 UTF-16 子串"
+    },
+    {
+      "id": "tynel.text.includes_from",
+      "params": [
+        4,
+        4,
+        1
+      ],
+      "result": 2,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "从指定 UTF-16 起始下标判定是否包含子串"
+    },
+    {
+      "id": "tynel.text.index_of",
+      "params": [
+        4,
+        4
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "返回首次匹配的 UTF-16 code unit 下标，未命中返回 -1"
+    },
+    {
+      "id": "tynel.text.index_of_from",
+      "params": [
+        4,
+        4,
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "从指定 UTF-16 起始下标正向查找子串"
+    },
+    {
+      "id": "tynel.text.last_index_of",
+      "params": [
+        4,
+        4
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "从末尾反向查找子串并按 UTF-16 下标返回"
+    },
+    {
+      "id": "tynel.text.last_index_of_from",
+      "params": [
+        4,
+        4,
+        1
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "从指定 UTF-16 下标反向查找子串（NaN 视为末尾）"
+    },
+    {
+      "id": "tynel.text.repeat",
+      "params": [
+        4,
+        1
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按整数次数重复字符串；负数或 +Inf 按运行时数据错误退出 6"
+    },
+    {
+      "id": "tynel.text.slice",
+      "params": [
+        4,
+        1,
+        1
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 ECMA-262 slice 规则复制 UTF-16 子串（支持负下标）"
+    },
+    {
+      "id": "tynel.text.slice_from",
+      "params": [
+        4,
+        1
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "从指定 UTF-16 下标起复制到末尾（支持负下标）"
+    },
+    {
+      "id": "tynel.text.starts_with",
+      "params": [
+        4,
+        4
+      ],
+      "result": 2,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "判定字符串是否以指定 UTF-16 子串开头"
+    },
+    {
+      "id": "tynel.text.starts_with_at",
+      "params": [
+        4,
+        4,
+        1
+      ],
+      "result": 2,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "从指定 UTF-16 起始下标判定前缀匹配"
+    },
+    {
+      "id": "tynel.text.substring",
+      "params": [
+        4,
+        1,
+        1
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 ECMA-262 substring 规则复制 UTF-16 子串（自动交换乱序端点）"
+    },
+    {
+      "id": "tynel.text.substring_from",
+      "params": [
+        4,
+        1
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 ECMA-262 substring 规则从起点复制到末尾"
+    },
+    {
+      "id": "tynel.text.trim",
+      "params": [
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "移除首尾 ECMA-262 空白与行终结符"
+    },
+    {
+      "id": "tynel.text.trim_end",
+      "params": [
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "移除尾部 ECMA-262 空白与行终结符"
+    },
+    {
+      "id": "tynel.text.trim_start",
+      "params": [
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "移除头部 ECMA-262 空白与行终结符"
     }
   ]
 }

@@ -162,4 +162,11 @@ else
   fail "native 数学绑定输出 \"${out-}\"，期望 5、-2、1024、NaN"
 fi
 
+# 19. Native ABI：native 文本调用穿过 bridge 与 UTF-16 code unit / 孤立代理项码元语义。
+if out=$("$ROOT/bridge/go/run" "$ROOT/bridge/go/testdata/native-text.nir.json" "$OUT/native-text" 2>/dev/null) && [[ "$out" == $'世界\n55357\ntrue\nababab' ]]; then
+  pass "native 文本绑定输出与 UTF-16 语义"
+else
+  fail "native 文本绑定输出 \"${out-}\"，期望 世界、55357、true、ababab"
+fi
+
 exit $FAILED

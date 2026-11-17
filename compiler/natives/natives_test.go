@@ -23,8 +23,8 @@ func TestSnapshotMatchesFixture(t *testing.T) {
 
 func TestAllBindingsWellFormed(t *testing.T) {
 	all := All()
-	if len(all) != 22 {
-		t.Fatalf("数学原生绑定数应为 22，实际 %d", len(all))
+	if len(all) != 43 {
+		t.Fatalf("原生绑定总数应为 43（22 math + 21 text），实际 %d", len(all))
 	}
 	seen := make(map[string]bool, len(all))
 	for _, b := range all {

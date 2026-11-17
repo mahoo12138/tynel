@@ -24,6 +24,9 @@ const Prefix = "@tynel/"
 //go:embed declarations/math.d.ts
 var mathDeclaration []byte
 
+//go:embed declarations/text.d.ts
+var textDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
@@ -110,8 +113,53 @@ func buildCatalog() map[string]*Module {
 		Exports:     exports,
 	}
 	mathMod.SHA256 = hashModule(mathMod)
+
+	textSpecs := []struct {
+		name     string
+		nativeID string
+	}{
+		{"slice", "tynel.text.slice"},
+		{"sliceFrom", "tynel.text.slice_from"},
+		{"substring", "tynel.text.substring"},
+		{"substringFrom", "tynel.text.substring_from"},
+		{"indexOf", "tynel.text.index_of"},
+		{"indexOfFrom", "tynel.text.index_of_from"},
+		{"lastIndexOf", "tynel.text.last_index_of"},
+		{"lastIndexOfFrom", "tynel.text.last_index_of_from"},
+		{"includes", "tynel.text.includes"},
+		{"includesFrom", "tynel.text.includes_from"},
+		{"startsWith", "tynel.text.starts_with"},
+		{"startsWithAt", "tynel.text.starts_with_at"},
+		{"endsWith", "tynel.text.ends_with"},
+		{"endsWithAt", "tynel.text.ends_with_at"},
+		{"trim", "tynel.text.trim"},
+		{"trimStart", "tynel.text.trim_start"},
+		{"trimEnd", "tynel.text.trim_end"},
+		{"charAt", "tynel.text.char_at"},
+		{"charCodeAt", "tynel.text.char_code_at"},
+		{"fromCharCode", "tynel.text.from_char_code"},
+		{"repeat", "tynel.text.repeat"},
+	}
+	textExports := make(map[string]Export, len(textSpecs))
+	for _, item := range textSpecs {
+		textExports[item.name] = Export{
+			Name:     item.name,
+			Kind:     ExportNative,
+			TypeKind: frontend.KindFunction,
+			NativeID: item.nativeID,
+		}
+	}
+	textMod := &Module{
+		Specifier:   "@tynel/text",
+		VirtualPath: "/__tynel__/stdlib/text.d.ts",
+		Declaration: append([]byte{}, textDeclaration...),
+		Exports:     textExports,
+	}
+	textMod.SHA256 = hashModule(textMod)
+
 	return map[string]*Module{
 		mathMod.Specifier: mathMod,
+		textMod.Specifier: textMod,
 	}
 }
 

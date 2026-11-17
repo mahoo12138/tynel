@@ -236,3 +236,337 @@ func tynelMathPow(base, exponent float64) float64 {
 
 func tynelMathAtan2(y, x float64) float64 { return math.Atan2(y, x) }
 func tynelMathHypot(a, b float64) float64 { return math.Hypot(a, b) }
+
+// ---------------------------------------------------------------------------
+// Native ABI v1: @tynel/text 固定运行时支持（UTF-16 code unit / ECMA-262 语义）
+// ---------------------------------------------------------------------------
+
+// tynelTextCopyRange 按 UTF-16 code unit 区间分配并复制新字符串，不共享底层数组，
+// 保证孤立代理项与不可变切片语义。
+func tynelTextCopyRange(units []uint16, start, end int) tynelString {
+	if start < 0 {
+		start = 0
+	}
+	if end > len(units) {
+		end = len(units)
+	}
+	if start >= end {
+		return tynelString{}
+	}
+	copied := make([]uint16, end-start)
+	copy(copied, units[start:end])
+	return tynelStringFromUnits(copied)
+}
+
+func tynelTextClampSliceIndex(x float64, length int) int {
+	if math.IsNaN(x) || x == 0 {
+		return 0
+	}
+	if math.IsInf(x, -1) {
+		return 0
+	}
+	if math.IsInf(x, 1) {
+		return length
+	}
+	trunc := math.Trunc(x)
+	if trunc < 0 {
+		v := float64(length) + trunc
+		if v <= 0 {
+			return 0
+		}
+		return int(v)
+	}
+	if trunc >= float64(length) {
+		return length
+	}
+	return int(trunc)
+}
+
+func tynelTextClampNonNegIndex(x float64, length int) int {
+	if math.IsNaN(x) || x <= 0 {
+		return 0
+	}
+	if math.IsInf(x, 1) {
+		return length
+	}
+	trunc := math.Trunc(x)
+	if trunc >= float64(length) {
+		return length
+	}
+	return int(trunc)
+}
+
+func tynelTextIndexUnits(haystack, needle []uint16, from int) int {
+	if from < 0 {
+		from = 0
+	}
+	if from > len(haystack) {
+		from = len(haystack)
+	}
+	n := len(needle)
+	if n == 0 {
+		return from
+	}
+	limit := len(haystack) - n
+	for i := from; i <= limit; i++ {
+		if haystack[i] != needle[0] {
+			continue
+		}
+		matched := true
+		for j := 1; j < n; j++ {
+			if haystack[i+j] != needle[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return i
+		}
+	}
+	return -1
+}
+
+func tynelTextLastIndexUnits(haystack, needle []uint16, pos float64, hasPos bool) int {
+	length := len(haystack)
+	n := len(needle)
+	var start int
+	switch {
+	case !hasPos || math.IsNaN(pos) || math.IsInf(pos, 1):
+		start = length
+	case math.IsInf(pos, -1) || pos < 0:
+		start = 0
+	default:
+		trunc := math.Trunc(pos)
+		if trunc >= float64(length) {
+			start = length
+		} else {
+			start = int(trunc)
+		}
+	}
+	if start > length-n {
+		start = length - n
+	}
+	if start < 0 {
+		return -1
+	}
+	if n == 0 {
+		return start
+	}
+	for i := start; i >= 0; i-- {
+		if haystack[i] != needle[0] {
+			continue
+		}
+		matched := true
+		for j := 1; j < n; j++ {
+			if haystack[i+j] != needle[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return i
+		}
+	}
+	return -1
+}
+
+func tynelTextMatchAt(haystack, needle []uint16, start int) bool {
+	if start < 0 || start+len(needle) > len(haystack) {
+		return false
+	}
+	for i, c := range needle {
+		if haystack[start+i] != c {
+			return false
+		}
+	}
+	return true
+}
+
+// tynelTextIsSpace 严格遵循 ECMA-262 WhiteSpace 与 LineTerminator 集合，
+// 显式不包含 Go unicode.IsSpace 会匹配的 U+0085 NEL。
+func tynelTextIsSpace(u uint16) bool {
+	switch u {
+	case 0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x0020,
+		0x00A0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF:
+		return true
+	}
+	return u >= 0x2000 && u <= 0x200A
+}
+
+func tynelTextExactIndex(x float64, length int) (int, bool) {
+	if math.IsNaN(x) || x == 0 {
+		return 0, length > 0
+	}
+	if math.IsInf(x, 0) {
+		return 0, false
+	}
+	trunc := math.Trunc(x)
+	if trunc < 0 || trunc >= float64(length) {
+		return 0, false
+	}
+	return int(trunc), true
+}
+
+func tynelTextSlice(s tynelString, start, end float64) tynelString {
+	u := s.units()
+	from := tynelTextClampSliceIndex(start, len(u))
+	to := tynelTextClampSliceIndex(end, len(u))
+	return tynelTextCopyRange(u, from, to)
+}
+
+func tynelTextSliceFrom(s tynelString, start float64) tynelString {
+	u := s.units()
+	from := tynelTextClampSliceIndex(start, len(u))
+	return tynelTextCopyRange(u, from, len(u))
+}
+
+func tynelTextSubstring(s tynelString, start, end float64) tynelString {
+	u := s.units()
+	from := tynelTextClampNonNegIndex(start, len(u))
+	to := tynelTextClampNonNegIndex(end, len(u))
+	if from > to {
+		from, to = to, from
+	}
+	return tynelTextCopyRange(u, from, to)
+}
+
+func tynelTextSubstringFrom(s tynelString, start float64) tynelString {
+	u := s.units()
+	from := tynelTextClampNonNegIndex(start, len(u))
+	return tynelTextCopyRange(u, from, len(u))
+}
+
+func tynelTextIndexOf(s, search tynelString) float64 {
+	return float64(tynelTextIndexUnits(s.units(), search.units(), 0))
+}
+
+func tynelTextIndexOfFrom(s, search tynelString, pos float64) float64 {
+	u := s.units()
+	from := tynelTextClampNonNegIndex(pos, len(u))
+	return float64(tynelTextIndexUnits(u, search.units(), from))
+}
+
+func tynelTextLastIndexOf(s, search tynelString) float64 {
+	return float64(tynelTextLastIndexUnits(s.units(), search.units(), 0, false))
+}
+
+func tynelTextLastIndexOfFrom(s, search tynelString, pos float64) float64 {
+	return float64(tynelTextLastIndexUnits(s.units(), search.units(), pos, true))
+}
+
+func tynelTextIncludes(s, search tynelString) bool {
+	return tynelTextIndexUnits(s.units(), search.units(), 0) != -1
+}
+
+func tynelTextIncludesFrom(s, search tynelString, pos float64) bool {
+	u := s.units()
+	from := tynelTextClampNonNegIndex(pos, len(u))
+	return tynelTextIndexUnits(u, search.units(), from) != -1
+}
+
+func tynelTextStartsWith(s, search tynelString) bool {
+	return tynelTextMatchAt(s.units(), search.units(), 0)
+}
+
+func tynelTextStartsWithAt(s, search tynelString, pos float64) bool {
+	u := s.units()
+	from := tynelTextClampNonNegIndex(pos, len(u))
+	return tynelTextMatchAt(u, search.units(), from)
+}
+
+func tynelTextEndsWith(s, search tynelString) bool {
+	u, nu := s.units(), search.units()
+	return tynelTextMatchAt(u, nu, len(u)-len(nu))
+}
+
+func tynelTextEndsWithAt(s, search tynelString, endPos float64) bool {
+	u, nu := s.units(), search.units()
+	end := tynelTextClampNonNegIndex(endPos, len(u))
+	return tynelTextMatchAt(u, nu, end-len(nu))
+}
+
+func tynelTextTrim(s tynelString) tynelString {
+	u := s.units()
+	start := 0
+	for start < len(u) && tynelTextIsSpace(u[start]) {
+		start++
+	}
+	end := len(u)
+	for end > start && tynelTextIsSpace(u[end-1]) {
+		end--
+	}
+	return tynelTextCopyRange(u, start, end)
+}
+
+func tynelTextTrimStart(s tynelString) tynelString {
+	u := s.units()
+	start := 0
+	for start < len(u) && tynelTextIsSpace(u[start]) {
+		start++
+	}
+	return tynelTextCopyRange(u, start, len(u))
+}
+
+func tynelTextTrimEnd(s tynelString) tynelString {
+	u := s.units()
+	end := len(u)
+	for end > 0 && tynelTextIsSpace(u[end-1]) {
+		end--
+	}
+	return tynelTextCopyRange(u, 0, end)
+}
+
+func tynelTextCharAt(s tynelString, index float64) tynelString {
+	u := s.units()
+	idx, ok := tynelTextExactIndex(index, len(u))
+	if !ok {
+		return tynelString{}
+	}
+	return tynelStringFromUnits([]uint16{u[idx]})
+}
+
+func tynelTextCharCodeAt(s tynelString, index float64) float64 {
+	u := s.units()
+	idx, ok := tynelTextExactIndex(index, len(u))
+	if !ok {
+		return math.NaN()
+	}
+	return float64(u[idx])
+}
+
+func tynelTextFromCharCode(code float64) tynelString {
+	if math.IsNaN(code) || math.IsInf(code, 0) || code == 0 {
+		return tynelStringFromUnits([]uint16{0})
+	}
+	trunc := math.Trunc(code)
+	mod := math.Mod(trunc, 65536)
+	if mod < 0 {
+		mod += 65536
+	}
+	return tynelStringFromUnits([]uint16{uint16(mod)})
+}
+
+func tynelTextRepeat(s tynelString, count float64) tynelString {
+	if math.IsNaN(count) || count == 0 {
+		return tynelString{}
+	}
+	n := math.Trunc(count)
+	if math.IsInf(count, 1) || n < 0 {
+		tynelDataError("repeat 重复次数 " + tynelFormatNumber(count) + " 不能为负数或无穷大")
+	}
+	if n == 0 || s.length == 0 {
+		return tynelString{}
+	}
+	const maxTextUnits = 1 << 28
+	unitLen := int(s.length)
+	if n > float64(maxTextUnits/unitLen) {
+		tynelDataError("repeat 结果长度超过上限")
+	}
+	total := unitLen * int(n)
+	out := make([]uint16, total)
+	copy(out, s.units())
+	for filled := unitLen; filled < total; filled *= 2 {
+		copy(out[filled:], out[:filled])
+	}
+	return tynelStringFromUnits(out)
+}

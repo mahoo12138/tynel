@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 3,
+  "types": [],
+  "entry": "main",
+  "functions": [
+    {
+      "name": "main",
+      "params": [],
+      "result": 3,
+      "body": [
+        {
+          "op": "let",
+          "name": "trimmed",
+          "value": {
+            "op": "native",
+            "function": "tynel.text.trim",
+            "args": [{"op": "string", "value": " \t世界😀\n "}],
+            "type": 4
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.text.slice",
+            "args": [
+              {"op": "local", "name": "trimmed"},
+              {"op": "number", "bits": "0x0000000000000000"},
+              {"op": "number", "bits": "0x4000000000000000"}
+            ],
+            "type": 4
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.text.char_code_at",
+            "args": [
+              {"op": "local", "name": "trimmed"},
+              {"op": "number", "bits": "0x4000000000000000"}
+            ],
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.text.starts_with",
+            "args": [
+              {"op": "local", "name": "trimmed"},
+              {"op": "string", "value": "世界"}
+            ],
+            "type": 2
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.text.repeat",
+            "args": [
+              {"op": "string", "value": "ab"},
+              {"op": "number", "bits": "0x4008000000000000"}
+            ],
+            "type": 4
+          }
+        },
+        {"op": "return"}
+      ]
+    }
+  ]
+}

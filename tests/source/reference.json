@@ -84,6 +84,10 @@
     "math": {
       "comparison": "tynel-stdlib",
       "note": "通过 Node 22 ESM loader 将 @tynel/math 映射到内建 Math 并做 ±Inf 拼写归一后逐字节一致"
+    },
+    "text": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 将 @tynel/text 映射到 String.prototype 与 String.fromCharCode 后与原生产物逐字节一致"
     }
   }
 }

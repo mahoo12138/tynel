@@ -49,6 +49,7 @@
 | 模块合并 | 全部模块合并成一个 NIR；模块函数加前缀，模块体变成 `__init$N`；入口按顺序调度 | [合并模块](../../reference/merged-program.md)、[05.06 验收](../../validation/05-06-merge.md) |
 | 输出 | `console.log` 只接受一个 `number`、`boolean` 或 `string`；有限值最短可回读，负零、NaN、正负无穷有固定拼写；字符串在输出边界转成 UTF-8 | [输出格式](../../reference/output.md)、[02.06 验收](../../validation/02-06-void.md) |
 | `@tynel/math` 与 Native ABI v1（部分定义） | 8 个编译期 binary64 常量与 22 个纯数学函数（命名与重命名导入），实参从左到右求值，`round` / `pow` / `min` / `max` 遵守 ECMA-262 与负零/NaN 规则；原生函数暂不可直接作函数值，全局 `Math` 保持拒绝 | [S4.1 规格](../../specs/s4-01-math-module/spec.md)、[S4.1 验收](../../validation/s4-01-math-module.md) |
+| `@tynel/text`（部分定义） | 21 个定长 UTF-16 纯文本函数（`slice`/`substring`/`indexOf`/`lastIndexOf`/前后缀/`trim`/`charAt`/`charCodeAt`/`fromCharCode`/`repeat`），保留孤立代理项、`NaN` 与 ECMA-262 空白集边界；`repeat` 非法次数按状态 `6` 退出，字符串下标与方法仍拒绝 | [S4.2 规格](../../specs/s4-02-text-module/spec.md)、[S4.2 验收](../../validation/s4-02-text-module.md) |
 | 错误分类 | 源码错误、能力限制、数据错误和内部故障分开报告；没有语言级异常 | [诊断协议](../../reference/diagnostics.md)、[06.02 验收](../../validation/06-02-diagnostics.md) |
 | 内存与对象身份（部分定义） | 静态对象有用户可见的引用身份：`===` 比较指针，不比较字段；数组和元组暂时没有身份比较。ABI v1 预览固定了对象、数组、元组、联合和字符串的 GC 可见指针布局；长期独立 GC 契约仍未定义 | [Runtime ABI v1](../../reference/runtime-abi.md)、[S2.2 验收](../../validation/s2-02-objects.md)、[S2.3 验收](../../validation/s2-03-arrays.md) |
 

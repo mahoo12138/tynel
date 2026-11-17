@@ -625,6 +625,9 @@ func TestNativeTypeAlignmentAndVerify(t *testing.T) {
 	valid := module("main", mainWith(
 		printStmt(Expr{Op: OpNative, Function: "tynel.math.abs", Args: []Expr{num(-5)}, Type: TypeNumber}),
 		printStmt(Expr{Op: OpNative, Function: "tynel.math.pow", Args: []Expr{num(2), num(3)}, Type: TypeNumber}),
+		printStmt(Expr{Op: OpNative, Function: "tynel.text.slice", Args: []Expr{String("abc"), num(0), num(2)}, Type: TypeString}),
+		printStmt(Expr{Op: OpNative, Function: "tynel.text.starts_with", Args: []Expr{String("abc"), String("a")}, Type: TypeBool}),
+		printStmt(Expr{Op: OpNative, Function: "tynel.text.trim", Args: []Expr{String(" hi ")}, Type: TypeString}),
 	))
 	if err := Verify(valid); err != nil {
 		t.Fatalf("合法 native 调用应通过验证：%v", err)
@@ -639,6 +642,8 @@ func TestNativeTypeAlignmentAndVerify(t *testing.T) {
 		{"实参数量不对", Expr{Op: OpNative, Function: "tynel.math.abs", Args: []Expr{num(1), num(2)}, Type: TypeNumber}, "nir.arg-count"},
 		{"实参类型不对", Expr{Op: OpNative, Function: "tynel.math.abs", Args: []Expr{boolLit(true)}, Type: TypeNumber}, "nir.arg-type"},
 		{"结果类型不对", Expr{Op: OpNative, Function: "tynel.math.abs", Args: []Expr{num(1)}, Type: TypeBool}, "nir.result-type"},
+		{"文本绑定实参类型不对", Expr{Op: OpNative, Function: "tynel.text.trim", Args: []Expr{num(1)}, Type: TypeString}, "nir.arg-type"},
+		{"文本绑定结果类型不对", Expr{Op: OpNative, Function: "tynel.text.starts_with", Args: []Expr{String("a"), String("a")}, Type: TypeNumber}, "nir.result-type"},
 	}
 	for _, c := range badCases {
 		err := Verify(module("main", mainWith(printStmt(c.expr))))

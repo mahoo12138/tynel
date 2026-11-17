@@ -1,7 +1,7 @@
 # RFC：字符串语义与表示
 
-> 状态：S2.0 已确认；最小闭环（字面量、拼接、长度、严格相等、输出）已实现
-> 关联：[Stage 2 计划](../../plans/stage-2.md)、[NIR schema 3](../../design/nir-schema-3-types.md)、[语义索引](README.md)
+> 状态：S2.0 已确认；最小闭环（字面量、拼接、长度、严格相等、输出）已在 S2.1 实现；基础切片/查找/裁剪函数集已在 S4.2 通过 `@tynel/text` 实现（见 [S4.2 规格](../../specs/s4-02-text-module/spec.md) 与 [S4.2 验收](../../validation/s4-02-text-module.md)）
+> 关联：[Stage 2 计划](../../plans/stage-2.md)、[Stage 4 计划](../../plans/stage-4.md)、[NIR schema 3](../../design/nir-schema-3-types.md)、[语义索引](README.md)
 
 ## 1. 目标
 

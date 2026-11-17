@@ -71,6 +71,28 @@ var nativeSupportMap = map[string]string{
 	"tynel.math.sqrt":  "tynelMathSqrt",
 	"tynel.math.tan":   "tynelMathTan",
 	"tynel.math.trunc": "tynelMathTrunc",
+
+	"tynel.text.char_at":            "tynelTextCharAt",
+	"tynel.text.char_code_at":       "tynelTextCharCodeAt",
+	"tynel.text.ends_with":          "tynelTextEndsWith",
+	"tynel.text.ends_with_at":       "tynelTextEndsWithAt",
+	"tynel.text.from_char_code":     "tynelTextFromCharCode",
+	"tynel.text.includes":           "tynelTextIncludes",
+	"tynel.text.includes_from":      "tynelTextIncludesFrom",
+	"tynel.text.index_of":           "tynelTextIndexOf",
+	"tynel.text.index_of_from":      "tynelTextIndexOfFrom",
+	"tynel.text.last_index_of":      "tynelTextLastIndexOf",
+	"tynel.text.last_index_of_from": "tynelTextLastIndexOfFrom",
+	"tynel.text.repeat":             "tynelTextRepeat",
+	"tynel.text.slice":              "tynelTextSlice",
+	"tynel.text.slice_from":         "tynelTextSliceFrom",
+	"tynel.text.starts_with":        "tynelTextStartsWith",
+	"tynel.text.starts_with_at":     "tynelTextStartsWithAt",
+	"tynel.text.substring":          "tynelTextSubstring",
+	"tynel.text.substring_from":     "tynelTextSubstringFrom",
+	"tynel.text.trim":               "tynelTextTrim",
+	"tynel.text.trim_end":           "tynelTextTrimEnd",
+	"tynel.text.trim_start":         "tynelTextTrimStart",
 }
 
 // NIR schema 3 的内置类型 ID。桥接包只实现当前后端能表示的类型。
