@@ -39,7 +39,7 @@
 
 一个能力可以同时「当前 `rejected`」和「长期 `planned`」。`planned` 和 `deferred` 行如果当前不在子集内，编译器仍会拒绝；这两个状态描述长期方向，不表示今天可以编译。`rejected` 行表示当前有明确拒绝路径，长期方向可能是 `planned`、`deferred` 或 `not-targeted`。本表不使用「部分支持」；必须说明卡在哪一层、哪些写法不支持。
 
-Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semantics/objects-arrays.md)、[联合与空值 RFC](semantics/unions-null.md)、[函数 RFC](semantics/functions.md)、[泛型 RFC](semantics/generics.md)以及 [NIR schema 3 类型表设计](../design/nir-schema-3-types.md)已经确认。字符串最小闭环（字面量、拼接、`length`、严格相等和输出）已实现并有原生回归；索引、`slice`、模板插值和字符串方法仍未实现。对象第一个切片（必填属性、字面量、字段读取和引用身份）也已实现；S3.9 补上可选属性读取与省略字段对象字面量，显式 `undefined` 字段值、字段写入和结构性放宽仍拒绝。数组与元组第一个切片（字面量、索引、`length`、常量元组索引）已实现，数组方法、展开、赋值和身份比较仍拒绝。可空联合第一个切片（`T | null` / `T | undefined`、空值比较和前端缩窄）已实现；S3.1 补上 `??`，支持可空联合与非空具体类型的左侧、右侧惰性和单次求值；多成员联合和显式 `undefined` 字段值仍未实现。函数值第一个切片（无捕获箭头、顶层函数值、函数类型和间接调用）已实现；闭包捕获、块体箭头、`void` 箭头、函数表达式和函数值身份比较仍拒绝。泛型函数第一个切片（调用点推断与单态化）已实现；泛型接口、泛型别名、默认类型参数和约束驱动操作仍拒绝。S3.2 补上经典 `for` 循环，循环变量作用域、`break` / `continue` 和 `return` 均可生成原生程序；省略条件的写法仍拒绝。S3.3 补上尾部可选参数：省略或显式传 `undefined` 都生成联合值，函数体用 `??` 或空值比较处理；默认参数仍拒绝。S3.4 补上无捕获的块体箭头与匿名函数表达式；闭包捕获和 `void` 匿名函数仍拒绝。S3.5 补上 `?.` 的对象字段与 string/数组 `length`；S3.6 补上数组 `?.[]` 与下标惰性求值；S3.7 补上可空函数值的 `?.()`，实参只在非空分支求值，结果 `R | undefined`；S3.8 补上同质数组的 `for...of`，可迭代对象只求值一次；S3.9 补上可选属性读取与省略字段的对象字面量；S3.10 补上 `do...while`，循环体至少执行一次且 `continue` 先检查条件；S3.11 补上循环标签，带标签的 `break` / `continue` 可以跨层跳转；嵌套链、元组索引、字符串/元组迭代、显式 `undefined` 字段值和字段写入仍拒绝。其他 RFC 不改变本表当前的 `rejected` 状态；只有实现并通过运行时验收后，状态才会变化。
+Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semantics/objects-arrays.md)、[联合与空值 RFC](semantics/unions-null.md)、[函数 RFC](semantics/functions.md)、[泛型 RFC](semantics/generics.md)以及 [NIR schema 3 类型表设计](../design/nir-schema-3-types.md)已经确认。字符串最小闭环（字面量、拼接、`length`、严格相等和输出）已实现并有原生回归；索引、`slice`、模板插值和字符串方法仍未实现。对象第一个切片（必填属性、字面量、字段读取和引用身份）也已实现；S3.9 补上可选属性读取与省略字段对象字面量，显式 `undefined` 字段值、字段写入和结构性放宽仍拒绝。数组与元组第一个切片（字面量、索引、`length`、常量元组索引）已实现，数组方法、展开、赋值和身份比较仍拒绝。可空联合第一个切片（`T | null` / `T | undefined`、空值比较和前端缩窄）已实现；S3.1 补上 `??`，支持可空联合与非空具体类型的左侧、右侧惰性和单次求值；多成员联合和显式 `undefined` 字段值仍未实现。函数值第一个切片（无捕获箭头、顶层函数值、函数类型和间接调用）已实现；闭包捕获、块体箭头、`void` 箭头、函数表达式和函数值身份比较仍拒绝。泛型函数第一个切片（调用点推断与单态化）已实现；泛型接口、泛型别名、默认类型参数和约束驱动操作仍拒绝。S3.2 补上经典 `for` 循环，循环变量作用域、`break` / `continue` 和 `return` 均可生成原生程序；省略条件的写法仍拒绝。S3.3 补上尾部可选参数：省略或显式传 `undefined` 都生成联合值，函数体用 `??` 或空值比较处理；默认参数仍拒绝。S3.4 补上无捕获的块体箭头与匿名函数表达式；闭包捕获和 `void` 匿名函数仍拒绝。S3.5 补上 `?.` 的对象字段与 string/数组 `length`；S3.6 补上数组 `?.[]` 与下标惰性求值；S3.7 补上可空函数值的 `?.()`，实参只在非空分支求值，结果 `R | undefined`；S3.8 补上同质数组的 `for...of`，可迭代对象只求值一次；S3.9 补上可选属性读取与省略字段的对象字面量；S3.10 补上 `do...while`，循环体至少执行一次且 `continue` 先检查条件；S3.11 补上循环标签，带标签的 `break` / `continue` 可以跨层跳转；S3.12 补上独立语句与经典 `for` 更新中的 `+=` / `-=` / `*=` / `/=` 与 `++` / `--`；嵌套链、元组索引、字符串/元组迭代、显式 `undefined` 字段值和字段写入仍拒绝。其他 RFC 不改变本表当前的 `rejected` 状态；只有实现并通过运行时验收后，状态才会变化。
 
 ## 2. 基线
 
@@ -135,8 +135,8 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | 直接函数调用 | `tsgo` | `Tynel` | `已验证` | `supported` | 实参个数与类型必须匹配 |
 | `new` 表达式 | `tsgo` | `未定义` | `拒绝` | `rejected` | `cap.unsupported-syntax`；与类一起设计 |
 | JSX / TSX | `未验证` | `未定义` | `未实现` | `deferred` | 视未来应用方向决定，不作为语法兼容的默认优先项 |
-| 赋值表达式 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.assignment-value`；赋值只作为独立语句 |
-| 复合赋值、`++` / `--` | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.compound-assignment` / `cap.inc-dec` |
+| 赋值表达式 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.assignment-value`；赋值与复合赋值只作为独立语句或 `for` 更新 |
+| 复合赋值（`+=` `-=` `*=` `/=`）与 `++` / `--`（独立语句 / `for` 更新） | `tsgo` | `Tynel` | `已验证` | `supported` | 目标限可变的局部 `let`；`+=` 支持两 `number` 或两 `string`，其余支持 `number`；表达式值位置、字段/元素目标和 `%=` 等其他复合赋值仍拒绝 |
 | 解构赋值 | `tsgo` | `未定义` | `未实现` | `planned` | 阶段 3B |
 | rest / spread | `tsgo` | `未定义` | `未实现` | `planned` | 阶段 3B；依赖数组与对象模型 |
 | `typeof` / `in` / `instanceof` | `tsgo` | `未定义` | `未实现` | `planned` | 阶段 3B；需要类型守卫与运行时类型信息 |
@@ -153,7 +153,7 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | `while` | `tsgo` | `Tynel` | `已验证` | `supported` | 条件每轮重新检查，可能零次执行 |
 | `break` / `continue` | `tsgo` | `Tynel` | `已验证` | `supported` | 无标签作用于最近循环；带标签时由内向外查找同名循环标签 |
 | 循环标签 | `tsgo` | `Tynel` | `已验证` | `supported` | `outer: while / do...while / for / for...of` 与带标签 `break` / `continue`；`continue` 执行目标循环的更新或条件；块标签与 `if` 标签报 `cap.unsupported-syntax` |
-| 经典 `for` | `tsgo` | `Tynel` | `已验证` | `supported` | `for (let i = 0; cond; i = i + 1)`；循环变量作用域、`break` / `continue` 和 `return` 可用；表达式初始化、`const` / `var`、`i++` 和省略条件仍拒绝 |
+| 经典 `for` | `tsgo` | `Tynel` | `已验证` | `supported` | `for (let i = 0; cond; update)`；循环变量作用域、`break` / `continue` 和 `return` 可用；更新支持简单赋值、`+=` / `-=` / `*=` / `/=` 与 `++` / `--`；表达式初始化、`const` / `var` 和省略条件仍拒绝 |
 | `for...of`：同质数组 | `tsgo` | `Tynel` | `已验证` | `supported` | `for (const x of xs)`；可迭代对象只求值一次，`const` / `let` 单变量、`break` / `continue` 和嵌套循环可用；字符串、元组、`var` 与解构仍拒绝 |
 | `for...in` | `tsgo` | `未定义` | `未实现` | `deferred` | 依赖对象属性枚举语义 |
 | `do...while` | `tsgo` | `Tynel` | `已验证` | `supported` | 循环体至少执行一次，条件每轮末尾重新求值；`continue` 先检查条件，`break` / `return` 跳过条件；模块级写法仍拒绝 |

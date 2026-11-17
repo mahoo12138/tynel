@@ -588,8 +588,13 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 			return nil, l.fail(stmt.Start, "lower.bad-arity", "表达式语句有 %d 个子节点", len(stmt.Children))
 		}
 		inner := &stmt.Children[0]
-		if inner.Kind == "BinaryExpression" && inner.Op == "=" {
+		switch {
+		case inner.Kind == "BinaryExpression" && inner.Op == "=":
 			return l.assignment(inner, sc)
+		case inner.Kind == "BinaryExpression" && isSupportedCompoundAssignment(inner.Op):
+			return l.compoundAssignment(inner, sc)
+		case isIncDec(inner):
+			return l.incDecStatement(inner, sc)
 		}
 		arg, ok, err := l.consoleLog(inner)
 		if err != nil {
@@ -760,8 +765,8 @@ func (l *lowerer) forStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, erro
 	var update *frontend.Node
 	if len(stmt.Children) == 4 {
 		update = &stmt.Children[2]
-		if update.Kind != "BinaryExpression" || update.Op != "=" {
-			return nil, l.fail(update.Start, "lower.bad-operator", "for 的更新表达式只支持简单赋值")
+		if !isSupportedForUpdate(update) {
+			return nil, l.fail(update.Start, "lower.bad-operator", "for 的更新表达式只支持赋值、复合赋值与自增自减")
 		}
 	}
 	if err := l.typedOperand(condNode, frontend.KindBoolean, "for 的条件"); err != nil {
@@ -835,13 +840,19 @@ func (l *lowerer) forInit(list *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 	return append(pre, l.emitLet(sc, name, value, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, wantID, true)), nil
 }
 
-// forUpdate 降低 for 的更新表达式。当前只接受简单赋值，与独立赋值语句共用
-// 同一套目标、可变性和类型检查。
+// forUpdate 降低 for 的更新表达式。支持简单赋值、+= / -= / *= / /= 和 ++ / --，
+// 与独立语句共用同一套目标、可变性和类型检查。
 func (l *lowerer) forUpdate(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
-	if n.Kind != "BinaryExpression" || n.Op != "=" {
-		return nil, l.fail(n.Start, "lower.bad-operator", "for 的更新表达式只支持简单赋值")
+	switch {
+	case n.Kind == "BinaryExpression" && n.Op == "=":
+		return l.assignment(n, sc)
+	case n.Kind == "BinaryExpression" && isSupportedCompoundAssignment(n.Op):
+		return l.compoundAssignment(n, sc)
+	case isIncDec(n):
+		return l.incDecStatement(n, sc)
+	default:
+		return nil, l.fail(n.Start, "lower.bad-operator", "for 的更新表达式只支持赋值、复合赋值与自增自减")
 	}
-	return l.assignment(n, sc)
 }
 
 // forOfStatement 降低 for (const x of xs)。可迭代对象只求值一次并物化成
@@ -1067,32 +1078,125 @@ func (l *lowerer) assignment(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 		return nil, l.fail(n.Start, "lower.bad-arity", "赋值有 %d 个子节点", len(n.Children))
 	}
 	target, rhs := &n.Children[0], &n.Children[1]
-	if target.Kind != "Identifier" {
-		return nil, l.fail(target.Start, "lower.assign-target", "赋值目标必须是直接名字")
-	}
-	decl, ok := l.facts.Declaration(target.Target)
-	if !ok || target.Target == 0 {
-		return nil, l.fail(target.Start, "lower.unknown-name", "赋值目标 %q 不是本文件里的声明", target.Name)
-	}
-	if decl.Kind != frontend.DeclLet {
-		return nil, l.fail(target.Start, "lower.assign-immutable", "赋值目标 %q 不是可变的 let", target.Name)
-	}
-	wantID, err := l.valueTypeID(decl.Type)
+	name, wantID, err := l.mutableTarget(target, sc)
 	if err != nil {
-		return nil, l.fail(decl.Start, "lower.bad-type", "赋值目标 %q：%v", decl.Name, err)
-	}
-	name, ok := sc.lookup(decl.ID)
-	if !ok {
-		return nil, l.fail(target.Start, "lower.unknown-name", "赋值目标 %q 不在当前作用域", target.Name)
-	}
-	if !sc.isMutable(decl.ID) {
-		return nil, l.fail(target.Start, "lower.assign-immutable", "赋值目标 %q 不是可变的 let", target.Name)
+		return nil, err
 	}
 	value, pre, err := l.valueAs(rhs, wantID, "赋值右侧", sc, 1)
 	if err != nil {
 		return nil, err
 	}
 	return append(pre, nir.Stmt{Op: nir.OpSet, Name: name, Value: value, Pos: l.pos(n.Start)}), nil
+}
+
+// mutableTarget 解析赋值、复合赋值或自增自减的目标，返回 NIR 局部名和值类型 ID。
+func (l *lowerer) mutableTarget(target *frontend.Node, sc *scope) (string, int, error) {
+	if target == nil || target.Kind != "Identifier" {
+		return "", 0, l.fail(nodeStart(target), "lower.assign-target", "赋值目标必须是直接名字")
+	}
+	decl, ok := l.facts.Declaration(target.Target)
+	if !ok || target.Target == 0 {
+		return "", 0, l.fail(target.Start, "lower.unknown-name", "赋值目标 %q 不是本文件里的声明", target.Name)
+	}
+	if decl.Kind != frontend.DeclLet {
+		return "", 0, l.fail(target.Start, "lower.assign-immutable", "赋值目标 %q 不是可变的 let", target.Name)
+	}
+	wantID, err := l.valueTypeID(decl.Type)
+	if err != nil {
+		return "", 0, l.fail(decl.Start, "lower.bad-type", "赋值目标 %q：%v", decl.Name, err)
+	}
+	name, ok := sc.lookup(decl.ID)
+	if !ok {
+		return "", 0, l.fail(target.Start, "lower.unknown-name", "赋值目标 %q 不在当前作用域", target.Name)
+	}
+	if !sc.isMutable(decl.ID) {
+		return "", 0, l.fail(target.Start, "lower.assign-immutable", "赋值目标 %q 不是可变的 let", target.Name)
+	}
+	return name, wantID, nil
+}
+
+// compoundAssignment 降低独立语句或 for 更新里的 `+=`、`-=`、`*=`、`/=`。
+// `+=` 在目标是 string 时生成 concat，其余情况生成 binary 算术，最后用 set 写回。
+func (l *lowerer) compoundAssignment(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+	if len(n.Children) != 2 {
+		return nil, l.fail(n.Start, "lower.bad-arity", "复合赋值 %q 有 %d 个子节点", n.Op, len(n.Children))
+	}
+	op, ok := compoundBinaryOperator(n.Op)
+	if !ok {
+		return nil, l.fail(n.Start, "lower.bad-operator", "不支持的复合赋值运算符 %q", n.Op)
+	}
+	target, rhs := &n.Children[0], &n.Children[1]
+	name, wantID, err := l.mutableTarget(target, sc)
+	if err != nil {
+		return nil, err
+	}
+	if n.Op == "+=" && wantID == nir.TypeString {
+		if err := l.typedOperand(rhs, frontend.KindString, "复合赋值 += 的右侧"); err != nil {
+			return nil, err
+		}
+		right, pre, err := l.expr(rhs, sc, 1)
+		if err != nil {
+			return nil, err
+		}
+		value := &nir.Expr{
+			Op:    nir.OpConcat,
+			Left:  localExpr(name, l.pos(target.Start)),
+			Right: right,
+			Pos:   l.pos(n.Start),
+		}
+		return append(pre, nir.Stmt{Op: nir.OpSet, Name: name, Value: value, Pos: l.pos(n.Start)}), nil
+	}
+	if wantID != nir.TypeNumber {
+		return nil, l.fail(target.Start, "lower.bad-type", "复合赋值 %q 只支持 number 或 string，实际为 %s", n.Op, l.typeLabel(wantID))
+	}
+	if err := l.typedOperand(rhs, frontend.KindNumber, "复合赋值 "+n.Op+" 的右侧"); err != nil {
+		return nil, err
+	}
+	right, pre, err := l.expr(rhs, sc, 1)
+	if err != nil {
+		return nil, err
+	}
+	value := &nir.Expr{
+		Op:       nir.OpBinary,
+		Operator: op,
+		Left:     localExpr(name, l.pos(target.Start)),
+		Right:    right,
+		Pos:      l.pos(n.Start),
+	}
+	return append(pre, nir.Stmt{Op: nir.OpSet, Name: name, Value: value, Pos: l.pos(n.Start)}), nil
+}
+
+// incDecStatement 降低独立语句或 for 更新里的 `x++`、`++x`、`x--`、`--x`。
+// 语句位置不读取表达式返回值，前/后缀都直接降成 `x = x ± 1`。
+func (l *lowerer) incDecStatement(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+	if len(n.Children) != 1 {
+		return nil, l.fail(n.Start, "lower.bad-arity", "自增自减 %q 有 %d 个操作数", n.Op, len(n.Children))
+	}
+	var op string
+	switch n.Op {
+	case "++":
+		op = "+"
+	case "--":
+		op = "-"
+	default:
+		return nil, l.fail(n.Start, "lower.bad-operator", "不支持的自增自减运算符 %q", n.Op)
+	}
+	target := &n.Children[0]
+	name, wantID, err := l.mutableTarget(target, sc)
+	if err != nil {
+		return nil, err
+	}
+	if wantID != nir.TypeNumber {
+		return nil, l.fail(target.Start, "lower.bad-type", "自增自减 %q 只支持 number，实际为 %s", n.Op, l.typeLabel(wantID))
+	}
+	value := &nir.Expr{
+		Op:       nir.OpBinary,
+		Operator: op,
+		Left:     localExpr(name, l.pos(target.Start)),
+		Right:    numberExpr(1, l.pos(n.Start)),
+		Pos:      l.pos(n.Start),
+	}
+	return []nir.Stmt{{Op: nir.OpSet, Name: name, Value: value, Pos: l.pos(n.Start)}}, nil
 }
 
 // localDeclaration 降低分支里的局部 const。骨架是
@@ -1208,7 +1312,7 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		literal.Pos = l.pos(n.Start)
 		return &literal, nil, nil
 	case "BinaryExpression":
-		if n.Op == "=" {
+		if n.Op == "=" || isSupportedCompoundAssignment(n.Op) {
 			return nil, nil, l.fail(n.Start, "lower.assignment-value", "赋值只能作为独立语句，不能出现在表达式里")
 		}
 		if n.Op == "??" {
@@ -3202,6 +3306,46 @@ func isArithmetic(op string) bool {
 		return true
 	}
 	return false
+}
+
+func isSupportedCompoundAssignment(op string) bool {
+	_, ok := compoundBinaryOperator(op)
+	return ok
+}
+
+func compoundBinaryOperator(op string) (string, bool) {
+	switch op {
+	case "+=":
+		return "+", true
+	case "-=":
+		return "-", true
+	case "*=":
+		return "*", true
+	case "/=":
+		return "/", true
+	}
+	return "", false
+}
+
+func isIncDec(n *frontend.Node) bool {
+	if n == nil {
+		return false
+	}
+	switch n.Kind {
+	case "PrefixUnaryExpression", "PostfixUnaryExpression":
+		return n.Op == "++" || n.Op == "--"
+	}
+	return false
+}
+
+func isSupportedForUpdate(n *frontend.Node) bool {
+	if n == nil {
+		return false
+	}
+	if n.Kind == "BinaryExpression" && (n.Op == "=" || isSupportedCompoundAssignment(n.Op)) {
+		return true
+	}
+	return isIncDec(n)
 }
 
 func isCompare(op string) bool {

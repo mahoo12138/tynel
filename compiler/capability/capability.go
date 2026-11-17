@@ -306,8 +306,15 @@ func (c *checker) node(n *frontend.Node) {
 			return
 		}
 		inner := &n.Children[0]
-		if inner.Kind == "BinaryExpression" && inner.Op == "=" {
+		switch {
+		case inner.Kind == "BinaryExpression" && inner.Op == "=":
 			c.assignment(inner)
+			return
+		case inner.Kind == "BinaryExpression" && isSupportedCompoundAssignment(inner.Op):
+			c.compoundAssignment(inner)
+			return
+		case isIncDec(inner):
+			c.incDecStatement(inner)
 			return
 		}
 		c.node(inner)
@@ -404,7 +411,7 @@ func (c *checker) node(n *frontend.Node) {
 		}
 		c.typedValue(&n.Children[0], decl.Type, "局部值 "+decl.Name)
 	case "PostfixUnaryExpression":
-		c.report(n.Start, "cap.inc-dec", "自增自减 %q 不在本阶段子集内", n.Op)
+		c.report(n.Start, "cap.inc-dec", "自增自减 %q 只能作为独立语句或 for 更新，不能出现在表达式里", n.Op)
 	case "ConditionalExpression":
 		if len(n.Children) != 3 {
 			c.report(n.Start, "cap.bad-arity", "三元式有 %d 个子节点", len(n.Children))
@@ -430,12 +437,12 @@ func (c *checker) node(n *frontend.Node) {
 			c.node(&n.Children[i])
 		}
 	case "BinaryExpression":
-		if n.Op == "=" {
-			c.report(n.Start, "cap.assignment-value", "赋值只能作为独立语句，不能出现在表达式里")
+		if n.Op == "=" || isSupportedCompoundAssignment(n.Op) {
+			c.report(n.Start, "cap.assignment-value", "赋值只能作为独立语句或 for 更新，不能出现在表达式里")
 			return
 		}
 		if isCompoundAssignment(n.Op) {
-			c.report(n.Start, "cap.compound-assignment", "复合赋值 %q 不在本阶段子集内", n.Op)
+			c.report(n.Start, "cap.compound-assignment", "复合赋值 %q 不在本阶段子集内；只支持 +=、-=、*=、/=", n.Op)
 			return
 		}
 		if len(n.Children) != 2 {
@@ -507,7 +514,7 @@ func (c *checker) node(n *frontend.Node) {
 		}
 	case "PrefixUnaryExpression":
 		if n.Op == "++" || n.Op == "--" {
-			c.report(n.Start, "cap.inc-dec", "自增自减 %q 不在本阶段子集内", n.Op)
+			c.report(n.Start, "cap.inc-dec", "自增自减 %q 只能作为独立语句或 for 更新，不能出现在表达式里", n.Op)
 			return
 		}
 		if n.Op == "!" {
@@ -847,21 +854,8 @@ func (c *checker) assignment(n *frontend.Node) {
 		return
 	}
 	target, rhs := &n.Children[0], &n.Children[1]
-	if target.Kind != "Identifier" {
-		c.report(target.Start, "cap.assign-target", "赋值目标必须是直接名字")
-		return
-	}
-	decl, ok := c.facts.Declaration(target.Target)
-	if !ok || target.Target == 0 {
-		c.report(target.Start, "cap.unknown-name", "赋值目标 %q 不是本文件里的声明", target.Name)
-		return
-	}
-	if decl.Kind != frontend.DeclLet {
-		c.report(target.Start, "cap.assign-immutable", "赋值目标 %q 是%s，不是可变的 let", target.Name, decl.Kind)
-		return
-	}
-	if decl.Type == nil {
-		c.report(target.Start, "cap.bad-type", "赋值目标 %q 缺少类型摘要", target.Name)
+	decl, ok := c.mutableTarget(target)
+	if !ok {
 		return
 	}
 	if rhs.Type == nil || !c.assignableTo(rhs.Type, decl.Type) {
@@ -869,7 +863,87 @@ func (c *checker) assignment(n *frontend.Node) {
 		return
 	}
 	c.valueNode(rhs, "赋值右侧")
-	c.node(rhs)
+}
+
+// mutableTarget 检查赋值、复合赋值和自增自减的左值目标：必须是直接标识符，
+// 且指向本文件里可变的局部 let。
+func (c *checker) mutableTarget(target *frontend.Node) (*frontend.Declaration, bool) {
+	if target == nil || target.Kind != "Identifier" {
+		offset := 0
+		if target != nil {
+			offset = target.Start
+		}
+		c.report(offset, "cap.assign-target", "赋值目标必须是直接名字")
+		return nil, false
+	}
+	decl, ok := c.facts.Declaration(target.Target)
+	if !ok || target.Target == 0 {
+		c.report(target.Start, "cap.unknown-name", "赋值目标 %q 不是本文件里的声明", target.Name)
+		return nil, false
+	}
+	if decl.Kind != frontend.DeclLet {
+		c.report(target.Start, "cap.assign-immutable", "赋值目标 %q 是%s，不是可变的 let", target.Name, decl.Kind)
+		return nil, false
+	}
+	if decl.Type == nil {
+		c.report(target.Start, "cap.bad-type", "赋值目标 %q 缺少类型摘要", target.Name)
+		return nil, false
+	}
+	return decl, true
+}
+
+// compoundAssignment 检查独立语句或 for 更新里的 `+=`、`-=`、`*=`、`/=`。
+// `+=` 支持两个 number 或两个 string；其余三个运算符只支持 number。
+func (c *checker) compoundAssignment(n *frontend.Node) {
+	if len(n.Children) != 2 {
+		c.report(n.Start, "cap.bad-arity", "复合赋值 %q 有 %d 个子节点", n.Op, len(n.Children))
+		return
+	}
+	target, rhs := &n.Children[0], &n.Children[1]
+	decl, ok := c.mutableTarget(target)
+	if !ok {
+		return
+	}
+	targetType := c.facts.ResolveType(decl.Type)
+	if n.Op == "+=" {
+		if targetType.Kind != frontend.KindNumber && targetType.Kind != frontend.KindString {
+			c.report(target.Start, "cap.bad-type", "复合赋值 \"+=\" 只支持 number 或 string 的 let 变量，实际为 %s", describeType(targetType))
+			return
+		}
+		if rhs.Type != nil && rhs.Type.Kind == frontend.KindVoid {
+			c.report(rhs.Start, "cap.void-value", "复合赋值 \"+=\" 的右侧需要一个值，但这里是 void 调用")
+			return
+		}
+		if rhs.Type == nil || c.facts.ResolveType(rhs.Type).Kind != targetType.Kind {
+			c.report(rhs.Start, "cap.bad-type", "复合赋值 \"+=\" 需要右侧是 %s，实际为 %s", describeType(targetType), describeType(rhs.Type))
+			return
+		}
+		c.node(rhs)
+		return
+	}
+	if targetType.Kind != frontend.KindNumber {
+		c.report(target.Start, "cap.bad-type", "复合赋值 %q 只支持 number 的 let 变量，实际为 %s", n.Op, describeType(targetType))
+		return
+	}
+	c.numberOperand(rhs, "复合赋值 "+n.Op+" 的右侧")
+}
+
+// incDecStatement 检查独立语句或 for 更新里的 `x++`、`++x`、`x--`、`--x`。
+// 目标必须是 number 类型的可变局部 let。
+func (c *checker) incDecStatement(n *frontend.Node) {
+	if len(n.Children) != 1 {
+		c.report(n.Start, "cap.unsupported-syntax", "自增自减 %q 有 %d 个操作数", n.Op, len(n.Children))
+		return
+	}
+	target := &n.Children[0]
+	decl, ok := c.mutableTarget(target)
+	if !ok {
+		return
+	}
+	targetType := c.facts.ResolveType(decl.Type)
+	if targetType.Kind != frontend.KindNumber {
+		c.report(target.Start, "cap.bad-type", "自增自减 %q 只支持 number 的 let 变量，实际为 %s", n.Op, describeType(targetType))
+	}
 }
 
 // labeledStatement 检查 `label: 语句`。本阶段只接受循环标签：标签让 break /
@@ -925,8 +999,8 @@ func (c *checker) doStatement(n *frontend.Node) {
 }
 
 // forStatement 检查经典 for。初始化必须是单个可变的 let，条件必须存在且为
-// boolean；更新可选，只支持简单赋值。for...in 和省略条件的写法仍按能力限制
-// 拒绝。
+// boolean；更新可选，支持简单赋值、+= / -= / *= / /= 和 ++ / --。for...in 和
+// 省略条件的写法仍按能力限制拒绝。
 func (c *checker) forStatement(n *frontend.Node) {
 	if !c.inFunction {
 		c.report(n.Start, "cap.unsupported-syntax", "模块级 for 不在本阶段子集内")
@@ -952,10 +1026,10 @@ func (c *checker) forStatement(n *frontend.Node) {
 		return
 	}
 	c.node(init)
-	if len(n.Children) == 3 && n.Children[1].Kind == "BinaryExpression" && n.Children[1].Op == "=" {
+	if len(n.Children) == 3 && isForUpdateCandidate(&n.Children[1]) {
 		// 三个子节点既可能是「初始化、条件、循环体」，也可能是「初始化、更新、
-		// 循环体」。更新是赋值，条件要求 boolean；先按赋值把省略条件的写法
-		// 明确拒绝，避免把更新误报成类型不对的条件。
+		// 循环体」。更新是赋值或自增自减，条件要求 boolean；先按更新把省略条件
+		// 的写法明确拒绝，避免把更新误报成类型不对的条件。
 		c.report(n.Children[1].Start, "cap.unsupported-syntax", "for 必须带条件；省略条件的无限循环不在本阶段子集内")
 		return
 	}
@@ -963,17 +1037,19 @@ func (c *checker) forStatement(n *frontend.Node) {
 	if len(n.Children) == 4 {
 		update := &n.Children[2]
 		switch {
-		case update.Kind == "PostfixUnaryExpression":
-			c.report(update.Start, "cap.inc-dec", "自增自减 %q 不在本阶段子集内", update.Op)
+		case update.Kind == "BinaryExpression" && update.Op == "=":
+			c.assignment(update)
+		case update.Kind == "BinaryExpression" && isSupportedCompoundAssignment(update.Op):
+			c.compoundAssignment(update)
+		case update.Kind == "BinaryExpression" && isCompoundAssignment(update.Op):
+			c.report(update.Start, "cap.compound-assignment", "复合赋值 %q 不在本阶段子集内；只支持 +=、-=、*=、/=", update.Op)
 			return
-		case update.Kind == "PrefixUnaryExpression" && (update.Op == "++" || update.Op == "--"):
-			c.report(update.Start, "cap.inc-dec", "自增自减 %q 不在本阶段子集内", update.Op)
-			return
-		case update.Kind != "BinaryExpression" || update.Op != "=":
-			c.report(update.Start, "cap.unsupported-syntax", "for 的更新表达式只支持简单赋值")
+		case isIncDec(update):
+			c.incDecStatement(update)
+		default:
+			c.report(update.Start, "cap.unsupported-syntax", "for 的更新表达式只支持赋值、复合赋值与自增自减")
 			return
 		}
-		c.assignment(update)
 	}
 	c.loopDepth++
 	c.node(&n.Children[len(n.Children)-1])
@@ -2156,6 +2232,35 @@ func isCompoundAssignment(op string) bool {
 		return true
 	}
 	return false
+}
+
+func isSupportedCompoundAssignment(op string) bool {
+	switch op {
+	case "+=", "-=", "*=", "/=":
+		return true
+	}
+	return false
+}
+
+func isIncDec(n *frontend.Node) bool {
+	if n == nil {
+		return false
+	}
+	switch n.Kind {
+	case "PrefixUnaryExpression", "PostfixUnaryExpression":
+		return n.Op == "++" || n.Op == "--"
+	}
+	return false
+}
+
+func isForUpdateCandidate(n *frontend.Node) bool {
+	if n == nil {
+		return false
+	}
+	if n.Kind == "BinaryExpression" && (n.Op == "=" || isCompoundAssignment(n.Op)) {
+		return true
+	}
+	return isIncDec(n)
 }
 
 // variableList 找到 VariableStatement 下的声明列表。骨架可能来自手写事实，

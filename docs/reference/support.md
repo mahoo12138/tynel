@@ -1,6 +1,6 @@
 # 操作支持表
 
-这张表描述当前已实现的支持范围，起点是 `mvp/06-compiler-mvp`（Tynel Language Preview 0），并包含 Stage 2 已经落地的字符串最小闭环、静态对象、数组/元组、可空联合、函数值、泛型函数第一个切片、Runtime ABI v1 布局快照，以及 Stage 3 的空值合并 `??`、经典 `for` 循环、`for...of` 数组迭代、`do...while`、循环标签、尾部可选参数、块体匿名函数、可选链 `?.`、可选元素访问 `?.[]`、可选调用 `?.()` 和可选属性。长期方向与三层兼容状态见[语言宪章](../../LANGUAGE.md)和 [TypeScript 兼容性矩阵](../language/compatibility.md)。`支持` 表示有源码夹具和验证记录；`拒绝` 表示能力检查或 TypeScript 会明确报错；`计划` 表示尚未实现，不能靠推测当成可用。完整能力矩阵见[06.07 验收记录](../validation/06-07-mvp.md)，命令入口见[命令行参考](cli.md)。
+这张表描述当前已实现的支持范围，起点是 `mvp/06-compiler-mvp`（Tynel Language Preview 0），并包含 Stage 2 已经落地的字符串最小闭环、静态对象、数组/元组、可空联合、函数值、泛型函数第一个切片、Runtime ABI v1 布局快照，以及 Stage 3 的空值合并 `??`、经典 `for` 循环、`for...of` 数组迭代、`do...while`、循环标签、复合赋值与自增自减、尾部可选参数、块体匿名函数、可选链 `?.`、可选元素访问 `?.[]`、可选调用 `?.()` 和可选属性。长期方向与三层兼容状态见[语言宪章](../../LANGUAGE.md)和 [TypeScript 兼容性矩阵](../language/compatibility.md)。`支持` 表示有源码夹具和验证记录；`拒绝` 表示能力检查或 TypeScript 会明确报错；`计划` 表示尚未实现，不能靠推测当成可用。完整能力矩阵见[06.07 验收记录](../validation/06-07-mvp.md)，命令入口见[命令行参考](cli.md)。
 
 ## 值
 
@@ -90,14 +90,14 @@
 | `const` 声明 | 支持 | 一次声明一个值 |
 | `let` 声明 | 支持 | 必须带初始值；块内可遮蔽 |
 | 简单赋值 `x = value;` | 支持 | 目标必须是可变的 `let`，右值先求值再写入 |
-| 复合赋值、自增自减 | 拒绝 | `cap.compound-assignment` / `cap.inc-dec` |
+| 复合赋值、自增自减 | 部分支持 | 独立语句与经典 `for` 更新支持 `+=`、`-=`、`*=`、`/=`（`+=` 支持两 `number` 或两 `string`）与 `++` / `--`（`number` 可变 `let`）；值位置、字段/元素目标及 `%=` 等其他复合赋值仍按 `cap.assignment-value` / `cap.inc-dec` / `cap.assign-target` / `cap.compound-assignment` 拒绝 |
 | 表达式语句 | 支持 | 调用保留副作用；裸值求值后丢弃 |
 | `console.log(x)` | 支持 | 一个参数，`number`、`boolean` 或 `string` |
 | `while` | 支持 | 条件每轮重新检查，循环可能零次执行 |
 | `do...while` | 支持 | 循环体至少执行一次，条件每轮末尾重新检查；`continue` 先检查条件再决定是否进入下一轮 |
 | 循环标签 | 部分支持 | `outer: while`、`do...while`、`for`、`for...of` 与带标签 `break` / `continue` 可用；块标签和 `if` 标签拒绝 |
 | `break`、`continue` | 支持 | 无标签作用于最近循环；带标签时由内向外查找同名循环标签 |
-| 经典 `for` | 部分支持 | `for (let i = 0; cond; i = i + 1)` 可用；初始化必须是单个 `let`，条件必填，更新只支持简单赋值；`break` / `continue` 和循环变量作用域可用。表达式初始化、`const` / `var`、`i++` 和省略条件仍拒绝 |
+| 经典 `for` | 部分支持 | `for (let i = 0; cond; update)` 可用；初始化必须是单个 `let`，条件必填，更新支持简单赋值、`+=` / `-=` / `*=` / `/=` 与 `++` / `--`；`break` / `continue` 和循环变量作用域可用。表达式初始化、`const` / `var`、一次多个声明和省略条件仍拒绝 |
 | `for...of` | 部分支持 | 同质数组 `for (const x of xs)` 可用；`const` / `let` 单变量、元素类型匹配、`break` / `continue` 和嵌套循环可用。字符串、元组、`var`、解构和 `for...in` 仍拒绝 |
 | `switch`、`try`、`throw` | 拒绝 | `cap.unsupported-syntax` |
 | 顶层 `if` / 顶层语句块 | 拒绝 | 模块体只接受声明、`const` 和表达式语句 |

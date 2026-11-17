@@ -57,7 +57,7 @@ function neverCalled(n: number): number {
 | 调用 | 本文件内声明的函数、经值导入绑定到项目模块导出的函数，或函数类型的值；实参个数与形参一致 | 间接调用要求被调用者确实是函数类型；方法调用和标准库全局函数不支持 |
 | 函数值 | 顶层函数作为值、无捕获的箭头函数（表达式体或块体）、匿名函数表达式、函数类型参数/返回值/局部值、三元式两臂同签名、通过函数值调用 | 闭包捕获、`void` 箭头 / `void` 函数表达式和命名嵌套函数仍拒绝；函数值不能输出，也还没有身份比较 |
 | 泛型函数 | 泛型函数声明、调用点从实参推断类型实参、单态化后的具体参数和返回值 | 泛型函数未实例化不能作为值；泛型类型别名、泛型接口、无法推断的类型参数和依赖约束的运算仍拒绝 |
-| 语句 | `return`、表达式语句、语句块、`if` / `else` / `else if`、`while`、`do...while`、经典 `for`、数组 `for...of`、`break` / `continue`、分支内 `const` 与已初始化的 `let`、独立的简单赋值 | 表达式语句的结果被丢弃；`if` / `while` / `for` / `do...while` 的条件必须是 `boolean`；`for` 的初始化必须是单个 `let`，更新只支持简单赋值；`for...of` 只接受同质数组和单个 `const` / `let` 变量；`break` / `continue` 只能作用于最近循环 |
+| 语句 | `return`、表达式语句、语句块、`if` / `else` / `else if`、`while`、`do...while`、经典 `for`、数组 `for...of`、循环标签与 `break` / `continue`、分支内 `const` 与已初始化的 `let`、独立的简单赋值、复合赋值（`+=` `-=` `*=` `/=`）与自增自减（`++` `--`） | 表达式语句的结果被丢弃；`if` / `while` / `for` / `do...while` 的条件必须是 `boolean`；`for` 的初始化必须是单个 `let`，更新支持简单赋值、复合赋值与自增自减；`for...of` 只接受同质数组和单个 `const` / `let` 变量；`break` / `continue` 无标签作用于最近循环，带标签指向外层循环 |
 | 输出 | `console.log(<number 或 boolean 或 string>)` | 必须是内置 `console`，见下 |
 | 字符串 | 字面量、无插值模板、`+` 拼接、`===` / `!==`、`s.length` | 索引、`slice`、模板插值和字符串方法仍拒绝；`s.length` 的结果是 `number`，按 UTF-16 code unit 计数 |
 | 对象 | 静态形状的对象字面量、必填与可选属性读取、对象引用相等、对象参数/返回值/常量/局部值 | 可选属性的存储是 `T \| undefined`；显式 `undefined` 字段值、字段写入、对象输出和结构性放宽仍拒绝；对象 `===` 比较引用身份 |
@@ -90,11 +90,11 @@ function neverCalled(n: number): number {
 
 分支支持 `if`、`else`、`else if` 和嵌套分支。条件必须是 `boolean`；`if (1)` 在 TypeScript 里合法，能力检查按 `cap.bad-type` 拒绝。函数体内可以声明 `const` 和带初始值的 `let`，作用域是所在的块；未初始化的 `let` 按 `cap.unsupported-syntax` 拒绝，模块级 `let` 按 `cap.module-let` 拒绝，`var` 按 `cap.unsupported-syntax` 拒绝。能力检查会遍历未选中的分支，`if (false) { ... }` 里的未实现写法同样拒绝。
 
-简单赋值只支持 `x = value;` 这种独立语句，目标必须是可变的 `let`，右值与目标同类型。给 `const`、参数或模块常量赋值报 `cap.assign-immutable`；赋值出现在表达式里报 `cap.assignment-value`；复合赋值报 `cap.compound-assignment`；`++` / `--` 报 `cap.inc-dec`。
+简单赋值、复合赋值（`+=`、`-=`、`*=`、`/=`）与自增自减（`++`、`--`）只支持作为独立语句或经典 `for` 的更新表达式，目标必须是直接标识符且指向可变的局部 `let`。`+=` 要求目标和右侧同为 `number` 或同为 `string`；`-=`、`*=`、`/=` 与 `++`、`--` 要求目标是 `number`（复合赋值右侧也必须是 `number`）。给 `const`、参数或模块常量赋值报 `cap.assign-immutable`；目标不是直接名字（如 `p.x++`）报 `cap.assign-target`；`=` 或 `+=` / `-=` / `*=` / `/=` 出现在值位置报 `cap.assignment-value`；`++` / `--` 出现在值位置报 `cap.inc-dec`；`%=`、`&&=`、`??=` 等其他复合赋值报 `cap.compound-assignment`。
 
 `while` 的条件必须是 `boolean`，循环体在函数体内，可以包含 `if`、赋值和嵌套 `while`。条件每轮重新求值，循环可能零次执行；模块级 `while` 报 `cap.unsupported-syntax`。`break` / `continue` 不带标签时只作用于最近循环；带标签时由内向外查找同名循环标签。循环外的跳转由 TypeScript 先报 `TS1107`。
 
-经典 `for` 只支持 `for (let i = 0; cond; i = i + 1)` 这一形状：初始化必须是单个可变的 `let` 声明，条件必须存在且为 `boolean`，更新可选且只接受简单赋值。表达式初始化（`for (i = 0; ...)`）、`const` / `var` 循环变量、一次声明多个变量和省略条件的写法按 `cap.unsupported-syntax` 拒绝；`i++` / `i--` 按 `cap.inc-dec` 拒绝；`for...in` 仍不在子集内。循环变量只在 `for` 头部、条件和循环体内可见，循环结束后同名局部值可以重新声明。
+经典 `for` 支持 `for (let i = 0; cond; update)`：初始化必须是单个可变的 `let` 声明，条件必须存在且为 `boolean`，更新可选且接受简单赋值、`+=` / `-=` / `*=` / `/=` 或前/后缀 `++` / `--`。表达式初始化（`for (i = 0; ...)`）、`const` / `var` 循环变量、一次声明多个变量和省略条件的写法按 `cap.unsupported-syntax` 拒绝；`for...in` 仍不在子集内。循环变量只在 `for` 头部、条件和循环体内可见，循环结束后同名局部值可以重新声明。
 
 `do...while` 的循环体至少执行一次，条件在每轮末尾求值且必须是 `boolean`。模块级 `do...while` 按 `cap.unsupported-syntax` 拒绝；循环体可以 `break` / `continue` / `return`，`continue` 会先检查条件再决定是否进入下一轮。
 
@@ -147,9 +147,9 @@ const x = announce(1);     // 拒绝：void 没有值可以绑
 | `cap.module-let` | 模块级 `let`；模块体只接受 `const` |
 | `cap.assign-immutable` | 给 `const`、参数或模块常量赋值 |
 | `cap.assign-target` | 赋值目标不是直接名字 |
-| `cap.assignment-value` | 赋值出现在表达式里，例如 `const y = (x = 1)` |
-| `cap.compound-assignment` | 复合赋值 `+=`、`-=` 等 |
-| `cap.inc-dec` | 自增自减 `++` / `--` |
+| `cap.assignment-value` | `=` 或 `+=` / `-=` / `*=` / `/=` 出现在表达式值位置，例如 `const y = (x = 1)` |
+| `cap.compound-assignment` | 未实现的复合赋值运算符，如 `%=`、`**=`、`&&=`、`??=` 等 |
+| `cap.inc-dec` | 自增自减 `++` / `--` 出现在表达式值位置，例如 `const y = x++` |
 | `cap.bad-label` | 标签语句缺少标签名，或带标签跳转引用了当前函数里不存在的标签 |
 | `cap.loop-target` | `break` / `continue` 不在循环里 |
 | `cap.unknown-name` | 引用了本文件之外的名称，且没有对上一条值导入绑定的项目模块导出 |

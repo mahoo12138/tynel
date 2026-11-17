@@ -1,7 +1,7 @@
-// 复合赋值不在本阶段子集内。
+// 未实现的复合赋值运算符仍按 cap.compound-assignment 拒绝。
 function f(): number {
-  let x: number = 1;
-  x += 1;
+  let x: number = 5;
+  x %= 2;
   return x;
 }
 
