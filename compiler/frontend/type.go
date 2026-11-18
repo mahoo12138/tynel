@@ -19,6 +19,7 @@ const (
 	KindAny           Kind = "any"
 	KindObject        Kind = "object"
 	KindArray         Kind = "array"
+	KindList          Kind = "list"
 	KindTuple         Kind = "tuple"
 	KindFunction      Kind = "function"
 	KindNamed         Kind = "named"
@@ -38,7 +39,7 @@ const (
 func (k Kind) valid() bool {
 	switch k {
 	case KindNumber, KindBoolean, KindString, KindVoid, KindAny,
-		KindObject, KindArray, KindTuple, KindFunction, KindNamed,
+		KindObject, KindArray, KindList, KindTuple, KindFunction, KindNamed,
 		KindUnion, KindIntersection, KindNull, KindUndefined, KindNever,
 		KindBigInt, KindSymbol, KindTypeParameter, KindInterface, KindOther:
 		return true
@@ -103,6 +104,11 @@ func typeString(t *Type, depth int) string {
 			return "array"
 		}
 		return typeString(t.Element, depth+1) + "[]"
+	case KindList:
+		if t.Element == nil {
+			return "List"
+		}
+		return "List<" + typeString(t.Element, depth+1) + ">"
 	case KindTuple:
 		return "[" + joinTypes(t.Elements, depth+1, ", ") + "]"
 	case KindUnion:
@@ -202,7 +208,7 @@ func sameType(a, b *Type, depth int) bool {
 			}
 		}
 		return true
-	case KindArray:
+	case KindArray, KindList:
 		return sameType(a.Element, b.Element, depth+1)
 	case KindTuple:
 		return sameTypeList(a.Elements, b.Elements, depth)
@@ -278,6 +284,10 @@ func validateType(t *Type, path string, depth int, nodes *int) error {
 	case KindArray:
 		if t.Element == nil {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的数组类型缺少元素类型", path)
+		}
+	case KindList:
+		if t.Element == nil {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的列表类型缺少元素类型", path)
 		}
 	case KindTuple:
 		if len(t.Elements) == 0 {

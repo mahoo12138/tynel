@@ -188,4 +188,11 @@ else
   fi
 fi
 
+# 21. Native ABI：collections 多态 List<T> 与 T[] 辅助函数的端到端桥接、扩容及切片语义。
+if out=$("$ROOT/bridge/go/run" "$ROOT/bridge/go/testdata/native-collections.nir.json" "$OUT/native-collections" 2>/dev/null) && [[ "$out" == $'0\n2\n3\n4\n99\n30\n2\n0\n10\n99\ntrue\ntrue\n0\nbeta\nbeta\n1\n4\n5\nok' ]]; then
+  pass "native collections 多态 List<T> 与数组辅助语义"
+else
+  fail "native collections 输出 \"${out-}\"，期望 0..ok"
+fi
+
 exit $FAILED

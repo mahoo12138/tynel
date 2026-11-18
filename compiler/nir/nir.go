@@ -192,6 +192,7 @@ type Expr struct {
 	Name     string          `json:"name,omitempty"`
 	Function string          `json:"function,omitempty"`
 	Args     []Expr          `json:"args,omitempty"`
+	TypeArgs []int           `json:"typeArgs,omitempty"` // 仅多态 OpNative 使用：实例化的类型实参 ID
 	Callee   *Expr           `json:"callee,omitempty"`
 	Operator string          `json:"operator,omitempty"`
 	Left     *Expr           `json:"left,omitempty"`

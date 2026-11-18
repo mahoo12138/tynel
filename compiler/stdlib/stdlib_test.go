@@ -2,6 +2,7 @@ package stdlib
 
 import (
 	"math"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -37,15 +38,24 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 	}
 
 	reConst := regexp.MustCompile(`export declare const (\w+): (\w+);`)
-	reFunc := regexp.MustCompile(`export declare function (\w+)\(([^)]*)\): (\w+);`)
+	reType := regexp.MustCompile(`export interface (\w+)(?:<([^>]+)>)?`)
+	reFunc := regexp.MustCompile(`export declare function (\w+)(?:<([^>]+)>)?\(([^)]*)\): ([^;]+);`)
 	text := string(mod.Declaration)
 
 	declared := make(map[string]ExportKind)
 	for _, m := range reConst.FindAllStringSubmatch(text, -1) {
 		declared[m[1]] = ExportConstant
 	}
+	for _, m := range reType.FindAllStringSubmatch(text, -1) {
+		name := m[1]
+		declared[name] = ExportType
+		exp, ok := mod.Export(name)
+		if ok && !exp.TypeOnly {
+			t.Errorf("%s.%s 为类型导出，TypeOnly 应为 true", specifier, name)
+		}
+	}
 	for _, m := range reFunc.FindAllStringSubmatch(text, -1) {
-		name, rawParams, rawResult := m[1], strings.TrimSpace(m[2]), m[3]
+		name, rawTypeParams, rawParams, rawResult := m[1], strings.TrimSpace(m[2]), strings.TrimSpace(m[3]), strings.TrimSpace(m[4])
 		declared[name] = ExportNative
 		exp, ok := mod.Export(name)
 		if !ok {
@@ -55,28 +65,50 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 		if !ok {
 			continue
 		}
-		if gotResult := nativeTypeName(b.Result); gotResult != rawResult {
-			t.Errorf("%s.%s 声明返回 %q，natives 注册返回 %q", specifier, name, rawResult, gotResult)
+		var declTypeParams []string
+		if rawTypeParams != "" {
+			for _, tp := range strings.Split(rawTypeParams, ",") {
+				declTypeParams = append(declTypeParams, strings.TrimSpace(tp))
+			}
 		}
-		var paramCount int
-		if rawParams != "" {
-			paramCount = len(strings.Split(rawParams, ","))
+		if !reflect.DeepEqual(declTypeParams, b.TypeParams) {
+			t.Errorf("%s.%s 声明类型参数 %v，natives 注册为 %v", specifier, name, declTypeParams, b.TypeParams)
 		}
-		if paramCount != len(b.Params) {
-			t.Errorf("%s.%s 声明有 %d 个参数，natives 注册有 %d 个", specifier, name, paramCount, len(b.Params))
+		wantResult, err := tsTypeToPattern(rawResult, declTypeParams, true)
+		if err != nil {
+			t.Errorf("%s.%s 返回类型 %q 无法映射为模式：%v", specifier, name, rawResult, err)
 			continue
 		}
+		gotResult, err := b.ResultPattern()
+		if err != nil || !reflect.DeepEqual(wantResult, gotResult) {
+			t.Errorf("%s.%s 声明返回 %q，natives 注册返回 %+v (%v)", specifier, name, rawResult, gotResult, err)
+		}
+		paramPats, err := b.ParamPatterns()
+		if err != nil {
+			t.Errorf("%s.%s ParamPatterns 失败：%v", specifier, name, err)
+			continue
+		}
+		var parts []string
 		if rawParams != "" {
-			for i, part := range strings.Split(rawParams, ",") {
-				kv := strings.SplitN(strings.TrimSpace(part), ":", 2)
-				if len(kv) != 2 {
-					t.Errorf("%s.%s 参数声明格式无法解析：%q", specifier, name, part)
-					continue
-				}
-				wantParam := strings.TrimSpace(kv[1])
-				if gotParam := nativeTypeName(b.Params[i]); gotParam != wantParam {
-					t.Errorf("%s.%s 第 %d 个参数声明为 %q，natives 为 %q", specifier, name, i+1, wantParam, gotParam)
-				}
+			parts = strings.Split(rawParams, ",")
+		}
+		if len(parts) != len(paramPats) {
+			t.Errorf("%s.%s 声明有 %d 个参数，natives 注册有 %d 个", specifier, name, len(parts), len(paramPats))
+			continue
+		}
+		for i, part := range parts {
+			kv := strings.SplitN(strings.TrimSpace(part), ":", 2)
+			if len(kv) != 2 {
+				t.Errorf("%s.%s 参数声明格式无法解析：%q", specifier, name, part)
+				continue
+			}
+			wantParam, err := tsTypeToPattern(strings.TrimSpace(kv[1]), declTypeParams, false)
+			if err != nil {
+				t.Errorf("%s.%s 第 %d 个参数声明 %q 无法映射：%v", specifier, name, i+1, kv[1], err)
+				continue
+			}
+			if !reflect.DeepEqual(wantParam, paramPats[i]) {
+				t.Errorf("%s.%s 第 %d 个参数声明为 %q，natives 为 %+v", specifier, name, i+1, kv[1], paramPats[i])
 			}
 		}
 	}
@@ -96,18 +128,27 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 	}
 }
 
-func nativeTypeName(id int) string {
-	switch id {
-	case natives.TypeNumber:
-		return "number"
-	case natives.TypeBool:
-		return "boolean"
-	case natives.TypeString:
-		return "string"
-	case natives.TypeVoid:
-		return "void"
+func tsTypeToPattern(raw string, typeParams []string, allowVoid bool) (natives.TypePattern, error) {
+	s := strings.TrimSpace(raw)
+	switch {
+	case s == "boolean":
+		s = "bool"
+	case strings.HasPrefix(s, "NoInfer<") && strings.HasSuffix(s, ">"):
+		return tsTypeToPattern(s[len("NoInfer<"):len(s)-1], typeParams, allowVoid)
+	case strings.HasSuffix(s, "[]"):
+		elem, err := tsTypeToPattern(strings.TrimSuffix(s, "[]"), typeParams, false)
+		if err != nil {
+			return natives.TypePattern{}, err
+		}
+		return natives.TypePattern{Kind: natives.PatternArray, Element: &elem}, nil
+	case strings.HasPrefix(s, "List<") && strings.HasSuffix(s, ">"):
+		elem, err := tsTypeToPattern(s[len("List<"):len(s)-1], typeParams, false)
+		if err != nil {
+			return natives.TypePattern{}, err
+		}
+		return natives.TypePattern{Kind: natives.PatternList, Element: &elem}, nil
 	}
-	return ""
+	return natives.ParsePattern(s, typeParams, allowVoid)
 }
 
 func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
@@ -115,12 +156,13 @@ func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/text", 21)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/process", 3)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/io", 4)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/collections", 18)
 }
 
 func TestIsSpecifier(t *testing.T) {
 	if !IsSpecifier("@tynel/math") || !IsSpecifier("@tynel/text") ||
 		!IsSpecifier("@tynel/process") || !IsSpecifier("@tynel/io") ||
-		!IsSpecifier("@tynel/nope") {
+		!IsSpecifier("@tynel/collections") || !IsSpecifier("@tynel/nope") {
 		t.Fatal("@tynel/* 应被识别为标准库说明符")
 	}
 	if IsSpecifier("./math.ts") || IsSpecifier("lodash") || IsSpecifier("@other/pkg") {

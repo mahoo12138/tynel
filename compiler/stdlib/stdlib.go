@@ -33,6 +33,9 @@ var processDeclaration []byte
 //go:embed declarations/io.d.ts
 var ioDeclaration []byte
 
+//go:embed declarations/collections.d.ts
+var collectionsDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
@@ -41,6 +44,8 @@ const (
 	ExportConstant ExportKind = "constant"
 	// ExportNative 是指向 Native ABI 的原生绑定函数。
 	ExportNative ExportKind = "native"
+	// ExportType 是只存在于类型空间的标准库抽象类型（如 List<T>）。
+	ExportType ExportKind = "type"
 )
 
 // Export 描述一个标准库模块中的单个命名导出。
@@ -166,11 +171,41 @@ func buildCatalog() map[string]*Module {
 		{"writeStderrLine", "tynel.io.write_stderr_line"},
 	})
 
+	collectionsMod := buildNativeModule("@tynel/collections", "/__tynel__/stdlib/collections.d.ts", collectionsDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"listNew", "tynel.collections.list_new"},
+		{"listWithCapacity", "tynel.collections.list_with_capacity"},
+		{"listFromArray", "tynel.collections.list_from_array"},
+		{"listLen", "tynel.collections.list_len"},
+		{"listCap", "tynel.collections.list_cap"},
+		{"listGet", "tynel.collections.list_get"},
+		{"listSet", "tynel.collections.list_set"},
+		{"listPush", "tynel.collections.list_push"},
+		{"listPop", "tynel.collections.list_pop"},
+		{"listClear", "tynel.collections.list_clear"},
+		{"listToArray", "tynel.collections.list_to_array"},
+		{"arrayFilled", "tynel.collections.array_filled"},
+		{"arrayRange", "tynel.collections.array_range"},
+		{"arrayAppend", "tynel.collections.array_append"},
+		{"arrayConcat", "tynel.collections.array_concat"},
+		{"arraySlice", "tynel.collections.array_slice"},
+		{"arraySliceFrom", "tynel.collections.array_slice_from"},
+	})
+	collectionsMod.Exports["List"] = Export{
+		Name:     "List",
+		Kind:     ExportType,
+		TypeOnly: true,
+	}
+	collectionsMod.SHA256 = hashModule(collectionsMod)
+
 	return map[string]*Module{
-		mathMod.Specifier:    mathMod,
-		textMod.Specifier:    textMod,
-		processMod.Specifier: processMod,
-		ioMod.Specifier:      ioMod,
+		mathMod.Specifier:        mathMod,
+		textMod.Specifier:        textMod,
+		processMod.Specifier:     processMod,
+		ioMod.Specifier:          ioMod,
+		collectionsMod.Specifier: collectionsMod,
 	}
 }
 
@@ -212,7 +247,7 @@ func hashModule(m *Module) string {
 	sort.Strings(keys)
 	for _, k := range keys {
 		exp := m.Exports[k]
-		fmt.Fprintf(h, "%s:%s:%s:%s:%s\n", exp.Name, exp.Kind, exp.TypeKind, exp.Bits, exp.NativeID)
+		fmt.Fprintf(h, "%s:%s:%s:%s:%s:%t\n", exp.Name, exp.Kind, exp.TypeKind, exp.Bits, exp.NativeID, exp.TypeOnly)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

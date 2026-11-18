@@ -23,8 +23,8 @@ func TestSnapshotMatchesFixture(t *testing.T) {
 
 func TestAllBindingsWellFormed(t *testing.T) {
 	all := All()
-	if len(all) != 50 {
-		t.Fatalf("原生绑定总数应为 50（22 math + 21 text + 3 process + 4 io），实际 %d", len(all))
+	if len(all) != 67 {
+		t.Fatalf("原生绑定总数应为 67（22 math + 21 text + 3 process + 4 io + 17 collections），实际 %d", len(all))
 	}
 	seen := make(map[string]bool, len(all))
 	for _, b := range all {
@@ -35,7 +35,13 @@ func TestAllBindingsWellFormed(t *testing.T) {
 			t.Errorf("重复 Native ID：%q", b.ID)
 		}
 		seen[b.ID] = true
-		if b.Result == 0 {
+		if _, err := b.ParamPatterns(); err != nil {
+			t.Errorf("%s 参数模式不合法：%v", b.ID, err)
+		}
+		res, err := b.ResultPattern()
+		if err != nil {
+			t.Errorf("%s 返回值模式不合法：%v", b.ID, err)
+		} else if res.Kind == PatternBuiltin && res.Builtin == 0 {
 			t.Errorf("%s 缺少返回类型", b.ID)
 		}
 		if !b.Effect.Valid() {
@@ -44,6 +50,23 @@ func TestAllBindingsWellFormed(t *testing.T) {
 		if !SupportsTarget(b, DefaultTarget) {
 			t.Errorf("%s 应声明支持 %s", b.ID, DefaultTarget)
 		}
+	}
+	for _, e := range []Effect{EffectPure, EffectIO, EffectProcess, EffectAlloc, EffectRead, EffectMutate} {
+		if !e.Valid() {
+			t.Errorf("Effect %q 应有效", e)
+		}
+	}
+	if Effect("unknown").Valid() {
+		t.Error("未知 Effect 不应有效")
+	}
+	if _, err := ParsePattern("void", nil, false); err == nil {
+		t.Error("非返回位置不应接受 void")
+	}
+	if _, err := ParsePattern("array<void>", nil, true); err == nil {
+		t.Error("array<void> 不应有效")
+	}
+	if _, err := ParsePattern("T", nil, true); err == nil {
+		t.Error("未声明的类型参数 T 不应有效")
 	}
 	if len(Digest()) != 64 {
 		t.Fatalf("摘要长度应为 64：%q", Digest())

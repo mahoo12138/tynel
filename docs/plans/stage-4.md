@@ -1,6 +1,6 @@
 # Stage 4 实施计划：Tynel 标准库与模块生态
 
-> 状态：S4.1–S4.3 已实现并验证；其余工作包仅为候选顺序，尚未开始
+> 状态：S4.1–S4.4 已实现并验证；其余工作包仅为候选顺序，尚未开始
 > 前置：Stage 3 已提交（`7685698`，S3.1–S3.12 全部实现并验证）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 4
 > 关联：[语言宪章](../../LANGUAGE.md)、[兼容性矩阵](../language/compatibility.md)、[操作支持表](../reference/support.md)、[Runtime ABI v1](../reference/runtime-abi.md)
@@ -52,7 +52,7 @@ Stage 4 建立由 Tynel 自己定义与维护的 `@tynel/*` 标准库体系及�
 | S4.1 | `@tynel/math` 与 Native ABI 基础 | Stage 3；Runtime ABI v1 | `compiler/natives`、`compiler/stdlib`、`@tynel/math` 声明与 Resolve、NIR `OpNative`、IEEE 754 unary/binary 数学原语 | 正向数学与边界用例、Node 数值等价对照、多文件导出 `@tynel/math`、未知模块/类型错误与函数值拒绝用例 |
 | S4.2 | `@tynel/text` 基础切片 | S4.1；S2.1 | UTF-16 `slice`、`indexOf`、前缀/后缀判定、空白裁剪等字符串工具 | ASCII / 中文 / emoji / 孤立代理项边界与越界规则验证 |
 | S4.3 | `@tynel/process` 与 `@tynel/io` | S4.1–S4.2 | 命令行参数读取、受控退出状态、标准输出/标准错误写入 | 参数读取、退出码传递、I/O 副作用顺序验证 |
-| S4.4 | `@tynel/collections` 基础切片 | S4.1–S4.2；数组/泛型演进 | 基于 Tynel 值模型的动态集合操作接口 | 分配、扩容、GC 可见指针压力与类型错误用例 |
+| S4.4 | `@tynel/collections` 基础切片 | S4.1–S4.2；数组/泛型演进 | 基于 Tynel 值模型的动态 `List<T>` 与复制语义 `T[]` 集合接口、多态 `OpNative` / `NoInfer<T>` | 分配、扩容、ECMA-262 切片、`GOGC=1` 可见指针压力、Node 22 对照、退出 `6` 边界与类型/能力限制用例 |
 | S4.5 | `@tynel/path` 与 `@tynel/fs` | S4.2–S4.3 | 跨平台抽象路径处理、受控文件读写与显式错误返回模型 | 成功路径、文件缺失/权限错误边界与无异常模型回归 |
 | S4.6 | `@tynel/time` 与标准库发行验收 | S4.1–S4.5 | 单调时钟 / 墙上时钟 / Duration、标准库摘要纳入发行验证与 Stage 4 验收报告 | 干净 worktree 发行包构建与累计回归 |
 
@@ -71,6 +71,10 @@ Stage 4 建立由 Tynel 自己定义与维护的 `@tynel/*` 标准库体系及�
 ### S4.3：`@tynel/process` 与 `@tynel/io`
 
 > 状态：已实现并验证，详见 [S4.3 实施规格](../specs/s4-03-process-io-modules/spec.md)、[任务清单](../specs/s4-03-process-io-modules/tasks.md) 与 [S4.3 验收记录](../validation/s4-03-process-io-modules.md)。
+
+### S4.4：`@tynel/collections` 基础切片
+
+> 状态：已实现并验证，详见 [S4.4 实施规格](../specs/s4-04-collections-module/spec.md)、[任务清单](../specs/s4-04-collections-module/tasks.md) 与 [S4.4 验收记录](../validation/s4-04-collections-module.md)。
 
 选择 `@tynel/math` 作为 Stage 4 首刀的理由：
 

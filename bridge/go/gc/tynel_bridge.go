@@ -45,6 +45,14 @@ const (
 	supportIndexToInt = "tynelIndexToInt"
 	supportBounds     = "tynelCheckBounds"
 	supportCheckTag   = "tynelCheckUnionTag"
+
+	supportCollCap       = "tynelCollectionCap"
+	supportCollCount     = "tynelCollectionCount"
+	supportCollIndex     = "tynelCheckCollectionIndex"
+	supportCollLast      = "tynelCheckCollectionLastIndex"
+	supportCollConcatLen = "tynelCheckCollectionConcatLen"
+	supportCollSliceFrom = "tynelCollectionSliceStart"
+	supportCollSliceTo   = "tynelCollectionSliceEnd"
 )
 
 // nativeSupportMap 将稳定 Native ABI ID 映射到固定支持函数名。
@@ -102,6 +110,8 @@ var nativeSupportMap = map[string]string{
 	"tynel.io.write_stdout_line": "tynelIOWriteStdoutLine",
 	"tynel.io.write_stderr":      "tynelIOWriteStderr",
 	"tynel.io.write_stderr_line": "tynelIOWriteStderrLine",
+
+	"tynel.collections.array_range": "tynelCollectionsArrayRange",
 }
 
 // NIR schema 3 的内置类型 ID。桥接包只实现当前后端能表示的类型。
@@ -218,6 +228,11 @@ func inject(target *ir.Package, path string) error {
 		fn.Nname.Defn = fn
 		target.Funcs = append(target.Funcs, fn)
 	}
+	for _, fn := range support.collOrder {
+		ir.WithFunc(fn, func() { typecheck.Stmts(fn.Body) })
+		fn.Nname.Defn = fn
+		target.Funcs = append(target.Funcs, fn)
+	}
 
 	// Go 可执行程序从 main.main 开始。NIR 入口不叫 main 时生成一个包装
 	// 函数转发调用，entry 字段因此真正决定程序从哪里开始。
@@ -249,28 +264,51 @@ func injectMain(target *ir.Package, entry *ir.Func, entryName string, pos src.XP
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
 // bridge 不假设 Go 类型的内存布局，只使用支持文件声明的名字。
 type supportSymbols struct {
-	printFloat  *ir.Name
-	printBool   *ir.Name
-	printString *ir.Name
-	bits        *ir.Name
-	fromUTF8    *ir.Name
-	concat      *ir.Name
-	length      *ir.Name
-	equal       *ir.Name
-	indexToInt  *ir.Name
-	bounds      *ir.Name
-	checkTag    *ir.Name
-	natives     map[string]*ir.Name
-	stringType  *types.Type
-	defs        map[int]typeDef
-	objects     map[int]*objectInfo
-	byPointer   map[*types.Type]*objectInfo
-	tuples      map[int]*tupleInfo
-	tupleByPtr  map[*types.Type]*tupleInfo
-	unions      map[int]*unionInfo
-	unionByPtr  map[*types.Type]*unionInfo
-	funcTypes   map[int]*types.Type
-	building    map[int]bool
+	printFloat    *ir.Name
+	printBool     *ir.Name
+	printString   *ir.Name
+	bits          *ir.Name
+	fromUTF8      *ir.Name
+	concat        *ir.Name
+	length        *ir.Name
+	equal         *ir.Name
+	indexToInt    *ir.Name
+	bounds        *ir.Name
+	checkTag      *ir.Name
+	collCap       *ir.Name
+	collCount     *ir.Name
+	collIndex     *ir.Name
+	collLast      *ir.Name
+	collConcatLen *ir.Name
+	collSliceFrom *ir.Name
+	collSliceTo   *ir.Name
+	natives       map[string]*ir.Name
+	stringType    *types.Type
+	defs          map[int]typeDef
+	objects       map[int]*objectInfo
+	byPointer     map[*types.Type]*objectInfo
+	tuples        map[int]*tupleInfo
+	tupleByPtr    map[*types.Type]*tupleInfo
+	unions        map[int]*unionInfo
+	unionByPtr    map[*types.Type]*unionInfo
+	lists         map[int]*listInfo
+	listByElem    map[int]*listInfo
+	collFuncs     map[string]*ir.Func
+	collOrder     []*ir.Func
+	funcTypes     map[int]*types.Type
+	building      map[int]bool
+}
+
+// listInfo 是动态列表 List<T> 在 Go 类型系统里的引用包装：指向含 Go 切片
+// 字段 items 的堆结构体指针，保持元素指针与引用身份对 GC 可见。
+type listInfo struct {
+	id         int
+	elemID     int
+	structType *types.Type
+	ptrType    *types.Type
+	sliceType  *types.Type
+	elemType   *types.Type
+	itemsField *types.Sym
 }
 
 // objectInfo 是一个对象形状在 Go 类型系统里的布局。字段按 NIR 类型表里的
@@ -322,6 +360,9 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		tupleByPtr: make(map[*types.Type]*tupleInfo),
 		unions:     make(map[int]*unionInfo),
 		unionByPtr: make(map[*types.Type]*unionInfo),
+		lists:      make(map[int]*listInfo),
+		listByElem: make(map[int]*listInfo),
+		collFuncs:  make(map[string]*ir.Func),
 		funcTypes:  make(map[int]*types.Type),
 		building:   make(map[int]bool),
 		natives:    make(map[string]*ir.Name, len(nativeSupportMap)),
@@ -345,6 +386,13 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportIndexToInt, &s.indexToInt},
 		{supportBounds, &s.bounds},
 		{supportCheckTag, &s.checkTag},
+		{supportCollCap, &s.collCap},
+		{supportCollCount, &s.collCount},
+		{supportCollIndex, &s.collIndex},
+		{supportCollLast, &s.collLast},
+		{supportCollConcatLen, &s.collConcatLen},
+		{supportCollSliceFrom, &s.collSliceFrom},
+		{supportCollSliceTo, &s.collSliceTo},
 	} {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err
@@ -369,6 +417,10 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		switch def.Kind {
 		case "object":
 			if _, err := s.object(typeID(def.ID)); err != nil {
+				return nil, err
+			}
+		case "list":
+			if _, err := s.list(typeID(def.ID)); err != nil {
 				return nil, err
 			}
 		case "tuple":
@@ -455,6 +507,12 @@ func (s *supportSymbols) typeFor(id typeID) (*types.Type, error) {
 			return nil, fmt.Errorf("数组类型 id %d 的元素：%w", id, err)
 		}
 		return types.NewSlice(element), nil
+	case "list":
+		info, err := s.list(id)
+		if err != nil {
+			return nil, err
+		}
+		return info.ptrType, nil
 	case "tuple":
 		info, err := s.tuple(id)
 		if err != nil {
@@ -471,6 +529,320 @@ func (s *supportSymbols) typeFor(id typeID) (*types.Type, error) {
 		return s.functionType(id, def)
 	}
 	return nil, fmt.Errorf("类型 id %d 的 kind %q 还没有 Go 表示", id, def.Kind)
+}
+
+// list 为动态列表 List<T> 构造 Go 指针包装类型，底层元素 ID 相同者复用同一布局。
+func (s *supportSymbols) list(id typeID) (*listInfo, error) {
+	if info, ok := s.lists[int(id)]; ok {
+		return info, nil
+	}
+	def, ok := s.defs[int(id)]
+	if !ok || def.Kind != "list" {
+		return nil, fmt.Errorf("类型 id %d 不是 list 类型", id)
+	}
+	if s.building[int(id)] {
+		return nil, fmt.Errorf("递归列表类型 id %d 还没有实现", id)
+	}
+	s.building[int(id)] = true
+	defer delete(s.building, int(id))
+
+	if existing, ok := s.listByElem[int(def.Element)]; ok {
+		s.lists[int(id)] = existing
+		return existing, nil
+	}
+	elemType, err := s.typeFor(def.Element)
+	if err != nil {
+		return nil, fmt.Errorf("列表类型 id %d 的元素：%w", id, err)
+	}
+	itemsSym := types.LocalPkg.Lookup("items")
+	sliceType := types.NewSlice(elemType)
+	structType := types.NewStruct([]*types.Field{types.NewField(base.AutogeneratedPos, itemsSym, sliceType)})
+	ptrType := types.NewPtr(structType)
+	info := &listInfo{
+		id:         def.ID,
+		elemID:     int(def.Element),
+		structType: structType,
+		ptrType:    ptrType,
+		sliceType:  sliceType,
+		elemType:   elemType,
+		itemsField: itemsSym,
+	}
+	s.lists[int(id)] = info
+	s.listByElem[int(def.Element)] = info
+	return info, nil
+}
+
+func (s *supportSymbols) listForElem(elemID typeID) (*listInfo, error) {
+	if info, ok := s.listByElem[int(elemID)]; ok {
+		return info, nil
+	}
+	return nil, fmt.Errorf("元素类型 %d 缺少对应的 list 类型定义", elemID)
+}
+
+// collectionHelper 为多态 @tynel/collections 原生绑定生成或复用对应具体元素的
+// 静态类型 Go IR 辅助函数，保持元素指针与切片头对 GC 可见，不经过 any 装箱。
+func (s *supportSymbols) collectionHelper(nativeID string, elemID typeID, pos src.XPos) (*ir.Func, error) {
+	key := fmt.Sprintf("%s#%d", nativeID, elemID)
+	if fn, ok := s.collFuncs[key]; ok {
+		return fn, nil
+	}
+	elemType, err := goType(elemID, s)
+	if err != nil {
+		return nil, fmt.Errorf("集合绑定 %q 的元素类型：%w", nativeID, err)
+	}
+	sliceType := types.NewSlice(elemType)
+	floatType := types.Types[types.TFLOAT64]
+	intType := types.Types[types.TINT]
+
+	var info *listInfo
+	if strings.HasPrefix(nativeID, "tynel.collections.list_") {
+		if info, err = s.listForElem(elemID); err != nil {
+			return nil, fmt.Errorf("集合绑定 %q：%w", nativeID, err)
+		}
+	}
+
+	var paramTypes []*types.Type
+	var resultType *types.Type
+	switch nativeID {
+	case "tynel.collections.list_new":
+		resultType = info.ptrType
+	case "tynel.collections.list_with_capacity":
+		paramTypes, resultType = []*types.Type{floatType}, info.ptrType
+	case "tynel.collections.list_from_array":
+		paramTypes, resultType = []*types.Type{sliceType}, info.ptrType
+	case "tynel.collections.list_len", "tynel.collections.list_cap":
+		paramTypes, resultType = []*types.Type{info.ptrType}, floatType
+	case "tynel.collections.list_get":
+		paramTypes, resultType = []*types.Type{info.ptrType, floatType}, elemType
+	case "tynel.collections.list_set":
+		paramTypes = []*types.Type{info.ptrType, floatType, elemType}
+	case "tynel.collections.list_push":
+		paramTypes, resultType = []*types.Type{info.ptrType, elemType}, floatType
+	case "tynel.collections.list_pop":
+		paramTypes, resultType = []*types.Type{info.ptrType}, elemType
+	case "tynel.collections.list_clear":
+		paramTypes = []*types.Type{info.ptrType}
+	case "tynel.collections.list_to_array":
+		paramTypes, resultType = []*types.Type{info.ptrType}, sliceType
+	case "tynel.collections.array_filled":
+		paramTypes, resultType = []*types.Type{floatType, elemType}, sliceType
+	case "tynel.collections.array_append":
+		paramTypes, resultType = []*types.Type{sliceType, elemType}, sliceType
+	case "tynel.collections.array_concat":
+		paramTypes, resultType = []*types.Type{sliceType, sliceType}, sliceType
+	case "tynel.collections.array_slice":
+		paramTypes, resultType = []*types.Type{sliceType, floatType, floatType}, sliceType
+	case "tynel.collections.array_slice_from":
+		paramTypes, resultType = []*types.Type{sliceType, floatType}, sliceType
+	default:
+		return nil, fmt.Errorf("未知的集合原生绑定 %q", nativeID)
+	}
+
+	shortOp := strings.TrimPrefix(nativeID, "tynel.collections.")
+	baseName := fmt.Sprintf("_tynel_coll_%s$t%d", shortOp, elemID)
+	sym := types.LocalPkg.Lookup(baseName)
+	for seq := 2; sym.Def != nil; seq++ {
+		sym = types.LocalPkg.Lookup(fmt.Sprintf("%s$%d", baseName, seq))
+	}
+
+	paramFields := make([]*types.Field, len(paramTypes))
+	for i, pt := range paramTypes {
+		paramFields[i] = types.NewField(pos, types.LocalPkg.Lookup(fmt.Sprintf("p%d", i)), pt)
+	}
+	var resultFields []*types.Field
+	if resultType != nil {
+		resultFields = append(resultFields, types.NewField(pos, nil, resultType))
+	}
+	fn := ir.NewFunc(pos, pos, sym, types.NewSignature(nil, paramFields, resultFields))
+	fn.DeclareParams(true)
+	sym.Def = fn.Nname
+
+	localSeq := 0
+	newLocal := func(name string, t *types.Type) *ir.Name {
+		localSeq++
+		lsym := &types.Sym{Name: fmt.Sprintf("_%s_%d", name, localSeq), Pkg: types.LocalPkg}
+		return fn.NewLocal(pos, lsym, t)
+	}
+	intLit := func(v int64) ir.Node {
+		return ir.NewBasicLit(pos, intType, constant.MakeInt64(v))
+	}
+	itemsSel := func(lst ir.Node) ir.Node {
+		return ir.NewSelectorExpr(pos, ir.ODOT, lst, info.itemsField)
+	}
+	makeSlice := func(lenNode ir.Node, capNode ...ir.Node) ir.Node {
+		args := []ir.Node{ir.TypeNode(sliceType), lenNode}
+		args = append(args, capNode...)
+		return ir.NewCallExpr(pos, ir.OMAKE, nil, args)
+	}
+	copyInto := func(dst, src ir.Node) ir.Node {
+		copied := newLocal("copied", intType)
+		return ir.NewAssignStmt(pos, copied, ir.NewBinaryExpr(pos, ir.OCOPY, dst, src))
+	}
+	toFloat := func(n ir.Node) ir.Node {
+		return ir.NewConvExpr(pos, ir.OCONV, floatType, n)
+	}
+
+	var body []ir.Node
+	switch nativeID {
+	case "tynel.collections.list_new":
+		lst := newLocal("lst", info.ptrType)
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, lst, ir.NewUnaryExpr(pos, ir.ONEW, ir.TypeNode(info.structType))),
+			ir.NewReturnStmt(pos, []ir.Node{lst}),
+		}
+	case "tynel.collections.list_with_capacity":
+		c := newLocal("cap", intType)
+		lst := newLocal("lst", info.ptrType)
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, c, ir.NewCallExpr(pos, ir.OCALL, s.collCap, []ir.Node{fn.Dcl[0]})),
+			ir.NewAssignStmt(pos, lst, ir.NewUnaryExpr(pos, ir.ONEW, ir.TypeNode(info.structType))),
+			ir.NewAssignStmt(pos, itemsSel(lst), makeSlice(intLit(0), c)),
+			ir.NewReturnStmt(pos, []ir.Node{lst}),
+		}
+	case "tynel.collections.list_from_array":
+		n := newLocal("n", intType)
+		dst := newLocal("dst", sliceType)
+		lst := newLocal("lst", info.ptrType)
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, n, ir.NewUnaryExpr(pos, ir.OLEN, fn.Dcl[0])),
+			ir.NewAssignStmt(pos, dst, makeSlice(n)),
+			copyInto(dst, fn.Dcl[0]),
+			ir.NewAssignStmt(pos, lst, ir.NewUnaryExpr(pos, ir.ONEW, ir.TypeNode(info.structType))),
+			ir.NewAssignStmt(pos, itemsSel(lst), dst),
+			ir.NewReturnStmt(pos, []ir.Node{lst}),
+		}
+	case "tynel.collections.list_len":
+		body = []ir.Node{
+			ir.NewReturnStmt(pos, []ir.Node{toFloat(ir.NewUnaryExpr(pos, ir.OLEN, itemsSel(fn.Dcl[0])))}),
+		}
+	case "tynel.collections.list_cap":
+		body = []ir.Node{
+			ir.NewReturnStmt(pos, []ir.Node{toFloat(ir.NewUnaryExpr(pos, ir.OCAP, itemsSel(fn.Dcl[0])))}),
+		}
+	case "tynel.collections.list_get":
+		idx := newLocal("idx", intType)
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, idx, ir.NewCallExpr(pos, ir.OCALL, s.collIndex, []ir.Node{
+				fn.Dcl[1], ir.NewUnaryExpr(pos, ir.OLEN, itemsSel(fn.Dcl[0])),
+			})),
+			ir.NewReturnStmt(pos, []ir.Node{ir.NewIndexExpr(pos, itemsSel(fn.Dcl[0]), idx)}),
+		}
+	case "tynel.collections.list_set":
+		idx := newLocal("idx", intType)
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, idx, ir.NewCallExpr(pos, ir.OCALL, s.collIndex, []ir.Node{
+				fn.Dcl[1], ir.NewUnaryExpr(pos, ir.OLEN, itemsSel(fn.Dcl[0])),
+			})),
+			ir.NewAssignStmt(pos, ir.NewIndexExpr(pos, itemsSel(fn.Dcl[0]), idx), fn.Dcl[2]),
+			ir.NewReturnStmt(pos, nil),
+		}
+	case "tynel.collections.list_push":
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, itemsSel(fn.Dcl[0]), ir.NewCallExpr(pos, ir.OAPPEND, nil, []ir.Node{
+				itemsSel(fn.Dcl[0]), fn.Dcl[1],
+			})),
+			ir.NewReturnStmt(pos, []ir.Node{toFloat(ir.NewUnaryExpr(pos, ir.OLEN, itemsSel(fn.Dcl[0])))}),
+		}
+	case "tynel.collections.list_pop":
+		n := newLocal("n", intType)
+		last := newLocal("last", intType)
+		val := newLocal("val", elemType)
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, n, ir.NewUnaryExpr(pos, ir.OLEN, itemsSel(fn.Dcl[0]))),
+			ir.NewAssignStmt(pos, last, ir.NewCallExpr(pos, ir.OCALL, s.collLast, []ir.Node{n})),
+			ir.NewAssignStmt(pos, val, ir.NewIndexExpr(pos, itemsSel(fn.Dcl[0]), last)),
+			ir.NewUnaryExpr(pos, ir.OCLEAR, ir.NewSliceExpr(pos, ir.OSLICE, itemsSel(fn.Dcl[0]), last, n, nil)),
+			ir.NewAssignStmt(pos, itemsSel(fn.Dcl[0]), ir.NewSliceExpr(pos, ir.OSLICE, itemsSel(fn.Dcl[0]), nil, last, nil)),
+			ir.NewReturnStmt(pos, []ir.Node{val}),
+		}
+	case "tynel.collections.list_clear":
+		body = []ir.Node{
+			ir.NewUnaryExpr(pos, ir.OCLEAR, itemsSel(fn.Dcl[0])),
+			ir.NewAssignStmt(pos, itemsSel(fn.Dcl[0]), ir.NewSliceExpr(pos, ir.OSLICE, itemsSel(fn.Dcl[0]), nil, intLit(0), nil)),
+			ir.NewReturnStmt(pos, nil),
+		}
+	case "tynel.collections.list_to_array":
+		n := newLocal("n", intType)
+		dst := newLocal("dst", sliceType)
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, n, ir.NewUnaryExpr(pos, ir.OLEN, itemsSel(fn.Dcl[0]))),
+			ir.NewAssignStmt(pos, dst, makeSlice(n)),
+			copyInto(dst, itemsSel(fn.Dcl[0])),
+			ir.NewReturnStmt(pos, []ir.Node{dst}),
+		}
+	case "tynel.collections.array_filled":
+		n := newLocal("n", intType)
+		dst := newLocal("dst", sliceType)
+		i := newLocal("i", intType)
+		loopBody := []ir.Node{
+			ir.NewIfStmt(pos, ir.NewUnaryExpr(pos, ir.ONOT, ir.NewBinaryExpr(pos, ir.OLT, i, n)),
+				[]ir.Node{ir.NewBranchStmt(pos, ir.OBREAK, nil)}, nil),
+			ir.NewAssignStmt(pos, ir.NewIndexExpr(pos, dst, i), fn.Dcl[1]),
+			ir.NewAssignStmt(pos, i, ir.NewBinaryExpr(pos, ir.OADD, i, intLit(1))),
+		}
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, n, ir.NewCallExpr(pos, ir.OCALL, s.collCount, []ir.Node{fn.Dcl[0]})),
+			ir.NewAssignStmt(pos, dst, makeSlice(n)),
+			ir.NewAssignStmt(pos, i, intLit(0)),
+			ir.NewForStmt(pos, nil, nil, nil, loopBody, false),
+			ir.NewReturnStmt(pos, []ir.Node{dst}),
+		}
+	case "tynel.collections.array_append":
+		n := newLocal("n", intType)
+		total := newLocal("total", intType)
+		dst := newLocal("dst", sliceType)
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, n, ir.NewUnaryExpr(pos, ir.OLEN, fn.Dcl[0])),
+			ir.NewAssignStmt(pos, total, ir.NewCallExpr(pos, ir.OCALL, s.collConcatLen, []ir.Node{n, intLit(1)})),
+			ir.NewAssignStmt(pos, dst, makeSlice(total)),
+			copyInto(dst, fn.Dcl[0]),
+			ir.NewAssignStmt(pos, ir.NewIndexExpr(pos, dst, n), fn.Dcl[1]),
+			ir.NewReturnStmt(pos, []ir.Node{dst}),
+		}
+	case "tynel.collections.array_concat":
+		ln := newLocal("ln", intType)
+		total := newLocal("total", intType)
+		dst := newLocal("dst", sliceType)
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, ln, ir.NewUnaryExpr(pos, ir.OLEN, fn.Dcl[0])),
+			ir.NewAssignStmt(pos, total, ir.NewCallExpr(pos, ir.OCALL, s.collConcatLen, []ir.Node{
+				ln, ir.NewUnaryExpr(pos, ir.OLEN, fn.Dcl[1]),
+			})),
+			ir.NewAssignStmt(pos, dst, makeSlice(total)),
+			copyInto(dst, fn.Dcl[0]),
+			copyInto(ir.NewSliceExpr(pos, ir.OSLICE, dst, ln, nil, nil), fn.Dcl[1]),
+			ir.NewReturnStmt(pos, []ir.Node{dst}),
+		}
+	case "tynel.collections.array_slice":
+		n := newLocal("n", intType)
+		from := newLocal("from", intType)
+		to := newLocal("to", intType)
+		dst := newLocal("dst", sliceType)
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, n, ir.NewUnaryExpr(pos, ir.OLEN, fn.Dcl[0])),
+			ir.NewAssignStmt(pos, from, ir.NewCallExpr(pos, ir.OCALL, s.collSliceFrom, []ir.Node{n, fn.Dcl[1]})),
+			ir.NewAssignStmt(pos, to, ir.NewCallExpr(pos, ir.OCALL, s.collSliceTo, []ir.Node{n, from, fn.Dcl[2]})),
+			ir.NewAssignStmt(pos, dst, makeSlice(ir.NewBinaryExpr(pos, ir.OSUB, to, from))),
+			copyInto(dst, ir.NewSliceExpr(pos, ir.OSLICE, fn.Dcl[0], from, to, nil)),
+			ir.NewReturnStmt(pos, []ir.Node{dst}),
+		}
+	case "tynel.collections.array_slice_from":
+		n := newLocal("n", intType)
+		from := newLocal("from", intType)
+		dst := newLocal("dst", sliceType)
+		body = []ir.Node{
+			ir.NewAssignStmt(pos, n, ir.NewUnaryExpr(pos, ir.OLEN, fn.Dcl[0])),
+			ir.NewAssignStmt(pos, from, ir.NewCallExpr(pos, ir.OCALL, s.collSliceFrom, []ir.Node{n, fn.Dcl[1]})),
+			ir.NewAssignStmt(pos, dst, makeSlice(ir.NewBinaryExpr(pos, ir.OSUB, n, from))),
+			copyInto(dst, ir.NewSliceExpr(pos, ir.OSLICE, fn.Dcl[0], from, n, nil)),
+			ir.NewReturnStmt(pos, []ir.Node{dst}),
+		}
+	}
+
+	fn.Body = body
+	s.collFuncs[key] = fn
+	s.collOrder = append(s.collOrder, fn)
+	return fn, nil
 }
 
 // tuple 为定长元组构造 Go 结构体。字段名是位置名 f0、f1，索引越界在 NIR
@@ -1430,6 +1802,21 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope) (ir.Node, error) {
 		}
 		return ir.NewCallExpr(b.pos, ir.OCALL, base, args), nil
 	case "native":
+		if len(e.TypeArgs) > 0 && strings.HasPrefix(e.Function, "tynel.collections.") {
+			target, err := b.support.collectionHelper(e.Function, e.TypeArgs[0], b.pos)
+			if err != nil {
+				return nil, err
+			}
+			args := make([]ir.Node, 0, len(e.Args))
+			for i := range e.Args {
+				a, err := b.expr(&e.Args[i], sc)
+				if err != nil {
+					return nil, err
+				}
+				args = append(args, a)
+			}
+			return ir.NewCallExpr(b.pos, ir.OCALL, target.Nname, args), nil
+		}
 		target, ok := b.support.natives[e.Function]
 		if !ok {
 			return nil, fmt.Errorf("未知的原生绑定 %q", e.Function)
@@ -1688,6 +2075,7 @@ type expr struct {
 	Name     string          `json:"name"`
 	Function string          `json:"function"`
 	Args     []expr          `json:"args"`
+	TypeArgs []typeID        `json:"typeArgs"`
 	Callee   *expr           `json:"callee"`
 	Operator string          `json:"operator"`
 	Left     *expr           `json:"left"`

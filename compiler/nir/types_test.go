@@ -35,6 +35,7 @@ func TestTypeTableRoundTrip(t *testing.T) {
 		{ID: 9, Kind: TypeKindUnion, Members: []int{4, 6}},
 		{ID: 10, Kind: TypeKindArray, Element: 1},
 		{ID: 11, Kind: TypeKindTuple, Elements: []int{1, 2}},
+		{ID: 13, Kind: TypeKindList, Element: 4},
 	}
 	m := typedModule(defs...)
 	m.Functions[0].Body = []Stmt{{Op: OpPrint, Value: ptrExpr(String("hello"))}}
@@ -97,6 +98,8 @@ func TestTypeTableRejectsInvalidDefinitions(t *testing.T) {
 			{Name: "x", Type: 1}, {Name: "x", Type: 2},
 		}}}, "nir.type-shape"},
 		{"数组缺元素", []TypeDef{{ID: 8, Kind: TypeKindArray}}, "nir.type-shape"},
+		{"列表缺元素", []TypeDef{{ID: 8, Kind: TypeKindList}}, "nir.type-shape"},
+		{"void 作为列表元素", []TypeDef{{ID: 8, Kind: TypeKindList, Element: TypeVoid}}, "nir.type-void"},
 		{"元组为空", []TypeDef{{ID: 8, Kind: TypeKindTuple}}, "nir.type-shape"},
 		{"联合只有一个成员", []TypeDef{{ID: 8, Kind: TypeKindUnion, Members: []int{1}}}, "nir.type-shape"},
 		{"函数缺结果", []TypeDef{{ID: 8, Kind: TypeKindFunction, Params: []int{1}}}, "nir.type-shape"},

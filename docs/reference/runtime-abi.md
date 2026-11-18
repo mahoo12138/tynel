@@ -31,22 +31,23 @@ go run ./cmd/tynel dump abi
 | `string` | `struct { data *uint16; length int32 }` | `data` |
 | 静态对象 | `*struct`，字段按属性名排序 | 指针类型字段 |
 | 数组 | Go 切片 `[]T`（预览表示） | 底层数组 |
+| `List<T>` | Go 指针 `*struct { items []T }` | GC 可见切片头与元素指针（引用身份） |
 | 元组 | `*struct`，字段按位置排列 | 指针类型字段 |
 | 可空联合 | `*struct { tag int32; payload }` | payload 中的指针字段 |
 | 函数值 | Go func 值（code + environment） | 闭包 environment；当前无捕获时为 nil |
 | `void` | 没有值 | 无 |
 | `null` / `undefined` | 只作为联合标签 | 无 |
 
-对象和元组的引用身份来自分配地址；字符串和数组不暴露底层指针给用户代码。数组的 Go 切片头只是当前 bridge 的表示，长期目标是 `TynelSlice`，不能把 `len`/`cap` 字段当成语言 ABI。
+对象、元组与 `@tynel/collections.List<T>` 的引用身份来自分配地址；字符串和数组不暴露底层指针给用户代码。数组的 Go 切片头与 `List<T>` 的内部结构体只是当前 bridge 的表示，长期目标是 `TynelSlice`，不能把 `len`/`cap` 字段当成语言 ABI。
 
 ## GC 契约
 
-- 对象、元组、联合 payload、数组元素和字符串 `data` 里的指针必须是 GC 可见指针；
+- 对象、元组、联合 payload、`List<T>`、数组元素和字符串 `data` 里的指针必须是 GC 可见指针；
 - 不允许用 `uintptr` 或无类型整数保存需要保活的对象地址；
 - 对象、元组、联合和字符串存储由 Go 堆分配，bridge 不手写分配器；
 - GC 随产物分发，当前是 Go GC 基座，不承诺替换成独立 GC 或跨平台 ABI。
 
-[GC 可见指针回归](../../tests/source/source_test.go)用 `GOGC=1` 反复分配对象、数组、元组、联合和字符串，再读取其中的字段；隐藏指针会在回收后表现为错误数值或崩溃。
+[GC 可见指针回归](../../tests/source/source_test.go)在 `GOGC=1` 下同时覆盖对象/数组/元组/联合/字符串以及 `@tynel/collections` 的 `List<T>` 扩容、`listPop`/`listClear` 槽位清零与切片重分配；隐藏指针会在回收后表现为错误数值或崩溃。
 
 ## 错误边界
 
@@ -58,7 +59,7 @@ go run ./cmd/tynel dump abi
 | 3 | 能力限制 |
 | 4 | 环境缺失 |
 | 5 | 内部故障 |
-| 6 | 运行时数据错误：数组索引越界、联合标签不符 |
+| 6 | 运行时数据错误：数组/`List` 索引越界、空 `listPop`、非法容量/步长/重复次数、联合标签不符、`argAt` 越界或非法 `exit` 码 |
 
 编译失败使用 1–5，运行时数据错误单独使用 6，不复用 Go panic。数据错误由 `tynelDataError` 写出原因后退出，不是 JavaScript 异常。
 

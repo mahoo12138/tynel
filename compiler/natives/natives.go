@@ -5,6 +5,7 @@
 package natives
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -40,25 +41,104 @@ const (
 	EffectIO Effect = "io"
 	// EffectProcess 表示读取进程上下文或控制进程生命周期的原生操作。
 	EffectProcess Effect = "process"
+	// EffectAlloc 表示分配带独立身份的堆容器或快照复制。
+	EffectAlloc Effect = "alloc"
+	// EffectRead 表示读取可变堆容器状态的操作。
+	EffectRead Effect = "read"
+	// EffectMutate 表示原地修改可变堆容器的操作。
+	EffectMutate Effect = "mutate"
 )
 
 // Valid 报告副作用标签是否为已定义的 Native ABI 分类。
 func (e Effect) Valid() bool {
 	switch e {
-	case EffectPure, EffectIO, EffectProcess:
+	case EffectPure, EffectIO, EffectProcess, EffectAlloc, EffectRead, EffectMutate:
 		return true
 	}
 	return false
 }
 
 // Binding 描述一个注册过的原生函数绑定。
+// 固定签名绑定使用 Params/Result；多态或复合集合签名绑定使用 TypeParams/ParamSpecs/ResultSpec。
 type Binding struct {
-	ID      string   `json:"id"`
-	Params  []int    `json:"params"`
-	Result  int      `json:"result"`
-	Effect  Effect   `json:"effect"`
-	Targets []string `json:"targets"`
-	Doc     string   `json:"doc,omitempty"`
+	ID         string   `json:"id"`
+	TypeParams []string `json:"typeParams,omitempty"`
+	Params     []int    `json:"params,omitempty"`
+	Result     int      `json:"result,omitempty"`
+	ParamSpecs []string `json:"paramSpecs,omitempty"`
+	ResultSpec string   `json:"resultSpec,omitempty"`
+	Effect     Effect   `json:"effect"`
+	Targets    []string `json:"targets"`
+	Doc        string   `json:"doc,omitempty"`
+}
+
+// MarshalJSON 保持既有 50 条固定签名绑定与新增集合模式绑定的快照格式稳定。
+func (b Binding) MarshalJSON() ([]byte, error) {
+	marshalNoEscape := func(v any) ([]byte, error) {
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(v); err != nil {
+			return nil, err
+		}
+		return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+	}
+	if b.usesSpecs() {
+		type specBinding struct {
+			ID         string   `json:"id"`
+			TypeParams []string `json:"typeParams,omitempty"`
+			ParamSpecs []string `json:"paramSpecs"`
+			ResultSpec string   `json:"resultSpec"`
+			Effect     Effect   `json:"effect"`
+			Targets    []string `json:"targets"`
+			Doc        string   `json:"doc,omitempty"`
+		}
+		specs := b.ParamSpecs
+		if specs == nil {
+			specs = []string{}
+		}
+		return marshalNoEscape(specBinding{
+			ID:         b.ID,
+			TypeParams: b.TypeParams,
+			ParamSpecs: specs,
+			ResultSpec: b.ResultSpec,
+			Effect:     b.Effect,
+			Targets:    b.Targets,
+			Doc:        b.Doc,
+		})
+	}
+	type rawBinding struct {
+		ID      string   `json:"id"`
+		Params  []int    `json:"params"`
+		Result  int      `json:"result"`
+		Effect  Effect   `json:"effect"`
+		Targets []string `json:"targets"`
+		Doc     string   `json:"doc,omitempty"`
+	}
+	params := b.Params
+	if params == nil {
+		params = []int{}
+	}
+	return marshalNoEscape(rawBinding{
+		ID:      b.ID,
+		Params:  params,
+		Result:  b.Result,
+		Effect:  b.Effect,
+		Targets: b.Targets,
+		Doc:     b.Doc,
+	})
+}
+
+func (b Binding) usesSpecs() bool {
+	return b.ResultSpec != "" || len(b.ParamSpecs) > 0 || len(b.TypeParams) > 0
+}
+
+// ParamCount 返回绑定声明的形式参数个数。
+func (b Binding) ParamCount() int {
+	if b.usesSpecs() {
+		return len(b.ParamSpecs)
+	}
+	return len(b.Params)
 }
 
 // Snapshot 是 Native ABI 的机器可读契约快照，按 ID 排序输出。
@@ -157,7 +237,34 @@ func buildRegistry() map[string]Binding {
 		{"tynel.io.write_stderr_line", str1, TypeVoid, "将 UTF-16 文本转为 UTF-8 并换行写入标准错误"},
 	}
 
-	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs))
+	collectionSpecs := []struct {
+		id         string
+		typeParams []string
+		params     []string
+		result     string
+		effect     Effect
+		doc        string
+	}{
+		{"tynel.collections.list_new", []string{"T"}, []string{}, "list<T>", EffectAlloc, "新建空的动态引用列表 List<T>"},
+		{"tynel.collections.list_with_capacity", []string{"T"}, []string{"number"}, "list<T>", EffectAlloc, "按给定非负整数容量预分配空 List<T>（非法或越限退出 6）"},
+		{"tynel.collections.list_from_array", []string{"T"}, []string{"array<T>"}, "list<T>", EffectAlloc, "复制同质数组元素构造独立存储的 List<T>"},
+		{"tynel.collections.list_len", []string{"T"}, []string{"list<T>"}, "number", EffectRead, "返回 List<T> 当前元素个数"},
+		{"tynel.collections.list_cap", []string{"T"}, []string{"list<T>"}, "number", EffectRead, "返回 List<T> 当前底层容量"},
+		{"tynel.collections.list_get", []string{"T"}, []string{"list<T>", "number"}, "T", EffectRead, "读取 List<T> 指定下标元素（越界或非整数退出 6）"},
+		{"tynel.collections.list_set", []string{"T"}, []string{"list<T>", "number", "T"}, "void", EffectMutate, "原地覆盖 List<T> 指定下标元素（越界或非整数退出 6）"},
+		{"tynel.collections.list_push", []string{"T"}, []string{"list<T>", "T"}, "number", EffectMutate, "向 List<T> 尾部追加元素（按需倍增扩容）并返回新长度"},
+		{"tynel.collections.list_pop", []string{"T"}, []string{"list<T>"}, "T", EffectMutate, "弹出并返回 List<T> 末尾元素且清空空位指针（空列表退出 6）"},
+		{"tynel.collections.list_clear", []string{"T"}, []string{"list<T>"}, "void", EffectMutate, "清空 List<T> 全部元素并置零槽位引用以释放 GC 持有（保留容量）"},
+		{"tynel.collections.list_to_array", []string{"T"}, []string{"list<T>"}, "array<T>", EffectAlloc, "复制 List<T> 当前元素为独立 T[] 数组快照"},
+		{"tynel.collections.array_filled", []string{"T"}, []string{"number", "T"}, "array<T>", EffectPure, "分配长度为 count 并逐槽填入 value 的新 T[] 数组（非法长度退出 6）"},
+		{"tynel.collections.array_range", nil, []string{"number", "number"}, "array<number>", EffectPure, "构造 [start, end) 整数递增数组（非整数或跨度越限退出 6）"},
+		{"tynel.collections.array_append", []string{"T"}, []string{"array<T>", "T"}, "array<T>", EffectPure, "分配并复制新 T[] 在末尾追加元素（不共享原底层数组）"},
+		{"tynel.collections.array_concat", []string{"T"}, []string{"array<T>", "array<T>"}, "array<T>", EffectPure, "拼接两段同质数组为新分配的 T[]"},
+		{"tynel.collections.array_slice", []string{"T"}, []string{"array<T>", "number", "number"}, "array<T>", EffectPure, "按 ECMA-262 slice 规则复制 T[] 子区间为独立数组（不共享底层存储）"},
+		{"tynel.collections.array_slice_from", []string{"T"}, []string{"array<T>", "number"}, "array<T>", EffectPure, "按 ECMA-262 slice 规则从 start 复制到末尾为独立 T[]"},
+	}
+
+	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(collectionSpecs))
 	registerGroup := func(effect Effect, group []bindingSpec) {
 		for _, spec := range group {
 			out[spec.id] = Binding{
@@ -173,6 +280,17 @@ func buildRegistry() map[string]Binding {
 	registerGroup(EffectPure, pureSpecs)
 	registerGroup(EffectProcess, processSpecs)
 	registerGroup(EffectIO, ioSpecs)
+	for _, spec := range collectionSpecs {
+		out[spec.id] = Binding{
+			ID:         spec.id,
+			TypeParams: append([]string(nil), spec.typeParams...),
+			ParamSpecs: append([]string{}, spec.params...),
+			ResultSpec: spec.result,
+			Effect:     spec.effect,
+			Targets:    append([]string{}, targets...),
+			Doc:        spec.doc,
+		}
+	}
 	return out
 }
 
@@ -182,7 +300,15 @@ func Lookup(id string) (Binding, bool) {
 	if !ok {
 		return Binding{}, false
 	}
-	b.Params = append([]int{}, b.Params...)
+	if len(b.TypeParams) > 0 {
+		b.TypeParams = append([]string{}, b.TypeParams...)
+	}
+	if b.Params != nil {
+		b.Params = append([]int{}, b.Params...)
+	}
+	if b.ParamSpecs != nil {
+		b.ParamSpecs = append([]string{}, b.ParamSpecs...)
+	}
 	b.Targets = append([]string{}, b.Targets...)
 	return b, true
 }
@@ -223,13 +349,16 @@ func Current() Snapshot {
 	}
 }
 
-// Encode 返回稳定的缩进 JSON（末尾换行）。
+// Encode 返回稳定的缩进 JSON（末尾换行），不转义 `<` 与 `>` 便于阅读泛型模式。
 func Encode() ([]byte, error) {
-	data, err := json.MarshalIndent(Current(), "", "  ")
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(Current()); err != nil {
 		return nil, err
 	}
-	return append(data, '\n'), nil
+	return buf.Bytes(), nil
 }
 
 // Digest 返回 Native ABI 快照的规范 SHA256 十六进制摘要。

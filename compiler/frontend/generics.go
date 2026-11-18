@@ -1,6 +1,10 @@
 package frontend
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/Mahoo12138/tynel/compiler/natives"
+)
 
 // TypeParametersOf 返回一个声明签名里出现的类型参数名，按参数表再返回值的
 // 首次出现顺序去重。泛型函数没有单独的类型参数表时，这是 NIR 单态化需要的
@@ -87,7 +91,7 @@ func unifyType(param, actual *Type, subst map[string]Type, depth int) bool {
 		return false
 	}
 	switch param.Kind {
-	case KindArray:
+	case KindArray, KindList:
 		return unifyType(param.Element, actual.Element, subst, depth+1)
 	case KindTuple:
 		if len(param.Elements) != len(actual.Elements) {
@@ -252,4 +256,109 @@ func ContainsTypeParameter(t *Type) bool {
 		}
 	}
 	return ContainsTypeParameter(t.Result)
+}
+
+// InferNativeTypeParams 根据原生绑定声明的模式（paramPats、resultPat）与调用点
+// 实参/返回类型推断多态类型实参，优先消费返回与容器参数模式（如 list<T>、array<T>），
+// 以兼容省略可选字段的字面量及联合成员装箱；各实参兼容与形状由调用方继续核对。
+func InferNativeTypeParams(facts *Facts, typeParams []string, paramPats []natives.TypePattern, resultPat natives.TypePattern, argTypes []*Type, callResult *Type) (map[string]Type, bool) {
+	subst := make(map[string]Type, len(typeParams))
+	bind := func(pat natives.TypePattern, actual *Type) bool {
+		return bindNativePattern(facts, pat, actual, subst, 0)
+	}
+	if callResult != nil && resultPat.Kind != natives.PatternTypeParam {
+		if !bind(resultPat, callResult) {
+			return nil, false
+		}
+	}
+	for i, pat := range paramPats {
+		if pat.Kind == natives.PatternTypeParam || i >= len(argTypes) {
+			continue
+		}
+		if !bind(pat, argTypes[i]) {
+			return nil, false
+		}
+	}
+	if callResult != nil && resultPat.Kind == natives.PatternTypeParam {
+		if !bind(resultPat, callResult) {
+			return nil, false
+		}
+	}
+	for i, pat := range paramPats {
+		if pat.Kind != natives.PatternTypeParam || i >= len(argTypes) {
+			continue
+		}
+		if !bind(pat, argTypes[i]) {
+			return nil, false
+		}
+	}
+	for _, name := range typeParams {
+		if _, ok := subst[name]; !ok {
+			return nil, false
+		}
+	}
+	return subst, true
+}
+
+func bindNativePattern(facts *Facts, pat natives.TypePattern, actual *Type, subst map[string]Type, depth int) bool {
+	if depth > maxTypeDepth || actual == nil {
+		return false
+	}
+	actual = facts.ResolveType(actual)
+	switch pat.Kind {
+	case natives.PatternBuiltin:
+		return actual.Kind == nativePatternKind(pat.Builtin)
+	case natives.PatternTypeParam:
+		if _, exists := subst[pat.Name]; !exists {
+			subst[pat.Name] = *actual
+		}
+		return true
+	case natives.PatternArray:
+		return actual.Kind == KindArray && pat.Element != nil && bindNativePattern(facts, *pat.Element, actual.Element, subst, depth+1)
+	case natives.PatternList:
+		return actual.Kind == KindList && pat.Element != nil && bindNativePattern(facts, *pat.Element, actual.Element, subst, depth+1)
+	}
+	return false
+}
+
+// InstantiateNativePattern 按类型实参映射将原生类型模式展开为具体 frontend.Type。
+func InstantiateNativePattern(pat natives.TypePattern, subst map[string]Type) (*Type, error) {
+	switch pat.Kind {
+	case natives.PatternBuiltin:
+		return &Type{Kind: nativePatternKind(pat.Builtin)}, nil
+	case natives.PatternTypeParam:
+		bound, ok := subst[pat.Name]
+		if !ok {
+			return nil, fmt.Errorf("原生类型参数 %q 没有类型实参", pat.Name)
+		}
+		copy := bound
+		return &copy, nil
+	case natives.PatternArray:
+		elem, err := InstantiateNativePattern(*pat.Element, subst)
+		if err != nil {
+			return nil, err
+		}
+		return &Type{Kind: KindArray, Element: elem}, nil
+	case natives.PatternList:
+		elem, err := InstantiateNativePattern(*pat.Element, subst)
+		if err != nil {
+			return nil, err
+		}
+		return &Type{Kind: KindList, Element: elem}, nil
+	}
+	return nil, fmt.Errorf("未知的原生类型模式 %q", pat.Kind)
+}
+
+func nativePatternKind(id int) Kind {
+	switch id {
+	case natives.TypeNumber:
+		return KindNumber
+	case natives.TypeBool:
+		return KindBoolean
+	case natives.TypeVoid:
+		return KindVoid
+	case natives.TypeString:
+		return KindString
+	}
+	return KindOther
 }

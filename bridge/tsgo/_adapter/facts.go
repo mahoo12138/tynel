@@ -709,16 +709,18 @@ func (b *factBuilder) expression(node *ast.Node, kind string) {
 // 增长。上游 *checker.Type 只在本次调用内使用，不会进入返回的 JSON。
 func (b *factBuilder) typeOf(t *checker.Type) factType {
 	tb := &factTypeBuilder{
-		checker: b.checker,
-		seen:    make(map[*checker.Type]bool),
+		checker:      b.checker,
+		stdlibByFile: b.stdlibByFile,
+		seen:         make(map[*checker.Type]bool),
 	}
 	return tb.build(t, 0)
 }
 
 type factTypeBuilder struct {
-	checker *checker.Checker
-	seen    map[*checker.Type]bool
-	nodes   int
+	checker      *checker.Checker
+	stdlibByFile map[string]string
+	seen         map[*checker.Type]bool
+	nodes        int
 }
 
 const (
@@ -839,6 +841,9 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 		out.Params, out.Result = b.signature(signatures[0], depth+1)
 		return out
 	}
+	if elem, ok := b.stdlibListElement(t, depth); ok {
+		return factType{Kind: "list", Element: &elem}
+	}
 
 	out := factType{Kind: "object"}
 	if name := b.symbolName(t); name != "" {
@@ -860,6 +865,33 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 		})
 	}
 	return out
+}
+
+func (b *factTypeBuilder) stdlibListElement(t *checker.Type, depth int) (factType, bool) {
+	if t.ObjectFlags()&checker.ObjectFlagsReference == 0 || len(b.stdlibByFile) == 0 {
+		return factType{}, false
+	}
+	sym := t.Symbol()
+	if sym == nil || sym.Name != "List" {
+		return factType{}, false
+	}
+	fromCollections := false
+	for _, decl := range sym.Declarations {
+		if file := ast.GetSourceFileOfNode(decl); file != nil {
+			if b.stdlibByFile[file.FileName()] == "@tynel/collections" {
+				fromCollections = true
+				break
+			}
+		}
+	}
+	if !fromCollections {
+		return factType{}, false
+	}
+	args := b.checker.GetTypeArguments(t)
+	if len(args) != 1 {
+		return factType{}, false
+	}
+	return b.build(args[0], depth+1), true
 }
 
 func (b *factTypeBuilder) signature(sig *checker.Signature, depth int) ([]factField, *factType) {

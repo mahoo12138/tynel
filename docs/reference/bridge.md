@@ -86,6 +86,10 @@ schema 3 的 `object` 类型在 bridge 里变成 Go 的 `*struct{...}`：字段�
 
 `array` 类型映射为 Go 切片 `[]T`：切片头对 GC 可见，元素中的指针保持可见。`array` 语句生成 `OCOMPLIT`/`OSLICELIT`，元素按 `items` 顺序求值；`len` 生成 `OLEN` 再转成 `float64`。NIR 不暴露 Go 切片头的字段，长期 ABI 仍按 Tynel 值模型收敛。
 
+### `List<T>` 与多态集合原语的 Runtime 表示
+
+schema 3 的 `list` 类型在 bridge 里映射为堆分配指针 `*struct { items []T }`，由 `list_new` / `list_with_capacity` / `list_from_array` 分配并维持非空引用，GC 可直接扫描底层切片头及元素指针，`===` / `!==` 直接比较外层指针身份。除固定签名的 `tynel.collections.array_range` 通过 `nativeSupportMap` 直接映射到 `support.go` 的 `tynelCollectionsArrayRange` 外，其余 `16` 个多态 `@tynel/collections` 原语在 bridge 按 `(nativeID, elemTypeID)` 惰性生成唯一命名的静态类型 Go `*ir.Func` 辅助函数（确定性顺序注入），直接使用 Go IR 原语 `ONEW` / `OMAKE` / `OAPPEND` / `OCOPY` / `OSLICE` / `OCLEAR` / `OLEN` / `OCAP` / `OFOR` 生成机器码而没有任何 `any` 装箱；其中 `list_pop` 与 `list_clear` 在缩减长度前调用 `clear` 清零空出槽位以避免悬留指针保活旧元素，越界下标与非法容量均调用 `support.go` 的 `tynelCheck*` 助手以状态 `6` 退出。
+
 `tuple` 类型映射为 `*struct{f0 T0; f1 T1; ...}`，布局按位置固定。`tuple` 语句用 `ONEW` 分配结构体并按位置赋值；`index` 在元组上解析成 `ODOT` 选择器。元组索引在 NIR 里已经限定为编译期整数，bridge 不生成运行时边界检查。
 
 数组索引先调用 `tynelIndexToInt` 把 `number` 转成整数，再用 `tynelCheckBounds` 检查边界；这两步都在生成的 `ir.BlockStmt` 里。非整数、NaN、无穷和越界都写到标准错误并以状态 6 退出，不是 Go panic。检查通过后才生成 Go 的 `OINDEX`。
@@ -159,7 +163,7 @@ deadlocals / escape / walk / SSA / obj / link
 | `not` | `ir.NewUnaryExpr`，对应 `ONOT`，操作数与结果都是 `bool` |
 | `compare`（string） | 调用 `tynelStringEqual` 逐 code unit 比较；`!==` 在外面套一层 `ONOT` |
 | `call` | `ir.NewCallExpr(pos, OCALL, callee.Nname, args)` |
-| `native` | 在 `loadSupport` 映射表中查找 Native ID 对应的固定支持符号，按 `args` 从左到右构造实参并生成 `ir.NewCallExpr(pos, OCALL, target, args)` |
+| `native` | 非多态绑定在 `nativeSupportMap` 中映射到固定支持符号；多态 `@tynel/collections` 原语按 `(function, typeArgs[0])` 惰性生成静态类型 `*ir.Func` 集合助手，按 `args` 从左到右构造实参并生成 `ir.NewCallExpr(pos, OCALL, target, args)` |
 | `return` | `ir.NewReturnStmt` |
 | `if` | `ir.NewIfStmt`，`then` 与 `else` 各自构造成 `[]ir.Node` |
 | `short` | 一个 `ir.BlockStmt`：先把左侧赋给 bool 局部值，再用 `ir.NewIfStmt` 决定是否执行右侧准备块并把结果写回 |

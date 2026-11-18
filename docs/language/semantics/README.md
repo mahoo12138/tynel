@@ -30,7 +30,7 @@
 | 比较与严格相等 | `<` `<=` `>` `>=` 只接受 `number`；`===` `!==` 要求两侧同为 `number`、`boolean`、`string` 或同一对象形状；对象比较引用身份；NaN 比较遵循 IEEE 754 | [比较语义](../../reference/comparison.md)、[03.02 验收](../../validation/03-02-compare.md) |
 | `string`（部分定义） | UTF-16 code unit 存储；字面量、`+` 拼接、`length`、`===` / `!==` 和 `console.log` 可用；索引、`slice`、模板插值和字符串方法未定义 | [字符串 RFC](strings.md)、[S2.1 验收](../../validation/s2-01-nir-schema-3-string.md) |
 | 静态对象（部分定义） | 静态形状、必填属性、对象字面量、字段读取和引用身份；对象 `===` 不比较内容 | [对象与数组 RFC](objects-arrays.md)、[S2.2 验收](../../validation/s2-02-objects.md) |
-| 数组与元组（部分定义） | 同质数组与定长元组；字面量按源码顺序求值，索引先求值数组再求值下标；`length` 返回当前元素个数；数组越界按数据错误退出 6，元组越界在编译期拒绝 | [对象与数组 RFC](objects-arrays.md)、[S2.3 验收](../../validation/s2-03-arrays.md) |
+| 数组与元组（部分定义） | 同质数组与定长元组；字面量按源码顺序求值，索引先求值数组再求值下标；`length` 返回当前元素个数；S4.4 `@tynel/collections` 提供独立复制的 `T[]` 辅助函数；数组越界按数据错误退出 6，元组越界在编译期拒绝；方法语法与数组 `===` 仍未开放 | [对象与数组 RFC](objects-arrays.md)、[S2.3 验收](../../validation/s2-03-arrays.md)、[S4.4 验收](../../validation/s4-04-collections-module.md) |
 | 可空联合（部分定义） | `T \| null` / `T \| undefined`；空值比较生成标签检查；前端缩窄后的成员读取由降低器显式拆箱；标签不一致按数据错误退出 6 | [联合与空值 RFC](unions-null.md)、[S2.4 验收](../../validation/s2-04-nullable-unions.md) |
 | 函数值（部分定义） | 无捕获箭头（表达式体或块体）与匿名函数表达式提升成合成具名函数；顶层函数值、函数类型参数/返回值和间接调用；函数值不能输出，也没有身份比较 | [函数与闭包 RFC](functions.md)、[S2.5 验收](../../validation/s2-05-function-values.md)、[S3.4 验收](../../validation/s3-04-block-functions.md) |
 | 泛型函数（部分定义） | 调用点从实参推断类型实参，按具体类型单态化成独立函数；NIR 不保留类型参数；泛型接口和约束驱动操作未定义 | [泛型 RFC](generics.md)、[S2.6 验收](../../validation/s2-06-generics.md) |
@@ -51,6 +51,7 @@
 | `@tynel/math` 与 Native ABI v1（部分定义） | 8 个编译期 binary64 常量与 22 个纯数学函数（命名与重命名导入），实参从左到右求值，`round` / `pow` / `min` / `max` 遵守 ECMA-262 与负零/NaN 规则；原生函数暂不可直接作函数值，全局 `Math` 保持拒绝 | [S4.1 规格](../../specs/s4-01-math-module/spec.md)、[S4.1 验收](../../validation/s4-01-math-module.md) |
 | `@tynel/text`（部分定义） | 21 个定长 UTF-16 纯文本函数（`slice`/`substring`/`indexOf`/`lastIndexOf`/前后缀/`trim`/`charAt`/`charCodeAt`/`fromCharCode`/`repeat`），保留孤立代理项、`NaN` 与 ECMA-262 空白集边界；`repeat` 非法次数按状态 `6` 退出，字符串下标与方法仍拒绝 | [S4.2 规格](../../specs/s4-02-text-module/spec.md)、[S4.2 验收](../../validation/s4-02-text-module.md) |
 | `@tynel/process` 与 `@tynel/io`（部分定义） | `@tynel/process` 提供 `argCount`、`argAt`（越界退出 `6`）与受控 `exit`；`@tynel/io` 提供按源码顺序的 UTF-8 `writeStdout*` 与 `writeStderr*`；`tynel run -- <args...>` 透传参数，stdin 与环境变量仍未定义 | [S4.3 规格](../../specs/s4-03-process-io-modules/spec.md)、[S4.3 验收](../../validation/s4-03-process-io-modules.md) |
+| `@tynel/collections`（部分定义） | 导出受控不变品牌类型 `List<T>`（纯类型导入、`*struct { items []T }` 引用身份 `===`/`!==`）与 `17` 个集合/数组函数（`alloc`/`read`/`mutate`/`pure` 副作用分类、ECMA-262 切片、非法下标/容量/空弹出退出 `6`）；`Map` / `Set`、`.push()` 与未确定泛型调用仍未定义 | [S4.4 规格](../../specs/s4-04-collections-module/spec.md)、[S4.4 验收](../../validation/s4-04-collections-module.md) |
 | 错误分类 | 源码错误、能力限制、数据错误和内部故障分开报告；没有语言级异常 | [诊断协议](../../reference/diagnostics.md)、[06.02 验收](../../validation/06-02-diagnostics.md) |
 | 内存与对象身份（部分定义） | 静态对象有用户可见的引用身份：`===` 比较指针，不比较字段；数组和元组暂时没有身份比较。ABI v1 预览固定了对象、数组、元组、联合和字符串的 GC 可见指针布局；长期独立 GC 契约仍未定义 | [Runtime ABI v1](../../reference/runtime-abi.md)、[S2.2 验收](../../validation/s2-02-objects.md)、[S2.3 验收](../../validation/s2-03-arrays.md) |
 

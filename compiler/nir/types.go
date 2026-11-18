@@ -1,9 +1,12 @@
 package nir
 
+import "github.com/Mahoo12138/tynel/compiler/natives"
+
 // 类型表的种类名。intersection 目前只保留名称，不定义执行语义。
 const (
 	TypeKindObject    = "object"
 	TypeKindArray     = "array"
+	TypeKindList      = "list"
 	TypeKindTuple     = "tuple"
 	TypeKindUnion     = "union"
 	TypeKindIntersect = "intersection"
@@ -64,7 +67,7 @@ func typeName(id int) string {
 // validTypeKind 报告类型定义种类是否认识。
 func validTypeKind(kind string) bool {
 	switch kind {
-	case TypeKindObject, TypeKindArray, TypeKindTuple, TypeKindUnion, TypeKindIntersect, TypeKindFunction:
+	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindTuple, TypeKindUnion, TypeKindIntersect, TypeKindFunction:
 		return true
 	}
 	return false
@@ -74,6 +77,61 @@ func validTypeKind(kind string) bool {
 func isObjectType(index map[int]*TypeDef, id int) bool {
 	def, ok := index[id]
 	return ok && def.Kind == TypeKindObject
+}
+
+// isListType 报告类型 ID 是否指向一个 list 类型。
+func isListType(index map[int]*TypeDef, id int) bool {
+	def, ok := index[id]
+	return ok && def.Kind == TypeKindList
+}
+
+// MatchNativePattern 核对具体 NIR 类型 ID 是否匹配已用 typeArgs 实例化后的
+// 原生类型模式。它为 nir 验证器与降低阶段复用，避免两套模式解释发生漂移。
+func MatchNativePattern(index map[int]*TypeDef, got int, pat natives.TypePattern, typeArgs []int, typeParams []string) bool {
+	switch pat.Kind {
+	case natives.PatternBuiltin:
+		return got == pat.Builtin
+	case natives.PatternTypeParam:
+		for i, name := range typeParams {
+			if name == pat.Name && i < len(typeArgs) {
+				return got == typeArgs[i]
+			}
+		}
+		return false
+	case natives.PatternArray:
+		def, ok := index[got]
+		return ok && def.Kind == TypeKindArray && pat.Element != nil && MatchNativePattern(index, def.Element, *pat.Element, typeArgs, typeParams)
+	case natives.PatternList:
+		def, ok := index[got]
+		return ok && def.Kind == TypeKindList && pat.Element != nil && MatchNativePattern(index, def.Element, *pat.Element, typeArgs, typeParams)
+	}
+	return false
+}
+
+// describeNativePattern 返回用于 NIR 报错的实例化模式名称。
+func describeNativePattern(pat natives.TypePattern, typeArgs []int, typeParams []string) string {
+	switch pat.Kind {
+	case natives.PatternBuiltin:
+		return typeName(pat.Builtin)
+	case natives.PatternTypeParam:
+		for i, name := range typeParams {
+			if name == pat.Name && i < len(typeArgs) {
+				return typeName(typeArgs[i])
+			}
+		}
+		return pat.Name
+	case natives.PatternArray:
+		if pat.Element != nil {
+			return "array<" + describeNativePattern(*pat.Element, typeArgs, typeParams) + ">"
+		}
+		return "array"
+	case natives.PatternList:
+		if pat.Element != nil {
+			return "list<" + describeNativePattern(*pat.Element, typeArgs, typeParams) + ">"
+		}
+		return "list"
+	}
+	return "unknown"
 }
 
 // objectProperty 在 object 类型里按名字找属性。
@@ -164,7 +222,7 @@ func checkTypeFields(def *TypeDef, path string, index map[int]*TypeDef, nodes *i
 	if def.Kind != TypeKindObject && len(def.Properties) > 0 {
 		return failField("properties")
 	}
-	if def.Kind != TypeKindArray && def.Element != 0 {
+	if def.Kind != TypeKindArray && def.Kind != TypeKindList && def.Element != 0 {
 		return failField("element")
 	}
 	if def.Kind != TypeKindTuple && len(def.Elements) > 0 {
@@ -195,9 +253,9 @@ func checkTypeFields(def *TypeDef, path string, index map[int]*TypeDef, nodes *i
 				return err
 			}
 		}
-	case TypeKindArray:
+	case TypeKindArray, TypeKindList:
 		if def.Element == 0 {
-			return badf("nir.type-shape", "%s 的 array 缺少 element", path)
+			return badf("nir.type-shape", "%s 的 %s 缺少 element", path, def.Kind)
 		}
 		if err := failRef("element", def.Element, false); err != nil {
 			return err

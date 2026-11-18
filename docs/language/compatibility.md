@@ -68,7 +68,7 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | 对象：字段写入、结构性放宽 | `tsgo` | `Tynel` | `拒绝` | `rejected` | 字段写入属于第二个对象切片；`cap.object-shape` |
 | `interface`（对象形状） | `tsgo` | `Tynel` | `已验证` | `supported` | 接口展开成静态对象形状；非对象接口仍按 `cap.interface` 拒绝 |
 | 数组与元组：字面量、索引、`length`、常量索引 | `tsgo` | `Tynel` | `已验证` | `supported` | 同质数组与定长元组；索引越界按数据错误退出 6，元组越界在编译期拒绝。见[对象与数组 RFC](semantics/objects-arrays.md) |
-| 数组：方法、展开、赋值、扩容、身份比较 | `tsgo` | `Tynel` | `拒绝` | `rejected` | `push` / `slice` 留到标准库阶段；`[...xs]`、`xs === xs` 暂时拒绝 |
+| 数组：方法、展开、赋值、扩容、身份比较 | `tsgo` | `Tynel` | `拒绝` | `rejected` | `xs.push(...)` 方法语法、`[...xs]`、`xs[i] = v` 与数组 `===` 仍拒绝；动态可变列表由 `@tynel/collections` 的 `List<T>`（支持 `===` / `!==` 引用身份）提供，`T[]` 复制工具见下 |
 | 可空联合：`T \| null`、`T \| undefined` | `tsgo` | `Tynel` | `已验证` | `supported` | 空值比较、前端缩窄、`??`、`?.` 的对象字段/`length`、数组 `?.[]`、`?.()` 和可选属性；多成员联合仍未实现 |
 | 多成员联合与判别联合 | `tsgo` | `Tynel` | `拒绝` | `rejected` | 需要比单成员可空联合更广的标签与缩窄规则；`cap.bad-type` |
 | 字面量类型 | `tsgo` | `未定义` | `未实现` | `planned` | 阶段 3；需要与类型收窄一起设计 |
@@ -197,7 +197,8 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | `@tynel/math` 标准库 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.1 已实现 `8` 个 binary64 常量与 `22` 个数学函数（命名与重命名导入，ECMA-262 `round`/`pow` 边界）；原生函数暂不直接作函数值，见 [S4.1 验收](../validation/s4-01-math-module.md) |
 | `@tynel/text` 标准库 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.2 已实现 `21` 个定长 UTF-16 纯文本函数（`slice` / `substring` / `indexOf` / `lastIndexOf` / 前后缀 / `trim` / 码元 / `repeat`），保留孤立代理项、`NaN` 与空白边界；字符串方法与 `s[i]` 保持拒绝，见 [S4.2 验收](../validation/s4-02-text-module.md) |
 | `@tynel/process` 与 `@tynel/io` | `tsgo` | `Tynel` | `已验证` | `supported` | S4.3 已实现 `argCount` / `argAt` / `exit` 与 `writeStdout*` / `writeStderr*`（`process` / `io` 副作用、退出码 `6` 校验与 `tynel run -- <args...>` 透传）；stdin 与环境变量仍 `planned`，见 [S4.3 验收](../validation/s4-03-process-io-modules.md) |
-| 其余 `@tynel/*` 标准库 | `—` | `未定义` | `未实现` | `planned` | 阶段 4 后续切片（`@tynel/collections`、`@tynel/path`、`@tynel/fs`、`@tynel/time`）；未知 `@tynel/*` 按源码错误拒绝 |
+| `@tynel/collections` 基础切片 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.4 已实现受控不变品牌 `List<T>`（`TypeOnly` 类型导入，支持 `===` / `!==` 引用身份）与 `17` 个多态集合/数组函数（`alloc`/`read`/`mutate`/`pure` 副作用分类、`NoInfer<T>` 上下文推断、均摊扩容与 `clear` 清理槽位、`T[]` 独立复制与 ECMA-262 切片边界、越界/非法长度/空 `listPop` 退出 `6`）；`Map` / `Set` 仍 `planned`，方法语法与未确定泛型 `listNew()` 保持 `rejected`，见 [S4.4 验收](../validation/s4-04-collections-module.md) |
+| 其余 `@tynel/*` 标准库 | `—` | `未定义` | `未实现` | `planned` | 阶段 4 后续切片（`@tynel/path`、`@tynel/fs`、`@tynel/time`）；未知 `@tynel/*` 按源码错误拒绝 |
 | 语言级异常 | `tsgo` | `未定义` | `未定义` | `deferred` | 需要决定异常、`Result` 或两者并存 |
 | Promise 与异步调度 | `tsgo` | `未定义` | `未定义` | `deferred` | 需要事件循环或调度器契约 |
 | 用户态并发 | `—` | `未定义` | `未定义` | `deferred` | Go 调度器只是实现基座，公共语义待 RFC |

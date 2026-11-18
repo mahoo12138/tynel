@@ -70,6 +70,10 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 			if reason := c.arrayProblem(c.facts.ResolveType(alias.Type), 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "数组类型 %q 的%s", alias.Name, reason)
 			}
+		case frontend.KindList:
+			if reason := c.listProblem(c.facts.ResolveType(alias.Type), 0); reason != "" {
+				c.report(alias.Start, "cap.bad-type", "列表类型 %q 的%s", alias.Name, reason)
+			}
 		case frontend.KindTuple:
 			if reason := c.tupleProblem(c.facts.ResolveType(alias.Type), 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "元组类型 %q 的%s", alias.Name, reason)
@@ -184,7 +188,7 @@ func (c *checker) declaration(d *frontend.Declaration) {
 			c.report(d.Start, "cap.unsupported-declaration", "函数 %q 只有声明没有实现（ambient 或重载签名），本阶段不支持", d.Name)
 			return
 		}
-		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
+		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
 	case frontend.DeclParameter:
 		// 默认参数需要在调用点求值初始化表达式，事实里还没有保留那棵子树；
 		// 先继续拒绝。可选参数不需要合成表达式：调用点省略时传联合里的
@@ -207,19 +211,19 @@ func (c *checker) declaration(d *frontend.Declaration) {
 				return
 			}
 		}
-		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	case frontend.DeclConst:
 		if d.Body == nil {
 			// declare const 只有类型声明，没有初始化表达式；入口降低需要值。
 			c.report(d.Start, "cap.unsupported-declaration", "常量 %q 没有初始化表达式（ambient 声明），本阶段不支持", d.Name)
 			return
 		}
-		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 		if d.Body.Type != nil && d.Body.Type.Kind == frontend.KindVoid {
 			c.report(d.Body.Start, "cap.void-value", "常量 %q 的初始值是 void 调用，没有可用的值", d.Name)
 		}
 	case frontend.DeclLocal, frontend.DeclLet:
-		c.declaredType(d.Type, d.Start, "局部值 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "局部值 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	case frontend.DeclModuleLet:
 		c.report(d.Start, "cap.module-let", "模块级 let %q 不在本阶段子集内；模块体只接受 const", d.Name)
 	case frontend.DeclVar:
@@ -493,13 +497,19 @@ func (c *checker) node(n *frontend.Node) {
 				c.report(n.Start, "cap.bad-type", "严格相等 %q 需要两侧同类型，实际为 %s 与 %s", n.Op, describeType(leftType), describeType(rightType))
 				return
 			}
-			if !isValueKind(leftType.Kind) && leftType.Kind != frontend.KindObject {
-				c.report(n.Start, "cap.bad-type", "严格相等 %q 只支持标量或对象引用；数组和元组尚未实现身份比较，实际为 %s", n.Op, describeType(leftType))
+			if !isValueKind(leftType.Kind) && leftType.Kind != frontend.KindObject && leftType.Kind != frontend.KindList {
+				c.report(n.Start, "cap.bad-type", "严格相等 %q 只支持标量、对象引用或列表引用；数组和元组尚未实现身份比较，实际为 %s", n.Op, describeType(leftType))
 				return
 			}
 			if leftType.Kind == frontend.KindObject {
 				if reason := c.objectProblem(leftType, 0); reason != "" {
 					c.report(n.Start, "cap.bad-type", "对象比较的%s", reason)
+					return
+				}
+			}
+			if leftType.Kind == frontend.KindList {
+				if reason := c.listProblem(leftType, 0); reason != "" {
+					c.report(n.Start, "cap.bad-type", "列表比较的%s", reason)
 					return
 				}
 			}
@@ -1236,28 +1246,55 @@ func (c *checker) stdlibCall(n *frontend.Node, mod *stdlib.Module, exp stdlib.Ex
 		c.report(n.Start, "cap.unsupported-syntax", "原生绑定 %q 不支持当前目标 %s", binding.ID, natives.DefaultTarget)
 		return
 	}
-	if len(args) != len(binding.Params) {
-		c.report(n.Start, "cap.arg-count", "调用 %q 给了 %d 个实参，标准库签名需要 %d 个", exp.Name, len(args), len(binding.Params))
+	paramPats, err := binding.ParamPatterns()
+	if err != nil {
+		c.report(n.Start, "cap.unknown-callee", "原生绑定 %q 参数模式无效：%v", binding.ID, err)
 		return
 	}
+	resultPat, err := binding.ResultPattern()
+	if err != nil {
+		c.report(n.Start, "cap.unknown-callee", "原生绑定 %q 返回模式无效：%v", binding.ID, err)
+		return
+	}
+	if len(args) != len(paramPats) {
+		c.report(n.Start, "cap.arg-count", "调用 %q 给了 %d 个实参，标准库签名需要 %d 个", exp.Name, len(args), len(paramPats))
+		return
+	}
+	var subst map[string]frontend.Type
+	if len(binding.TypeParams) > 0 {
+		argTypes := make([]*frontend.Type, len(args))
+		for i := range args {
+			argTypes[i] = args[i].Type
+		}
+		var ok bool
+		subst, ok = frontend.InferNativeTypeParams(c.facts, binding.TypeParams, paramPats, resultPat, argTypes, n.Type)
+		if !ok {
+			c.report(n.Start, "cap.bad-type", "无法从调用 %q 的上下文与实参推断类型参数", exp.Name)
+			return
+		}
+		for _, tp := range binding.TypeParams {
+			bound := subst[tp]
+			if reason := c.valueProblem(&bound, 0); reason != "" {
+				c.report(n.Start, "cap.bad-type", "调用 %q 的类型实参 %s %s", exp.Name, describeType(&bound), reason)
+				return
+			}
+		}
+	}
 	for i := range args {
-		want := &frontend.Type{Kind: nativeKind(binding.Params[i])}
+		want, err := frontend.InstantiateNativePattern(paramPats[i], subst)
+		if err != nil {
+			c.report(args[i].Start, "cap.bad-type", "调用 %q 的第 %d 个实参类型：%v", exp.Name, i+1, err)
+			return
+		}
 		c.typedValue(&args[i], want, "调用 "+exp.Name+" 的实参")
+		c.checkSameShape(&args[i], want, "调用 "+exp.Name+" 的实参")
 	}
-}
-
-func nativeKind(typeID int) frontend.Kind {
-	switch typeID {
-	case natives.TypeNumber:
-		return frontend.KindNumber
-	case natives.TypeBool:
-		return frontend.KindBoolean
-	case natives.TypeVoid:
-		return frontend.KindVoid
-	case natives.TypeString:
-		return frontend.KindString
+	wantResult, err := frontend.InstantiateNativePattern(resultPat, subst)
+	if err == nil && n.Type != nil && wantResult.Kind != frontend.KindVoid {
+		if reason := c.valueProblem(wantResult, 0); reason != "" {
+			c.report(n.Start, "cap.bad-type", "调用 %q 的结果类型%s", exp.Name, reason)
+		}
 	}
-	return frontend.KindOther
 }
 
 func (c *checker) call(n *frontend.Node) {
@@ -1624,7 +1661,7 @@ func (c *checker) checkArrayLiteralShape(value *frontend.Node, want *frontend.Ty
 // 的类别核对负责，这里不重复。
 func expectComposite(k frontend.Kind) frontend.Kind {
 	switch k {
-	case frontend.KindObject, frontend.KindArray, frontend.KindTuple:
+	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindTuple:
 		return k
 	}
 	return ""
@@ -1870,6 +1907,8 @@ func (c *checker) valueProblem(t *frontend.Type, depth int) string {
 		return c.objectProblem(resolved, depth)
 	case frontend.KindArray:
 		return c.arrayProblem(resolved, depth)
+	case frontend.KindList:
+		return c.listProblem(resolved, depth)
 	case frontend.KindTuple:
 		return c.tupleProblem(resolved, depth)
 	case frontend.KindUnion:
@@ -1892,6 +1931,21 @@ func (c *checker) valueProblem(t *frontend.Type, depth int) string {
 func (c *checker) arrayProblem(t *frontend.Type, depth int) string {
 	if t.Kind != frontend.KindArray {
 		return "不是 array 类型"
+	}
+	if t.Element == nil {
+		return "缺少元素类型"
+	}
+	if reason := c.valueProblem(t.Element, depth+1); reason != "" {
+		return "元素" + reason
+	}
+	return ""
+}
+
+// listProblem 检查可变引用列表 List<T>。元素必须是能执行的值类型，且不能是
+// any / unknown / never / void。
+func (c *checker) listProblem(t *frontend.Type, depth int) string {
+	if t.Kind != frontend.KindList {
+		return "不是 List 类型"
 	}
 	if t.Element == nil {
 		return "缺少元素类型"

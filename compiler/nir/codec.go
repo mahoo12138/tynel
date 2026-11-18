@@ -732,7 +732,7 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 				stack = append(stack, item{&e.Args[i], fmt.Sprintf("%s.args[%d]", it.path, i), it.depth + 1})
 			}
 		case OpNative:
-			if err := onlyFields(e, it.path, "function,args,type"); err != nil {
+			if err := onlyFields(e, it.path, "function,args,type,typeArgs"); err != nil {
 				return err
 			}
 			if e.Function == "" {
@@ -741,6 +741,7 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 			if e.Type == 0 {
 				return badf("nir.missing", "%s 的 native 缺少 type", it.path)
 			}
+			*nodes += len(e.TypeArgs)
 			for i := range e.Args {
 				stack = append(stack, item{&e.Args[i], fmt.Sprintf("%s.args[%d]", it.path, i), it.depth + 1})
 			}
@@ -793,6 +794,7 @@ func onlyFields(e *Expr, path, allowed string) error {
 		"name":     e.Name != "",
 		"function": e.Function != "",
 		"args":     len(e.Args) > 0,
+		"typeArgs": len(e.TypeArgs) > 0,
 		"callee":   e.Callee != nil,
 		"operator": e.Operator != "",
 		"left":     e.Left != nil,

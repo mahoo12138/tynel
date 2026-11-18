@@ -394,3 +394,129 @@ func TestProcessDataErrorsExit6(t *testing.T) {
 		})
 	}
 }
+
+func TestStdlibCollectionsMultiFileCLI(t *testing.T) {
+	root := realRepoRoot(t)
+	dir, err := os.MkdirTemp(filepath.Join(root, ".work"), "stdlib-collections-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	writeSource(t, filepath.Join(dir, "bag.ts"),
+		"import { type List, listNew, listPush, listLen, listToArray, arrayAppend } from \"@tynel/collections\";\n"+
+			"import { trim } from \"@tynel/text\";\n"+
+			"export function newBag(): List<string> {\n"+
+			"  return listNew<string>();\n"+
+			"}\n"+
+			"export function addTag(bag: List<string>, raw: string): number {\n"+
+			"  return listPush(bag, trim(raw));\n"+
+			"}\n"+
+			"export function snapshotWith(bag: List<string>, extra: string): string[] {\n"+
+			"  return arrayAppend(listToArray(bag), extra);\n"+
+			"}\n"+
+			"export function bagSize(bag: List<string>): number {\n"+
+			"  return listLen(bag);\n"+
+			"}\n",
+	)
+	writeSource(t, filepath.Join(dir, "main.ts"),
+		"import { type List, listGet, listPop } from \"@tynel/collections\";\n"+
+			"import { writeStdoutLine } from \"@tynel/io\";\n"+
+			"import { newBag, addTag, snapshotWith, bagSize } from \"./bag.ts\";\n"+
+			"const b: List<string> = newBag();\n"+
+			"addTag(b, \"  first \");\n"+
+			"addTag(b, \"second\");\n"+
+			"const snap = snapshotWith(b, \"third\");\n"+
+			"writeStdoutLine(listPop(b));\n"+
+			"console.log(bagSize(b));\n"+
+			"console.log(listGet(b, 0));\n"+
+			"console.log(snap.length);\n"+
+			"console.log(snap[2]);\n",
+	)
+
+	var out, errOut bytes.Buffer
+	if code := run([]string{"dump", "graph", "--root", dir, "main.ts"}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("dump graph 失败（%d）：%s", code, errOut.String())
+	}
+	for _, mod := range []string{"@tynel/collections", "@tynel/text", "@tynel/io"} {
+		if !strings.Contains(out.String(), `"`+mod+`"`) {
+			t.Fatalf("graph 缺少 %s：%s", mod, out.String())
+		}
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"dump", "nir", "--root", dir, "main.ts"}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("dump nir 失败（%d）：%s", code, errOut.String())
+	}
+	for _, needle := range []string{`"tynel.collections.list_new"`, `"tynel.collections.list_push"`, `"typeArgs"`} {
+		if !strings.Contains(out.String(), needle) {
+			t.Fatalf("dump nir 缺少 %s：%s", needle, out.String())
+		}
+	}
+
+	output := filepath.Join(dir, "app")
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"build", "main.ts", "--root", dir, "-o", output}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("build 失败（%d）：%s", code, errOut.String())
+	}
+	wantOut := "second\n1\nfirst\n3\nthird\n"
+	if got := runBuilt(t, output); got != wantOut {
+		t.Fatalf("运行产物输出 %q，期望 %q", got, wantOut)
+	}
+
+	t.Run("value import of type-only List fails with module.type-import", func(t *testing.T) {
+		badDir, err := os.MkdirTemp(filepath.Join(root, ".work"), "stdlib-typeonly-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(badDir) })
+		writeSource(t, filepath.Join(badDir, "dep.ts"), "export const ok = 1;\n")
+		writeSource(t, filepath.Join(badDir, "main.ts"),
+			"import { List, listNew } from \"@tynel/collections\";\n"+
+				"import { ok } from \"./dep.ts\";\n"+
+				"const xs: List<number> = listNew();\n"+
+				"console.log(ok);\n",
+		)
+		var bOut, bErr bytes.Buffer
+		code := run([]string{"--diagnostics=json", "check", "--root", badDir, "main.ts"}, &bOut, &bErr)
+		if code != diagnostic.ExitSource {
+			t.Fatalf("退出 %d，期望 1；stderr=%s", code, bErr.String())
+		}
+		env := decodeEnvelope(t, bErr.Bytes())
+		if len(env.Diagnostics) == 0 || env.Diagnostics[0].Code != "module.type-import" {
+			t.Fatalf("诊断应为 module.type-import：%+v", env.Diagnostics)
+		}
+	})
+}
+
+func TestCollectionsDataErrorsExit6(t *testing.T) {
+	root := realRepoRoot(t)
+	cases := []struct {
+		name string
+		src  string
+	}{
+		{"listGet negative index", "import { listFromArray, listGet } from \"@tynel/collections\";\nconsole.log(listGet(listFromArray([1, 2]), -1));\n"},
+		{"listGet out of bounds", "import { listFromArray, listGet } from \"@tynel/collections\";\nconsole.log(listGet(listFromArray([1, 2]), 2));\n"},
+		{"listGet float index", "import { listFromArray, listGet } from \"@tynel/collections\";\nconsole.log(listGet(listFromArray([1, 2]), 0.5));\n"},
+		{"listGet NaN index", "import { listFromArray, listGet } from \"@tynel/collections\";\nconsole.log(listGet(listFromArray([1, 2]), 0 / 0));\n"},
+		{"listSet out of bounds", "import { listFromArray, listSet } from \"@tynel/collections\";\nconst xs = listFromArray([1, 2]);\nlistSet(xs, 2, 9);\n"},
+		{"listSet float index", "import { listFromArray, listSet } from \"@tynel/collections\";\nconst xs = listFromArray([1, 2]);\nlistSet(xs, 1.2, 9);\n"},
+		{"listPop empty list", "import { listNew, listPop } from \"@tynel/collections\";\nconsole.log(listPop(listNew<number>()));\n"},
+		{"listWithCapacity negative", "import { listWithCapacity, listLen } from \"@tynel/collections\";\nconsole.log(listLen(listWithCapacity<number>(-1)));\n"},
+		{"listWithCapacity float", "import { listWithCapacity, listLen } from \"@tynel/collections\";\nconsole.log(listLen(listWithCapacity<number>(2.5)));\n"},
+		{"listWithCapacity oversized", "import { listWithCapacity, listLen } from \"@tynel/collections\";\nconsole.log(listLen(listWithCapacity<number>(67108865)));\n"},
+		{"arrayFilled negative", "import { arrayFilled } from \"@tynel/collections\";\nconsole.log(arrayFilled(-1, 0).length);\n"},
+		{"arrayFilled float", "import { arrayFilled } from \"@tynel/collections\";\nconsole.log(arrayFilled(1.5, 0).length);\n"},
+		{"arrayFilled oversized", "import { arrayFilled } from \"@tynel/collections\";\nconsole.log(arrayFilled(67108865, 0).length);\n"},
+		{"arrayRange non-integer", "import { arrayRange } from \"@tynel/collections\";\nconsole.log(arrayRange(0.5, 3).length);\n"},
+		{"arrayRange NaN", "import { arrayRange } from \"@tynel/collections\";\nconsole.log(arrayRange(0, 0 / 0).length);\n"},
+		{"arrayRange oversized", "import { arrayRange } from \"@tynel/collections\";\nconsole.log(arrayRange(0, 67108865).length);\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertRuntimeExit6(t, root, "collections-data-err-", tc.src)
+		})
+	}
+}

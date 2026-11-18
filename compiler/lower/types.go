@@ -62,6 +62,8 @@ func (t *typeTable) idDepth(typ *frontend.Type, depth int) (int, error) {
 		return t.object(resolved, depth)
 	case frontend.KindArray:
 		return t.array(resolved, depth)
+	case frontend.KindList:
+		return t.list(resolved, depth)
 	case frontend.KindTuple:
 		return t.tuple(resolved, depth)
 	case frontend.KindUnion:
@@ -72,18 +74,22 @@ func (t *typeTable) idDepth(typ *frontend.Type, depth int) (int, error) {
 	return 0, fmt.Errorf("类型 %s 还没有 NIR 表示", resolved.Kind)
 }
 
-// comparable 报告严格相等是否支持这个类型：标量和对象引用都支持。
+// comparable 报告严格相等是否支持这个类型：标量、对象引用和列表引用都支持。
 func (t *typeTable) comparable(id int) bool {
 	switch id {
 	case nir.TypeNumber, nir.TypeBool, nir.TypeString:
 		return true
 	}
-	return t.isObject(id)
+	return t.isObject(id) || t.isList(id)
 }
 
 func (t *typeTable) isObject(id int) bool {
 	def := t.objectDef(id)
 	return def != nil
+}
+
+func (t *typeTable) isList(id int) bool {
+	return t.listDef(id) != nil
 }
 
 func (t *typeTable) objectDef(id int) *nir.TypeDef {
@@ -92,6 +98,10 @@ func (t *typeTable) objectDef(id int) *nir.TypeDef {
 
 func (t *typeTable) arrayDef(id int) *nir.TypeDef {
 	return t.defOf(id, nir.TypeKindArray)
+}
+
+func (t *typeTable) listDef(id int) *nir.TypeDef {
+	return t.defOf(id, nir.TypeKindList)
 }
 
 func (t *typeTable) tupleDef(id int) *nir.TypeDef {
@@ -185,21 +195,30 @@ func (t *typeTable) object(typ *frontend.Type, depth int) (int, error) {
 // array 为一个同质数组分配类型 ID。元素类型递归进入类型表，结构相同的数组
 // 复用同一条目。
 func (t *typeTable) array(typ *frontend.Type, depth int) (int, error) {
+	return t.elementContainer(typ, nir.TypeKindArray, "数组", depth)
+}
+
+// list 为动态引用列表 List<T> 分配类型 ID，与 array 共享单元素去重规则。
+func (t *typeTable) list(typ *frontend.Type, depth int) (int, error) {
+	return t.elementContainer(typ, nir.TypeKindList, "列表", depth)
+}
+
+func (t *typeTable) elementContainer(typ *frontend.Type, kind, label string, depth int) (int, error) {
 	if typ.Element == nil {
-		return 0, fmt.Errorf("数组缺少元素类型")
+		return 0, fmt.Errorf("%s缺少元素类型", label)
 	}
 	element, err := t.idDepth(typ.Element, depth+1)
 	if err != nil {
-		return 0, fmt.Errorf("数组元素：%w", err)
+		return 0, fmt.Errorf("%s元素：%w", label, err)
 	}
 	if element == nir.TypeVoid {
-		return 0, fmt.Errorf("数组元素不能是 void")
+		return 0, fmt.Errorf("%s元素不能是 void", label)
 	}
-	key := fmt.Sprintf("array{%d}", element)
+	key := fmt.Sprintf("%s{%d}", kind, element)
 	if id, ok := t.byKey[key]; ok {
 		return id, nil
 	}
-	def := nir.TypeDef{ID: t.next, Kind: nir.TypeKindArray, Element: element}
+	def := nir.TypeDef{ID: t.next, Kind: kind, Element: element}
 	t.next++
 	t.byKey[key] = def.ID
 	t.defs = append(t.defs, def)

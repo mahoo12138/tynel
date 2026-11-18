@@ -57,7 +57,7 @@ TynelObject(Point) {
 
 越界行为是有意与 JavaScript 不同的地方：JavaScript 返回 `undefined`，Tynel 首版选择显式运行时错误，避免每个索引结果都变成 `T | undefined`。该决定需要在实现前确认。
 
-首个实现切片已经落地：同质数组字面量、索引和 `length` 可用，索引越界按运行时数据错误退出 6；数组作为参数、返回值、局部值、对象字段和三元式结果也可以生成原生代码。`push` / `slice`、展开、赋值、扩容和 `===` 身份比较仍未实现。bridge 目前用 Go 切片承载数组，切片头对 GC 可见；长期 ABI 仍以 `TynelSlice(T)` 为目标，不能把 Go 切片头当作公开布局。
+首个实现切片已经落地：同质数组字面量、索引和 `length` 可用，索引越界按运行时数据错误退出 6；数组作为参数、返回值、局部值、对象字段和三元式结果也可以生成原生代码。S4.4（`@tynel/collections`）进一步补充了可变引用容器 `List<T>`（底层 `*struct { items []T }`，支持 `===` / `!==` 引用身份与 `clear` 清理弹出/清空槽位）以及复制语义的 `T[]` 辅助函数（`arrayFilled` / `arrayRange` / `arrayAppend` / `arrayConcat` / `arraySlice` / `arraySliceFrom`）。语言层面的 `.push()` / `.slice()` 方法语法、展开 `[...xs]`、原位索引写入 `xs[i] = v` 和 `T[]` 的 `===` 身份比较仍未实现。bridge 目前用 Go 切片承载数组，切片头对 GC 可见；长期 ABI 仍以 `TynelSlice(T)` 为目标，不能把 Go 切片头当作公开布局。
 
 ### 3.2 表示与 ABI
 

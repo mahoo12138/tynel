@@ -204,6 +204,14 @@
     {"name": "io-void-value", "file": "errors/io-void-value.ts", "kind": "capability", "code": "cap.void-value", "note": "@tynel/io 返回 void 的调用不能放在值位置"},
     {"name": "process-function-value", "file": "errors/process-function-value.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "@tynel/process 原生函数不能直接作一等函数值"},
     {"name": "process-global", "file": "errors/process-global.ts", "kind": "source-error", "code": "2591", "note": "全局 process 对象不在内置声明内，必须从 @tynel/process 导入"},
+    {"name": "collections", "file": "collections.ts", "kind": "program", "stdout": "0\ntrue\n0\n1\n20\ntrue\ntrue\n10\n200\n999\n200\n19\n20\n19\n10\n-5\n10\ntrue\ntrue\n0\ntrue\n1\n42\n3\n中文😀\n0\n\n中文😀\nomitted\n-1\npresent\n88\n-99\n15\np\n7\n11\n30\ntrue\n1234\n3\n4\nright\nleft\n2\n-1\ntail\n5\n4\n1\n2\n3\n4\n0\n3\n-2\n-1\n0\n4\n1\n2\n3\n4\n5\n1\n2\n3\n4\n99\n3\nhi\n0\n4\n10\n11\n20\n20\n3\n20\n30\n40\n2\n30\n40\n5\n10\n20\n30\n40\n50\n2\n10\n20\n2\n10\n20\n2\n40\n50\n0\n2\n40\n50\n5\n10\n20\n30\n40\n50\n0\n5\n10\n20\n30\n40\n50\neval-list\neval-idx\neval-val\n555\neval-arr\neval-s\neval-e\n2\n20\n30\neval-left\neval-right\n2\n1\n2\n"},
+    {"name": "collections-untyped-list", "file": "errors/collections-untyped-list.ts", "kind": "capability", "code": "cap.bad-type", "note": "未指定类型实参且无上下文类型的 listNew() 推断为 unknown/any 并被能力检查拒绝"},
+    {"name": "collections-empty-array", "file": "errors/collections-empty-array.ts", "kind": "capability", "code": "cap.bad-type", "note": "空数组字面量无上下文调用 listFromArray([]) 推断为 never 并被能力检查拒绝"},
+    {"name": "collections-bad-arg", "file": "errors/collections-bad-arg.ts", "kind": "source-error", "code": "2345", "note": "@tynel/collections 多态实参类型不匹配按 TS2345 源码错误拒绝"},
+    {"name": "collections-forge-list", "file": "errors/collections-forge-list.ts", "kind": "source-error", "code": "2741", "note": "用户用 {} 伪造 List<number> 缺少唯一符号私有品牌，被 TS2741 拒绝"},
+    {"name": "collections-print-list", "file": "errors/collections-print-list.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "console.log 直接打印 List<number> 按能力限制拒绝"},
+    {"name": "collections-method", "file": "errors/collections-method.ts", "kind": "source-error", "code": "2339", "note": "List<number> 仍拒绝方法语法 .push(...)"},
+    {"name": "collections-function-value", "file": "errors/collections-function-value.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "@tynel/collections 原生绑定函数禁止直接作为一等函数值使用"},
     {"name": "missing-file", "file": "errors/missing.ts", "kind": "environment", "note": "文件不存在"}
   ]
 }

@@ -620,3 +620,68 @@ func tynelIOWriteStdout(s tynelString)     { tynelWriteStream(os.Stdout, s, fals
 func tynelIOWriteStdoutLine(s tynelString) { tynelWriteStream(os.Stdout, s, true) }
 func tynelIOWriteStderr(s tynelString)     { tynelWriteStream(os.Stderr, s, false) }
 func tynelIOWriteStderrLine(s tynelString) { tynelWriteStream(os.Stderr, s, true) }
+
+// ---------------------------------------------------------------------------
+// Native ABI v1: @tynel/collections 固定运行时校验与区间支撑
+// ---------------------------------------------------------------------------
+
+const tynelMaxCollectionLength = 1 << 26
+
+func tynelCollectionCap(v float64) int {
+	return tynelRequireIntInRange("列表容量", v, 0, tynelMaxCollectionLength)
+}
+
+func tynelCollectionCount(v float64) int {
+	return tynelRequireIntInRange("数组长度", v, 0, tynelMaxCollectionLength)
+}
+
+func tynelCheckCollectionIndex(index float64, length int) int {
+	n := tynelRequireIntInRange("列表索引", index, -2147483648, 2147483647)
+	if n < 0 || n >= length {
+		tynelDataError("列表索引 " + strconv.Itoa(n) + " 越界；长度 " + strconv.Itoa(length))
+	}
+	return n
+}
+
+func tynelCheckCollectionLastIndex(length int) int {
+	if length <= 0 {
+		tynelDataError("空列表不能执行 listPop")
+	}
+	return length - 1
+}
+
+func tynelCheckCollectionConcatLen(a, b int) int {
+	if a < 0 || b < 0 || a > tynelMaxCollectionLength-b {
+		tynelDataError("数组长度超过上限 " + strconv.Itoa(tynelMaxCollectionLength))
+	}
+	return a + b
+}
+
+func tynelCollectionSliceStart(length int, start float64) int {
+	return tynelTextClampSliceIndex(start, length)
+}
+
+func tynelCollectionSliceEnd(length, from int, end float64) int {
+	to := tynelTextClampSliceIndex(end, length)
+	if to < from {
+		return from
+	}
+	return to
+}
+
+func tynelCollectionsArrayRange(start, end float64) []float64 {
+	s := tynelRequireIntInRange("区间起点", start, -2147483648, 2147483647)
+	e := tynelRequireIntInRange("区间终点", end, -2147483648, 2147483647)
+	if e <= s {
+		return nil
+	}
+	span := int64(e) - int64(s)
+	if span > tynelMaxCollectionLength {
+		tynelDataError("区间长度 " + strconv.FormatInt(span, 10) + " 超过上限 " + strconv.Itoa(tynelMaxCollectionLength))
+	}
+	out := make([]float64, int(span))
+	for i := range out {
+		out[i] = float64(s + i)
+	}
+	return out
+}

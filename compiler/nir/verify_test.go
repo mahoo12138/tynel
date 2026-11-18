@@ -659,4 +659,66 @@ func TestNativeTypeAlignmentAndVerify(t *testing.T) {
 	if err := Verify(module("main", mainWith(letStmt("x", Expr{Op: OpNative, Function: "tynel.io.write_stdout", Args: []Expr{String("x")}, Type: TypeVoid})))); err == nil || !strings.Contains(err.Error(), "nir.local-type") {
 		t.Fatalf("void 原生调用赋给 let 应报 nir.local-type，实际 %v", err)
 	}
+
+	// 多态 collections OpNative（TypeArgs + list / array 类型表）正反向验证。
+	collMod := &Module{
+		SchemaVersion: SchemaVersion,
+		Entry:         "main",
+		Types: []TypeDef{
+			{ID: 8, Kind: TypeKindList, Element: TypeNumber},
+			{ID: 9, Kind: TypeKindArray, Element: TypeNumber},
+		},
+		Functions: []Function{
+			mainWith(
+				letStmt("xs", Expr{Op: OpNative, Function: "tynel.collections.list_new", TypeArgs: []int{TypeNumber}, Type: 8}),
+				letStmt("len", Expr{Op: OpNative, Function: "tynel.collections.list_push", TypeArgs: []int{TypeNumber}, Args: []Expr{local("xs"), num(10)}, Type: TypeNumber}),
+				letStmt("same", Expr{Op: OpCompare, Operator: "===", Left: ptrExpr(local("xs")), Right: ptrExpr(local("xs"))}),
+				letStmt("rng", Expr{Op: OpNative, Function: "tynel.collections.array_range", Args: []Expr{num(0), local("len")}, Type: 9}),
+				letStmt("arr", Expr{Op: OpNative, Function: "tynel.collections.list_to_array", TypeArgs: []int{TypeNumber}, Args: []Expr{local("xs")}, Type: 9}),
+				printStmt(Expr{Op: OpLen, Operand: ptrExpr(local("rng"))}),
+				printStmt(Expr{Op: OpCompare, Operator: "===", Left: ptrExpr(local("same")), Right: ptrExpr(boolLit(true))}),
+				discard(Expr{Op: OpNative, Function: "tynel.collections.list_set", TypeArgs: []int{TypeNumber}, Args: []Expr{local("xs"), num(0), num(20)}, Type: TypeVoid}),
+				printStmt(Expr{Op: OpIndex, Value: nil}),
+			),
+		},
+	}
+	// OpIndex 是语句而不是 Expr；改用 print(list_get) 验证取值结果类型。
+	collMod.Functions[0].Body[len(collMod.Functions[0].Body)-1] = printStmt(Expr{Op: OpNative, Function: "tynel.collections.list_get", TypeArgs: []int{TypeNumber}, Args: []Expr{local("xs"), num(0)}, Type: TypeNumber})
+	// 再确保 array 别名 arr 也通过一次 array_append。
+	collMod.Functions[0].Body = append(collMod.Functions[0].Body,
+		printStmt(Expr{Op: OpLen, Operand: &Expr{Op: OpNative, Function: "tynel.collections.array_append", TypeArgs: []int{TypeNumber}, Args: []Expr{local("arr"), num(3)}, Type: 9}}),
+	)
+	if err := Verify(collMod); err != nil {
+		t.Fatalf("合法多态 collections 调用应通过验证：%v", err)
+	}
+
+	collBad := []struct {
+		name string
+		expr Expr
+		code string
+	}{
+		{"多态绑定缺少 TypeArgs", Expr{Op: OpNative, Function: "tynel.collections.list_new", Type: 8}, "nir.arg-count"},
+		{"非多态绑定多传 TypeArgs", Expr{Op: OpNative, Function: "tynel.math.abs", TypeArgs: []int{TypeNumber}, Args: []Expr{num(1)}, Type: TypeNumber}, "nir.arg-count"},
+		{"TypeArgs 为 void", Expr{Op: OpNative, Function: "tynel.collections.list_new", TypeArgs: []int{TypeVoid}, Type: 8}, "nir.type-void"},
+		{"TypeArgs 不存在", Expr{Op: OpNative, Function: "tynel.collections.list_new", TypeArgs: []int{99}, Type: 8}, "nir.type-ref"},
+		{"list_new 结果不是 list<T>", Expr{Op: OpNative, Function: "tynel.collections.list_new", TypeArgs: []int{TypeNumber}, Type: 9}, "nir.result-type"},
+		{"list_push 实参类型不匹配 TypeArgs", Expr{Op: OpNative, Function: "tynel.collections.list_push", TypeArgs: []int{TypeString}, Args: []Expr{local("xs"), String("a")}, Type: TypeNumber}, "nir.arg-type"},
+	}
+	for _, c := range collBad {
+		bad := &Module{
+			SchemaVersion: SchemaVersion,
+			Entry:         "main",
+			Types: []TypeDef{
+				{ID: 8, Kind: TypeKindList, Element: TypeNumber},
+				{ID: 9, Kind: TypeKindArray, Element: TypeNumber},
+			},
+			Functions: []Function{mainWith(
+				letStmt("xs", Expr{Op: OpNative, Function: "tynel.collections.list_new", TypeArgs: []int{TypeNumber}, Type: 8}),
+				letStmt("v", c.expr),
+			)},
+		}
+		if err := Verify(bad); err == nil || !strings.Contains(err.Error(), c.code) {
+			t.Errorf("%s：期望 %s，实际 %v", c.name, c.code, err)
+		}
+	}
 }

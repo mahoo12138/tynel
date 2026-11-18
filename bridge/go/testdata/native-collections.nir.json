@@ -1,0 +1,427 @@
+{
+  "schemaVersion": 3,
+  "types": [
+    {"id": 8, "kind": "list", "element": 1},
+    {"id": 9, "kind": "array", "element": 1},
+    {"id": 10, "kind": "list", "element": 4},
+    {"id": 11, "kind": "array", "element": 4}
+  ],
+  "entry": "main",
+  "functions": [
+    {
+      "name": "main",
+      "params": [],
+      "result": 3,
+      "body": [
+        {
+          "op": "let",
+          "name": "xs",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_with_capacity",
+            "typeArgs": [1],
+            "args": [{"op": "number", "bits": "0x4000000000000000"}],
+            "type": 8
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_len",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_cap",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_push",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs"}, {"op": "number", "bits": "0x4024000000000000"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_push",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs"}, {"op": "number", "bits": "0x4034000000000000"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_push",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs"}, {"op": "number", "bits": "0x403e000000000000"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_cap",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_set",
+            "typeArgs": [1],
+            "args": [
+              {"op": "local", "name": "xs"},
+              {"op": "number", "bits": "0x3ff0000000000000"},
+              {"op": "number", "bits": "0x4058c00000000000"}
+            ],
+            "type": 3
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_get",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs"}, {"op": "number", "bits": "0x3ff0000000000000"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_pop",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_len",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "let",
+          "name": "arr1",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_to_array",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs"}],
+            "type": 9
+          }
+        },
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_clear",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs"}],
+            "type": 3
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_len",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "let",
+          "name": "xs2",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_from_array",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "arr1"}],
+            "type": 8
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_get",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs2"}, {"op": "number", "bits": "0x0000000000000000"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_get",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "xs2"}, {"op": "number", "bits": "0x3ff0000000000000"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "let",
+          "name": "xsSame",
+          "value": {"op": "local", "name": "xs"}
+        },
+        {
+          "op": "let",
+          "name": "emptyNums",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_new",
+            "typeArgs": [1],
+            "type": 8
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "compare",
+            "operator": "===",
+            "left": {"op": "local", "name": "xs"},
+            "right": {"op": "local", "name": "xsSame"}
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "compare",
+            "operator": "!==",
+            "left": {"op": "local", "name": "xs"},
+            "right": {"op": "local", "name": "xs2"}
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_len",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "emptyNums"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "let",
+          "name": "strs",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_new",
+            "typeArgs": [4],
+            "type": 10
+          }
+        },
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_push",
+            "typeArgs": [4],
+            "args": [{"op": "local", "name": "strs"}, {"op": "string", "value": "alpha"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_push",
+            "typeArgs": [4],
+            "args": [{"op": "local", "name": "strs"}, {"op": "string", "value": "beta"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_get",
+            "typeArgs": [4],
+            "args": [{"op": "local", "name": "strs"}, {"op": "number", "bits": "0x3ff0000000000000"}],
+            "type": 4
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_pop",
+            "typeArgs": [4],
+            "args": [{"op": "local", "name": "strs"}],
+            "type": 4
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.list_len",
+            "typeArgs": [4],
+            "args": [{"op": "local", "name": "strs"}],
+            "type": 1
+          }
+        },
+        {
+          "op": "let",
+          "name": "r",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.array_range",
+            "args": [{"op": "number", "bits": "0x3ff0000000000000"}, {"op": "number", "bits": "0x4014000000000000"}],
+            "type": 9
+          }
+        },
+        {
+          "op": "let",
+          "name": "rApp",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.array_append",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "r"}, {"op": "number", "bits": "0x4014000000000000"}],
+            "type": 9
+          }
+        },
+        {
+          "op": "let",
+          "name": "rTail",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.array_filled",
+            "typeArgs": [1],
+            "args": [{"op": "number", "bits": "0x4000000000000000"}, {"op": "number", "bits": "0x4018000000000000"}],
+            "type": 9
+          }
+        },
+        {
+          "op": "let",
+          "name": "rCat",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.array_concat",
+            "typeArgs": [1],
+            "args": [{"op": "local", "name": "rApp"}, {"op": "local", "name": "rTail"}],
+            "type": 9
+          }
+        },
+        {
+          "op": "let",
+          "name": "rSlice",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.array_slice",
+            "typeArgs": [1],
+            "args": [
+              {"op": "local", "name": "rCat"},
+              {"op": "number", "bits": "0x4000000000000000"},
+              {"op": "number", "bits": "0x4014000000000000"}
+            ],
+            "type": 9
+          }
+        },
+        {
+          "op": "let",
+          "name": "rSliceFrom",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.array_slice_from",
+            "typeArgs": [1],
+            "args": [
+              {"op": "local", "name": "rSlice"},
+              {"op": "number", "bits": "0xc000000000000000"}
+            ],
+            "type": 9
+          }
+        },
+        {
+          "op": "index",
+          "name": "idx0",
+          "type": 1,
+          "value": {"op": "local", "name": "rSliceFrom"},
+          "index": {"op": "number", "bits": "0x0000000000000000"}
+        },
+        {
+          "op": "index",
+          "name": "idx1",
+          "type": 1,
+          "value": {"op": "local", "name": "rSliceFrom"},
+          "index": {"op": "number", "bits": "0x3ff0000000000000"}
+        },
+        {
+          "op": "print",
+          "value": {"op": "local", "name": "idx0"}
+        },
+        {
+          "op": "print",
+          "value": {"op": "local", "name": "idx1"}
+        },
+        {
+          "op": "let",
+          "name": "sa",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.array_filled",
+            "typeArgs": [4],
+            "args": [{"op": "number", "bits": "0x4000000000000000"}, {"op": "string", "value": "hi"}],
+            "type": 11
+          }
+        },
+        {
+          "op": "let",
+          "name": "sa2",
+          "value": {
+            "op": "native",
+            "function": "tynel.collections.array_append",
+            "typeArgs": [4],
+            "args": [{"op": "local", "name": "sa"}, {"op": "string", "value": "ok"}],
+            "type": 11
+          }
+        },
+        {
+          "op": "index",
+          "name": "sidx",
+          "type": 4,
+          "value": {"op": "local", "name": "sa2"},
+          "index": {"op": "number", "bits": "0x4000000000000000"}
+        },
+        {
+          "op": "print",
+          "value": {"op": "local", "name": "sidx"}
+        },
+        {"op": "return"}
+      ]
+    }
+  ]
+}

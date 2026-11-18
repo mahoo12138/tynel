@@ -444,7 +444,7 @@ func (c *checker) valueType(id int) bool {
 		return false
 	}
 	switch def.Kind {
-	case TypeKindObject, TypeKindArray, TypeKindTuple, TypeKindUnion, TypeKindFunction:
+	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindTuple, TypeKindUnion, TypeKindFunction:
 		return true
 	}
 	return false
@@ -653,23 +653,42 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 		if !ok {
 			return 0, failAt("nir.unknown-native", e.Pos, "未知的原生绑定 %q", e.Function)
 		}
-		if len(e.Args) != len(binding.Params) {
-			return 0, failAt("nir.arg-count", e.Pos, "原生调用 %q 需要 %d 个实参，实际 %d 个", e.Function, len(binding.Params), len(e.Args))
+		if len(e.TypeArgs) != len(binding.TypeParams) {
+			return 0, failAt("nir.arg-count", e.Pos, "原生调用 %q 需要 %d 个类型实参，实际 %d 个", e.Function, len(binding.TypeParams), len(e.TypeArgs))
+		}
+		for i, ta := range e.TypeArgs {
+			if ta == TypeVoid {
+				return 0, failAt("nir.type-void", e.Pos, "原生调用 %q 的第 %d 个类型实参不能是 void", e.Function, i+1)
+			}
+			if !c.valueType(ta) {
+				return 0, failAt("nir.type-ref", e.Pos, "原生调用 %q 的第 %d 个类型实参 %s 不是值类型", e.Function, i+1, typeName(ta))
+			}
+		}
+		paramPats, err := binding.ParamPatterns()
+		if err != nil {
+			return 0, failAt("nir.unknown-native", e.Pos, "%v", err)
+		}
+		resultPat, err := binding.ResultPattern()
+		if err != nil {
+			return 0, failAt("nir.unknown-native", e.Pos, "%v", err)
+		}
+		if len(e.Args) != len(paramPats) {
+			return 0, failAt("nir.arg-count", e.Pos, "原生调用 %q 需要 %d 个实参，实际 %d 个", e.Function, len(paramPats), len(e.Args))
 		}
 		for i := range e.Args {
 			got, err := c.exprType(&e.Args[i], sc)
 			if err != nil {
 				return 0, err
 			}
-			if want := binding.Params[i]; got != want {
+			if !MatchNativePattern(c.types, got, paramPats[i], e.TypeArgs, binding.TypeParams) {
 				return 0, failAt("nir.arg-type", argPos(&e.Args[i], e.Pos),
-					"原生调用 %q 的第 %d 个实参需要 %s，实际为 %s", e.Function, i+1, typeName(want), typeName(got))
+					"原生调用 %q 的第 %d 个实参需要 %s，实际为 %s", e.Function, i+1, describeNativePattern(paramPats[i], e.TypeArgs, binding.TypeParams), typeName(got))
 			}
 		}
-		if e.Type != binding.Result {
-			return 0, failAt("nir.result-type", e.Pos, "原生调用 %q 的结果类型声明为 %s，实际返回 %s", e.Function, typeName(e.Type), typeName(binding.Result))
+		if !MatchNativePattern(c.types, e.Type, resultPat, e.TypeArgs, binding.TypeParams) {
+			return 0, failAt("nir.result-type", e.Pos, "原生调用 %q 的结果类型声明为 %s，实际返回 %s", e.Function, typeName(e.Type), describeNativePattern(resultPat, e.TypeArgs, binding.TypeParams))
 		}
-		return binding.Result, nil
+		return e.Type, nil
 	case OpField:
 		if e.Name == "" || e.Operand == nil {
 			return 0, failAt("nir.missing", e.Pos, "field 缺少 name 或 operand")
@@ -779,9 +798,9 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.operand-type", e.Pos,
 				"严格相等 %q 需要两侧同类型，实际为 %s 与 %s", e.Operator, typeName(left), typeName(right))
 		}
-		if left != TypeNumber && left != TypeBool && left != TypeString && !isObjectType(c.types, left) {
+		if left != TypeNumber && left != TypeBool && left != TypeString && !isObjectType(c.types, left) && !isListType(c.types, left) {
 			return 0, failAt("nir.operand-type", e.Pos,
-				"严格相等 %q 只接受标量或对象引用，实际为 %s", e.Operator, typeName(left))
+				"严格相等 %q 只接受标量、对象引用或列表引用，实际为 %s", e.Operator, typeName(left))
 		}
 		return TypeBool, nil
 	default:

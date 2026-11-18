@@ -275,6 +275,34 @@ func TestPrograms(t *testing.T) {
 	}
 }
 
+// TestGCVisibleCollections 在激进 GC 设置下反复触发 List<T> 扩容、弹出清空与
+// 切片重分配，确认 heap 对象/字符串/子列表的指针存活且弹出槽位不泄漏。
+func TestGCVisibleCollections(t *testing.T) {
+	root := repoRoot(t)
+	h := ensureHost(t, root)
+	outDir := t.TempDir()
+	spec := caseSpec{Name: "gc-visible-collections", File: "gc-visible-collections.ts", Kind: "program"}
+	record, _ := buildCase(t, root, h, spec, outDir)
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, record.Output.Path)
+	cmd.Env = []string{"GOGC=1", "GOMAXPROCS=1"}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("GC collections 压力程序失败：%v\nstderr=%s", err, stderr.String())
+	}
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("GC collections 压力程序超时")
+	}
+	const want = "190180\n"
+	if got := stdout.String(); got != want {
+		t.Fatalf("GC collections 压力输出 %q，期望 %q", got, want)
+	}
+}
+
 // TestGCVisiblePointers 用激进的 GC 设置反复分配对象、数组、元组、联合和
 // 字符串，再读取其中的指针字段。它验证 bridge 的布局没有把需要保活的对象
 // 藏进 uintptr；隐藏指针会在回收后表现为错误的数值或崩溃。
@@ -582,6 +610,9 @@ func runNodeWithStdlib(t *testing.T, node, file string) string {
   if (specifier === "@tynel/process") {
     return { url: "tynel-stdlib:process", shortCircuit: true };
   }
+  if (specifier === "@tynel/collections") {
+    return { url: "tynel-stdlib:collections", shortCircuit: true };
+  }
   return nextResolve(specifier, context);
 }
 export async function load(url, context, nextLoad) {
@@ -641,6 +672,31 @@ export async function load(url, context, nextLoad) {
         "export const argCount = () => process.argv.length > 2 ? process.argv.length - 2 : 0;",
         "export const argAt = (i) => { const idx = Math.trunc(i); if (!Number.isInteger(i) || idx < 0 || idx >= argCount()) process.exit(6); return process.argv[2 + idx]; };",
         "export const exit = (code) => { process.exit(code); };",
+      ].join("\n"),
+    };
+  }
+  if (url === "tynel-stdlib:collections") {
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: [
+        "export const listNew = () => ({ items: [], cap: 0 });",
+        "export const listWithCapacity = (c) => { if (!Number.isInteger(c) || c < 0 || c > (1 << 26)) process.exit(6); return { items: [], cap: c }; };",
+        "export const listFromArray = (arr) => { const copy = arr.slice(); return { items: copy, cap: copy.length }; };",
+        "export const listLen = (l) => l.items.length;",
+        "export const listCap = (l) => l.cap;",
+        "export const listGet = (l, i) => { if (!Number.isInteger(i) || i < 0 || i >= l.items.length) process.exit(6); return l.items[i]; };",
+        "export const listSet = (l, i, v) => { if (!Number.isInteger(i) || i < 0 || i >= l.items.length) process.exit(6); l.items[i] = v; };",
+        "export const listPush = (l, v) => { l.items.push(v); if (l.items.length > l.cap) l.cap = l.cap === 0 ? 1 : Math.max(l.items.length, l.cap * 2); return l.items.length; };",
+        "export const listPop = (l) => { if (l.items.length === 0) process.exit(6); return l.items.pop(); };",
+        "export const listClear = (l) => { l.items.length = 0; };",
+        "export const listToArray = (l) => l.items.slice();",
+        "export const arrayFilled = (c, v) => { if (!Number.isInteger(c) || c < 0 || c > (1 << 26)) process.exit(6); return Array.from({ length: c }, () => v); };",
+        "export const arrayRange = (s, e) => { if (!Number.isInteger(s) || !Number.isInteger(e) || s < -2147483648 || s > 2147483647 || e < -2147483648 || e > 2147483647 || (e > s && e - s > (1 << 26))) process.exit(6); const out = []; for (let i = s; i < e; i++) out.push(i); return out; };",
+        "export const arrayAppend = (a, v) => [...a, v];",
+        "export const arrayConcat = (l, r) => [...l, ...r];",
+        "export const arraySlice = (a, s, e) => a.slice(s, e);",
+        "export const arraySliceFrom = (a, s) => a.slice(s);",
       ].join("\n"),
     };
   }

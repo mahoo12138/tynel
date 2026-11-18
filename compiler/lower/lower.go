@@ -2475,11 +2475,76 @@ func (l *lowerer) nativeCall(n *frontend.Node, nativeID string, sc *scope, depth
 	if !ok {
 		return nil, nil, l.fail(n.Start, "lower.unknown-callee", "未知的原生绑定 %q", nativeID)
 	}
-	args := n.Children[1:]
-	if len(args) != len(binding.Params) {
-		return nil, nil, l.fail(n.Start, "lower.bad-arity", "原生调用 %q 给了 %d 个实参，声明需要 %d 个", nativeID, len(args), len(binding.Params))
+	paramPats, err := binding.ParamPatterns()
+	if err != nil {
+		return nil, nil, l.fail(n.Start, "lower.unknown-callee", "原生绑定 %q 参数模式无效：%v", nativeID, err)
 	}
-	exprs, pre, err := l.callArguments(args, binding.Params, sc, depth)
+	resultPat, err := binding.ResultPattern()
+	if err != nil {
+		return nil, nil, l.fail(n.Start, "lower.unknown-callee", "原生绑定 %q 返回模式无效：%v", nativeID, err)
+	}
+	args := n.Children[1:]
+	if len(args) != len(paramPats) {
+		return nil, nil, l.fail(n.Start, "lower.bad-arity", "原生调用 %q 给了 %d 个实参，声明需要 %d 个", nativeID, len(args), len(paramPats))
+	}
+	var subst map[string]frontend.Type
+	var typeArgs []int
+	if len(binding.TypeParams) > 0 {
+		argTypes := make([]*frontend.Type, len(args))
+		for i := range args {
+			if args[i].Type == nil {
+				return nil, nil, l.fail(args[i].Start, "lower.bad-type", "原生调用 %q 实参缺少类型摘要", nativeID)
+			}
+			resolved, err := l.substituteCurrent(l.facts.ResolveType(args[i].Type))
+			if err != nil {
+				return nil, nil, l.fail(args[i].Start, "lower.bad-type", "原生调用 %q 实参：%v", nativeID, err)
+			}
+			argTypes[i] = resolved
+		}
+		var callResult *frontend.Type
+		if n.Type != nil {
+			resolved, err := l.substituteCurrent(l.facts.ResolveType(n.Type))
+			if err != nil {
+				return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 返回类型：%v", nativeID, err)
+			}
+			callResult = resolved
+		}
+		var ok bool
+		subst, ok = frontend.InferNativeTypeParams(l.facts, binding.TypeParams, paramPats, resultPat, argTypes, callResult)
+		if !ok {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "无法推断原生调用 %q 的类型实参", nativeID)
+		}
+		typeArgs = make([]int, 0, len(binding.TypeParams))
+		for _, tp := range binding.TypeParams {
+			bound := subst[tp]
+			id, err := l.valueTypeID(&bound)
+			if err != nil {
+				return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 类型实参 %q：%v", nativeID, tp, err)
+			}
+			typeArgs = append(typeArgs, id)
+		}
+	}
+	paramIDs := make([]int, len(paramPats))
+	for i, pat := range paramPats {
+		typ, err := frontend.InstantiateNativePattern(pat, subst)
+		if err != nil {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 参数类型：%v", nativeID, err)
+		}
+		id, err := l.valueTypeID(typ)
+		if err != nil {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 参数类型：%v", nativeID, err)
+		}
+		paramIDs[i] = id
+	}
+	resType, err := frontend.InstantiateNativePattern(resultPat, subst)
+	if err != nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 返回类型：%v", nativeID, err)
+	}
+	resultID, err := l.types.id(resType)
+	if err != nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 返回类型：%v", nativeID, err)
+	}
+	exprs, pre, err := l.callArguments(args, paramIDs, sc, depth)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2487,7 +2552,8 @@ func (l *lowerer) nativeCall(n *frontend.Node, nativeID string, sc *scope, depth
 		Op:       nir.OpNative,
 		Function: binding.ID,
 		Args:     exprs,
-		Type:     binding.Result,
+		TypeArgs: typeArgs,
+		Type:     resultID,
 		Pos:      l.pos(n.Start),
 	}, pre, nil
 }
@@ -3324,6 +3390,8 @@ func (l *lowerer) typeLabel(id int) string {
 			switch def.Kind {
 			case nir.TypeKindArray:
 				return fmt.Sprintf("array#%d", id)
+			case nir.TypeKindList:
+				return fmt.Sprintf("list#%d", id)
 			case nir.TypeKindTuple:
 				return fmt.Sprintf("tuple#%d", id)
 			case nir.TypeKindUnion:

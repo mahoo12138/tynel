@@ -187,6 +187,9 @@ func (f *Facts) Validate() error {
 		}
 		if callee.Kind != DeclFunction {
 			if callee.Kind == DeclStdlib && callee.Result != nil {
+				if ContainsTypeParameter(callee.Result) {
+					continue
+				}
 				if call.Result.Kind != callee.Result.Kind {
 					return diagnostic.New(diagnostic.Internal, "facts.result-type", "调用 %q 的返回类型摘要与标准库声明不一致", callee.Name)
 				}

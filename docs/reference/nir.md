@@ -69,7 +69,7 @@ go test ./compiler/nir -run 'Version|Replay|Type|String|Debug'
 | 6 | `undefined` |
 | 7 | `never` |
 
-复合类型从 8 开始，由 `types` 表定义。ID 必须唯一；编码器按 ID 升序输出。当前降低器会为静态对象、同质数组、定长元组、两成员可空联合和函数类型按首次使用顺序分配 ID，结构相同的形状（忽略类型名）复用同一个条目；其余复合类型仍只支持手写 NIR。手写 NIR 可以使用任意合法 ID，但引用必须自洽。
+复合类型从 8 开始，由 `types` 表定义。ID 必须唯一；编码器按 ID 升序输出。当前降低器会为静态对象、同质数组、可变列表 `list`（`@tynel/collections.List<T>`）、定长元组、两成员可空联合和函数类型按首次使用顺序分配 ID，结构相同的形状（忽略类型名）复用同一个条目；其余复合类型仍只支持手写 NIR。手写 NIR 可以使用任意合法 ID，但引用必须自洽。
 
 ```json
 {
@@ -88,10 +88,10 @@ go test ./compiler/nir -run 'Version|Replay|Type|String|Debug'
 | 字段 | 适用 kind | 含义 |
 | --- | --- | --- |
 | `id` | 全部 | 复合类型 ID，必须 >= 8 |
-| `kind` | 全部 | `object`、`array`、`tuple`、`union`、`intersection`、`function` |
+| `kind` | 全部 | `object`、`array`、`list`、`tuple`、`union`、`intersection`、`function` |
 | `name` | `object` | 可选类型名，只用于诊断和调试 |
 | `properties` | `object` | 属性名、类型 ID、可选性；属性名非空且不重复 |
-| `element` | `array` | 元素类型 ID |
+| `element` | `array` / `list` | 元素类型 ID（禁止 `void`） |
 | `elements` | `tuple` | 元素类型 ID 列表，非空 |
 | `members` | `union` / `intersection` | 成员类型 ID，至少两个 |
 | `params` | `function` | 参数类型 ID 列表，可以为空 |
@@ -111,7 +111,7 @@ go test ./compiler/nir -run 'Version|Replay|Type|String|Debug'
 }
 ```
 
-`result` 是类型 ID，可以是内置类型或 `types` 表里的复合类型；`params[].type` 是类型 ID，但不能是 `void`。当前后端能执行 `number`、`bool`、`string`、对象引用、数组、元组、可空联合、函数值和 `void` 结果。`pos` 可以省略，手写 NIR 时通常不写；前端产出时填写，用于把后端的错误指回源码。参数表为空时，Go 的编码会写成 `null`；读入时 `null` 与 `[]` 等价，都表示没有参数。
+`result` 是类型 ID，可以是内置类型或 `types` 表里的复合类型；`params[].type` 是类型 ID，但不能是 `void`。当前后端能执行 `number`、`bool`、`string`、对象引用、数组、`list`、元组、可空联合、函数值和 `void` 结果。`pos` 可以省略，手写 NIR 时通常不写；前端产出时填写，用于把后端的错误指回源码。参数表为空时，Go 的编码会写成 `null`；读入时 `null` 与 `[]` 等价，都表示没有参数。
 
 ## 语句
 
@@ -268,7 +268,7 @@ go test ./compiler/nir -run 'Version|Replay|Type|String|Debug'
 | `call` | `function`，`args` 可选 | 直接调用具名函数 |
 | `func` | `function`、`type` | 把具名函数当成值；`type` 必须是对应的 `function` 类型 ID |
 | `invoke` | `callee`、`type`，`args` 可选 | 通过函数值调用；`callee` 必须是 `function` 类型，`type` 是结果类型 |
-| `native` | `function`、`type`，`args` 可选 | 调用在 Native ABI（`tynel-native-abi/1`）中登记的原生绑定；`type` 为期望返回类型 ID（支持内置 `1..4`，其中 `void` 用于 `discard` 语句） |
+| `native` | `function`、`type`，`args`、`typeArgs` 可选 | 调用在 Native ABI（`tynel-native-abi/1`）中登记的原生绑定；`type` 为期望返回类型 ID（支持内置类型与复合类型，其中 `void` 仅用于 `discard`）；多态绑定必填长度与 `typeParams` 一致的具体值类型 `typeArgs` 列表，并按 `TypePattern` 核对实参与结果 |
 | `binary` | `operator`、`left`、`right` | 算术运算，运算符限 `+`、`-`、`*`、`/`，结果是 `number` |
 | `concat` | `left`、`right` | 两个 `string` 按 UTF-16 code unit 拼接，结果是 `string` |
 | `strlen` | `operand` | `string` 的 UTF-16 code unit 数，结果是 `number` |
@@ -282,7 +282,7 @@ go test ./compiler/nir -run 'Version|Replay|Type|String|Debug'
 
 `bool` 的 `value` 用指针保存，所以 `false` 与「字段缺失」是两种不同的输入：前者是合法值，后者按 `nir.missing` 拒绝。JSON 里写成 `{"op":"bool","value":false}`。
 
-`compare` 的输入类型按运算符分两组：`<`、`<=`、`>`、`>=` 要求两个 `number`；`===`、`!==` 要求两侧同为 `number`、`bool`、`string` 或同一个对象类型。字符串相等按 UTF-16 code unit 序列比较，不受存储地址影响；对象相等按引用身份，不比较字段内容；数组和元组暂不支持身份比较。宽松相等 `==`、`!=` 不是 NIR 运算符，混入文件按 `nir.bad-op` 拒绝。浮点比较的具体结果见[比较语义](comparison.md)。
+`compare` 的输入类型按运算符分两组：`<`、`<=`、`>`、`>=` 要求两个 `number`；`===`、`!==` 要求两侧同为 `number`、`bool`、`string`、同一个对象类型或同一个 `list` 类型。字符串相等按 UTF-16 code unit 序列比较，不受存储地址影响；对象与 `list` 相等按引用身份，不比较内容；数组和元组暂不支持身份比较。宽松相等 `==`、`!=` 不是 NIR 运算符，混入文件按 `nir.bad-op` 拒绝。浮点比较的具体结果见[比较语义](comparison.md)。
 
 `string` 的 `value` 用 JSON 字符串保存，空字符串是合法值而不是缺字段。`strlen` 和 `concat` 的操作数必须是 `string`；字符串的 `length` 在降低时变成 `strlen`，`+` 在两个操作数都是字符串时变成 `concat`。数组的 `length` 变成 `len`。字符串索引、切片、模板插值和字符串方法还没有对应的 NIR 操作。
 
@@ -420,7 +420,7 @@ go test ./compiler/nir -run 'Version|Replay|Type|String|Debug'
 | 赋值 | `set` 的目标必须由前面的 `mutable` `let` 定义；右值与目标同类型 |
 | 循环 | `while` 的 `cond` 必须是 `bool`；`condPre` 只含表达式准备；`body` 在独立子作用域里检查；`id` 在函数内唯一 |
 | 跳转 | `break` / `continue` 的 `target` 必须等于当前最内层循环的 `id` |
-| 返回值 | 返回 `number`、`bool`、`string`、对象引用、数组、元组、可空联合或函数值的函数必须在每条路径上以带值的 `return` 结束，值类型与声明一致；`void` 函数的 `return` 不带值。`if` 只有两臂都存在且都结束时才算覆盖路径 |
+| 返回值 | 返回 `number`、`bool`、`string`、对象引用、数组、`list`、元组、可空联合或函数值的函数必须在每条路径上以带值的 `return` 结束，值类型与声明一致；`void` 函数的 `return` 不带值。`if` 只有两臂都存在且都结束时才算覆盖路径 |
 | 输出 | `print` 只接受 `number`、`bool` 或 `string`，`void` 调用不能作为值使用 |
 | 丢弃 | `discard` 的表达式必须成立，结果类型不限 |
 
@@ -459,7 +459,7 @@ go test ./compiler/nir -run 'Version|Replay|Type|String|Debug'
 | `nir.result-type` | 语义 | 返回值与函数声明不符，`void` 函数带返回值，`select` 的两条分支类型不同，或 `invoke` 的结果类型与函数类型不符 |
 | `nir.function-signature` | 语义 | `func` 引用的具名函数签名与目标函数类型不一致 |
 | `nir.print-type` | 语义 | `print` 的参数不是 `number`、`bool` 或 `string` |
-| `nir.local-type` | 语义 | `let` 的值不是标量、对象、数组、元组、可空联合或函数值 |
+| `nir.local-type` | 语义 | `let` 的值不是标量、对象、数组、`list`、元组、可空联合或函数值 |
 | `nir.condition-type` | 语义 | `if` 或 `while` 的条件不是 `bool` |
 | `nir.debug-shape` | 语义 | 调试段的函数、作用域 ID、父链、path 或种类不自洽 |
 | `nir.debug-span` | 语义 | 调试段的作用域范围或局部变量位置不合法 |

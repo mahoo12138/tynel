@@ -86,7 +86,7 @@ NIR（`consumer -nir`，省略了位置）：
 
 泛型函数不直接生成 NIR：声明本身被跳过，每个调用点先按实参类型推断类型实参，再按具体类型降低一份实例。实例名由目标函数名和类型 ID 组成，例如 `identity$t1`；重复调用同一组类型时复用同一个实例。降低实例期间，类型表把类型参数替换成具体类型，参数、返回值、局部值和箭头提升都拿到实际布局。NIR 的类型表和函数签名里不会出现 `type-parameter`。
 
-`@tynel/*` 标准库成员在单文件降低与跨模块合并降低两条路径上使用同一套绑定契约：编译期常量（如 `PI`）按 `stdlib` 登记的 IEEE 754 64 位位模式直接内联为 `OpNumber`；`@tynel/math`、`@tynel/text`、`@tynel/process` 与 `@tynel/io` 等原生函数直接调用先按源码从左到右顺序物化带准备语句的实参，再生成 NIR `native`（`OpNative`）节点指向稳定 Native ID（如 `tynel.math.pow`、`tynel.text.slice`、`tynel.io.write_stdout`），`: void` 语句调用外层包 `discard`。合并单元会为每个被实际引用的 `@tynel/*` 成员合成一次去重的 `DeclStdlib` 声明供调用与引用重映射。
+`@tynel/*` 标准库成员在单文件降低与跨模块合并降低两条路径上使用同一套绑定契约：编译期常量（如 `PI`）按 `stdlib` 登记的 IEEE 754 64 位位模式直接内联为 `OpNumber`；`@tynel/math`、`@tynel/text`、`@tynel/process`、`@tynel/io` 与 `@tynel/collections` 等原生函数直接调用先按源码从左到右顺序物化带准备语句的实参，再生成 NIR `native`（`OpNative`）节点指向稳定 Native ID（如 `tynel.math.pow`、`tynel.text.slice`、`tynel.io.write_stdout`、`tynel.collections.list_push`），`: void` 语句调用外层包 `discard`。对于 `@tynel/collections` 等多态原生绑定，降低器先用 `InferNativeTypeParams`（容器与结果优先，配合 `NoInfer<T>` 参数约束，并在用户泛型函数单态化实例内通过当前类型替换表映射）解出具体元素类型并填入 `OpNative.TypeArgs`，实参则走 `valueAs` 保留可选属性默认装箱与可空联合包装；合并单元会为每个被实际引用的 `@tynel/*` 成员合成一次去重的 `DeclStdlib` 声明供调用与引用重映射。
 
 ## 模块体变成入口函数
 
@@ -215,7 +215,7 @@ NIR 没有语句级块作用域包住初始化，因此循环变量使用 `i$for
 
 ## 比较
 
-比较运算降成 NIR 的 `compare`，结果是 `bool`。有序比较要求两侧类型摘要是 `number`；严格相等要求两侧同类型，且只能是 `number` 或 `boolean`。降低不改变操作数顺序，`mark(1) < mark(2)` 在 NIR 里仍是左 `mark(1)`、右 `mark(2)`，求值顺序由后端保证。
+比较运算降成 NIR 的 `compare`，结果是 `bool`。有序比较要求两侧类型摘要是 `number`；严格相等要求两侧同类型，除 `number`、`boolean`、`string` 与静态对象外，也接受同一元素类型的 `List<T>`（`list` 类型，按引用身份比较）以及可空联合与 `null` / `undefined` 比较。降低不改变操作数顺序，`mark(1) < mark(2)` 在 NIR 里仍是左 `mark(1)`、右 `mark(2)`，求值顺序由后端保证。
 
 `==` 与 `!=` 不是 NIR 运算符，能力检查会先拒绝；如果事实绕过前端直接进来，降低按 `lower.bad-operator` 拒绝。浮点比较的结果见[比较语义](comparison.md)。
 

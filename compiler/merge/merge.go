@@ -134,7 +134,12 @@ func Build(units []Unit, order []string) (*Merged, error) {
 				nextID--
 				return 0, false
 			}
-			decl.Result = &frontend.Type{Kind: nativeKind(binding.Result)}
+			pat, err := binding.ResultPattern()
+			if err != nil {
+				nextID--
+				return 0, false
+			}
+			decl.Result = patternToFrontendType(pat)
 		}
 		stdlibDecls[key] = decl.ID
 		extraDecls = append(extraDecls, decl)
@@ -226,6 +231,20 @@ func Build(units []Unit, order []string) (*Merged, error) {
 	merged.Declarations = append(merged.Declarations, extraDecls...)
 	m.Facts = merged
 	return m, nil
+}
+
+func patternToFrontendType(pat natives.TypePattern) *frontend.Type {
+	switch pat.Kind {
+	case natives.PatternBuiltin:
+		return &frontend.Type{Kind: nativeKind(pat.Builtin)}
+	case natives.PatternTypeParam:
+		return &frontend.Type{Kind: frontend.KindTypeParameter, Name: pat.Name}
+	case natives.PatternArray:
+		return &frontend.Type{Kind: frontend.KindArray, Element: patternToFrontendType(*pat.Element)}
+	case natives.PatternList:
+		return &frontend.Type{Kind: frontend.KindList, Element: patternToFrontendType(*pat.Element)}
+	}
+	return &frontend.Type{Kind: frontend.KindOther}
 }
 
 func nativeKind(typeID int) frontend.Kind {

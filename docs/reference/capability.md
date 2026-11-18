@@ -52,9 +52,9 @@ function neverCalled(n: number): number {
 
 | 类别 | 支持 | 说明 |
 | --- | --- | --- |
-| 声明 | 顶层具名 `function`、必填参数与尾部可选参数、顶层 `const`、函数体内 `const` 与已初始化的 `let` | 参数、常量与局部值限 `number`、`boolean`、`string`、静态对象、同质数组、定长元组、可空联合或函数类型，返回值再加 `void`；可选参数的类型必须是 `T \| undefined`；默认参数、泛型函数的可选参数、模块级 `let` 与 `var` 拒绝；匿名、默认导出与嵌套函数声明按 `cap.unsupported-syntax` 拒绝；固定入口名 `main` 不能由用户占用 |
-| 运算 | `+` `-` `*` `/`，数字字面量上的一元 `-` `+`、`!`，比较 `<` `<=` `>` `>=` `===` `!==`，短路 `&&` `\|\|`，三元式 `? :` | 有序比较只接受 `number`；严格相等要求两侧同为 `number`、`boolean`、`string` 或同一个对象形状；`+` 只接受两个 `number` 或两个 `string`；`&&` / `\|\|` 两侧都必须是 `boolean`；三元式的条件必须是 `boolean`，两臂同类型；一元 `-` / `+` 不接受变量或一般表达式 |
-| 调用 | 本文件内声明的函数、经值导入绑定到项目模块导出的函数、经值导入绑定到 `@tynel/*` 的原生函数，或函数类型的值；实参个数与形参一致 | 间接调用要求被调用者确实是函数类型；`@tynel/math` / `@tynel/text` / `@tynel/process` / `@tynel/io` 原生函数只允许直接调用（不能直接作函数值传递，`: void` 调用不能用于值位置）；方法调用和全局 `Math.*` / `process` 不支持 |
+| 声明 | 顶层具名 `function`、必填参数与尾部可选参数、顶层 `const`、函数体内 `const` 与已初始化的 `let` | 参数、常量与局部值限 `number`、`boolean`、`string`、静态对象、同质数组、`@tynel/collections` 的 `List<T>`、定长元组、可空联合或函数类型，返回值再加 `void`；可选参数的类型必须是 `T \| undefined`；默认参数、泛型函数的可选参数、模块级 `let` 与 `var` 拒绝；匿名、默认导出与嵌套函数声明按 `cap.unsupported-syntax` 拒绝；固定入口名 `main` 不能由用户占用 |
+| 运算 | `+` `-` `*` `/`，数字字面量上的一元 `-` `+`、`!`，比较 `<` `<=` `>` `>=` `===` `!==`，短路 `&&` `\|\|`，三元式 `? :` | 有序比较只接受 `number`；严格相等要求两侧同为 `number`、`boolean`、`string`、同一个对象形状或同元素 `List<T>`；`+` 只接受两个 `number` 或两个 `string`；`&&` / `\|\|` 两侧都必须是 `boolean`；三元式的条件必须是 `boolean`，两臂同类型；一元 `-` / `+` 不接受变量或一般表达式 |
+| 调用 | 本文件内声明的函数、经值导入绑定到项目模块导出的函数、经值导入绑定到 `@tynel/*` 的原生函数，或函数类型的值；实参个数与形参一致 | 间接调用要求被调用者确实是函数类型；`@tynel/math` / `@tynel/text` / `@tynel/process` / `@tynel/io` / `@tynel/collections` 原生函数只允许直接调用（不能直接作函数值传递，`: void` 调用不能用于值位置；多态调用须推断出可执行的具体类型实参）；方法调用和全局 `Math.*` / `process` 不支持 |
 | 函数值 | 顶层函数作为值、无捕获的箭头函数（表达式体或块体）、匿名函数表达式、函数类型参数/返回值/局部值、三元式两臂同签名、通过函数值调用 | 闭包捕获、`void` 箭头 / `void` 函数表达式和命名嵌套函数仍拒绝；函数值不能输出，也还没有身份比较 |
 | 泛型函数 | 泛型函数声明、调用点从实参推断类型实参、单态化后的具体参数和返回值 | 泛型函数未实例化不能作为值；泛型类型别名、泛型接口、无法推断的类型参数和依赖约束的运算仍拒绝 |
 | 语句 | `return`、表达式语句、语句块、`if` / `else` / `else if`、`while`、`do...while`、经典 `for`、数组 `for...of`、循环标签与 `break` / `continue`、分支内 `const` 与已初始化的 `let`、独立的简单赋值、复合赋值（`+=` `-=` `*=` `/=`）与自增自减（`++` `--`） | 表达式语句的结果被丢弃；`if` / `while` / `for` / `do...while` 的条件必须是 `boolean`；`for` 的初始化必须是单个 `let`，更新支持简单赋值、复合赋值与自增自减；`for...of` 只接受同质数组和单个 `const` / `let` 变量；`break` / `continue` 无标签作用于最近循环，带标签指向外层循环 |
@@ -66,7 +66,7 @@ function neverCalled(n: number): number {
 
 `boolean` 现在是完整的标量：可以作为常量、参数、返回值和输出。`!` 只对 `boolean` 取反；TypeScript 允许 `!1`，但本阶段不把数字的真假转换带进原生后端，`!1` 按 `cap.bad-type` 拒绝。
 
-比较分两类：`<` `<=` `>` `>=` 只接受两个 `number`；`===` `!==` 要求两侧同为 `number`、同为 `boolean`、同为 `string` 或同一个对象形状。字符串相等比较内容，对象相等比较引用身份；数组和元组暂不支持身份比较。可空联合可以与 `null` / `undefined` 做严格相等，结果来自标签检查；已经缩窄成具体类型的值也可以继续比较空值，结果折叠成常量。`==` 与 `!=` 是合法 TypeScript，但会做隐式类型转换，本阶段按 `cap.bad-operator` 拒绝。`true < false` 在 TypeScript 里能通过，能力检查按 `cap.bad-type` 拒绝——布尔值没有原生顺序。混合类型比较（`1 === true`）由 TypeScript 直接拒绝。
+比较分两类：`<` `<=` `>` `>=` 只接受两个 `number`；`===` `!==` 要求两侧同为 `number`、同为 `boolean`、同为 `string`、同一个对象形状或同元素 `List<T>`。字符串相等比较内容，对象与 `List<T>` 相等比较引用身份；数组和元组暂不支持身份比较。可空联合可以与 `null` / `undefined` 做严格相等，结果来自标签检查；已经缩窄成具体类型的值也可以继续比较空值，结果折叠成常量。`==` 与 `!=` 是合法 TypeScript，但会做隐式类型转换，本阶段按 `cap.bad-operator` 拒绝。`true < false` 在 TypeScript 里能通过，能力检查按 `cap.bad-type` 拒绝——布尔值没有原生顺序。混合类型比较（`1 === true`）由 TypeScript 直接拒绝。
 
 `+` 在两个操作数都是 `string` 时降低为 `concat`；两个都是 `number` 时是浮点加法。`"a" + 1` 在 TypeScript 里合法（结果是 string，会隐式转换），本阶段按 `cap.bad-type` 拒绝，不生成 `toString` 调用。字符串的 `===` / `!==` 按 UTF-16 code unit 内容比较，不做隐式转换。
 
@@ -139,7 +139,7 @@ const x = announce(1);     // 拒绝：void 没有值可以绑
 | `cap.closure` | 箭头函数或匿名函数表达式引用了外层局部值或外层匿名函数参数；当前只支持无捕获函数 |
 | `cap.forbidden-global` | 调用 `eval` |
 | `cap.shadowed-console` | `console` 被本地声明或导入绑定遮蔽，不是内置全局对象 |
-| `cap.bad-console-call` | `console.log` 的参数不是恰好一个 `number`、`boolean` 或 `string`（对象、数组、元组、函数值和未缩窄联合没有输出格式） |
+| `cap.bad-console-call` | `console.log` 的参数不是恰好一个 `number`、`boolean` 或 `string`（对象、数组、`List`、元组、函数值和未缩窄联合没有输出格式） |
 | `cap.bad-operator` | 运算符不在算术、一元 `- +`、`!` 与比较之内，包括宽松 `==` / `!=` |
 | `cap.bad-unary` | 一元 `-` / `+` 作用于非数字字面量；变量取负需要额外的取负操作 |
 | `cap.entry-name` | 用户函数占用了固定入口名 `main` |
@@ -193,7 +193,7 @@ const console = { log: (x: number) => x };
 
 只看「模块名非空」就把它当成跨模块调用放行，降低阶段会拿到一个 `Target` 为 0 的调用，最后报 `lower.unknown-callee` 内部故障——这是能力检查漏判，不该让后端背锅。反过来，真正能落到 NIR 的跨模块引用是 `import { helper as h } from "./lib.ts"; h(1)`，事实里的 `calleeName` 是导出名 `helper`，源码里写的是本地名 `h`。
 
-能力检查因此只认一条规则：把前端解析出的 `(模块, 导出名)` 连同源码里的本地名，一起对本文件的**值导入**表核对，三者完全对上才放行。类型导入不算值绑定；模块名等于当前模块的，说明声明身份缺失，同样拒绝。`Identifier` 查 `References`、`CallExpression` 查 `Calls`，但两者最后都走这一套判定，不会出现「调用放行、名字引用拒绝」的分叉。若目标模块落在编译器内置 `@tynel/*` 标准库目录里：纯常量成员（如 `PI`）允许在函数体内外读取；原生绑定函数（如 `sin`）只允许在 `CallExpression` 位置按 `natives` 签名直接调用，若作为普通值引用（如 `const f = sin`）则按 `cap.unsupported-syntax` 拒绝。对于项目模块，导出存在性由[模块符号表](module-bindings.md)在合并之前用目标模块的事实再复核一次。
+能力检查因此只认一条规则：把前端解析出的 `(模块, 导出名)` 连同源码里的本地名，一起对本文件的**值导入**表核对，三者完全对上才放行。类型导入不算值绑定；模块名等于当前模块的，说明声明身份缺失，同样拒绝。`Identifier` 查 `References`、`CallExpression` 查 `Calls`，但两者最后都走这一套判定，不会出现「调用放行、名字引用拒绝」的分叉。若目标模块落在编译器内置 `@tynel/*` 标准库目录里：纯类型导出（如 `@tynel/collections` 的 `List`）必须以 `import type` / `type List` 导入，否则在模块符号表阶段报 `module.type-import`；纯常量成员（如 `PI`）允许在函数体内外读取；原生绑定函数（如 `sin`、`listPush`）只允许在 `CallExpression` 位置按 `natives` 签名直接调用，多态原生调用还会核对推断后的具体类型实参可落到原生表示（空调用推断为 `any` / `unknown` / `never` 按 `cap.bad-type` 拒绝），若作为普通值引用（如 `const f = sin`）则按 `cap.unsupported-syntax` 拒绝。对于项目模块，导出存在性由[模块符号表](module-bindings.md)在合并之前用目标模块的事实再复核一次。
 
 `isFinite`、`NaN`、`Infinity` 和未导入的全局 `Math.*` 因此继续按 `cap.unknown-callee` 或 `cap.unknown-name` 退出 3，和 `eval` 一样属于「写法合法但后端不支持」，而不是内部故障。
 

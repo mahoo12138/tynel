@@ -5,6 +5,267 @@
   "target": "darwin/arm64",
   "bindings": [
     {
+      "id": "tynel.collections.array_append",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "array<T>",
+        "T"
+      ],
+      "resultSpec": "array<T>",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "分配并复制新 T[] 在末尾追加元素（不共享原底层数组）"
+    },
+    {
+      "id": "tynel.collections.array_concat",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "array<T>",
+        "array<T>"
+      ],
+      "resultSpec": "array<T>",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "拼接两段同质数组为新分配的 T[]"
+    },
+    {
+      "id": "tynel.collections.array_filled",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "number",
+        "T"
+      ],
+      "resultSpec": "array<T>",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "分配长度为 count 并逐槽填入 value 的新 T[] 数组（非法长度退出 6）"
+    },
+    {
+      "id": "tynel.collections.array_range",
+      "paramSpecs": [
+        "number",
+        "number"
+      ],
+      "resultSpec": "array<number>",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "构造 [start, end) 整数递增数组（非整数或跨度越限退出 6）"
+    },
+    {
+      "id": "tynel.collections.array_slice",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "array<T>",
+        "number",
+        "number"
+      ],
+      "resultSpec": "array<T>",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 ECMA-262 slice 规则复制 T[] 子区间为独立数组（不共享底层存储）"
+    },
+    {
+      "id": "tynel.collections.array_slice_from",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "array<T>",
+        "number"
+      ],
+      "resultSpec": "array<T>",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 ECMA-262 slice 规则从 start 复制到末尾为独立 T[]"
+    },
+    {
+      "id": "tynel.collections.list_cap",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "list<T>"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "返回 List<T> 当前底层容量"
+    },
+    {
+      "id": "tynel.collections.list_clear",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "list<T>"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "清空 List<T> 全部元素并置零槽位引用以释放 GC 持有（保留容量）"
+    },
+    {
+      "id": "tynel.collections.list_from_array",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "array<T>"
+      ],
+      "resultSpec": "list<T>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "复制同质数组元素构造独立存储的 List<T>"
+    },
+    {
+      "id": "tynel.collections.list_get",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "list<T>",
+        "number"
+      ],
+      "resultSpec": "T",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "读取 List<T> 指定下标元素（越界或非整数退出 6）"
+    },
+    {
+      "id": "tynel.collections.list_len",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "list<T>"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "返回 List<T> 当前元素个数"
+    },
+    {
+      "id": "tynel.collections.list_new",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [],
+      "resultSpec": "list<T>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "新建空的动态引用列表 List<T>"
+    },
+    {
+      "id": "tynel.collections.list_pop",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "list<T>"
+      ],
+      "resultSpec": "T",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "弹出并返回 List<T> 末尾元素且清空空位指针（空列表退出 6）"
+    },
+    {
+      "id": "tynel.collections.list_push",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "list<T>",
+        "T"
+      ],
+      "resultSpec": "number",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "向 List<T> 尾部追加元素（按需倍增扩容）并返回新长度"
+    },
+    {
+      "id": "tynel.collections.list_set",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "list<T>",
+        "number",
+        "T"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "原地覆盖 List<T> 指定下标元素（越界或非整数退出 6）"
+    },
+    {
+      "id": "tynel.collections.list_to_array",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "list<T>"
+      ],
+      "resultSpec": "array<T>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "复制 List<T> 当前元素为独立 T[] 数组快照"
+    },
+    {
+      "id": "tynel.collections.list_with_capacity",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "list<T>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按给定非负整数容量预分配空 List<T>（非法或越限退出 6）"
+    },
+    {
       "id": "tynel.io.write_stderr",
       "params": [
         4

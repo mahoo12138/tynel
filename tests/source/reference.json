@@ -92,6 +92,10 @@
     "io-order": {
       "comparison": "tynel-stdlib",
       "note": "通过 Node 22 ESM loader 将 @tynel/io 与 @tynel/process 映射到 stdout/stderr 写入及 argv/exit 后 stdout 逐字节一致"
+    },
+    "collections": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 将 @tynel/collections 映射到独立包装 List<T> 与 copy-based Array 辅助实现后与原生产物逐字节一致"
     }
   }
 }

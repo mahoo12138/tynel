@@ -1,6 +1,6 @@
 # 操作支持表
 
-这张表描述当前已实现的支持范围，起点是 `mvp/06-compiler-mvp`（Tynel Language Preview 0），并包含 Stage 2 已经落地的字符串最小闭环、静态对象、数组/元组、可空联合、函数值、泛型函数第一个切片、Runtime ABI v1 布局快照，Stage 3 的空值合并 `??`、经典 `for` 循环、`for...of` 数组迭代、`do...while`、循环标签、复合赋值与自增自减、尾部可选参数、块体匿名函数、可选链 `?.`、可选元素访问 `?.[]`、可选调用 `?.()` 与可选属性，以及 Stage 4 的 `@tynel/math`、`@tynel/text`、`@tynel/process`、`@tynel/io` 标准库与 Native ABI v1 基础。长期方向与三层兼容状态见[语言宪章](../../LANGUAGE.md)和 [TypeScript 兼容性矩阵](../language/compatibility.md)。`支持` 表示有源码夹具和验证记录；`拒绝` 表示能力检查或 TypeScript 会明确报错；`计划` 表示尚未实现，不能靠推测当成可用。完整能力矩阵见[06.07 验收记录](../validation/06-07-mvp.md)，命令入口见[命令行参考](cli.md)。
+这张表描述当前已实现的支持范围，起点是 `mvp/06-compiler-mvp`（Tynel Language Preview 0），并包含 Stage 2 已经落地的字符串最小闭环、静态对象、数组/元组、可空联合、函数值、泛型函数第一个切片、Runtime ABI v1 布局快照，Stage 3 的空值合并 `??`、经典 `for` 循环、`for...of` 数组迭代、`do...while`、循环标签、复合赋值与自增自减、尾部可选参数、块体匿名函数、可选链 `?.`、可选元素访问 `?.[]`、可选调用 `?.()` 与可选属性，以及 Stage 4 的 `@tynel/math`、`@tynel/text`、`@tynel/process`、`@tynel/io`、`@tynel/collections` 标准库与 Native ABI v1 基础。长期方向与三层兼容状态见[语言宪章](../../LANGUAGE.md)和 [TypeScript 兼容性矩阵](../language/compatibility.md)。`支持` 表示有源码夹具和验证记录；`拒绝` 表示能力检查或 TypeScript 会明确报错；`计划` 表示尚未实现，不能靠推测当成可用。完整能力矩阵见[06.07 验收记录](../validation/06-07-mvp.md)，命令入口见[命令行参考](cli.md)。
 
 ## 值
 
@@ -11,7 +11,8 @@
 | `void` | 支持 | 只用于函数结果和 `return` |
 | `string` | 部分支持 | 字面量、无插值模板、`+` 拼接、`===` / `!==`、`length` 和 `console.log` 可用；索引、`slice`、模板插值和字符串方法仍拒绝。语义见[字符串 RFC](../language/semantics/strings.md) |
 | 静态对象 | 部分支持 | 必填属性、对象字面量、字段读取和引用身份可用；可选属性读取与省略字段的字面量可用，显式 `undefined` 字段值、字段写入、对象输出和结构性放宽仍拒绝。见[对象与数组 RFC](../language/semantics/objects-arrays.md) |
-| 数组 | 部分支持 | 同质数组字面量、索引读取、`length`、参数/返回值/局部值可用；索引越界按数据错误退出 6；方法、展开、赋值、扩容和身份比较仍拒绝 |
+| 数组 | 部分支持 | 同质数组字面量、索引读取、`length`、参数/返回值/局部值可用，索引越界按数据错误退出 6；`@tynel/collections` 提供复制语义的 `arrayFilled`/`arrayRange`/`arrayAppend`/`arrayConcat`/`arraySlice`/`arraySliceFrom`；数组方法、展开、原位下标写入与数组 `===` 仍拒绝 |
+| `List<T>`（`@tynel/collections`） | 部分支持 | 通过 `@tynel/collections` 导出的可变引用列表 `List<T>`，支持 `listNew` / `listWithCapacity` / `listFromArray` / `listPush` / `listPop` / `listGet` / `listSet` / `listLen` / `listCap` / `listClear` / `listToArray` 与 `===` / `!==` 引用身份比较；强制 `import type`，伪造结构、`list.push()` 方法语法与未定类型空调用仍拒绝 |
 | 元组 | 部分支持 | 定长字面量与编译期整数索引可用；空元组、变量索引和越界拒绝。见[对象与数组 RFC](../language/semantics/objects-arrays.md) |
 | 可空联合 | 部分支持 | `T \| null` / `T \| undefined` 的赋值、参数、返回值、空值比较和 `??` 可用；多成员联合、判别联合和 `?.` 仍拒绝。见[联合与空值 RFC](../language/semantics/unions-null.md) |
 | 函数值 | 部分支持 | 顶层函数值、无捕获箭头（表达式体或块体）、匿名函数表达式、函数类型参数/返回值和间接调用可用；闭包捕获、`void` 箭头和命名嵌套函数仍拒绝。见[函数与闭包 RFC](../language/semantics/functions.md) |
@@ -43,6 +44,7 @@
 | Native ABI v1 与 `@tynel/math` | 部分支持 | `tynel dump natives` 输出 `tynel-native-abi/1`；`@tynel/math` 导出 8 个 binary64 常量与 22 个一元/二元数学函数（命名与重命名导入），可在顶层、函数与泛型函数中使用；未知 `@tynel/*` 报源码错误，原生函数直接作函数值、命名空间/默认导入及全局 `Math.*` 仍拒绝 |
 | `@tynel/text` | 部分支持 | 导出 21 个定长纯 UTF-16 文本函数（`slice`、`sliceFrom`、`substring`、`substringFrom`、`indexOf`、`indexOfFrom`、`lastIndexOf`、`lastIndexOfFrom`、`includes`、`includesFrom`、`startsWith`、`startsWithAt`、`endsWith`、`endsWithAt`、`trim`、`trimStart`、`trimEnd`、`charAt`、`charCodeAt`、`fromCharCode`、`repeat`），保留孤立代理项与 ECMA-262 边界；`repeat` 负次数或 `+Inf` 按数据错误退出 `6`；字符串下标、`s.slice(...)` 方法与 `split` 仍拒绝 |
 | `@tynel/process` 与 `@tynel/io` | 部分支持 | `@tynel/process` 导出 `argCount()`、`argAt(index)`、`exit(code): void`（越界参数或非法退出码按数据错误退出 `6`）；`@tynel/io` 导出 `writeStdout` / `writeStdoutLine` / `writeStderr` / `writeStderrLine`（按源码顺序写入 UTF-8 标准流）；`tynel run` 支持 `-- <args...>` 透传；stdin 读取、环境变量与 `args(): string[]` 仍未开放 |
+| `@tynel/collections` | 部分支持 | 导出 `TypeOnly` 不变品牌类型 `List<T>` 与 17 个多态集合/数组函数（`tynel-native-abi/1` 计 `67` 条绑定），支持标量/字符串/对象/可选对象/元组/可空联合/函数值/嵌套 `List` 与在用户泛型函数中实例化；`Map` / `Set`、方法语法与未定泛型空调用（`listNew()` / `listFromArray([])`）仍拒绝 |
 | 多成员联合、`any` 别名 | 拒绝 | `cap.bad-type` / `cap.any` |
 | 模块级 `let` | 拒绝 | `cap.module-let`，模块体只接受 `const` |
 | 局部 `var` | 拒绝 | `cap.unsupported-syntax` |
@@ -60,7 +62,7 @@
 | 一元 `-` `+` | 支持 | 只接受数字字面量并折成位模式；变量取负报 `cap.bad-unary` |
 | `!` | 支持 | 操作数必须是 `boolean` |
 | `<` `<=` `>` `>=` | 支持 | 两个 `number` |
-| `===` `!==` | 支持 | 两侧同为 `number`、`boolean`、`string` 或同一对象形状；对象按引用身份；可空联合可与 `null` / `undefined` 比较；数组和元组暂不支持 |
+| `===` `!==` | 支持 | 两侧同为 `number`、`boolean`、`string`、同一对象形状或同元素 `List<T>`；对象与 `List<T>` 按引用身份；可空联合可与 `null` / `undefined` 比较；数组和元组暂不支持 |
 | `==` `!=` | 拒绝 | `cap.bad-operator`，不做隐式转换 |
 | `&&` `\|\|` | 支持 | 两侧 `boolean`，短路求值，结果绑定到临时值 |
 | `? :` | 支持 | 条件 `boolean`，两臂同为标量、同一对象形状、同一数组或同一元组；联合两臂仍未支持 |
