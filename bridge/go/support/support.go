@@ -79,7 +79,16 @@ func tynelStringEqual(a, b tynelString) bool {
 
 // tynelPrintString 在打印边界把 UTF-16 转回 UTF-8，每次写一行。
 func tynelPrintString(s tynelString) {
-	fmt.Fprintln(os.Stdout, string(utf16.Decode(s.units())))
+	tynelWriteStream(os.Stdout, s, true)
+}
+
+func tynelWriteStream(w *os.File, s tynelString, newline bool) {
+	text := string(utf16.Decode(s.units()))
+	if newline {
+		fmt.Fprintln(w, text)
+		return
+	}
+	fmt.Fprint(w, text)
 }
 
 // tynelNumberFromBits 按位构造一个 number。go/constant 表示不了 NaN、
@@ -570,3 +579,44 @@ func tynelTextRepeat(s tynelString, count float64) tynelString {
 	}
 	return tynelStringFromUnits(out)
 }
+
+// ---------------------------------------------------------------------------
+// Native ABI v1: @tynel/process 与 @tynel/io 固定运行时支持
+// ---------------------------------------------------------------------------
+
+func tynelRequireIntInRange(label string, v float64, min, max int) int {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v != math.Trunc(v) || v < -2147483648 || v > 2147483647 {
+		tynelDataError(label + " " + tynelFormatNumber(v) + " 不是有效整数")
+	}
+	n := int(v)
+	if n < min || n > max {
+		tynelDataError(label + " " + strconv.Itoa(n) + " 超出允许范围 [" + strconv.Itoa(min) + ", " + strconv.Itoa(max) + "]")
+	}
+	return n
+}
+
+func tynelUserArgCount() int {
+	if len(os.Args) <= 1 {
+		return 0
+	}
+	return len(os.Args) - 1
+}
+
+func tynelProcessArgCount() float64 {
+	return float64(tynelUserArgCount())
+}
+
+func tynelProcessArgAt(index float64) tynelString {
+	idx := tynelRequireIntInRange("参数索引", index, 0, tynelUserArgCount()-1)
+	return tynelStringFromUTF8(os.Args[1+idx])
+}
+
+func tynelProcessExit(code float64) {
+	status := tynelRequireIntInRange("退出状态码", code, 0, 255)
+	os.Exit(status)
+}
+
+func tynelIOWriteStdout(s tynelString)     { tynelWriteStream(os.Stdout, s, false) }
+func tynelIOWriteStdoutLine(s tynelString) { tynelWriteStream(os.Stdout, s, true) }
+func tynelIOWriteStderr(s tynelString)     { tynelWriteStream(os.Stderr, s, false) }
+func tynelIOWriteStderrLine(s tynelString) { tynelWriteStream(os.Stderr, s, true) }

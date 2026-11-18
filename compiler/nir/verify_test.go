@@ -628,6 +628,9 @@ func TestNativeTypeAlignmentAndVerify(t *testing.T) {
 		printStmt(Expr{Op: OpNative, Function: "tynel.text.slice", Args: []Expr{String("abc"), num(0), num(2)}, Type: TypeString}),
 		printStmt(Expr{Op: OpNative, Function: "tynel.text.starts_with", Args: []Expr{String("abc"), String("a")}, Type: TypeBool}),
 		printStmt(Expr{Op: OpNative, Function: "tynel.text.trim", Args: []Expr{String(" hi ")}, Type: TypeString}),
+		printStmt(Expr{Op: OpNative, Function: "tynel.process.arg_count", Type: TypeNumber}),
+		discard(Expr{Op: OpNative, Function: "tynel.io.write_stdout", Args: []Expr{String("ok")}, Type: TypeVoid}),
+		discard(Expr{Op: OpNative, Function: "tynel.process.exit", Args: []Expr{num(0)}, Type: TypeVoid}),
 	))
 	if err := Verify(valid); err != nil {
 		t.Fatalf("合法 native 调用应通过验证：%v", err)
@@ -644,11 +647,16 @@ func TestNativeTypeAlignmentAndVerify(t *testing.T) {
 		{"结果类型不对", Expr{Op: OpNative, Function: "tynel.math.abs", Args: []Expr{num(1)}, Type: TypeBool}, "nir.result-type"},
 		{"文本绑定实参类型不对", Expr{Op: OpNative, Function: "tynel.text.trim", Args: []Expr{num(1)}, Type: TypeString}, "nir.arg-type"},
 		{"文本绑定结果类型不对", Expr{Op: OpNative, Function: "tynel.text.starts_with", Args: []Expr{String("a"), String("a")}, Type: TypeNumber}, "nir.result-type"},
+		{"零参数原生误传实参", Expr{Op: OpNative, Function: "tynel.process.arg_count", Args: []Expr{num(1)}, Type: TypeNumber}, "nir.arg-count"},
+		{"IO绑定结果类型不对", Expr{Op: OpNative, Function: "tynel.io.write_stdout", Args: []Expr{String("x")}, Type: TypeString}, "nir.result-type"},
 	}
 	for _, c := range badCases {
 		err := Verify(module("main", mainWith(printStmt(c.expr))))
 		if err == nil || !strings.Contains(err.Error(), c.code) {
 			t.Errorf("%s：期望 %s，实际 %v", c.name, c.code, err)
 		}
+	}
+	if err := Verify(module("main", mainWith(letStmt("x", Expr{Op: OpNative, Function: "tynel.io.write_stdout", Args: []Expr{String("x")}, Type: TypeVoid})))); err == nil || !strings.Contains(err.Error(), "nir.local-type") {
+		t.Fatalf("void 原生调用赋给 let 应报 nir.local-type，实际 %v", err)
 	}
 }

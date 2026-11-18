@@ -23,8 +23,8 @@ func TestSnapshotMatchesFixture(t *testing.T) {
 
 func TestAllBindingsWellFormed(t *testing.T) {
 	all := All()
-	if len(all) != 43 {
-		t.Fatalf("原生绑定总数应为 43（22 math + 21 text），实际 %d", len(all))
+	if len(all) != 50 {
+		t.Fatalf("原生绑定总数应为 50（22 math + 21 text + 3 process + 4 io），实际 %d", len(all))
 	}
 	seen := make(map[string]bool, len(all))
 	for _, b := range all {
@@ -38,7 +38,7 @@ func TestAllBindingsWellFormed(t *testing.T) {
 		if b.Result == 0 {
 			t.Errorf("%s 缺少返回类型", b.ID)
 		}
-		if b.Effect != EffectPure {
+		if !b.Effect.Valid() {
 			t.Errorf("%s 副作用标记不对：%q", b.ID, b.Effect)
 		}
 		if !SupportsTarget(b, DefaultTarget) {

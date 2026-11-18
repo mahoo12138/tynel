@@ -36,7 +36,20 @@ type Effect string
 const (
 	// EffectPure 表示无 I/O、无可变全局状态的纯计算。
 	EffectPure Effect = "pure"
+	// EffectIO 表示会向标准流或外部通道读写数据的原生操作。
+	EffectIO Effect = "io"
+	// EffectProcess 表示读取进程上下文或控制进程生命周期的原生操作。
+	EffectProcess Effect = "process"
 )
+
+// Valid 报告副作用标签是否为已定义的 Native ABI 分类。
+func (e Effect) Valid() bool {
+	switch e {
+	case EffectPure, EffectIO, EffectProcess:
+		return true
+	}
+	return false
+}
 
 // Binding 描述一个注册过的原生函数绑定。
 type Binding struct {
@@ -80,7 +93,7 @@ func buildRegistry() map[string]Binding {
 	str2 := []int{TypeString, TypeString}
 	str2Num := []int{TypeString, TypeString, TypeNumber}
 
-	specs := []bindingSpec{
+	pureSpecs := []bindingSpec{
 		// @tynel/math (22)
 		{"tynel.math.abs", num1, TypeNumber, "绝对值"},
 		{"tynel.math.acos", num1, TypeNumber, "反余弦"},
@@ -129,17 +142,37 @@ func buildRegistry() map[string]Binding {
 		{"tynel.text.trim_start", str1, TypeString, "移除头部 ECMA-262 空白与行终结符"},
 	}
 
-	out := make(map[string]Binding, len(specs))
-	for _, spec := range specs {
-		out[spec.id] = Binding{
-			ID:      spec.id,
-			Params:  append([]int{}, spec.params...),
-			Result:  spec.result,
-			Effect:  EffectPure,
-			Targets: append([]string{}, targets...),
-			Doc:     spec.doc,
+	processSpecs := []bindingSpec{
+		// @tynel/process (3)
+		{"tynel.process.arg_count", []int{}, TypeNumber, "返回用户命令行参数个数（os.Args[1:] 长度）"},
+		{"tynel.process.arg_at", num1, TypeString, "返回指定下标的用户命令行参数（越界或非整数按数据错误退出 6）"},
+		{"tynel.process.exit", num1, TypeVoid, "以受控整数退出码 [0, 255] 结束当前进程（非法退出码按状态 6 退出）"},
+	}
+
+	ioSpecs := []bindingSpec{
+		// @tynel/io (4)
+		{"tynel.io.write_stdout", str1, TypeVoid, "将 UTF-16 文本转为 UTF-8 直接写入标准输出（不换行）"},
+		{"tynel.io.write_stdout_line", str1, TypeVoid, "将 UTF-16 文本转为 UTF-8 并换行写入标准输出"},
+		{"tynel.io.write_stderr", str1, TypeVoid, "将 UTF-16 文本转为 UTF-8 直接写入标准错误（不换行）"},
+		{"tynel.io.write_stderr_line", str1, TypeVoid, "将 UTF-16 文本转为 UTF-8 并换行写入标准错误"},
+	}
+
+	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs))
+	registerGroup := func(effect Effect, group []bindingSpec) {
+		for _, spec := range group {
+			out[spec.id] = Binding{
+				ID:      spec.id,
+				Params:  append([]int{}, spec.params...),
+				Result:  spec.result,
+				Effect:  effect,
+				Targets: append([]string{}, targets...),
+				Doc:     spec.doc,
+			}
 		}
 	}
+	registerGroup(EffectPure, pureSpecs)
+	registerGroup(EffectProcess, processSpecs)
+	registerGroup(EffectIO, ioSpecs)
 	return out
 }
 

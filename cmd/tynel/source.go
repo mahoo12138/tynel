@@ -38,13 +38,13 @@ func (e silentExit) Error() string { return fmt.Sprintf("退出状态 %d", e.cod
 
 // programRunner 执行构建产物。抽成接口是为了让测试不真的启动子进程。
 type programRunner interface {
-	Run(path string, stdout, stderr io.Writer) (int, error)
+	Run(path string, args []string, stdout, stderr io.Writer) (int, error)
 }
 
 type execProgram struct{}
 
-func (execProgram) Run(path string, stdout, stderr io.Writer) (int, error) {
-	cmd := exec.Command(path)
+func (execProgram) Run(path string, args []string, stdout, stderr io.Writer) (int, error) {
+	cmd := exec.Command(path, args...)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.Stdin = os.Stdin
@@ -69,18 +69,20 @@ func (a *app) programRunner() programRunner {
 // sourceArgs 是 check、build、run、dump 和 build-ir 共用的参数形状。
 // 每个命令只打开自己接受的选项，解析与帮助使用同一份语义。
 type sourceArgs struct {
-	file   string
-	output string
-	root   string
-	target string
-	json   bool
+	file     string
+	output   string
+	root     string
+	target   string
+	json     bool
+	progArgs []string
 }
 
 type optionSet struct {
-	root   bool
-	output bool
-	json   bool
-	target bool
+	root     bool
+	output   bool
+	json     bool
+	target   bool
+	progArgs bool
 }
 
 func parseSourceArgs(command, inputLabel string, args []string, allow optionSet, requireOutput bool) (sourceArgs, error) {
@@ -89,6 +91,12 @@ func parseSourceArgs(command, inputLabel string, args []string, allow optionSet,
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
+		case arg == "--":
+			if !allow.progArgs {
+				return parsed, optionNotAllowed(command, "--")
+			}
+			parsed.progArgs = append([]string{}, args[i+1:]...)
+			i = len(args)
 		case arg == "--root" || strings.HasPrefix(arg, "--root="):
 			if !allow.root {
 				return parsed, optionNotAllowed(command, "--root")
@@ -194,6 +202,8 @@ func optionNotAllowed(command, name string) error {
 		reason = "机器可读结果只由 check --json 和 dump 提供"
 	case "--target":
 		reason = "目标只影响 build、run 和 build-ir"
+	case "--":
+		reason = "只有 run 接受通过 -- 向被运行程序透传参数"
 	}
 	return diagnostic.New(diagnostic.Usage, "cli.bad-flag", "%s 不接受 %s；%s", command, name, reason)
 }
@@ -567,7 +577,7 @@ func (a *app) build(args []string) error {
 // run 编译并立即执行本次产物。它不执行任何先前存在的文件：构建失败就直接
 // 返回，目标位置即使留着上一次的产物也不会被运行。
 func (a *app) run(args []string) error {
-	parsed, err := parseSourceArgs("run", "TypeScript 文件", args, optionSet{root: true, target: true}, false)
+	parsed, err := parseSourceArgs("run", "TypeScript 文件", args, optionSet{root: true, target: true, progArgs: true}, false)
 	if err != nil {
 		return err
 	}
@@ -627,7 +637,7 @@ func (a *app) run(args []string) error {
 	if err != nil {
 		return err
 	}
-	code, err := a.programRunner().Run(record.Output.Path, a.stdout, a.stderr)
+	code, err := a.programRunner().Run(record.Output.Path, parsed.progArgs, a.stdout, a.stderr)
 	if err != nil {
 		return diagnostic.New(diagnostic.Environment, "run.exec-failed", "无法执行 %s", record.Output.Path).WithDetail(err.Error())
 	}

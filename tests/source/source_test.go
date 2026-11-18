@@ -576,6 +576,12 @@ func runNodeWithStdlib(t *testing.T, node, file string) string {
   if (specifier === "@tynel/text") {
     return { url: "tynel-stdlib:text", shortCircuit: true };
   }
+  if (specifier === "@tynel/io") {
+    return { url: "tynel-stdlib:io", shortCircuit: true };
+  }
+  if (specifier === "@tynel/process") {
+    return { url: "tynel-stdlib:process", shortCircuit: true };
+  }
   return nextResolve(specifier, context);
 }
 export async function load(url, context, nextLoad) {
@@ -612,6 +618,29 @@ export async function load(url, context, nextLoad) {
         "export const charCodeAt = (s, idx) => s.charCodeAt(idx);",
         "export const fromCharCode = (code) => String.fromCharCode(code);",
         "export const repeat = (s, count) => s.repeat(count);",
+      ].join("\n"),
+    };
+  }
+  if (url === "tynel-stdlib:io") {
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: [
+        "export const writeStdout = (s) => { process.stdout.write(s); };",
+        "export const writeStdoutLine = (s) => { process.stdout.write(s + \"\\n\"); };",
+        "export const writeStderr = (s) => { process.stderr.write(s); };",
+        "export const writeStderrLine = (s) => { process.stderr.write(s + \"\\n\"); };",
+      ].join("\n"),
+    };
+  }
+  if (url === "tynel-stdlib:process") {
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: [
+        "export const argCount = () => process.argv.length > 2 ? process.argv.length - 2 : 0;",
+        "export const argAt = (i) => { const idx = Math.trunc(i); if (!Number.isInteger(i) || idx < 0 || idx >= argCount()) process.exit(6); return process.argv[2 + idx]; };",
+        "export const exit = (code) => { process.exit(code); };",
       ].join("\n"),
     };
   }

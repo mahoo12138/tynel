@@ -88,6 +88,10 @@
     "text": {
       "comparison": "tynel-stdlib",
       "note": "通过 Node 22 ESM loader 将 @tynel/text 映射到 String.prototype 与 String.fromCharCode 后与原生产物逐字节一致"
+    },
+    "io-order": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 将 @tynel/io 与 @tynel/process 映射到 stdout/stderr 写入及 argv/exit 后 stdout 逐字节一致"
     }
   }
 }

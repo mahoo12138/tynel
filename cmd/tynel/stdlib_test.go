@@ -245,6 +245,35 @@ func TestStdlibMathAndTextMultiFileCLI(t *testing.T) {
 	}
 }
 
+func assertRuntimeExit6(t *testing.T, root, prefix, src string, args ...string) {
+	t.Helper()
+	dir, err := os.MkdirTemp(filepath.Join(root, ".work"), prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	writeSource(t, filepath.Join(dir, "main.ts"), src)
+
+	output := filepath.Join(dir, "app")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"build", "main.ts", "--root", dir, "-o", output}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("build 失败（%d）：%s", code, errOut.String())
+	}
+
+	var runOut, runErr bytes.Buffer
+	cmd := exec.Command(output, args...)
+	cmd.Stdout = &runOut
+	cmd.Stderr = &runErr
+	err = cmd.Run()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 6 {
+		t.Fatalf("期望退出状态 6，实际 err=%v stderr=%s", err, runErr.String())
+	}
+	if !strings.Contains(runErr.String(), "tynel: 数据错误：") {
+		t.Fatalf("stderr 应包含 Tynel 数据错误提示，实际：%q", runErr.String())
+	}
+}
+
 func TestTextRepeatDataErrorExits6(t *testing.T) {
 	root := realRepoRoot(t)
 	cases := []struct {
@@ -256,31 +285,112 @@ func TestTextRepeatDataErrorExits6(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			dir, err := os.MkdirTemp(filepath.Join(root, ".work"), "text-repeat-err-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.RemoveAll(dir) })
-			writeSource(t, filepath.Join(dir, "main.ts"), tc.src)
+			assertRuntimeExit6(t, root, "text-repeat-err-", tc.src)
+		})
+	}
+}
 
-			output := filepath.Join(dir, "app")
-			var out, errOut bytes.Buffer
-			if code := run([]string{"build", "main.ts", "--root", dir, "-o", output}, &out, &errOut); code != diagnostic.ExitOK {
-				t.Fatalf("build 失败（%d）：%s", code, errOut.String())
-			}
+func TestStdlibProcessAndIOMultiFileCLI(t *testing.T) {
+	root := realRepoRoot(t)
+	dir, err := os.MkdirTemp(filepath.Join(root, ".work"), "stdlib-proc-io-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 
-			var runOut, runErr bytes.Buffer
-			cmd := exec.Command(output)
-			cmd.Stdout = &runOut
-			cmd.Stderr = &runErr
-			err = cmd.Run()
-			var exitErr *exec.ExitError
-			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 6 {
-				t.Fatalf("期望退出状态 6，实际 err=%v stderr=%s", err, runErr.String())
-			}
-			if !strings.Contains(runErr.String(), "tynel: 数据错误：") {
-				t.Fatalf("stderr 应包含 Tynel 数据错误提示，实际：%q", runErr.String())
-			}
+	writeSource(t, filepath.Join(dir, "cli.ts"),
+		"import { argCount, argAt, exit as procExit } from \"@tynel/process\";\n"+
+			"import { writeStdout, writeStdoutLine, writeStderr, writeStderrLine } from \"@tynel/io\";\n"+
+			"import { trim, slice } from \"@tynel/text\";\n"+
+			"export function reportArgs(exitStatus: number): void {\n"+
+			"  const n = argCount();\n"+
+			"  writeStdout(\"n=\");\n"+
+			"  console.log(n);\n"+
+			"  for (let i = 0; i < n; i++) {\n"+
+			"    writeStdoutLine(trim(argAt(i)));\n"+
+			"  }\n"+
+			"  if (n > 0) {\n"+
+			"    writeStderr(\"first=\");\n"+
+			"    writeStderrLine(slice(argAt(0), 0, 5));\n"+
+			"    procExit(exitStatus);\n"+
+			"  }\n"+
+			"}\n",
+	)
+	writeSource(t, filepath.Join(dir, "main.ts"),
+		"import { reportArgs } from \"./cli.ts\";\n"+
+			"import { abs } from \"@tynel/math\";\n"+
+			"reportArgs(abs(-42));\n",
+	)
+
+	// 1. dump graph / nir 均包含全部四个标准库模块与对应 Native ID
+	var out, errOut bytes.Buffer
+	if code := run([]string{"dump", "graph", "--root", dir, "main.ts"}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("dump graph 失败（%d）：%s", code, errOut.String())
+	}
+	for _, mod := range []string{"@tynel/math", "@tynel/text", "@tynel/process", "@tynel/io"} {
+		if !strings.Contains(out.String(), `"`+mod+`"`) {
+			t.Fatalf("graph 缺少 %s：%s", mod, out.String())
+		}
+	}
+
+	// 2. tynel run -- <args...> 透传用户参数（包含形如 -flag 与中文/emoji 的参数）并保留退出码 42
+	out.Reset()
+	errOut.Reset()
+	runCode := run([]string{"run", "--root", dir, "main.ts", "--", "  alpha ", "--flag", "-v", "中文😀"}, &out, &errOut)
+	if runCode != 42 {
+		t.Fatalf("tynel run 期望退出 42，实际 %d；stdout=%q stderr=%q", runCode, out.String(), errOut.String())
+	}
+	wantStdout := "n=4\nalpha\n--flag\n-v\n中文😀\n"
+	if out.String() != wantStdout {
+		t.Fatalf("tynel run stdout=%q，期望 %q", out.String(), wantStdout)
+	}
+	if !strings.Contains(errOut.String(), "first=  alp\n") {
+		t.Fatalf("tynel run stderr 应含标准错误写入，实际 %q", errOut.String())
+	}
+
+	// 3. 构建产物的独立运行精确分离 stdout / stderr 与 0/42 退出码
+	output := filepath.Join(dir, "app")
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"build", "main.ts", "--root", dir, "-o", output}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("build 失败（%d）：%s", code, errOut.String())
+	}
+
+	var binOut, binErr bytes.Buffer
+	cmd := exec.Command(output)
+	cmd.Stdout = &binOut
+	cmd.Stderr = &binErr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("无参执行应正常退出 0：%v；stderr=%s", err, binErr.String())
+	}
+	if binOut.String() != "n=0\n" || binErr.Len() != 0 {
+		t.Fatalf("无参执行输出异常：stdout=%q stderr=%q", binOut.String(), binErr.String())
+	}
+
+	// 4. check 不接受 -- 透传标记，明确按用法错误退出 2
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"check", "--root", dir, "main.ts", "--", "x"}, &out, &errOut); code != diagnostic.ExitUsage {
+		t.Fatalf("check 传入 -- 期望退出 2，实际 %d；stderr=%s", code, errOut.String())
+	}
+}
+
+func TestProcessDataErrorsExit6(t *testing.T) {
+	root := realRepoRoot(t)
+	cases := []struct {
+		name string
+		src  string
+		args []string
+	}{
+		{"argAt out of bounds empty", "import { argAt } from \"@tynel/process\";\nconsole.log(argAt(0));\n", nil},
+		{"argAt negative index", "import { argAt } from \"@tynel/process\";\nconsole.log(argAt(-1));\n", []string{"ok"}},
+		{"exit non-integer", "import { exit } from \"@tynel/process\";\nexit(1.5);\n", nil},
+		{"exit negative", "import { exit } from \"@tynel/process\";\nexit(-1);\n", nil},
+		{"exit above 255", "import { exit } from \"@tynel/process\";\nexit(256);\n", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertRuntimeExit6(t, root, "process-data-err-", tc.src, tc.args...)
 		})
 	}
 }

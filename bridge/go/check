@@ -169,4 +169,23 @@ else
   fail "native 文本绑定输出 \"${out-}\"，期望 世界、55357、true、ababab"
 fi
 
+# 20. Native ABI：native 标准流写入（stdout/stderr 分离）、arg_count 与受控 exit 退出状态。
+"$ROOT/bridge/go/run" "$ROOT/bridge/go/testdata/native-process-io.nir.json" "$OUT/native-process-io" \
+  >/dev/null 2>/dev/null || true
+if [[ ! -x "$OUT/native-process-io" ]]; then
+  fail "native process-io 未生成可执行产物"
+elif "$OUT/native-process-io" alpha "中文😀" \
+  >"$OUT/native-process-io.stdout" 2>"$OUT/native-process-io.stderr"; then
+  fail "native process.exit(42) 竟然以 0 退出"
+else
+  rc=$?
+  out=$(cat "$OUT/native-process-io.stdout")
+  errOut=$(cat "$OUT/native-process-io.stderr")
+  if [[ "$rc" -eq 42 && "$out" == $'out:ok\n2' && "$errOut" == "err:bad" ]]; then
+    pass "native 标准流写入、命令行参数计数与受控 exit(42)"
+  else
+    fail "native process-io 退出=$rc stdout=\"$out\" stderr=\"$errOut\""
+  fi
+fi
+
 exit $FAILED

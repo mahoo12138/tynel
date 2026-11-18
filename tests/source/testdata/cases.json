@@ -93,6 +93,7 @@
     {"name": "temp-names", "file": "temp-names.ts", "kind": "program", "stdout": "false\n111\nfalse\n", "note": "用户标识符占用 _tmp_ 前缀时临时名仍不冲突"},
     {"name": "math", "file": "math.ts", "kind": "program", "stdout": "3.141592653589793\n2.718281828459045\n0.6931471805599453\n2.302585092994046\n1.4426950408889634\n0.4342944819032518\n0.7071067811865476\n1.4142135623730951\n12.566370614359172\n42\n0\n3\n-4\n4\n-0\n-3\n-0\n3\n-2\n-0\n-0\n0\n-0\nNaN\n+Inf\n0\n1\n-1\n-1\n1\n0\n-0\nNaN\n3\n-0\nNaN\n0\n-1\n0\n0\n0\n0\n1\n1\n3\n3\n-4\n-0\nNaN\n3\n0\nNaN\n1024\nNaN\nNaN\nNaN\n1\n-0\n3.141592653589793\n5\n+Inf\n101\n102\n8\n10\n77\n5\n", "note": "@tynel/math 8 个常量与 22 个原生数学函数、ECMA-262 round/pow 边界及同名遮蔽"},
     {"name": "text", "file": "text.ts", "kind": "program", "stdout": "😀世界\n世界z\n世界\n\ntrue\na\n1\n1\n55357\n56832\ntrue\n😀\n\ufffd\nbcd\nab\nabcdef\ndef\nabcdef\n3\n-1\n2\n3\n0\n4\n-1\n4\n2\n0\n-1\n3\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\nok\nhi  \n  hi\n1\n1\n1\nb\na\na\ntrue\ntrue\n97\n97\nNaN\nNaN\n1\n0\nB\n65535\n0\n😀\nababab\ntrue\ntrue\ntrue\ntrue\n4\n101\n102\n103\nbcd\nok!\n77\nwrap\n", "note": "@tynel/text 21 个原生 UTF-16 文本函数、孤立代理项、ECMA-262 空白/lastIndexOf 边界及求值顺序"},
+    {"name": "io-order", "file": "io-order.ts", "kind": "program", "stdout": "A-B:C\nD\nE:F\n0\n42\nG:9\nH\n1\n", "note": "@tynel/io 与 @tynel/process 标准流交错顺序、argCount 与受控 exit(0)"},
     {"name": "syntax-error", "file": "errors/syntax.ts", "kind": "source-error", "code": "1005", "note": "截断函数签名是语法错误"},
     {"name": "console-arity", "file": "errors/console-arity.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "受限输出只接受一个实参"},
     {"name": "global-call", "file": "errors/global-call.ts", "kind": "capability", "code": "cap.unknown-callee", "note": "标准库全局函数不是项目模块导出"},
@@ -200,6 +201,9 @@
     {"name": "text-bad-arg", "file": "errors/text-bad-arg.ts", "kind": "source-error", "code": "2345", "note": "@tynel/text 参数类型不匹配按 TS2345 源码错误拒绝"},
     {"name": "text-function-value", "file": "errors/text-function-value.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "@tynel/text 原生函数禁止直接作为一等函数值使用"},
     {"name": "text-method", "file": "errors/text-method.ts", "kind": "capability", "code": "cap.unknown-callee", "note": "字符串方法语法（如 .slice）继续按能力限制拒绝"},
+    {"name": "io-void-value", "file": "errors/io-void-value.ts", "kind": "capability", "code": "cap.void-value", "note": "@tynel/io 返回 void 的调用不能放在值位置"},
+    {"name": "process-function-value", "file": "errors/process-function-value.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "@tynel/process 原生函数不能直接作一等函数值"},
+    {"name": "process-global", "file": "errors/process-global.ts", "kind": "source-error", "code": "2591", "note": "全局 process 对象不在内置声明内，必须从 @tynel/process 导入"},
     {"name": "missing-file", "file": "errors/missing.ts", "kind": "environment", "note": "文件不存在"}
   ]
 }

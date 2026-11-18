@@ -82,7 +82,7 @@ func TestJSONDiagnosticsSourceResultMatchesHuman(t *testing.T) {
 // 编译器诊断，也不在 JSON 模式里吞掉它们。
 type outputProgram struct{}
 
-func (outputProgram) Run(_ string, stdout, stderr io.Writer) (int, error) {
+func (outputProgram) Run(_ string, _ []string, stdout, stderr io.Writer) (int, error) {
 	fmt.Fprintln(stdout, "program-out")
 	fmt.Fprintln(stderr, "program-err")
 	return 0, nil

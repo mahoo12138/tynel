@@ -27,6 +27,12 @@ var mathDeclaration []byte
 //go:embed declarations/text.d.ts
 var textDeclaration []byte
 
+//go:embed declarations/process.d.ts
+var processDeclaration []byte
+
+//go:embed declarations/io.d.ts
+var ioDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
@@ -114,7 +120,7 @@ func buildCatalog() map[string]*Module {
 	}
 	mathMod.SHA256 = hashModule(mathMod)
 
-	textSpecs := []struct {
+	textMod := buildNativeModule("@tynel/text", "/__tynel__/stdlib/text.d.ts", textDeclaration, []struct {
 		name     string
 		nativeID string
 	}{
@@ -139,28 +145,56 @@ func buildCatalog() map[string]*Module {
 		{"charCodeAt", "tynel.text.char_code_at"},
 		{"fromCharCode", "tynel.text.from_char_code"},
 		{"repeat", "tynel.text.repeat"},
+	})
+
+	processMod := buildNativeModule("@tynel/process", "/__tynel__/stdlib/process.d.ts", processDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"argCount", "tynel.process.arg_count"},
+		{"argAt", "tynel.process.arg_at"},
+		{"exit", "tynel.process.exit"},
+	})
+
+	ioMod := buildNativeModule("@tynel/io", "/__tynel__/stdlib/io.d.ts", ioDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"writeStdout", "tynel.io.write_stdout"},
+		{"writeStdoutLine", "tynel.io.write_stdout_line"},
+		{"writeStderr", "tynel.io.write_stderr"},
+		{"writeStderrLine", "tynel.io.write_stderr_line"},
+	})
+
+	return map[string]*Module{
+		mathMod.Specifier:    mathMod,
+		textMod.Specifier:    textMod,
+		processMod.Specifier: processMod,
+		ioMod.Specifier:      ioMod,
 	}
-	textExports := make(map[string]Export, len(textSpecs))
-	for _, item := range textSpecs {
-		textExports[item.name] = Export{
+}
+
+func buildNativeModule(specifier, virtualPath string, declaration []byte, specs []struct {
+	name     string
+	nativeID string
+}) *Module {
+	exports := make(map[string]Export, len(specs))
+	for _, item := range specs {
+		exports[item.name] = Export{
 			Name:     item.name,
 			Kind:     ExportNative,
 			TypeKind: frontend.KindFunction,
 			NativeID: item.nativeID,
 		}
 	}
-	textMod := &Module{
-		Specifier:   "@tynel/text",
-		VirtualPath: "/__tynel__/stdlib/text.d.ts",
-		Declaration: append([]byte{}, textDeclaration...),
-		Exports:     textExports,
+	mod := &Module{
+		Specifier:   specifier,
+		VirtualPath: virtualPath,
+		Declaration: append([]byte{}, declaration...),
+		Exports:     exports,
 	}
-	textMod.SHA256 = hashModule(textMod)
-
-	return map[string]*Module{
-		mathMod.Specifier: mathMod,
-		textMod.Specifier: textMod,
-	}
+	mod.SHA256 = hashModule(mod)
+	return mod
 }
 
 func hashModule(m *Module) string {

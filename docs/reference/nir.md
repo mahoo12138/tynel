@@ -268,7 +268,7 @@ go test ./compiler/nir -run 'Version|Replay|Type|String|Debug'
 | `call` | `function`，`args` 可选 | 直接调用具名函数 |
 | `func` | `function`、`type` | 把具名函数当成值；`type` 必须是对应的 `function` 类型 ID |
 | `invoke` | `callee`、`type`，`args` 可选 | 通过函数值调用；`callee` 必须是 `function` 类型，`type` 是结果类型 |
-| `native` | `function`、`type`，`args` 可选 | 调用在 Native ABI（`tynel-native-abi/1`）中登记的原生绑定；`type` 为期望返回类型 ID |
+| `native` | `function`、`type`，`args` 可选 | 调用在 Native ABI（`tynel-native-abi/1`）中登记的原生绑定；`type` 为期望返回类型 ID（支持内置 `1..4`，其中 `void` 用于 `discard` 语句） |
 | `binary` | `operator`、`left`、`right` | 算术运算，运算符限 `+`、`-`、`*`、`/`，结果是 `number` |
 | `concat` | `left`、`right` | 两个 `string` 按 UTF-16 code unit 拼接，结果是 `string` |
 | `strlen` | `operand` | `string` 的 UTF-16 code unit 数，结果是 `number` |

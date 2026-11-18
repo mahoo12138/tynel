@@ -113,10 +113,14 @@ func nativeTypeName(id int) string {
 func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/math", 30)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/text", 21)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/process", 3)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/io", 4)
 }
 
 func TestIsSpecifier(t *testing.T) {
-	if !IsSpecifier("@tynel/math") || !IsSpecifier("@tynel/text") || !IsSpecifier("@tynel/nope") {
+	if !IsSpecifier("@tynel/math") || !IsSpecifier("@tynel/text") ||
+		!IsSpecifier("@tynel/process") || !IsSpecifier("@tynel/io") ||
+		!IsSpecifier("@tynel/nope") {
 		t.Fatal("@tynel/* 应被识别为标准库说明符")
 	}
 	if IsSpecifier("./math.ts") || IsSpecifier("lodash") || IsSpecifier("@other/pkg") {

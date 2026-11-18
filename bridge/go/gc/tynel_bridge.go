@@ -93,6 +93,15 @@ var nativeSupportMap = map[string]string{
 	"tynel.text.trim":               "tynelTextTrim",
 	"tynel.text.trim_end":           "tynelTextTrimEnd",
 	"tynel.text.trim_start":         "tynelTextTrimStart",
+
+	"tynel.process.arg_count": "tynelProcessArgCount",
+	"tynel.process.arg_at":    "tynelProcessArgAt",
+	"tynel.process.exit":      "tynelProcessExit",
+
+	"tynel.io.write_stdout":      "tynelIOWriteStdout",
+	"tynel.io.write_stdout_line": "tynelIOWriteStdoutLine",
+	"tynel.io.write_stderr":      "tynelIOWriteStderr",
+	"tynel.io.write_stderr_line": "tynelIOWriteStderrLine",
 }
 
 // NIR schema 3 的内置类型 ID。桥接包只实现当前后端能表示的类型。

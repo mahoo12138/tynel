@@ -5,6 +5,54 @@
   "target": "darwin/arm64",
   "bindings": [
     {
+      "id": "tynel.io.write_stderr",
+      "params": [
+        4
+      ],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "将 UTF-16 文本转为 UTF-8 直接写入标准错误（不换行）"
+    },
+    {
+      "id": "tynel.io.write_stderr_line",
+      "params": [
+        4
+      ],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "将 UTF-16 文本转为 UTF-8 并换行写入标准错误"
+    },
+    {
+      "id": "tynel.io.write_stdout",
+      "params": [
+        4
+      ],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "将 UTF-16 文本转为 UTF-8 直接写入标准输出（不换行）"
+    },
+    {
+      "id": "tynel.io.write_stdout_line",
+      "params": [
+        4
+      ],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "将 UTF-16 文本转为 UTF-8 并换行写入标准输出"
+    },
+    {
       "id": "tynel.math.abs",
       "params": [
         1
@@ -272,6 +320,40 @@
         "darwin/arm64"
       ],
       "doc": "向零截断小数部分"
+    },
+    {
+      "id": "tynel.process.arg_at",
+      "params": [
+        1
+      ],
+      "result": 4,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "返回指定下标的用户命令行参数（越界或非整数按数据错误退出 6）"
+    },
+    {
+      "id": "tynel.process.arg_count",
+      "params": [],
+      "result": 1,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "返回用户命令行参数个数（os.Args[1:] 长度）"
+    },
+    {
+      "id": "tynel.process.exit",
+      "params": [
+        1
+      ],
+      "result": 3,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "以受控整数退出码 [0, 255] 结束当前进程（非法退出码按状态 6 退出）"
     },
     {
       "id": "tynel.text.char_at",

@@ -1,6 +1,6 @@
 # Stage 4 实施计划：Tynel 标准库与模块生态
 
-> 状态：S4.1–S4.2 已实现并验证；其余工作包仅为候选顺序，尚未开始
+> 状态：S4.1–S4.3 已实现并验证；其余工作包仅为候选顺序，尚未开始
 > 前置：Stage 3 已提交（`7685698`，S3.1–S3.12 全部实现并验证）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 4
 > 关联：[语言宪章](../../LANGUAGE.md)、[兼容性矩阵](../language/compatibility.md)、[操作支持表](../reference/support.md)、[Runtime ABI v1](../reference/runtime-abi.md)
@@ -67,6 +67,10 @@ Stage 4 建立由 Tynel 自己定义与维护的 `@tynel/*` 标准库体系及�
 ### S4.2：`@tynel/text` 基础切片
 
 > 状态：已实现并验证，详见 [S4.2 实施规格](../specs/s4-02-text-module/spec.md)、[任务清单](../specs/s4-02-text-module/tasks.md) 与 [S4.2 验收记录](../validation/s4-02-text-module.md)。
+
+### S4.3：`@tynel/process` 与 `@tynel/io`
+
+> 状态：已实现并验证，详见 [S4.3 实施规格](../specs/s4-03-process-io-modules/spec.md)、[任务清单](../specs/s4-03-process-io-modules/tasks.md) 与 [S4.3 验收记录](../validation/s4-03-process-io-modules.md)。
 
 选择 `@tynel/math` 作为 Stage 4 首刀的理由：
 

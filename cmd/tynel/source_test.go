@@ -49,16 +49,18 @@ func (r *fileRunner) RunEnv(_ []string, _ string, args ...string) (toolchain.Out
 	return toolchain.Output{}, nil
 }
 
-// fakeProgram 记录被执行的产物路径，不真的启动进程。
+// fakeProgram 记录被执行的产物路径与参数，不真的启动进程。
 type fakeProgram struct {
 	calls int
 	path  string
+	args  []string
 	code  int
 }
 
-func (p *fakeProgram) Run(path string, _, _ io.Writer) (int, error) {
+func (p *fakeProgram) Run(path string, args []string, _, _ io.Writer) (int, error) {
 	p.calls++
 	p.path = path
+	p.args = append([]string{}, args...)
 	return p.code, nil
 }
 

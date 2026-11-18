@@ -18,8 +18,8 @@ const usageText = `tynel 是 TypeScript 到原生二进制的编译器，首版�
                                 检查类型与原生能力，验证 NIR，不生成机器码
   build <file.ts> -o <路径> [--root <目录>] [--target <平台>]
                                 编译成原生程序，不运行
-  run <file.ts> [--root <目录>] [--target <平台>]
-                                编译并运行本次产物
+  run <file.ts> [--root <目录>] [--target <平台>] [-- <程序参数...>]
+                                编译并运行本次产物；-- 之后的参数透传给程序
 
 开发与调试命令（不属于用户构建流程）：
   dump abi                      输出 ABI 布局快照（JSON）
@@ -89,7 +89,7 @@ var topicHelp = map[string]string{
 
 退出状态：源码错误 1，用法错误 2，能力限制 3，环境缺失 4，内部故障 5。
 `,
-	"run": `tynel run <file.ts> [--root <目录>] [--target <平台>]
+	"run": `tynel run <file.ts> [--root <目录>] [--target <平台>] [-- <程序参数...>]
 
 编译并立即运行本次产物，产物固定放在编译器检出目录的 .work/run/app。
 它不执行任何先前存在的文件：构建失败就直接返回，即使目标位置留着上一次
@@ -101,6 +101,7 @@ var topicHelp = map[string]string{
   --target <平台>
                  默认使用锁文件的主目标；目前只支持 darwin/arm64。
                  run 不接受 -o，产物路径固定。
+  -- <参数...>   终止 tynel 自身选项解析，后续参数原样传给被运行程序（os.Args[1:]）。
 
 程序的标准输出与标准错误直接连到当前终端。程序退出状态原样作为本命令的
 退出状态；编译失败时仍用 1–5 这几类。

@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 3,
+  "types": [],
+  "entry": "main",
+  "functions": [
+    {
+      "name": "main",
+      "params": [],
+      "result": 3,
+      "body": [
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.io.write_stdout",
+            "args": [{"op": "string", "value": "out:"}],
+            "type": 3
+          }
+        },
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.io.write_stdout_line",
+            "args": [{"op": "string", "value": "ok"}],
+            "type": 3
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.process.arg_count",
+            "type": 1
+          }
+        },
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.io.write_stderr",
+            "args": [{"op": "string", "value": "err:"}],
+            "type": 3
+          }
+        },
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.io.write_stderr_line",
+            "args": [{"op": "string", "value": "bad"}],
+            "type": 3
+          }
+        },
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.process.exit",
+            "args": [{"op": "number", "bits": "0x4045000000000000"}],
+            "type": 3
+          }
+        },
+        {"op": "return"}
+      ]
+    }
+  ]
+}
