@@ -220,6 +220,17 @@ func buildRegistry() map[string]Binding {
 		{"tynel.text.trim", str1, TypeString, "移除首尾 ECMA-262 空白与行终结符"},
 		{"tynel.text.trim_end", str1, TypeString, "移除尾部 ECMA-262 空白与行终结符"},
 		{"tynel.text.trim_start", str1, TypeString, "移除头部 ECMA-262 空白与行终结符"},
+
+		// @tynel/path (9 scalar bindings; join_all / parse / format in specBindings)
+		{"tynel.path.basename", str1, TypeString, "按 POSIX 规则返回路径末段文件名"},
+		{"tynel.path.basename_without_ext", str2, TypeString, "返回移除指定后缀后的路径末段文件名"},
+		{"tynel.path.dirname", str1, TypeString, "按 POSIX 规则返回父目录路径"},
+		{"tynel.path.extname", str1, TypeString, "按 POSIX 规则返回扩展名（保留点号，忽略孤立前缀点）"},
+		{"tynel.path.is_absolute", str1, TypeBool, "判定路径是否以 '/' 开头"},
+		{"tynel.path.join", str2, TypeString, "按 POSIX 规则拼接并规范化两段路径"},
+		{"tynel.path.normalize", str1, TypeString, "按 POSIX 规则规范化路径中的 '.'、'..' 与多余 '/'"},
+		{"tynel.path.relative", str2, TypeString, "按纯词法 POSIX 规则计算 from 到 to 的相对路径"},
+		{"tynel.path.resolve_from", str2, TypeString, "以显式 base 为基准按 POSIX 规则解析目标路径"},
 	}
 
 	processSpecs := []bindingSpec{
@@ -237,7 +248,16 @@ func buildRegistry() map[string]Binding {
 		{"tynel.io.write_stderr_line", str1, TypeVoid, "将 UTF-16 文本转为 UTF-8 并换行写入标准错误"},
 	}
 
-	collectionSpecs := []struct {
+	const (
+		parsedPathSpec = "object{base:string,dir:string,ext:string,name:string,root:string}"
+		fsStatusSpec   = "object{code:string,error:string,ok:bool}"
+		fsStatSpec     = "object{isDir:bool,isFile:bool,size:number}"
+	)
+	fsResultSpec := func(valSpec string) string {
+		return "object{code:string,error:string,ok:bool,value:" + valSpec + "}"
+	}
+
+	specBindings := []struct {
 		id         string
 		typeParams []string
 		params     []string
@@ -245,6 +265,7 @@ func buildRegistry() map[string]Binding {
 		effect     Effect
 		doc        string
 	}{
+		// @tynel/collections (17)
 		{"tynel.collections.list_new", []string{"T"}, []string{}, "list<T>", EffectAlloc, "新建空的动态引用列表 List<T>"},
 		{"tynel.collections.list_with_capacity", []string{"T"}, []string{"number"}, "list<T>", EffectAlloc, "按给定非负整数容量预分配空 List<T>（非法或越限退出 6）"},
 		{"tynel.collections.list_from_array", []string{"T"}, []string{"array<T>"}, "list<T>", EffectAlloc, "复制同质数组元素构造独立存储的 List<T>"},
@@ -262,9 +283,29 @@ func buildRegistry() map[string]Binding {
 		{"tynel.collections.array_concat", []string{"T"}, []string{"array<T>", "array<T>"}, "array<T>", EffectPure, "拼接两段同质数组为新分配的 T[]"},
 		{"tynel.collections.array_slice", []string{"T"}, []string{"array<T>", "number", "number"}, "array<T>", EffectPure, "按 ECMA-262 slice 规则复制 T[] 子区间为独立数组（不共享底层存储）"},
 		{"tynel.collections.array_slice_from", []string{"T"}, []string{"array<T>", "number"}, "array<T>", EffectPure, "按 ECMA-262 slice 规则从 start 复制到末尾为独立 T[]"},
+
+		// @tynel/path composite bindings (3)
+		{"tynel.path.join_all", nil, []string{"array<string>"}, "string", EffectPure, "按 POSIX 规则拼接并规范化多段路径数组"},
+		{"tynel.path.parse", nil, []string{"string"}, parsedPathSpec, EffectPure, "按 POSIX 规则拆解路径为 { root, dir, base, ext, name }"},
+		{"tynel.path.format", nil, []string{parsedPathSpec}, "string", EffectPure, "按 POSIX 规则把 ParsedPath 还原为路径字符串"},
+
+		// @tynel/fs (13)
+		{"tynel.fs.append_text_file", nil, []string{"string", "string"}, fsStatusSpec, EffectIO, "向 UTF-8 文本文件末尾追加内容，返回显式 FsStatus（不抛异常）"},
+		{"tynel.fs.copy_file", nil, []string{"string", "string"}, fsStatusSpec, EffectIO, "在确认源文件可读后复制文件到目标路径，返回显式 FsStatus"},
+		{"tynel.fs.cwd", nil, []string{}, fsResultSpec("string"), EffectProcess, "读取进程当前工作目录，返回 FsResult<string>"},
+		{"tynel.fs.exists", nil, []string{"string"}, fsResultSpec("bool"), EffectIO, "检查路径是否存在（区分不存在 false 与权限/路径错误 ok=false）"},
+		{"tynel.fs.mkdir", nil, []string{"string"}, fsStatusSpec, EffectIO, "创建单层目录，返回显式 FsStatus"},
+		{"tynel.fs.mkdir_all", nil, []string{"string"}, fsStatusSpec, EffectIO, "递归创建目录层级，返回显式 FsStatus"},
+		{"tynel.fs.read_dir", nil, []string{"string"}, fsResultSpec("array<string>"), EffectIO, "读取目录直接子项名称（按字典序排序），返回 FsResult<string[]>"},
+		{"tynel.fs.read_text_file", nil, []string{"string"}, fsResultSpec("string"), EffectIO, "读取 UTF-8 文本文件（上限 64 MiB），返回 FsResult<string>"},
+		{"tynel.fs.remove", nil, []string{"string"}, fsStatusSpec, EffectIO, "删除单个文件或空目录，返回显式 FsStatus"},
+		{"tynel.fs.remove_all", nil, []string{"string"}, fsStatusSpec, EffectIO, "递归删除文件或目录，返回显式 FsStatus（空路径报 EINVAL）"},
+		{"tynel.fs.rename", nil, []string{"string", "string"}, fsStatusSpec, EffectIO, "移动或重命名文件/目录，返回显式 FsStatus"},
+		{"tynel.fs.stat", nil, []string{"string"}, fsResultSpec(fsStatSpec), EffectIO, "读取文件或目录基础元数据，返回 FsResult<FsStat>"},
+		{"tynel.fs.write_text_file", nil, []string{"string", "string"}, fsStatusSpec, EffectIO, "以 UTF-8 覆写文本文件（按需创建），返回显式 FsStatus"},
 	}
 
-	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(collectionSpecs))
+	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(specBindings))
 	registerGroup := func(effect Effect, group []bindingSpec) {
 		for _, spec := range group {
 			out[spec.id] = Binding{
@@ -280,7 +321,7 @@ func buildRegistry() map[string]Binding {
 	registerGroup(EffectPure, pureSpecs)
 	registerGroup(EffectProcess, processSpecs)
 	registerGroup(EffectIO, ioSpecs)
-	for _, spec := range collectionSpecs {
+	for _, spec := range specBindings {
 		out[spec.id] = Binding{
 			ID:         spec.id,
 			TypeParams: append([]string(nil), spec.typeParams...),

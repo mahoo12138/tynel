@@ -520,3 +520,263 @@ func TestCollectionsDataErrorsExit6(t *testing.T) {
 		})
 	}
 }
+
+func TestStdlibPathAndFsMultiFileCLI(t *testing.T) {
+	root := realRepoRoot(t)
+	dir, err := os.MkdirTemp(filepath.Join(root, ".work"), "stdlib-path-fs-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	sandbox, err := os.MkdirTemp(filepath.Join(root, ".work"), "fs-sandbox-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	roDir := filepath.Join(sandbox, "ro-dir")
+	roFile := filepath.Join(sandbox, "ro-file.txt")
+	t.Cleanup(func() {
+		_ = os.Chmod(roDir, 0o755)
+		_ = os.Chmod(roFile, 0o644)
+		_ = os.RemoveAll(sandbox)
+	})
+
+	writeSource(t, filepath.Join(dir, "fshelper.ts"),
+		"import { join, parse, format, type ParsedPath } from \"@tynel/path\";\n"+
+			"import { type FsResult, type FsStatus, mkdirAll, writeTextFile } from \"@tynel/fs\";\n"+
+			"export function unwrapOr<T>(res: FsResult<T>, fallback: T): T {\n"+
+			"  if (res.ok) {\n"+
+			"    return res.value;\n"+
+			"  }\n"+
+			"  return fallback;\n"+
+			"}\n"+
+			"export function makeSubPath(root: string, folder: string, file: string): ParsedPath {\n"+
+			"  return parse(join(join(root, folder), file));\n"+
+			"}\n"+
+			"export function ensureAndWrite(target: ParsedPath, content: string): FsStatus {\n"+
+			"  const mk = mkdirAll(target.dir);\n"+
+			"  if (!mk.ok) {\n"+
+			"    return mk;\n"+
+			"  }\n"+
+			"  return writeTextFile(format(target), content);\n"+
+			"}\n",
+	)
+	writeSource(t, filepath.Join(dir, "main.ts"),
+		"import { SEP, DELIMITER, join, format, basenameWithoutExt, extname } from \"@tynel/path\";\n"+
+			"import {\n"+
+			"  type FsStat,\n"+
+			"  type FsStatus,\n"+
+			"  cwd,\n"+
+			"  readTextFile,\n"+
+			"  writeTextFile,\n"+
+			"  appendTextFile,\n"+
+			"  exists,\n"+
+			"  stat,\n"+
+			"  readDir,\n"+
+			"  mkdir,\n"+
+			"  remove,\n"+
+			"  removeAll,\n"+
+			"  rename,\n"+
+			"  copyFile,\n"+
+			"} from \"@tynel/fs\";\n"+
+			"import { argAt } from \"@tynel/process\";\n"+
+			"import { type List, listNew, listPush, listLen } from \"@tynel/collections\";\n"+
+			"import { unwrapOr, makeSubPath, ensureAndWrite } from \"./fshelper.ts\";\n"+
+			"\n"+
+			"const base = argAt(0);\n"+
+			"const roDirArg = argAt(1);\n"+
+			"const roFileArg = argAt(2);\n"+
+			"\n"+
+			"console.log(SEP);\n"+
+			"console.log(DELIMITER);\n"+
+			"const wd = cwd();\n"+
+			"console.log(wd.ok && wd.value.length > 0);\n"+
+			"\n"+
+			"const parsed = makeSubPath(base, \"sub\", \"note.txt\");\n"+
+			"const full = format(parsed);\n"+
+			"const initSt: FsStatus = ensureAndWrite(parsed, \"第一行\\n\");\n"+
+			"console.log(initSt.ok);\n"+
+			"const appSt = appendTextFile(full, \"😀hello\");\n"+
+			"console.log(appSt.ok);\n"+
+			"console.log(basenameWithoutExt(full, extname(full)));\n"+
+			"\n"+
+			"const rd = readTextFile(full);\n"+
+			"console.log(rd.ok);\n"+
+			"console.log(unwrapOr(rd, \"bad\"));\n"+
+			"\n"+
+			"const ex1 = exists(full);\n"+
+			"const ex2 = exists(join(base, \"nope.txt\"));\n"+
+			"console.log(ex1.ok && ex1.value);\n"+
+			"console.log(ex2.ok && !ex2.value);\n"+
+			"\n"+
+			"const stFile = stat(full);\n"+
+			"const stDir = stat(parsed.dir);\n"+
+			"console.log(stFile.ok && stFile.value.isFile && !stFile.value.isDir);\n"+
+			"console.log(stFile.value.size);\n"+
+			"console.log(stDir.ok && !stDir.value.isFile && stDir.value.isDir);\n"+
+			"\n"+
+			"const statsList: List<FsStat> = listNew();\n"+
+			"listPush(statsList, stFile.value);\n"+
+			"listPush(statsList, stDir.value);\n"+
+			"console.log(listLen(statsList));\n"+
+			"\n"+
+			"const copied = join(parsed.dir, \"copy.txt\");\n"+
+			"console.log(copyFile(full, copied).ok);\n"+
+			"const moved = join(parsed.dir, \"alpha.txt\");\n"+
+			"console.log(rename(copied, moved).ok);\n"+
+			"\n"+
+			"const entries = readDir(parsed.dir);\n"+
+			"console.log(entries.ok);\n"+
+			"console.log(entries.value.length);\n"+
+			"console.log(entries.value[0]);\n"+
+			"console.log(entries.value[1]);\n"+
+			"\n"+
+			"// 显式错误模型：失败时不崩溃、不退出 6、返回稳定错误码与安全零值\n"+
+			"const miss = readTextFile(join(base, \"missing.txt\"));\n"+
+			"console.log(!miss.ok && miss.code === \"ENOENT\" && miss.value === \"\");\n"+
+			"console.log(unwrapOr(miss, \"fallback\") === \"fallback\");\n"+
+			"const missCopy = copyFile(join(base, \"missing.txt\"), moved);\n"+
+			"console.log(!missCopy.ok && missCopy.code === \"ENOENT\");\n"+
+			"console.log(unwrapOr(readTextFile(moved), \"lost\") === \"第一行\\n😀hello\");\n"+
+			"const dupDir = mkdir(parsed.dir);\n"+
+			"console.log(!dupDir.ok && dupDir.code === \"EEXIST\");\n"+
+			"const rmNonEmpty = remove(parsed.dir);\n"+
+			"console.log(!rmNonEmpty.ok && (rmNonEmpty.code === \"ENOTEMPTY\" || rmNonEmpty.code === \"EEXIST\"));\n"+
+			"const readDirAsFile = readTextFile(parsed.dir);\n"+
+			"console.log(!readDirAsFile.ok && readDirAsFile.code === \"EISDIR\");\n"+
+			"const listFileAsDir = readDir(moved);\n"+
+			"console.log(!listFileAsDir.ok && listFileAsDir.code === \"ENOTDIR\" && listFileAsDir.value.length === 0);\n"+
+			"const noParentWrite = writeTextFile(join(base, \"no-dir/sub/x.txt\"), \"x\");\n"+
+			"console.log(!noParentWrite.ok && noParentWrite.code === \"ENOENT\");\n"+
+			"const emptyPath = readTextFile(\"\");\n"+
+			"console.log(!emptyPath.ok && emptyPath.code === \"EINVAL\");\n"+
+			"const nulPath = writeTextFile(\"bad\\u0000name.txt\", \"x\");\n"+
+			"console.log(!nulPath.ok && nulPath.code === \"EINVAL\");\n"+
+			"const rmEmptyInvalid = removeAll(\"\");\n"+
+			"console.log(!rmEmptyInvalid.ok && rmEmptyInvalid.code === \"EINVAL\");\n"+
+			"const badCopyDir = copyFile(parsed.dir, moved);\n"+
+			"console.log(!badCopyDir.ok && badCopyDir.code === \"EISDIR\");\n"+
+			"\n"+
+			"// 权限错误边界（非 root 下读/写受限路径返回 EACCES）\n"+
+			"const permRead = readTextFile(roFileArg);\n"+
+			"console.log(!permRead.ok && permRead.code === \"EACCES\");\n"+
+			"const permWrite = writeTextFile(join(roDirArg, \"denied.txt\"), \"x\");\n"+
+			"console.log(!permWrite.ok && permWrite.code === \"EACCES\");\n"+
+			"\n"+
+			"console.log(remove(moved).ok);\n"+
+			"console.log(removeAll(parsed.dir).ok);\n"+
+			"console.log(exists(parsed.dir).value);\n",
+	)
+
+	if err := os.MkdirAll(roDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(roFile, []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() != 0 {
+		if err := os.Chmod(roFile, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(roDir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var out, errOut bytes.Buffer
+	if code := run([]string{"dump", "graph", "--root", dir, "main.ts"}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("dump graph 失败（%d）：%s", code, errOut.String())
+	}
+	for _, mod := range []string{"@tynel/path", "@tynel/fs", "@tynel/collections", "@tynel/process"} {
+		if !strings.Contains(out.String(), `"`+mod+`"`) {
+			t.Fatalf("graph 缺少 %s：%s", mod, out.String())
+		}
+	}
+
+	output := filepath.Join(dir, "app")
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"build", "main.ts", "--root", dir, "-o", output}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("build 失败（%d）：%s", code, errOut.String())
+	}
+
+	var runOut, runErr bytes.Buffer
+	cmd := exec.Command(output, sandbox, roDir, roFile)
+	cmd.Stdout = &runOut
+	cmd.Stderr = &runErr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("fs/path 多文件产物执行失败：%v\nstderr=%s", err, runErr.String())
+	}
+	wantLines := []string{
+		"/",
+		":",
+		"true",
+		"true",
+		"true",
+		"note",
+		"true",
+		"第一行",
+		"😀hello",
+		"true",
+		"true",
+		"true",
+		"19",
+		"true",
+		"2",
+		"true",
+		"true",
+		"true",
+		"2",
+		"alpha.txt",
+		"note.txt",
+		"true",
+		"true",
+		"true",
+		"true",
+		"true",
+		"true",
+		"true",
+		"true",
+		"true",
+		"true",
+		"true",
+		"true",
+		"true",
+	}
+	if os.Geteuid() != 0 {
+		wantLines = append(wantLines, "true", "true")
+	} else {
+		// root 下忽略 chmod 访问控制，仍跳过精确断言
+	}
+	wantLines = append(wantLines, "true", "true", "false")
+	want := strings.Join(wantLines, "\n") + "\n"
+	if os.Geteuid() == 0 {
+		t.Logf("root 用户跳过 EACCES 子断言")
+	} else if got := runOut.String(); got != want {
+		t.Fatalf("path/fs 多文件输出：\n%s\n期望：\n%s", got, want)
+	}
+
+	t.Run("value import of type-only FsStatus fails with module.type-import", func(t *testing.T) {
+		badDir, err := os.MkdirTemp(filepath.Join(root, ".work"), "stdlib-fs-typeonly-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(badDir) })
+		writeSource(t, filepath.Join(badDir, "dep.ts"), "export const ok = 1;\n")
+		writeSource(t, filepath.Join(badDir, "main.ts"),
+			"import { FsStatus } from \"@tynel/fs\";\n"+
+				"import { ok } from \"./dep.ts\";\n"+
+				"const s: FsStatus = { ok: true, code: \"\", error: \"\" };\n"+
+				"console.log(s.ok && ok === 1);\n",
+		)
+		var bOut, bErr bytes.Buffer
+		code := run([]string{"--diagnostics=json", "check", "--root", badDir, "main.ts"}, &bOut, &bErr)
+		if code != diagnostic.ExitSource {
+			t.Fatalf("退出 %d，期望 1；stderr=%s", code, bErr.String())
+		}
+		env := decodeEnvelope(t, bErr.Bytes())
+		if len(env.Diagnostics) == 0 || env.Diagnostics[0].Code != "module.type-import" {
+			t.Fatalf("诊断应为 module.type-import：%+v", env.Diagnostics)
+		}
+	})
+}

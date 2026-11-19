@@ -2464,10 +2464,20 @@ func (l *lowerer) stdlibDeclExport(decl *frontend.Declaration) (stdlib.Export, b
 }
 
 func (l *lowerer) lowerStdlibConst(n *frontend.Node, exp stdlib.Export) (*nir.Expr, []nir.Stmt, error) {
-	if exp.Kind != stdlib.ExportConstant || exp.Bits == "" {
+	if exp.Kind != stdlib.ExportConstant {
 		return nil, nil, l.fail(n.Start, "lower.unknown-name", "标准库导出 %q 不能作为常量读取", exp.Name)
 	}
-	return &nir.Expr{Op: nir.OpNumber, Bits: exp.Bits, Pos: l.pos(n.Start)}, nil, nil
+	switch exp.TypeKind {
+	case frontend.KindNumber:
+		if exp.Bits != "" {
+			return &nir.Expr{Op: nir.OpNumber, Bits: exp.Bits, Pos: l.pos(n.Start)}, nil, nil
+		}
+	case frontend.KindString:
+		literal := nir.String(exp.StringValue)
+		literal.Pos = l.pos(n.Start)
+		return &literal, nil, nil
+	}
+	return nil, nil, l.fail(n.Start, "lower.unknown-name", "标准库导出 %q 缺少常量表示", exp.Name)
 }
 
 func (l *lowerer) nativeCall(n *frontend.Node, nativeID string, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {

@@ -721,4 +721,63 @@ func TestNativeTypeAlignmentAndVerify(t *testing.T) {
 			t.Errorf("%s：期望 %s，实际 %v", c.name, c.code, err)
 		}
 	}
+
+	// 结构化对象 OpNative（path.parse / path.format / fs.stat 返回与参数）正反向校验。
+	parsedType := TypeDef{
+		ID:   8,
+		Kind: TypeKindObject,
+		Properties: []TypeProperty{
+			{Name: "base", Type: TypeString},
+			{Name: "dir", Type: TypeString},
+			{Name: "ext", Type: TypeString},
+			{Name: "name", Type: TypeString},
+			{Name: "root", Type: TypeString},
+		},
+	}
+	statType := TypeDef{
+		ID:   9,
+		Kind: TypeKindObject,
+		Properties: []TypeProperty{
+			{Name: "isDir", Type: TypeBool},
+			{Name: "isFile", Type: TypeBool},
+			{Name: "size", Type: TypeNumber},
+		},
+	}
+	statResType := TypeDef{
+		ID:   10,
+		Kind: TypeKindObject,
+		Properties: []TypeProperty{
+			{Name: "code", Type: TypeString},
+			{Name: "error", Type: TypeString},
+			{Name: "ok", Type: TypeBool},
+			{Name: "value", Type: 9},
+		},
+	}
+	objMod := &Module{
+		SchemaVersion: SchemaVersion,
+		Entry:         "main",
+		Types:         []TypeDef{parsedType, statType, statResType},
+		Functions: []Function{
+			mainWith(
+				letStmt("p", Expr{Op: OpNative, Function: "tynel.path.parse", Args: []Expr{String("/tmp/a.ts")}, Type: 8}),
+				printStmt(Expr{Op: OpNative, Function: "tynel.path.format", Args: []Expr{local("p")}, Type: TypeString}),
+				letStmt("st", Expr{Op: OpNative, Function: "tynel.fs.stat", Args: []Expr{String("/tmp/a.ts")}, Type: 10}),
+				printStmt(Expr{Op: OpField, Name: "ok", Operand: ptrExpr(local("st"))}),
+			),
+		},
+	}
+	if err := Verify(objMod); err != nil {
+		t.Fatalf("合法结构化对象 OpNative 应通过验证：%v", err)
+	}
+	badObj := &Module{
+		SchemaVersion: SchemaVersion,
+		Entry:         "main",
+		Types:         []TypeDef{parsedType, statType, statResType},
+		Functions: []Function{
+			mainWith(letStmt("bad", Expr{Op: OpNative, Function: "tynel.path.parse", Args: []Expr{String("/a")}, Type: 9})),
+		},
+	}
+	if err := Verify(badObj); err == nil || !strings.Contains(err.Error(), "nir.result-type") {
+		t.Fatalf("错误对象返回形状应报 nir.result-type，实际 %v", err)
+	}
 }

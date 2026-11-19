@@ -8,10 +8,15 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"math"
 	"os"
+	"sort"
 	"strconv"
+	"syscall"
 	"unicode/utf16"
 	"unsafe"
 )
@@ -63,12 +68,15 @@ func tynelStringLen(s tynelString) float64 {
 	return float64(s.length)
 }
 
-// tynelStringEqual 按 code unit 序列比较内容。
-func tynelStringEqual(a, b tynelString) bool {
-	if a.length != b.length {
+// tynelStringToUTF8 把内部 UTF-16 code unit 序列解码为 Go UTF-8 字符串。
+func tynelStringToUTF8(s tynelString) string {
+	return string(utf16.Decode(s.units()))
+}
+
+func tynelUnitsEqual(x, y []uint16) bool {
+	if len(x) != len(y) {
 		return false
 	}
-	x, y := a.units(), b.units()
 	for i := range x {
 		if x[i] != y[i] {
 			return false
@@ -77,13 +85,18 @@ func tynelStringEqual(a, b tynelString) bool {
 	return true
 }
 
+// tynelStringEqual 按 code unit 序列比较内容。
+func tynelStringEqual(a, b tynelString) bool {
+	return tynelUnitsEqual(a.units(), b.units())
+}
+
 // tynelPrintString 在打印边界把 UTF-16 转回 UTF-8，每次写一行。
 func tynelPrintString(s tynelString) {
 	tynelWriteStream(os.Stdout, s, true)
 }
 
 func tynelWriteStream(w *os.File, s tynelString, newline bool) {
-	text := string(utf16.Decode(s.units()))
+	text := tynelStringToUTF8(s)
 	if newline {
 		fmt.Fprintln(w, text)
 		return
@@ -684,4 +697,651 @@ func tynelCollectionsArrayRange(start, end float64) []float64 {
 		out[i] = float64(s + i)
 	}
 	return out
+}
+
+// ---------------------------------------------------------------------------
+// Native ABI v1: @tynel/path POSIX 纯词法路径处理（UTF-16 code unit）
+// ---------------------------------------------------------------------------
+
+var (
+	tynelPathUnitsDot    = []uint16{'.'}
+	tynelPathUnitsDotDot = []uint16{'.', '.'}
+	tynelPathUnitsSlash  = []uint16{'/'}
+)
+
+func tynelPathCopyUnits(src []uint16) tynelString {
+	if len(src) == 0 {
+		return tynelString{}
+	}
+	out := make([]uint16, len(src))
+	copy(out, src)
+	return tynelStringFromUnits(out)
+}
+
+func tynelPathIsAbsolute(p tynelString) bool {
+	u := p.units()
+	return len(u) > 0 && u[0] == '/'
+}
+
+func tynelPathSplitSegments(u []uint16) (isAbs bool, trailingSlash bool, stack [][]uint16) {
+	if len(u) == 0 {
+		return false, false, nil
+	}
+	isAbs = u[0] == '/'
+	trailingSlash = u[len(u)-1] == '/'
+	start := 0
+	for i := 0; i <= len(u); i++ {
+		if i == len(u) || u[i] == '/' {
+			seg := u[start:i]
+			start = i + 1
+			if len(seg) == 0 || tynelUnitsEqual(seg, tynelPathUnitsDot) {
+				continue
+			}
+			if tynelUnitsEqual(seg, tynelPathUnitsDotDot) {
+				if len(stack) > 0 && !tynelUnitsEqual(stack[len(stack)-1], tynelPathUnitsDotDot) {
+					stack = stack[:len(stack)-1]
+				} else if !isAbs {
+					stack = append(stack, tynelPathUnitsDotDot)
+				}
+				continue
+			}
+			stack = append(stack, seg)
+		}
+	}
+	return isAbs, trailingSlash, stack
+}
+
+func tynelPathBuildNormalized(isAbs, keepTrailing bool, stack [][]uint16) []uint16 {
+	var out []uint16
+	if isAbs {
+		out = append(out, '/')
+		for i, seg := range stack {
+			if i > 0 {
+				out = append(out, '/')
+			}
+			out = append(out, seg...)
+		}
+		if len(stack) > 0 && keepTrailing {
+			out = append(out, '/')
+		}
+		return out
+	}
+	if len(stack) == 0 {
+		if keepTrailing {
+			return []uint16{'.', '/'}
+		}
+		return []uint16{'.'}
+	}
+	for i, seg := range stack {
+		if i > 0 {
+			out = append(out, '/')
+		}
+		out = append(out, seg...)
+	}
+	if keepTrailing {
+		out = append(out, '/')
+	}
+	return out
+}
+
+func tynelPathNormalize(p tynelString) tynelString {
+	u := p.units()
+	if len(u) == 0 {
+		return tynelStringFromUTF8(".")
+	}
+	isAbs, trailing, stack := tynelPathSplitSegments(u)
+	return tynelStringFromUnits(tynelPathBuildNormalized(isAbs, trailing, stack))
+}
+
+func tynelPathJoinSlice(parts []tynelString) tynelString {
+	var joined []uint16
+	for _, part := range parts {
+		u := part.units()
+		if len(u) == 0 {
+			continue
+		}
+		if len(joined) > 0 {
+			joined = append(joined, '/')
+		}
+		joined = append(joined, u...)
+	}
+	if len(joined) == 0 {
+		return tynelStringFromUTF8(".")
+	}
+	isAbs, trailing, stack := tynelPathSplitSegments(joined)
+	return tynelStringFromUnits(tynelPathBuildNormalized(isAbs, trailing, stack))
+}
+
+func tynelPathJoin(a, b tynelString) tynelString {
+	return tynelPathJoinSlice([]tynelString{a, b})
+}
+
+func tynelPathJoinAll(parts []tynelString) tynelString {
+	return tynelPathJoinSlice(parts)
+}
+
+func tynelPathDirname(p tynelString) tynelString {
+	u := p.units()
+	if len(u) == 0 {
+		return tynelStringFromUTF8(".")
+	}
+	hasRoot := u[0] == '/'
+	end := -1
+	matchedSlash := true
+	for i := len(u) - 1; i >= 1; i-- {
+		if u[i] == '/' {
+			if !matchedSlash {
+				end = i
+				break
+			}
+		} else {
+			matchedSlash = false
+		}
+	}
+	if end == -1 {
+		if hasRoot {
+			return tynelStringFromUTF8("/")
+		}
+		return tynelStringFromUTF8(".")
+	}
+	return tynelPathCopyUnits(u[:end])
+}
+
+func tynelPathBaseRange(u []uint16) (start, end int) {
+	if len(u) == 0 {
+		return 0, 0
+	}
+	end = -1
+	start = 0
+	matchedSlash := true
+	for i := len(u) - 1; i >= 0; i-- {
+		if u[i] == '/' {
+			if !matchedSlash {
+				start = i + 1
+				break
+			}
+		} else if end == -1 {
+			matchedSlash = false
+			end = i + 1
+		}
+	}
+	if end == -1 {
+		return 0, 0
+	}
+	return start, end
+}
+
+func tynelPathBasename(p tynelString) tynelString {
+	u := p.units()
+	start, end := tynelPathBaseRange(u)
+	return tynelPathCopyUnits(u[start:end])
+}
+
+func tynelPathBasenameWithoutExt(p, ext tynelString) tynelString {
+	u := p.units()
+	start, end := tynelPathBaseRange(u)
+	base := u[start:end]
+	eu := ext.units()
+	if len(eu) > 0 && len(base) >= len(eu) && tynelUnitsEqual(base[len(base)-len(eu):], eu) {
+		return tynelPathCopyUnits(base[:len(base)-len(eu)])
+	}
+	return tynelPathCopyUnits(base)
+}
+
+func tynelPathExtSpan(u []uint16, startPart int) (extStart, extEnd int) {
+	startDot := -1
+	end := -1
+	matchedSlash := true
+	preDotState := 0
+	for i := len(u) - 1; i >= startPart; i-- {
+		c := u[i]
+		if c == '/' {
+			if !matchedSlash {
+				startPart = i + 1
+				break
+			}
+			continue
+		}
+		if end == -1 {
+			matchedSlash = false
+			end = i + 1
+		}
+		if c == '.' {
+			if startDot == -1 {
+				startDot = i
+			} else if preDotState != 1 {
+				preDotState = 1
+			}
+		} else if startDot != -1 {
+			preDotState = -1
+		}
+	}
+	if startDot == -1 || end == -1 || preDotState == 0 ||
+		(preDotState == 1 && startDot == end-1 && startDot == startPart+1) {
+		return end, end
+	}
+	return startDot, end
+}
+
+func tynelPathExtname(p tynelString) tynelString {
+	u := p.units()
+	s, e := tynelPathExtSpan(u, 0)
+	if s < 0 || s >= e {
+		return tynelString{}
+	}
+	return tynelPathCopyUnits(u[s:e])
+}
+
+func tynelPathResolveFrom(base, target tynelString) tynelString {
+	bu, tu := base.units(), target.units()
+	var src []uint16
+	if len(tu) > 0 && tu[0] == '/' {
+		src = tu
+	} else {
+		switch {
+		case len(bu) > 0 && len(tu) > 0:
+			src = make([]uint16, 0, len(bu)+1+len(tu))
+			src = append(src, bu...)
+			src = append(src, '/')
+			src = append(src, tu...)
+		case len(bu) > 0:
+			src = bu
+		default:
+			src = tu
+		}
+	}
+	if len(src) == 0 {
+		return tynelStringFromUTF8(".")
+	}
+	isAbs, _, stack := tynelPathSplitSegments(src)
+	return tynelStringFromUnits(tynelPathBuildNormalized(isAbs, false, stack))
+}
+
+func tynelPathRelative(from, to tynelString) tynelString {
+	fu, tu := from.units(), to.units()
+	absFrom, _, fromStack := tynelPathSplitSegments(fu)
+	absTo, _, toStack := tynelPathSplitSegments(tu)
+	if absFrom != absTo || (!absFrom && len(fromStack) > 0 && tynelUnitsEqual(fromStack[0], tynelPathUnitsDotDot)) {
+		return tynelStringFromUnits(tynelPathBuildNormalized(absTo, false, toStack))
+	}
+	common := 0
+	for common < len(fromStack) && common < len(toStack) && tynelUnitsEqual(fromStack[common], toStack[common]) {
+		common++
+	}
+	var out []uint16
+	for i := common; i < len(fromStack); i++ {
+		if len(out) > 0 {
+			out = append(out, '/')
+		}
+		out = append(out, tynelPathUnitsDotDot...)
+	}
+	for i := common; i < len(toStack); i++ {
+		if len(out) > 0 {
+			out = append(out, '/')
+		}
+		out = append(out, toStack[i]...)
+	}
+	return tynelStringFromUnits(out)
+}
+
+func tynelPathParse(p tynelString) (root, dir, base, ext, name tynelString) {
+	u := p.units()
+	if len(u) == 0 {
+		return
+	}
+	isAbs := u[0] == '/'
+	startPart := 0
+	if isAbs {
+		root = tynelStringFromUnits(append([]uint16(nil), tynelPathUnitsSlash...))
+		startPart = 1
+	}
+	end := -1
+	startDot := -1
+	startSlash := 0
+	preDotState := 0
+	matchedSlash := true
+	for i := len(u) - 1; i >= startPart; i-- {
+		c := u[i]
+		if c == '/' {
+			if !matchedSlash {
+				startSlash = i + 1
+				break
+			}
+			continue
+		}
+		if end == -1 {
+			matchedSlash = false
+			end = i + 1
+		}
+		if c == '.' {
+			if startDot == -1 {
+				startDot = i
+			} else if preDotState != 1 {
+				preDotState = 1
+			}
+		} else if startDot != -1 {
+			preDotState = -1
+		}
+	}
+	if end != -1 {
+		baseStart := startSlash
+		if baseStart < startPart {
+			baseStart = startPart
+		}
+		hasValidExt := startDot != -1 && preDotState != 0 && !(preDotState == 1 && startDot == end-1 && startDot == baseStart+1)
+		if hasValidExt {
+			name = tynelPathCopyUnits(u[baseStart:startDot])
+			ext = tynelPathCopyUnits(u[startDot:end])
+		} else {
+			name = tynelPathCopyUnits(u[baseStart:end])
+		}
+		base = tynelPathCopyUnits(u[baseStart:end])
+	}
+	if isAbs && startSlash <= 1 {
+		dir = tynelStringFromUnits(append([]uint16(nil), tynelPathUnitsSlash...))
+	} else if startSlash > startPart {
+		dir = tynelPathCopyUnits(u[:startSlash-1])
+	}
+	return root, dir, base, ext, name
+}
+
+func tynelPathFormat(root, dir, base, ext, name tynelString) tynelString {
+	du := dir.units()
+	if len(du) == 0 {
+		du = root.units()
+	}
+	bu := base.units()
+	if len(bu) == 0 {
+		nu, eu := name.units(), ext.units()
+		bu = make([]uint16, 0, len(nu)+1+len(eu))
+		bu = append(bu, nu...)
+		if len(eu) > 0 {
+			if eu[0] != '.' {
+				bu = append(bu, '.')
+			}
+			bu = append(bu, eu...)
+		}
+	}
+	if len(du) == 0 {
+		return tynelPathCopyUnits(bu)
+	}
+	ru := root.units()
+	if tynelUnitsEqual(du, ru) {
+		out := make([]uint16, 0, len(du)+len(bu))
+		out = append(out, du...)
+		out = append(out, bu...)
+		return tynelStringFromUnits(out)
+	}
+	out := make([]uint16, 0, len(du)+1+len(bu))
+	out = append(out, du...)
+	out = append(out, '/')
+	out = append(out, bu...)
+	return tynelStringFromUnits(out)
+}
+
+// ---------------------------------------------------------------------------
+// Native ABI v1: @tynel/fs 受控同步文件与目录操作（显式结果模型）
+// ---------------------------------------------------------------------------
+
+const tynelMaxFsFileBytes = 64 << 20
+
+func tynelFsCheckPath(label string, p tynelString) (string, tynelString, tynelString) {
+	u := p.units()
+	if len(u) == 0 {
+		return "", tynelStringFromUTF8("EINVAL"), tynelStringFromUTF8(label + " 路径不能为空")
+	}
+	for _, c := range u {
+		if c == 0 {
+			return "", tynelStringFromUTF8("EINVAL"), tynelStringFromUTF8(label + " 路径包含非法 NUL 字节")
+		}
+	}
+	return tynelStringToUTF8(p), tynelString{}, tynelString{}
+}
+
+func tynelFsErrorCode(err error) string {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		switch errno {
+		case syscall.ENOENT:
+			return "ENOENT"
+		case syscall.EEXIST:
+			return "EEXIST"
+		case syscall.EACCES:
+			return "EACCES"
+		case syscall.EPERM:
+			return "EPERM"
+		case syscall.EISDIR:
+			return "EISDIR"
+		case syscall.ENOTDIR:
+			return "ENOTDIR"
+		case syscall.ENOTEMPTY:
+			return "ENOTEMPTY"
+		case syscall.EINVAL:
+			return "EINVAL"
+		}
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "ENOENT"
+	case errors.Is(err, fs.ErrExist):
+		return "EEXIST"
+	case errors.Is(err, fs.ErrPermission):
+		return "EACCES"
+	case errors.Is(err, fs.ErrInvalid):
+		return "EINVAL"
+	}
+	return "EIO"
+}
+
+func tynelFsErr(err error) (bool, tynelString, tynelString) {
+	return false, tynelStringFromUTF8(tynelFsErrorCode(err)), tynelStringFromUTF8(err.Error())
+}
+
+func tynelFsReadTextFile(p tynelString) (bool, tynelString, tynelString, tynelString) {
+	path, code, errMsg := tynelFsCheckPath("readTextFile", p)
+	if code.length > 0 {
+		return false, tynelString{}, code, errMsg
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false, tynelString{}, tynelStringFromUTF8(tynelFsErrorCode(err)), tynelStringFromUTF8(err.Error())
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return false, tynelString{}, tynelStringFromUTF8(tynelFsErrorCode(err)), tynelStringFromUTF8(err.Error())
+	}
+	if info.IsDir() {
+		return false, tynelString{}, tynelStringFromUTF8("EISDIR"), tynelStringFromUTF8("不能以文本方式读取目录: " + path)
+	}
+	if info.Size() > tynelMaxFsFileBytes {
+		return false, tynelString{}, tynelStringFromUTF8("EFBIG"), tynelStringFromUTF8("文件超过 64 MiB 文本读取上限")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, tynelMaxFsFileBytes+1))
+	if err != nil {
+		return false, tynelString{}, tynelStringFromUTF8(tynelFsErrorCode(err)), tynelStringFromUTF8(err.Error())
+	}
+	if len(data) > tynelMaxFsFileBytes {
+		return false, tynelString{}, tynelStringFromUTF8("EFBIG"), tynelStringFromUTF8("文件超过 64 MiB 文本读取上限")
+	}
+	return true, tynelStringFromUTF8(string(data)), tynelString{}, tynelString{}
+}
+
+func tynelFsWriteTextFile(p, content tynelString) (bool, tynelString, tynelString) {
+	path, code, errMsg := tynelFsCheckPath("writeTextFile", p)
+	if code.length > 0 {
+		return false, code, errMsg
+	}
+	if err := os.WriteFile(path, []byte(tynelStringToUTF8(content)), 0o644); err != nil {
+		return tynelFsErr(err)
+	}
+	return true, tynelString{}, tynelString{}
+}
+
+func tynelFsAppendTextFile(p, content tynelString) (bool, tynelString, tynelString) {
+	path, code, errMsg := tynelFsCheckPath("appendTextFile", p)
+	if code.length > 0 {
+		return false, code, errMsg
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return tynelFsErr(err)
+	}
+	if _, err := io.WriteString(f, tynelStringToUTF8(content)); err != nil {
+		_ = f.Close()
+		return tynelFsErr(err)
+	}
+	if err := f.Close(); err != nil {
+		return tynelFsErr(err)
+	}
+	return true, tynelString{}, tynelString{}
+}
+
+func tynelFsExists(p tynelString) (bool, bool, tynelString, tynelString) {
+	path, code, errMsg := tynelFsCheckPath("exists", p)
+	if code.length > 0 {
+		return false, false, code, errMsg
+	}
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return true, false, tynelString{}, tynelString{}
+		}
+		return false, false, tynelStringFromUTF8(tynelFsErrorCode(err)), tynelStringFromUTF8(err.Error())
+	}
+	return true, true, tynelString{}, tynelString{}
+}
+
+func tynelFsStat(p tynelString) (bool, bool, bool, float64, tynelString, tynelString) {
+	path, code, errMsg := tynelFsCheckPath("stat", p)
+	if code.length > 0 {
+		return false, false, false, 0, code, errMsg
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return false, false, false, 0, tynelStringFromUTF8(tynelFsErrorCode(err)), tynelStringFromUTF8(err.Error())
+	}
+	return true, info.Mode().IsRegular(), info.IsDir(), float64(info.Size()), tynelString{}, tynelString{}
+}
+
+func tynelFsReadDir(p tynelString) (bool, []tynelString, tynelString, tynelString) {
+	path, code, errMsg := tynelFsCheckPath("readDir", p)
+	if code.length > 0 {
+		return false, nil, code, errMsg
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return false, nil, tynelStringFromUTF8(tynelFsErrorCode(err)), tynelStringFromUTF8(err.Error())
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	sort.Strings(names)
+	out := make([]tynelString, len(names))
+	for i, name := range names {
+		out[i] = tynelStringFromUTF8(name)
+	}
+	return true, out, tynelString{}, tynelString{}
+}
+
+func tynelFsMkdir(p tynelString) (bool, tynelString, tynelString) {
+	path, code, errMsg := tynelFsCheckPath("mkdir", p)
+	if code.length > 0 {
+		return false, code, errMsg
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		return tynelFsErr(err)
+	}
+	return true, tynelString{}, tynelString{}
+}
+
+func tynelFsMkdirAll(p tynelString) (bool, tynelString, tynelString) {
+	path, code, errMsg := tynelFsCheckPath("mkdirAll", p)
+	if code.length > 0 {
+		return false, code, errMsg
+	}
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		return tynelFsErr(err)
+	}
+	return true, tynelString{}, tynelString{}
+}
+
+func tynelFsRemove(p tynelString) (bool, tynelString, tynelString) {
+	path, code, errMsg := tynelFsCheckPath("remove", p)
+	if code.length > 0 {
+		return false, code, errMsg
+	}
+	if err := os.Remove(path); err != nil {
+		return tynelFsErr(err)
+	}
+	return true, tynelString{}, tynelString{}
+}
+
+func tynelFsRemoveAll(p tynelString) (bool, tynelString, tynelString) {
+	path, code, errMsg := tynelFsCheckPath("removeAll", p)
+	if code.length > 0 {
+		return false, code, errMsg
+	}
+	if err := os.RemoveAll(path); err != nil {
+		return tynelFsErr(err)
+	}
+	return true, tynelString{}, tynelString{}
+}
+
+func tynelFsRename(oldP, newP tynelString) (bool, tynelString, tynelString) {
+	oldPath, code, errMsg := tynelFsCheckPath("rename", oldP)
+	if code.length > 0 {
+		return false, code, errMsg
+	}
+	newPath, code, errMsg := tynelFsCheckPath("rename", newP)
+	if code.length > 0 {
+		return false, code, errMsg
+	}
+	if err := os.Rename(oldPath, newPath); err != nil {
+		return tynelFsErr(err)
+	}
+	return true, tynelString{}, tynelString{}
+}
+
+func tynelFsCopyFile(src, dst tynelString) (bool, tynelString, tynelString) {
+	srcPath, code, errMsg := tynelFsCheckPath("copyFile", src)
+	if code.length > 0 {
+		return false, code, errMsg
+	}
+	dstPath, code, errMsg := tynelFsCheckPath("copyFile", dst)
+	if code.length > 0 {
+		return false, code, errMsg
+	}
+	sf, err := os.Open(srcPath)
+	if err != nil {
+		return tynelFsErr(err)
+	}
+	defer sf.Close()
+	info, err := sf.Stat()
+	if err != nil {
+		return tynelFsErr(err)
+	}
+	if info.IsDir() {
+		return false, tynelStringFromUTF8("EISDIR"), tynelStringFromUTF8("不能复制目录: " + srcPath)
+	}
+	df, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return tynelFsErr(err)
+	}
+	if _, err := io.Copy(df, sf); err != nil {
+		_ = df.Close()
+		return tynelFsErr(err)
+	}
+	if err := df.Close(); err != nil {
+		return tynelFsErr(err)
+	}
+	return true, tynelString{}, tynelString{}
+}
+
+func tynelFsCwd() (bool, tynelString, tynelString, tynelString) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return false, tynelString{}, tynelStringFromUTF8(tynelFsErrorCode(err)), tynelStringFromUTF8(err.Error())
+	}
+	return true, tynelStringFromUTF8(wd), tynelString{}, tynelString{}
 }

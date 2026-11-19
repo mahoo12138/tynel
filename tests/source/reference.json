@@ -96,6 +96,10 @@
     "collections": {
       "comparison": "tynel-stdlib",
       "note": "通过 Node 22 ESM loader 将 @tynel/collections 映射到独立包装 List<T> 与 copy-based Array 辅助实现后与原生产物逐字节一致"
+    },
+    "path": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 将 @tynel/path 映射到 node:path/posix 后与原生产物逐字节一致"
     }
   }
 }

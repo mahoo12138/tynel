@@ -36,26 +36,33 @@ var ioDeclaration []byte
 //go:embed declarations/collections.d.ts
 var collectionsDeclaration []byte
 
+//go:embed declarations/path.d.ts
+var pathDeclaration []byte
+
+//go:embed declarations/fs.d.ts
+var fsDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
 const (
-	// ExportConstant 是纯编译期常量，直接按 64 位位模式内联，不占用运行时全局变量。
+	// ExportConstant 是纯编译期常量，直接按数字位模式或字符串字面量内联，不占用运行时全局变量。
 	ExportConstant ExportKind = "constant"
 	// ExportNative 是指向 Native ABI 的原生绑定函数。
 	ExportNative ExportKind = "native"
-	// ExportType 是只存在于类型空间的标准库抽象类型（如 List<T>）。
+	// ExportType 是只存在于类型空间的标准库抽象类型（如 List<T>、ParsedPath、FsResult<T>）。
 	ExportType ExportKind = "type"
 )
 
 // Export 描述一个标准库模块中的单个命名导出。
 type Export struct {
-	Name     string
-	Kind     ExportKind
-	TypeKind frontend.Kind
-	Bits     string // 仅 ExportConstant（number）使用
-	NativeID string // 仅 ExportNative 使用
-	TypeOnly bool
+	Name        string
+	Kind        ExportKind
+	TypeKind    frontend.Kind
+	Bits        string // 仅 ExportConstant（number）使用
+	StringValue string // 仅 ExportConstant（string）使用
+	NativeID    string // 仅 ExportNative 使用
+	TypeOnly    bool
 }
 
 // Module 描述一个注册的内置标准库模块。
@@ -200,12 +207,77 @@ func buildCatalog() map[string]*Module {
 	}
 	collectionsMod.SHA256 = hashModule(collectionsMod)
 
+	pathMod := buildNativeModule("@tynel/path", "/__tynel__/stdlib/path.d.ts", pathDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"join", "tynel.path.join"},
+		{"joinAll", "tynel.path.join_all"},
+		{"normalize", "tynel.path.normalize"},
+		{"isAbsolute", "tynel.path.is_absolute"},
+		{"dirname", "tynel.path.dirname"},
+		{"basename", "tynel.path.basename"},
+		{"basenameWithoutExt", "tynel.path.basename_without_ext"},
+		{"extname", "tynel.path.extname"},
+		{"relative", "tynel.path.relative"},
+		{"resolveFrom", "tynel.path.resolve_from"},
+		{"parse", "tynel.path.parse"},
+		{"format", "tynel.path.format"},
+	})
+	pathMod.Exports["SEP"] = Export{
+		Name:        "SEP",
+		Kind:        ExportConstant,
+		TypeKind:    frontend.KindString,
+		StringValue: "/",
+	}
+	pathMod.Exports["DELIMITER"] = Export{
+		Name:        "DELIMITER",
+		Kind:        ExportConstant,
+		TypeKind:    frontend.KindString,
+		StringValue: ":",
+	}
+	pathMod.Exports["ParsedPath"] = Export{
+		Name:     "ParsedPath",
+		Kind:     ExportType,
+		TypeOnly: true,
+	}
+	pathMod.SHA256 = hashModule(pathMod)
+
+	fsMod := buildNativeModule("@tynel/fs", "/__tynel__/stdlib/fs.d.ts", fsDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"readTextFile", "tynel.fs.read_text_file"},
+		{"writeTextFile", "tynel.fs.write_text_file"},
+		{"appendTextFile", "tynel.fs.append_text_file"},
+		{"exists", "tynel.fs.exists"},
+		{"stat", "tynel.fs.stat"},
+		{"readDir", "tynel.fs.read_dir"},
+		{"mkdir", "tynel.fs.mkdir"},
+		{"mkdirAll", "tynel.fs.mkdir_all"},
+		{"remove", "tynel.fs.remove"},
+		{"removeAll", "tynel.fs.remove_all"},
+		{"rename", "tynel.fs.rename"},
+		{"copyFile", "tynel.fs.copy_file"},
+		{"cwd", "tynel.fs.cwd"},
+	})
+	for _, typeName := range []string{"FsStatus", "FsStat", "FsResult"} {
+		fsMod.Exports[typeName] = Export{
+			Name:     typeName,
+			Kind:     ExportType,
+			TypeOnly: true,
+		}
+	}
+	fsMod.SHA256 = hashModule(fsMod)
+
 	return map[string]*Module{
 		mathMod.Specifier:        mathMod,
 		textMod.Specifier:        textMod,
 		processMod.Specifier:     processMod,
 		ioMod.Specifier:          ioMod,
 		collectionsMod.Specifier: collectionsMod,
+		pathMod.Specifier:        pathMod,
+		fsMod.Specifier:          fsMod,
 	}
 }
 
@@ -247,7 +319,11 @@ func hashModule(m *Module) string {
 	sort.Strings(keys)
 	for _, k := range keys {
 		exp := m.Exports[k]
-		fmt.Fprintf(h, "%s:%s:%s:%s:%s:%t\n", exp.Name, exp.Kind, exp.TypeKind, exp.Bits, exp.NativeID, exp.TypeOnly)
+		if exp.StringValue != "" {
+			fmt.Fprintf(h, "%s:%s:%s:%s:%s:%t:str=%q\n", exp.Name, exp.Kind, exp.TypeKind, exp.Bits, exp.NativeID, exp.TypeOnly, exp.StringValue)
+		} else {
+			fmt.Fprintf(h, "%s:%s:%s:%s:%s:%t\n", exp.Name, exp.Kind, exp.TypeKind, exp.Bits, exp.NativeID, exp.TypeOnly)
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

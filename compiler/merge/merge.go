@@ -243,6 +243,15 @@ func patternToFrontendType(pat natives.TypePattern) *frontend.Type {
 		return &frontend.Type{Kind: frontend.KindArray, Element: patternToFrontendType(*pat.Element)}
 	case natives.PatternList:
 		return &frontend.Type{Kind: frontend.KindList, Element: patternToFrontendType(*pat.Element)}
+	case natives.PatternObject:
+		props := make([]frontend.Property, 0, len(pat.Fields))
+		for _, pf := range pat.Fields {
+			props = append(props, frontend.Property{
+				Name: pf.Name,
+				Type: *patternToFrontendType(pf.Type),
+			})
+		}
+		return &frontend.Type{Kind: frontend.KindObject, Properties: props}
 	}
 	return &frontend.Type{Kind: frontend.KindOther}
 }

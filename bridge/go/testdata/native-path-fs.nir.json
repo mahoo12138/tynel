@@ -1,0 +1,370 @@
+{
+  "schemaVersion": 3,
+  "types": [
+    {"id": 8, "kind": "array", "element": 4},
+    {
+      "id": 9,
+      "kind": "object",
+      "properties": [
+        {"name": "base", "type": 4},
+        {"name": "dir", "type": 4},
+        {"name": "ext", "type": 4},
+        {"name": "name", "type": 4},
+        {"name": "root", "type": 4}
+      ]
+    },
+    {
+      "id": 10,
+      "kind": "object",
+      "properties": [
+        {"name": "code", "type": 4},
+        {"name": "error", "type": 4},
+        {"name": "ok", "type": 2}
+      ]
+    },
+    {
+      "id": 11,
+      "kind": "object",
+      "properties": [
+        {"name": "code", "type": 4},
+        {"name": "error", "type": 4},
+        {"name": "ok", "type": 2},
+        {"name": "value", "type": 4}
+      ]
+    },
+    {
+      "id": 12,
+      "kind": "object",
+      "properties": [
+        {"name": "code", "type": 4},
+        {"name": "error", "type": 4},
+        {"name": "ok", "type": 2},
+        {"name": "value", "type": 2}
+      ]
+    },
+    {
+      "id": 13,
+      "kind": "object",
+      "properties": [
+        {"name": "isDir", "type": 2},
+        {"name": "isFile", "type": 2},
+        {"name": "size", "type": 1}
+      ]
+    },
+    {
+      "id": 14,
+      "kind": "object",
+      "properties": [
+        {"name": "code", "type": 4},
+        {"name": "error", "type": 4},
+        {"name": "ok", "type": 2},
+        {"name": "value", "type": 13}
+      ]
+    },
+    {
+      "id": 15,
+      "kind": "object",
+      "properties": [
+        {"name": "code", "type": 4},
+        {"name": "error", "type": 4},
+        {"name": "ok", "type": 2},
+        {"name": "value", "type": 8}
+      ]
+    }
+  ],
+  "entry": "main",
+  "functions": [
+    {
+      "name": "main",
+      "params": [],
+      "result": 3,
+      "body": [
+        {
+          "op": "array",
+          "name": "parts",
+          "type": 8,
+          "items": [
+            {"op": "string", "value": "/a"},
+            {"op": "string", "value": "b"},
+            {"op": "string", "value": "../c.txt"}
+          ]
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.path.join_all",
+            "args": [{"op": "local", "name": "parts"}],
+            "type": 4
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.path.normalize",
+            "args": [{"op": "string", "value": "x//y/"}],
+            "type": 4
+          }
+        },
+        {
+          "op": "let",
+          "name": "parsed",
+          "value": {
+            "op": "native",
+            "function": "tynel.path.parse",
+            "args": [{"op": "string", "value": "/a/b/demo.ts"}],
+            "type": 9
+          }
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "base", "operand": {"op": "local", "name": "parsed"}}
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "ext", "operand": {"op": "local", "name": "parsed"}}
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "name", "operand": {"op": "local", "name": "parsed"}}
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.path.format",
+            "args": [{"op": "local", "name": "parsed"}],
+            "type": 4
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.path.extname",
+            "args": [{"op": "string", "value": ".bashrc"}],
+            "type": 4
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "native",
+            "function": "tynel.path.relative",
+            "args": [{"op": "string", "value": "/a/b"}, {"op": "string", "value": "/a/c/d"}],
+            "type": 4
+          }
+        },
+        {
+          "op": "let",
+          "name": "baseDir",
+          "value": {
+            "op": "native",
+            "function": "tynel.process.arg_at",
+            "args": [{"op": "number", "bits": "0x0000000000000000"}],
+            "type": 4
+          }
+        },
+        {
+          "op": "let",
+          "name": "subDir",
+          "value": {
+            "op": "native",
+            "function": "tynel.path.join",
+            "args": [{"op": "local", "name": "baseDir"}, {"op": "string", "value": "sub"}],
+            "type": 4
+          }
+        },
+        {
+          "op": "let",
+          "name": "mk",
+          "value": {
+            "op": "native",
+            "function": "tynel.fs.mkdir_all",
+            "args": [{"op": "local", "name": "subDir"}],
+            "type": 10
+          }
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "ok", "operand": {"op": "local", "name": "mk"}}
+        },
+        {
+          "op": "let",
+          "name": "fileP",
+          "value": {
+            "op": "native",
+            "function": "tynel.path.join",
+            "args": [{"op": "local", "name": "subDir"}, {"op": "string", "value": "hi.txt"}],
+            "type": 4
+          }
+        },
+        {
+          "op": "let",
+          "name": "wr",
+          "value": {
+            "op": "native",
+            "function": "tynel.fs.write_text_file",
+            "args": [{"op": "local", "name": "fileP"}, {"op": "string", "value": "hello\n"}],
+            "type": 10
+          }
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "ok", "operand": {"op": "local", "name": "wr"}}
+        },
+        {
+          "op": "let",
+          "name": "ap",
+          "value": {
+            "op": "native",
+            "function": "tynel.fs.append_text_file",
+            "args": [{"op": "local", "name": "fileP"}, {"op": "string", "value": "中文"}],
+            "type": 10
+          }
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "ok", "operand": {"op": "local", "name": "ap"}}
+        },
+        {
+          "op": "let",
+          "name": "rd",
+          "value": {
+            "op": "native",
+            "function": "tynel.fs.read_text_file",
+            "args": [{"op": "local", "name": "fileP"}],
+            "type": 11
+          }
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "ok", "operand": {"op": "local", "name": "rd"}}
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "value", "operand": {"op": "local", "name": "rd"}}
+        },
+        {
+          "op": "let",
+          "name": "st",
+          "value": {
+            "op": "native",
+            "function": "tynel.fs.stat",
+            "args": [{"op": "local", "name": "fileP"}],
+            "type": 14
+          }
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "ok", "operand": {"op": "local", "name": "st"}}
+        },
+        {
+          "op": "let",
+          "name": "stv",
+          "value": {"op": "field", "name": "value", "operand": {"op": "local", "name": "st"}}
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "isFile", "operand": {"op": "local", "name": "stv"}}
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "size", "operand": {"op": "local", "name": "stv"}}
+        },
+        {
+          "op": "let",
+          "name": "dr",
+          "value": {
+            "op": "native",
+            "function": "tynel.fs.read_dir",
+            "args": [{"op": "local", "name": "subDir"}],
+            "type": 15
+          }
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "ok", "operand": {"op": "local", "name": "dr"}}
+        },
+        {
+          "op": "let",
+          "name": "entries",
+          "value": {"op": "field", "name": "value", "operand": {"op": "local", "name": "dr"}}
+        },
+        {
+          "op": "index",
+          "name": "e0",
+          "type": 4,
+          "value": {"op": "local", "name": "entries"},
+          "index": {"op": "number", "bits": "0x0000000000000000"}
+        },
+        {
+          "op": "print",
+          "value": {"op": "local", "name": "e0"}
+        },
+        {
+          "op": "let",
+          "name": "missP",
+          "value": {
+            "op": "native",
+            "function": "tynel.path.join",
+            "args": [{"op": "local", "name": "subDir"}, {"op": "string", "value": "missing.txt"}],
+            "type": 4
+          }
+        },
+        {
+          "op": "let",
+          "name": "miss",
+          "value": {
+            "op": "native",
+            "function": "tynel.fs.read_text_file",
+            "args": [{"op": "local", "name": "missP"}],
+            "type": 11
+          }
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "ok", "operand": {"op": "local", "name": "miss"}}
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "code", "operand": {"op": "local", "name": "miss"}}
+        },
+        {
+          "op": "let",
+          "name": "ex",
+          "value": {
+            "op": "native",
+            "function": "tynel.fs.exists",
+            "args": [{"op": "local", "name": "missP"}],
+            "type": 12
+          }
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "ok", "operand": {"op": "local", "name": "ex"}}
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "value", "operand": {"op": "local", "name": "ex"}}
+        },
+        {
+          "op": "let",
+          "name": "rm",
+          "value": {
+            "op": "native",
+            "function": "tynel.fs.remove_all",
+            "args": [{"op": "local", "name": "subDir"}],
+            "type": 10
+          }
+        },
+        {
+          "op": "print",
+          "value": {"op": "field", "name": "ok", "operand": {"op": "local", "name": "rm"}}
+        },
+        {"op": "return"}
+      ]
+    }
+  ]
+}

@@ -212,6 +212,13 @@
     {"name": "collections-print-list", "file": "errors/collections-print-list.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "console.log 直接打印 List<number> 按能力限制拒绝"},
     {"name": "collections-method", "file": "errors/collections-method.ts", "kind": "source-error", "code": "2339", "note": "List<number> 仍拒绝方法语法 .push(...)"},
     {"name": "collections-function-value", "file": "errors/collections-function-value.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "@tynel/collections 原生绑定函数禁止直接作为一等函数值使用"},
+    {"name": "path", "file": "path.ts", "kind": "program", "stdout": "/\n:\n/a/b\na/b/\n.\n/b\na\n.\nsrc/main.ts\n/tmp/中文😀/a.txt\n.\n/\n/\n./\n.\na/b/\na/\n.\n./\n/a/c/\n../b\ntrue\nfalse\nfalse\n.\n/\n/\n/a/b\n.\n\n\n\nb\ndoc.ts\ndoc\n\ndoc.ts\n.html\n.\n\n.bak\n\n.a\n\n\n\n../c/d\n../c\nb/c\n/a/b/d\n/x/y\n.\n/\n/a/b\n笔记.md\n.md\n笔记\n/a/b/笔记.md\n\n\n\n\n\n/\n/\n\n\n\n/\n/a\n.hidden\n\n.hidden\n\n\n.hidden.txt\n.txt\n.hidden\n/home/f.txt\n/a/note.txt\n\norder-a\norder-b\n/x/y\n"},
+    {"name": "path-bad-arg", "file": "errors/path-bad-arg.ts", "kind": "source-error", "code": "2345", "note": "@tynel/path 函数收到非 string 实参按 TS2345 源码错误拒绝"},
+    {"name": "path-bad-format", "file": "errors/path-bad-format.ts", "kind": "source-error", "code": "2739", "note": "@tynel/path.format 缺少 ParsedPath 必填字段按 TS2739 源码错误拒绝"},
+    {"name": "path-function-value", "file": "errors/path-function-value.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "@tynel/path 原生绑定函数禁止直接作为一等函数值使用"},
+    {"name": "fs-function-value", "file": "errors/fs-function-value.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "@tynel/fs 原生绑定函数禁止直接作为一等函数值使用"},
+    {"name": "fs-global", "file": "errors/fs-global.ts", "kind": "source-error", "code": "2304", "note": "全局 fs 对象不在内置声明内，必须从 @tynel/fs 导入"},
+    {"name": "fs-print-result", "file": "errors/fs-print-result.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "console.log 直接打印 FsResult<string> 按能力限制拒绝"},
     {"name": "missing-file", "file": "errors/missing.ts", "kind": "environment", "note": "文件不存在"}
   ]
 }

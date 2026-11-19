@@ -23,8 +23,8 @@ func TestSnapshotMatchesFixture(t *testing.T) {
 
 func TestAllBindingsWellFormed(t *testing.T) {
 	all := All()
-	if len(all) != 67 {
-		t.Fatalf("原生绑定总数应为 67（22 math + 21 text + 3 process + 4 io + 17 collections），实际 %d", len(all))
+	if len(all) != 92 {
+		t.Fatalf("原生绑定总数应为 92（22 math + 21 text + 3 process + 4 io + 17 collections + 12 path + 13 fs），实际 %d", len(all))
 	}
 	seen := make(map[string]bool, len(all))
 	for _, b := range all {
@@ -67,6 +67,14 @@ func TestAllBindingsWellFormed(t *testing.T) {
 	}
 	if _, err := ParsePattern("T", nil, true); err == nil {
 		t.Error("未声明的类型参数 T 不应有效")
+	}
+	if p, err := ParsePattern("object{code:string,ok:bool,value:object{size:number}}", nil, true); err != nil || p.Kind != PatternObject || len(p.Fields) != 3 {
+		t.Fatalf("嵌套对象模式应解析成功：%v (%+v)", err, p)
+	}
+	for _, bad := range []string{"object{}", "object{b:string,a:number}", "object{a:string,a:number}", "object{ok:void}"} {
+		if _, err := ParsePattern(bad, nil, true); err == nil {
+			t.Errorf("非法对象模式 %q 不应被接受", bad)
+		}
 	}
 	if len(Digest()) != 64 {
 		t.Fatalf("摘要长度应为 64：%q", Digest())

@@ -198,13 +198,14 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | `@tynel/text` 标准库 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.2 已实现 `21` 个定长 UTF-16 纯文本函数（`slice` / `substring` / `indexOf` / `lastIndexOf` / 前后缀 / `trim` / 码元 / `repeat`），保留孤立代理项、`NaN` 与空白边界；字符串方法与 `s[i]` 保持拒绝，见 [S4.2 验收](../validation/s4-02-text-module.md) |
 | `@tynel/process` 与 `@tynel/io` | `tsgo` | `Tynel` | `已验证` | `supported` | S4.3 已实现 `argCount` / `argAt` / `exit` 与 `writeStdout*` / `writeStderr*`（`process` / `io` 副作用、退出码 `6` 校验与 `tynel run -- <args...>` 透传）；stdin 与环境变量仍 `planned`，见 [S4.3 验收](../validation/s4-03-process-io-modules.md) |
 | `@tynel/collections` 基础切片 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.4 已实现受控不变品牌 `List<T>`（`TypeOnly` 类型导入，支持 `===` / `!==` 引用身份）与 `17` 个多态集合/数组函数（`alloc`/`read`/`mutate`/`pure` 副作用分类、`NoInfer<T>` 上下文推断、均摊扩容与 `clear` 清理槽位、`T[]` 独立复制与 ECMA-262 切片边界、越界/非法长度/空 `listPop` 退出 `6`）；`Map` / `Set` 仍 `planned`，方法语法与未确定泛型 `listNew()` 保持 `rejected`，见 [S4.4 验收](../validation/s4-04-collections-module.md) |
-| 其余 `@tynel/*` 标准库 | `—` | `未定义` | `未实现` | `planned` | 阶段 4 后续切片（`@tynel/path`、`@tynel/fs`、`@tynel/time`）；未知 `@tynel/*` 按源码错误拒绝 |
+| `@tynel/path` 与 `@tynel/fs` | `tsgo` | `Tynel` | `已验证` | `supported` | S4.5 已实现 POSIX 纯词法 `@tynel/path`（`SEP` / `DELIMITER` 字符串常量、`TypeOnly` 接口 `ParsedPath` 与 `12` 个路径函数）和无异常同步 `@tynel/fs`（`TypeOnly` 接口 `FsStatus` / `FsStat` / `FsResult<T>` 与 `13` 个文件/目录函数，失败返回扁平 `ok: false` + `ENOENT`/`EACCES`/`EISDIR`/`ENOTDIR`/`EINVAL`/`EFBIG` 不触发退出 `6`）；流式句柄与二进制 `bytes` 仍 `planned`，见 [S4.5 验收](../validation/s4-05-path-fs-modules.md) |
+| 其余 `@tynel/*` 标准库 | `—` | `未定义` | `未实现` | `planned` | 阶段 4 后续切片（`@tynel/time`）；未知 `@tynel/*` 按源码错误拒绝 |
 | 语言级异常 | `tsgo` | `未定义` | `未定义` | `deferred` | 需要决定异常、`Result` 或两者并存 |
 | Promise 与异步调度 | `tsgo` | `未定义` | `未定义` | `deferred` | 需要事件循环或调度器契约 |
 | 用户态并发 | `—` | `未定义` | `未定义` | `deferred` | Go 调度器只是实现基座，公共语义待 RFC |
 | GC 与内存管理 | `—` | `未定义` | `已验证` | `supported` | ABI v1 预览借用 Go GC；对象/字符串/数组指针保持 GC 可见，隐藏指针被禁止。长期独立 GC 与生产级 ABI 仍是 `deferred`。见[Runtime ABI v1](../reference/runtime-abi.md) |
 | Runtime ABI | `—` | `未定义` | `已验证` | `supported` | `tynel dump abi` 与构建记录 `runtimeABI` 固定 `tynel-runtime-abi/1`；只验证 `darwin/arm64` |
-| Native ABI v1（基础）与 FFI | `—` | `Tynel` | `已验证` | `supported` | 固定 `tynel-native-abi/1`（共 50 项绑定：math 22 + text 21 + process 3 + io 4，区分 `pure` / `io` / `process` 副作用，见 `tynel dump natives`）；通用 C FFI / 跨语言生命周期仍 `deferred` |
+| Native ABI v1（基础）与 FFI | `—` | `Tynel` | `已验证` | `supported` | 固定 `tynel-native-abi/1`（共 `92` 项绑定：`math 22` + `text 21` + `process 3` + `io 4` + `collections 17` + `path 12` + `fs 13`，区分 `pure` / `io` / `process` / `alloc` / `read` / `mutate` 副作用与 `PatternObject` 结构契约，见 `tynel dump natives`）；通用 C FFI / 跨语言生命周期仍 `deferred` |
 
 ## 9. 工具与平台
 

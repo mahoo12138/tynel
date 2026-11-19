@@ -317,6 +317,26 @@ func bindNativePattern(facts *Facts, pat natives.TypePattern, actual *Type, subs
 		return actual.Kind == KindArray && pat.Element != nil && bindNativePattern(facts, *pat.Element, actual.Element, subst, depth+1)
 	case natives.PatternList:
 		return actual.Kind == KindList && pat.Element != nil && bindNativePattern(facts, *pat.Element, actual.Element, subst, depth+1)
+	case natives.PatternObject:
+		if actual.Kind != KindObject || len(actual.Properties) != len(pat.Fields) {
+			return false
+		}
+		for _, pf := range pat.Fields {
+			found := false
+			for i := range actual.Properties {
+				if actual.Properties[i].Name == pf.Name && !actual.Properties[i].Optional {
+					if !bindNativePattern(facts, pf.Type, &actual.Properties[i].Type, subst, depth+1) {
+						return false
+					}
+					found = true
+					break
+				}
+			}
+			if !found {
+				return false
+			}
+		}
+		return true
 	}
 	return false
 }
@@ -345,6 +365,16 @@ func InstantiateNativePattern(pat natives.TypePattern, subst map[string]Type) (*
 			return nil, err
 		}
 		return &Type{Kind: KindList, Element: elem}, nil
+	case natives.PatternObject:
+		props := make([]Property, 0, len(pat.Fields))
+		for _, pf := range pat.Fields {
+			ft, err := InstantiateNativePattern(pf.Type, subst)
+			if err != nil {
+				return nil, err
+			}
+			props = append(props, Property{Name: pf.Name, Type: *ft})
+		}
+		return &Type{Kind: KindObject, Properties: props}, nil
 	}
 	return nil, fmt.Errorf("未知的原生类型模式 %q", pat.Kind)
 }

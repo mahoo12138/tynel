@@ -13,7 +13,14 @@ const (
 	PatternTypeParam PatternKind = "type-param"
 	PatternArray     PatternKind = "array"
 	PatternList      PatternKind = "list"
+	PatternObject    PatternKind = "object"
 )
+
+// PatternField 描述对象模式中的单个有序属性字段。
+type PatternField struct {
+	Name string
+	Type TypePattern
+}
 
 // TypePattern 表示解析后的原生绑定参数或返回值类型模式，由 compiler/natives
 // 统一维护，供标准库检查、能力分析、降低与 NIR 验证共同复用。
@@ -22,6 +29,7 @@ type TypePattern struct {
 	Builtin int
 	Name    string
 	Element *TypePattern
+	Fields  []PatternField
 }
 
 // BuiltinPattern 将内置类型 ID（TypeNumber..TypeString）构造为类型模式。
@@ -94,10 +102,95 @@ func ParsePattern(spec string, typeParams []string, allowVoid bool) (TypePattern
 		}
 		return TypePattern{Kind: PatternList, Element: &elem}, nil
 	}
+	if strings.HasPrefix(s, "object{") && strings.HasSuffix(s, "}") {
+		return parseObjectPattern(s[len("object{"):len(s)-1], typeParams)
+	}
 	for _, name := range typeParams {
 		if s == name {
 			return TypePattern{Kind: PatternTypeParam, Name: name}, nil
 		}
 	}
 	return TypePattern{}, fmt.Errorf("未识别的类型模式 %q", spec)
+}
+
+func parseObjectPattern(inner string, typeParams []string) (TypePattern, error) {
+	parts, err := splitTopLevel(inner, ',')
+	if err != nil {
+		return TypePattern{}, err
+	}
+	if len(parts) == 0 {
+		return TypePattern{}, fmt.Errorf("object{} 至少需要一个字段")
+	}
+	fields := make([]PatternField, 0, len(parts))
+	prev := ""
+	for _, part := range parts {
+		idx := strings.IndexByte(part, ':')
+		if idx < 0 {
+			return TypePattern{}, fmt.Errorf("object 字段 %q 缺少冒号", part)
+		}
+		name := strings.TrimSpace(part[:idx])
+		if name == "" {
+			return TypePattern{}, fmt.Errorf("object 字段缺少名字")
+		}
+		if prev != "" && name <= prev {
+			return TypePattern{}, fmt.Errorf("object 字段 %q 必须按严格升序排列且不重复", name)
+		}
+		prev = name
+		ft, err := ParsePattern(part[idx+1:], typeParams, false)
+		if err != nil {
+			return TypePattern{}, fmt.Errorf("object 字段 %q：%w", name, err)
+		}
+		fields = append(fields, PatternField{Name: name, Type: ft})
+	}
+	return TypePattern{Kind: PatternObject, Fields: fields}, nil
+}
+
+// SplitTopLevelArgs 按顶层逗号拆分参数或字段列表（保留 <> 与 {} 内部逗号）。
+func SplitTopLevelArgs(raw string) ([]string, error) {
+	return splitTopLevel(raw, ',')
+}
+
+func splitTopLevel(raw string, sep byte) ([]string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil, nil
+	}
+	var out []string
+	start := 0
+	angle := 0
+	brace := 0
+	paren := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '<':
+			angle++
+		case '>':
+			if angle > 0 {
+				angle--
+			}
+		case '{':
+			brace++
+		case '}':
+			if brace == 0 {
+				return nil, fmt.Errorf("模式 %q 多余的 '}'", raw)
+			}
+			brace--
+		case '(':
+			paren++
+		case ')':
+			if paren > 0 {
+				paren--
+			}
+		case sep:
+			if angle == 0 && brace == 0 && paren == 0 {
+				out = append(out, strings.TrimSpace(s[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	if angle != 0 || brace != 0 || paren != 0 {
+		return nil, fmt.Errorf("模式 %q 括号未闭合", raw)
+	}
+	out = append(out, strings.TrimSpace(s[start:]))
+	return out, nil
 }

@@ -112,6 +112,36 @@ var nativeSupportMap = map[string]string{
 	"tynel.io.write_stderr_line": "tynelIOWriteStderrLine",
 
 	"tynel.collections.array_range": "tynelCollectionsArrayRange",
+
+	"tynel.path.basename":             "tynelPathBasename",
+	"tynel.path.basename_without_ext": "tynelPathBasenameWithoutExt",
+	"tynel.path.dirname":              "tynelPathDirname",
+	"tynel.path.extname":              "tynelPathExtname",
+	"tynel.path.is_absolute":          "tynelPathIsAbsolute",
+	"tynel.path.join":                 "tynelPathJoin",
+	"tynel.path.join_all":             "tynelPathJoinAll",
+	"tynel.path.normalize":            "tynelPathNormalize",
+	"tynel.path.relative":             "tynelPathRelative",
+	"tynel.path.resolve_from":         "tynelPathResolveFrom",
+}
+
+// objectNativeSupportMap 记录由 bridge 生成对象参数/结果包装器的支持函数。
+var objectNativeSupportMap = map[string]string{
+	"tynel.path.parse":          "tynelPathParse",
+	"tynel.path.format":         "tynelPathFormat",
+	"tynel.fs.append_text_file": "tynelFsAppendTextFile",
+	"tynel.fs.copy_file":        "tynelFsCopyFile",
+	"tynel.fs.cwd":              "tynelFsCwd",
+	"tynel.fs.exists":           "tynelFsExists",
+	"tynel.fs.mkdir":            "tynelFsMkdir",
+	"tynel.fs.mkdir_all":        "tynelFsMkdirAll",
+	"tynel.fs.read_dir":         "tynelFsReadDir",
+	"tynel.fs.read_text_file":   "tynelFsReadTextFile",
+	"tynel.fs.remove":           "tynelFsRemove",
+	"tynel.fs.remove_all":       "tynelFsRemoveAll",
+	"tynel.fs.rename":           "tynelFsRename",
+	"tynel.fs.stat":             "tynelFsStat",
+	"tynel.fs.write_text_file":  "tynelFsWriteTextFile",
 }
 
 // NIR schema 3 的内置类型 ID。桥接包只实现当前后端能表示的类型。
@@ -283,6 +313,7 @@ type supportSymbols struct {
 	collSliceFrom *ir.Name
 	collSliceTo   *ir.Name
 	natives       map[string]*ir.Name
+	objectNatives map[string]*ir.Name
 	stringType    *types.Type
 	defs          map[int]typeDef
 	objects       map[int]*objectInfo
@@ -353,19 +384,20 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		return def, nil
 	}
 	s := &supportSymbols{
-		defs:       make(map[int]typeDef, len(defs)),
-		objects:    make(map[int]*objectInfo),
-		byPointer:  make(map[*types.Type]*objectInfo),
-		tuples:     make(map[int]*tupleInfo),
-		tupleByPtr: make(map[*types.Type]*tupleInfo),
-		unions:     make(map[int]*unionInfo),
-		unionByPtr: make(map[*types.Type]*unionInfo),
-		lists:      make(map[int]*listInfo),
-		listByElem: make(map[int]*listInfo),
-		collFuncs:  make(map[string]*ir.Func),
-		funcTypes:  make(map[int]*types.Type),
-		building:   make(map[int]bool),
-		natives:    make(map[string]*ir.Name, len(nativeSupportMap)),
+		defs:          make(map[int]typeDef, len(defs)),
+		objects:       make(map[int]*objectInfo),
+		byPointer:     make(map[*types.Type]*objectInfo),
+		tuples:        make(map[int]*tupleInfo),
+		tupleByPtr:    make(map[*types.Type]*tupleInfo),
+		unions:        make(map[int]*unionInfo),
+		unionByPtr:    make(map[*types.Type]*unionInfo),
+		lists:         make(map[int]*listInfo),
+		listByElem:    make(map[int]*listInfo),
+		collFuncs:     make(map[string]*ir.Func),
+		funcTypes:     make(map[int]*types.Type),
+		building:      make(map[int]bool),
+		natives:       make(map[string]*ir.Name, len(nativeSupportMap)),
+		objectNatives: make(map[string]*ir.Name, len(objectNativeSupportMap)),
 	}
 	for _, def := range defs {
 		s.defs[def.ID] = def
@@ -404,6 +436,13 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 			return nil, err
 		}
 		s.natives[id] = fn
+	}
+	for id, fnName := range objectNativeSupportMap {
+		fn, err := lookup(fnName)
+		if err != nil {
+			return nil, err
+		}
+		s.objectNatives[id] = fn
 	}
 	typeName, err := lookup(supportStringType)
 	if err != nil {
@@ -640,22 +679,7 @@ func (s *supportSymbols) collectionHelper(nativeID string, elemID typeID, pos sr
 
 	shortOp := strings.TrimPrefix(nativeID, "tynel.collections.")
 	baseName := fmt.Sprintf("_tynel_coll_%s$t%d", shortOp, elemID)
-	sym := types.LocalPkg.Lookup(baseName)
-	for seq := 2; sym.Def != nil; seq++ {
-		sym = types.LocalPkg.Lookup(fmt.Sprintf("%s$%d", baseName, seq))
-	}
-
-	paramFields := make([]*types.Field, len(paramTypes))
-	for i, pt := range paramTypes {
-		paramFields[i] = types.NewField(pos, types.LocalPkg.Lookup(fmt.Sprintf("p%d", i)), pt)
-	}
-	var resultFields []*types.Field
-	if resultType != nil {
-		resultFields = append(resultFields, types.NewField(pos, nil, resultType))
-	}
-	fn := ir.NewFunc(pos, pos, sym, types.NewSignature(nil, paramFields, resultFields))
-	fn.DeclareParams(true)
-	sym.Def = fn.Nname
+	fn := newBridgeHelperFunc(baseName, paramTypes, resultTypesFromSingle(resultType), pos)
 
 	localSeq := 0
 	newLocal := func(name string, t *types.Type) *ir.Name {
@@ -837,6 +861,234 @@ func (s *supportSymbols) collectionHelper(nativeID string, elemID typeID, pos sr
 			copyInto(dst, ir.NewSliceExpr(pos, ir.OSLICE, fn.Dcl[0], from, n, nil)),
 			ir.NewReturnStmt(pos, []ir.Node{dst}),
 		}
+	}
+
+	fn.Body = body
+	s.collFuncs[key] = fn
+	s.collOrder = append(s.collOrder, fn)
+	return fn, nil
+}
+
+func resultTypesFromSingle(t *types.Type) []*types.Type {
+	if t == nil {
+		return nil
+	}
+	return []*types.Type{t}
+}
+
+func newBridgeHelperFunc(baseName string, paramTypes, resultTypes []*types.Type, pos src.XPos) *ir.Func {
+	sym := types.LocalPkg.Lookup(baseName)
+	for seq := 2; sym.Def != nil; seq++ {
+		sym = types.LocalPkg.Lookup(fmt.Sprintf("%s$%d", baseName, seq))
+	}
+	paramFields := make([]*types.Field, len(paramTypes))
+	for i, pt := range paramTypes {
+		paramFields[i] = types.NewField(pos, types.LocalPkg.Lookup(fmt.Sprintf("p%d", i)), pt)
+	}
+	resultFields := make([]*types.Field, len(resultTypes))
+	for i, rt := range resultTypes {
+		resultFields[i] = types.NewField(pos, nil, rt)
+	}
+	fn := ir.NewFunc(pos, pos, sym, types.NewSignature(nil, paramFields, resultFields))
+	fn.DeclareParams(true)
+	sym.Def = fn.Nname
+	return fn
+}
+
+// objectNativeHelper 为返回或接受复合 NIR 对象（@tynel/path.parse / format、@tynel/fs
+// 的 FsStatus / FsResult<T>）的原生绑定生成静态类型 Go IR 包装函数，按 NIR info.fields
+// 构造非空结果结构体，不依赖 support.go 与 NIR 间的匿名结构体字段排序同步，亦无 any 装箱。
+func (s *supportSymbols) objectNativeHelper(nativeID string, objTypeID typeID, pos src.XPos) (*ir.Func, error) {
+	key := fmt.Sprintf("%s#%d", nativeID, objTypeID)
+	if fn, ok := s.collFuncs[key]; ok {
+		return fn, nil
+	}
+	supportSym, ok := s.objectNatives[nativeID]
+	if !ok {
+		return nil, fmt.Errorf("未知的对象原生绑定 %q", nativeID)
+	}
+	info, err := s.object(objTypeID)
+	if err != nil {
+		return nil, fmt.Errorf("原生绑定 %q 的对象类型：%w", nativeID, err)
+	}
+
+	strType := s.stringType
+	boolType := types.Types[types.TBOOL]
+	floatType := types.Types[types.TFLOAT64]
+	strSliceType := types.NewSlice(strType)
+
+	var paramTypes []*types.Type
+	var resultType *types.Type
+	switch nativeID {
+	case "tynel.path.parse":
+		paramTypes, resultType = []*types.Type{strType}, info.ptrType
+	case "tynel.path.format":
+		paramTypes, resultType = []*types.Type{info.ptrType}, strType
+	case "tynel.fs.cwd":
+		resultType = info.ptrType
+	case "tynel.fs.read_text_file", "tynel.fs.exists", "tynel.fs.stat", "tynel.fs.read_dir",
+		"tynel.fs.mkdir", "tynel.fs.mkdir_all", "tynel.fs.remove", "tynel.fs.remove_all":
+		paramTypes, resultType = []*types.Type{strType}, info.ptrType
+	case "tynel.fs.write_text_file", "tynel.fs.append_text_file", "tynel.fs.rename", "tynel.fs.copy_file":
+		paramTypes, resultType = []*types.Type{strType, strType}, info.ptrType
+	default:
+		return nil, fmt.Errorf("未支持的对象原生包装 %q", nativeID)
+	}
+
+	shortOp := strings.NewReplacer(".", "_", "-", "_").Replace(nativeID)
+	baseName := fmt.Sprintf("_tynel_wrap_%s$t%d", shortOp, objTypeID)
+	fn := newBridgeHelperFunc(baseName, paramTypes, resultTypesFromSingle(resultType), pos)
+
+	localSeq := 0
+	newLocal := func(name string, t *types.Type) *ir.Name {
+		localSeq++
+		lsym := &types.Sym{Name: fmt.Sprintf("_%s_%d", name, localSeq), Pkg: types.LocalPkg}
+		return fn.NewLocal(pos, lsym, t)
+	}
+	dotField := func(obj ir.Node, oi *objectInfo, name string) (ir.Node, error) {
+		fsym, ok := oi.fields[name]
+		if !ok {
+			return nil, fmt.Errorf("%s 目标对象缺少字段 %q", nativeID, name)
+		}
+		return ir.NewSelectorExpr(pos, ir.ODOT, obj, fsym), nil
+	}
+	assignFields := func(obj ir.Node, oi *objectInfo, pairs []struct {
+		name string
+		val  ir.Node
+	}) ([]ir.Node, error) {
+		stmts := make([]ir.Node, 0, len(pairs))
+		for _, pair := range pairs {
+			sel, err := dotField(obj, oi, pair.name)
+			if err != nil {
+				return nil, err
+			}
+			stmts = append(stmts, ir.NewAssignStmt(pos, sel, pair.val))
+		}
+		return stmts, nil
+	}
+	paramArgs := make([]ir.Node, len(paramTypes))
+	for i := range paramTypes {
+		paramArgs[i] = fn.Dcl[i]
+	}
+
+	var body []ir.Node
+	if nativeID == "tynel.path.format" {
+		args := make([]ir.Node, 0, 5)
+		for _, fname := range []string{"root", "dir", "base", "ext", "name"} {
+			sel, err := dotField(fn.Dcl[0], info, fname)
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, sel)
+		}
+		body = []ir.Node{
+			ir.NewReturnStmt(pos, []ir.Node{ir.NewCallExpr(pos, ir.OCALL, supportSym, args)}),
+		}
+	} else {
+		type retSlot struct {
+			name string
+			typ  *types.Type
+		}
+		var slots []retSlot
+		switch nativeID {
+		case "tynel.path.parse":
+			slots = []retSlot{
+				{"root", strType}, {"dir", strType}, {"base", strType}, {"ext", strType}, {"name", strType},
+			}
+		case "tynel.fs.read_text_file", "tynel.fs.cwd":
+			slots = []retSlot{{"ok", boolType}, {"val", strType}, {"code", strType}, {"err", strType}}
+		case "tynel.fs.exists":
+			slots = []retSlot{{"ok", boolType}, {"val", boolType}, {"code", strType}, {"err", strType}}
+		case "tynel.fs.read_dir":
+			slots = []retSlot{{"ok", boolType}, {"val", strSliceType}, {"code", strType}, {"err", strType}}
+		case "tynel.fs.stat":
+			slots = []retSlot{
+				{"ok", boolType}, {"isFile", boolType}, {"isDir", boolType}, {"size", floatType},
+				{"code", strType}, {"err", strType},
+			}
+		default: // FsStatus
+			slots = []retSlot{{"ok", boolType}, {"code", strType}, {"err", strType}}
+		}
+		vars := make([]*ir.Name, len(slots))
+		lhs := make([]ir.Node, len(slots))
+		for i, sl := range slots {
+			v := newLocal(sl.name, sl.typ)
+			vars[i] = v
+			lhs[i] = v
+		}
+		call := ir.NewCallExpr(pos, ir.OCALL, supportSym, paramArgs)
+		body = append(body, ir.NewAssignListStmt(pos, ir.OAS2, lhs, []ir.Node{call}))
+
+		res := newLocal("res", info.ptrType)
+		body = append(body, ir.NewAssignStmt(pos, res, ir.NewUnaryExpr(pos, ir.ONEW, ir.TypeNode(info.structType))))
+
+		switch nativeID {
+		case "tynel.path.parse":
+			assigns, err := assignFields(res, info, []struct {
+				name string
+				val  ir.Node
+			}{
+				{"root", vars[0]}, {"dir", vars[1]}, {"base", vars[2]}, {"ext", vars[3]}, {"name", vars[4]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, assigns...)
+		case "tynel.fs.stat":
+			valType, ok := info.fieldTypes["value"]
+			if !ok {
+				return nil, fmt.Errorf("%s 目标对象缺少 field value", nativeID)
+			}
+			statInfo, ok := s.byPointer[valType]
+			if !ok {
+				return nil, fmt.Errorf("%s 的 value 字段不是已知对象类型", nativeID)
+			}
+			st := newLocal("stat", statInfo.ptrType)
+			body = append(body, ir.NewAssignStmt(pos, st, ir.NewUnaryExpr(pos, ir.ONEW, ir.TypeNode(statInfo.structType))))
+			statAssigns, err := assignFields(st, statInfo, []struct {
+				name string
+				val  ir.Node
+			}{
+				{"isFile", vars[1]}, {"isDir", vars[2]}, {"size", vars[3]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, statAssigns...)
+			resAssigns, err := assignFields(res, info, []struct {
+				name string
+				val  ir.Node
+			}{
+				{"ok", vars[0]}, {"value", st}, {"code", vars[4]}, {"error", vars[5]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, resAssigns...)
+		case "tynel.fs.read_text_file", "tynel.fs.cwd", "tynel.fs.exists", "tynel.fs.read_dir":
+			assigns, err := assignFields(res, info, []struct {
+				name string
+				val  ir.Node
+			}{
+				{"ok", vars[0]}, {"value", vars[1]}, {"code", vars[2]}, {"error", vars[3]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, assigns...)
+		default:
+			assigns, err := assignFields(res, info, []struct {
+				name string
+				val  ir.Node
+			}{
+				{"ok", vars[0]}, {"code", vars[1]}, {"error", vars[2]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, assigns...)
+		}
+		body = append(body, ir.NewReturnStmt(pos, []ir.Node{res}))
 	}
 
 	fn.Body = body
@@ -1804,6 +2056,36 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope) (ir.Node, error) {
 	case "native":
 		if len(e.TypeArgs) > 0 && strings.HasPrefix(e.Function, "tynel.collections.") {
 			target, err := b.support.collectionHelper(e.Function, e.TypeArgs[0], b.pos)
+			if err != nil {
+				return nil, err
+			}
+			args := make([]ir.Node, 0, len(e.Args))
+			for i := range e.Args {
+				a, err := b.expr(&e.Args[i], sc)
+				if err != nil {
+					return nil, err
+				}
+				args = append(args, a)
+			}
+			return ir.NewCallExpr(b.pos, ir.OCALL, target.Nname, args), nil
+		}
+		if _, isObjWrap := objectNativeSupportMap[e.Function]; isObjWrap {
+			objTypeID := e.Type
+			if e.Function == "tynel.path.format" {
+				if len(e.Args) != 1 {
+					return nil, fmt.Errorf("%s 缺少参数", e.Function)
+				}
+				argType, err := b.exprType(&e.Args[0], sc)
+				if err != nil {
+					return nil, err
+				}
+				info, ok := b.support.byPointer[argType]
+				if !ok {
+					return nil, fmt.Errorf("%s 参数不是已知对象类型", e.Function)
+				}
+				objTypeID = typeID(info.id)
+			}
+			target, err := b.support.objectNativeHelper(e.Function, objTypeID, b.pos)
 			if err != nil {
 				return nil, err
 			}

@@ -195,4 +195,15 @@ else
   fail "native collections 输出 \"${out-}\"，期望 0..ok"
 fi
 
+# 22. Native ABI：path POSIX 词法与 fs 同步文件/目录及显式 ENOENT 结果对象语义。
+"$ROOT/bridge/go/run" "$ROOT/bridge/go/testdata/native-path-fs.nir.json" "$OUT/native-path-fs" \
+  >/dev/null 2>/dev/null || true
+if [[ ! -x "$OUT/native-path-fs" ]]; then
+  fail "native path-fs 未生成可执行产物"
+elif out=$("$OUT/native-path-fs" "$OUT/fs-sandbox" 2>/dev/null) && [[ "$out" == $'/a/c.txt\nx/y/\ndemo.ts\n.ts\ndemo\n/a/b/demo.ts\n\n../c/d\ntrue\ntrue\ntrue\ntrue\nhello\n中文\ntrue\ntrue\n12\ntrue\nhi.txt\nfalse\nENOENT\ntrue\nfalse\ntrue' ]]; then
+  pass "native path 词法与 fs 显式结果语义"
+else
+  fail "native path-fs 输出 \"${out-}\""
+fi
+
 exit $FAILED

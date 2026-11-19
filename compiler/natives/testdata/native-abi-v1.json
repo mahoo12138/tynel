@@ -266,6 +266,164 @@
       "doc": "按给定非负整数容量预分配空 List<T>（非法或越限退出 6）"
     },
     {
+      "id": "tynel.fs.append_text_file",
+      "paramSpecs": [
+        "string",
+        "string"
+      ],
+      "resultSpec": "object{code:string,error:string,ok:bool}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "向 UTF-8 文本文件末尾追加内容，返回显式 FsStatus（不抛异常）"
+    },
+    {
+      "id": "tynel.fs.copy_file",
+      "paramSpecs": [
+        "string",
+        "string"
+      ],
+      "resultSpec": "object{code:string,error:string,ok:bool}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "在确认源文件可读后复制文件到目标路径，返回显式 FsStatus"
+    },
+    {
+      "id": "tynel.fs.cwd",
+      "paramSpecs": [],
+      "resultSpec": "object{code:string,error:string,ok:bool,value:string}",
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "读取进程当前工作目录，返回 FsResult<string>"
+    },
+    {
+      "id": "tynel.fs.exists",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{code:string,error:string,ok:bool,value:bool}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "检查路径是否存在（区分不存在 false 与权限/路径错误 ok=false）"
+    },
+    {
+      "id": "tynel.fs.mkdir",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{code:string,error:string,ok:bool}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "创建单层目录，返回显式 FsStatus"
+    },
+    {
+      "id": "tynel.fs.mkdir_all",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{code:string,error:string,ok:bool}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "递归创建目录层级，返回显式 FsStatus"
+    },
+    {
+      "id": "tynel.fs.read_dir",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{code:string,error:string,ok:bool,value:array<string>}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "读取目录直接子项名称（按字典序排序），返回 FsResult<string[]>"
+    },
+    {
+      "id": "tynel.fs.read_text_file",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{code:string,error:string,ok:bool,value:string}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "读取 UTF-8 文本文件（上限 64 MiB），返回 FsResult<string>"
+    },
+    {
+      "id": "tynel.fs.remove",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{code:string,error:string,ok:bool}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "删除单个文件或空目录，返回显式 FsStatus"
+    },
+    {
+      "id": "tynel.fs.remove_all",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{code:string,error:string,ok:bool}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "递归删除文件或目录，返回显式 FsStatus（空路径报 EINVAL）"
+    },
+    {
+      "id": "tynel.fs.rename",
+      "paramSpecs": [
+        "string",
+        "string"
+      ],
+      "resultSpec": "object{code:string,error:string,ok:bool}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "移动或重命名文件/目录，返回显式 FsStatus"
+    },
+    {
+      "id": "tynel.fs.stat",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{code:string,error:string,ok:bool,value:object{isDir:bool,isFile:bool,size:number}}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "读取文件或目录基础元数据，返回 FsResult<FsStat>"
+    },
+    {
+      "id": "tynel.fs.write_text_file",
+      "paramSpecs": [
+        "string",
+        "string"
+      ],
+      "resultSpec": "object{code:string,error:string,ok:bool}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "以 UTF-8 覆写文本文件（按需创建），返回显式 FsStatus"
+    },
+    {
       "id": "tynel.io.write_stderr",
       "params": [
         4
@@ -581,6 +739,154 @@
         "darwin/arm64"
       ],
       "doc": "向零截断小数部分"
+    },
+    {
+      "id": "tynel.path.basename",
+      "params": [
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 POSIX 规则返回路径末段文件名"
+    },
+    {
+      "id": "tynel.path.basename_without_ext",
+      "params": [
+        4,
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "返回移除指定后缀后的路径末段文件名"
+    },
+    {
+      "id": "tynel.path.dirname",
+      "params": [
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 POSIX 规则返回父目录路径"
+    },
+    {
+      "id": "tynel.path.extname",
+      "params": [
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 POSIX 规则返回扩展名（保留点号，忽略孤立前缀点）"
+    },
+    {
+      "id": "tynel.path.format",
+      "paramSpecs": [
+        "object{base:string,dir:string,ext:string,name:string,root:string}"
+      ],
+      "resultSpec": "string",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 POSIX 规则把 ParsedPath 还原为路径字符串"
+    },
+    {
+      "id": "tynel.path.is_absolute",
+      "params": [
+        4
+      ],
+      "result": 2,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "判定路径是否以 '/' 开头"
+    },
+    {
+      "id": "tynel.path.join",
+      "params": [
+        4,
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 POSIX 规则拼接并规范化两段路径"
+    },
+    {
+      "id": "tynel.path.join_all",
+      "paramSpecs": [
+        "array<string>"
+      ],
+      "resultSpec": "string",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 POSIX 规则拼接并规范化多段路径数组"
+    },
+    {
+      "id": "tynel.path.normalize",
+      "params": [
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 POSIX 规则规范化路径中的 '.'、'..' 与多余 '/'"
+    },
+    {
+      "id": "tynel.path.parse",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{base:string,dir:string,ext:string,name:string,root:string}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 POSIX 规则拆解路径为 { root, dir, base, ext, name }"
+    },
+    {
+      "id": "tynel.path.relative",
+      "params": [
+        4,
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按纯词法 POSIX 规则计算 from 到 to 的相对路径"
+    },
+    {
+      "id": "tynel.path.resolve_from",
+      "params": [
+        4,
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "以显式 base 为基准按 POSIX 规则解析目标路径"
     },
     {
       "id": "tynel.process.arg_at",

@@ -1,6 +1,10 @@
 package nir
 
-import "github.com/Mahoo12138/tynel/compiler/natives"
+import (
+	"strings"
+
+	"github.com/Mahoo12138/tynel/compiler/natives"
+)
 
 // 类型表的种类名。intersection 目前只保留名称，不定义执行语义。
 const (
@@ -104,6 +108,18 @@ func MatchNativePattern(index map[int]*TypeDef, got int, pat natives.TypePattern
 	case natives.PatternList:
 		def, ok := index[got]
 		return ok && def.Kind == TypeKindList && pat.Element != nil && MatchNativePattern(index, def.Element, *pat.Element, typeArgs, typeParams)
+	case natives.PatternObject:
+		def, ok := index[got]
+		if !ok || def.Kind != TypeKindObject || len(def.Properties) != len(pat.Fields) {
+			return false
+		}
+		for _, pf := range pat.Fields {
+			prop, ok := objectProperty(index, got, pf.Name)
+			if !ok || prop.Optional || !MatchNativePattern(index, prop.Type, pf.Type, typeArgs, typeParams) {
+				return false
+			}
+		}
+		return true
 	}
 	return false
 }
@@ -130,6 +146,12 @@ func describeNativePattern(pat natives.TypePattern, typeArgs []int, typeParams [
 			return "list<" + describeNativePattern(*pat.Element, typeArgs, typeParams) + ">"
 		}
 		return "list"
+	case natives.PatternObject:
+		parts := make([]string, 0, len(pat.Fields))
+		for _, pf := range pat.Fields {
+			parts = append(parts, pf.Name+":"+describeNativePattern(pf.Type, typeArgs, typeParams))
+		}
+		return "object{" + strings.Join(parts, ",") + "}"
 	}
 	return "unknown"
 }

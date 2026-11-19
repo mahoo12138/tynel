@@ -303,6 +303,35 @@ func TestGCVisibleCollections(t *testing.T) {
 	}
 }
 
+// TestGCVisiblePathFs 在激进 GC 设置下反复构造 ParsedPath、FsResult 与 FsStat，
+// 验证 @tynel/path 与 @tynel/fs 返还的结构体、字符串与字符串切片字段对 GC 可见。
+func TestGCVisiblePathFs(t *testing.T) {
+	root := repoRoot(t)
+	h := ensureHost(t, root)
+	outDir := t.TempDir()
+	sandbox := t.TempDir()
+	spec := caseSpec{Name: "gc-visible-path-fs", File: "gc-visible-path-fs.ts", Kind: "program"}
+	record, _ := buildCase(t, root, h, spec, outDir)
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, record.Output.Path, sandbox)
+	cmd.Env = []string{"GOGC=1", "GOMAXPROCS=1"}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("GC path/fs 压力程序失败：%v\nstderr=%s", err, stderr.String())
+	}
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("GC path/fs 压力程序超时")
+	}
+	const want = "17200\n"
+	if got := stdout.String(); got != want {
+		t.Fatalf("GC path/fs 压力输出 %q，期望 %q", got, want)
+	}
+}
+
 // TestGCVisiblePointers 用激进的 GC 设置反复分配对象、数组、元组、联合和
 // 字符串，再读取其中的指针字段。它验证 bridge 的布局没有把需要保活的对象
 // 藏进 uintptr；隐藏指针会在回收后表现为错误的数值或崩溃。
@@ -613,6 +642,12 @@ func runNodeWithStdlib(t *testing.T, node, file string) string {
   if (specifier === "@tynel/collections") {
     return { url: "tynel-stdlib:collections", shortCircuit: true };
   }
+  if (specifier === "@tynel/path") {
+    return { url: "tynel-stdlib:path", shortCircuit: true };
+  }
+  if (specifier === "@tynel/fs") {
+    return { url: "tynel-stdlib:fs", shortCircuit: true };
+  }
   return nextResolve(specifier, context);
 }
 export async function load(url, context, nextLoad) {
@@ -697,6 +732,57 @@ export async function load(url, context, nextLoad) {
         "export const arrayConcat = (l, r) => [...l, ...r];",
         "export const arraySlice = (a, s, e) => a.slice(s, e);",
         "export const arraySliceFrom = (a, s) => a.slice(s);",
+      ].join("\n"),
+    };
+  }
+  if (url === "tynel-stdlib:path") {
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: [
+        "import nodePath from \"node:path\";",
+        "const p = nodePath.posix;",
+        "export const SEP = \"/\";",
+        "export const DELIMITER = \":\";",
+        "export const join = (a, b) => p.join(a, b);",
+        "export const joinAll = (parts) => p.join(...parts);",
+        "export const normalize = (s) => p.normalize(s);",
+        "export const isAbsolute = (s) => p.isAbsolute(s);",
+        "export const dirname = (s) => p.dirname(s);",
+        "export const basename = (s) => p.basename(s);",
+        "export const basenameWithoutExt = (s, ext) => p.basename(s, ext);",
+        "export const extname = (s) => p.extname(s);",
+        "export const relative = (from, to) => p.relative(from, to);",
+        "export const resolveFrom = (base, target) => { if ((target && target.startsWith('/')) || (base && base.startsWith('/'))) return p.resolve(base, target); const joined = [base, target].filter(Boolean).join('/'); if (!joined) return '.'; const norm = p.normalize(joined); return norm.length > 1 && norm.endsWith('/') ? norm.slice(0, -1) : norm; };",
+        "export const parse = (s) => p.parse(s);",
+        "export const format = (obj) => p.format(obj);",
+      ].join("\n"),
+    };
+  }
+  if (url === "tynel-stdlib:fs") {
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: [
+        "import fs from \"node:fs\";",
+        "const fail = (err, val) => ({ ok: false, value: val, code: err && err.code ? String(err.code) : \"EIO\", error: String(err) });",
+        "const okStatus = () => ({ ok: true, code: \"\", error: \"\" });",
+        "const failStatus = (err) => ({ ok: false, code: err && err.code ? String(err.code) : \"EIO\", error: String(err) });",
+        "const okVal = (v) => ({ ok: true, value: v, code: \"\", error: \"\" });",
+        "const checkPath = (s) => { if (!s || s.indexOf(\"\\u0000\") >= 0) { const e = new Error(\"invalid path\"); e.code = \"EINVAL\"; throw e; } };",
+        "export const cwd = () => { try { return okVal(process.cwd()); } catch (e) { return fail(e, \"\"); } };",
+        "export const readTextFile = (p) => { try { checkPath(p); return okVal(fs.readFileSync(p, \"utf8\")); } catch (e) { return fail(e, \"\"); } };",
+        "export const writeTextFile = (p, c) => { try { checkPath(p); fs.writeFileSync(p, c, \"utf8\"); return okStatus(); } catch (e) { return failStatus(e); } };",
+        "export const appendTextFile = (p, c) => { try { checkPath(p); fs.appendFileSync(p, c, \"utf8\"); return okStatus(); } catch (e) { return failStatus(e); } };",
+        "export const exists = (p) => { try { checkPath(p); fs.statSync(p); return okVal(true); } catch (e) { if (e && e.code === \"ENOENT\") return okVal(false); return fail(e, false); } };",
+        "export const stat = (p) => { try { checkPath(p); const st = fs.statSync(p); return okVal({ isFile: st.isFile(), isDir: st.isDirectory(), size: st.size }); } catch (e) { return fail(e, { isFile: false, isDir: false, size: 0 }); } };",
+        "export const readDir = (p) => { try { checkPath(p); return okVal(fs.readdirSync(p).sort()); } catch (e) { return fail(e, []); } };",
+        "export const mkdir = (p) => { try { checkPath(p); fs.mkdirSync(p); return okStatus(); } catch (e) { return failStatus(e); } };",
+        "export const mkdirAll = (p) => { try { checkPath(p); fs.mkdirSync(p, { recursive: true }); return okStatus(); } catch (e) { return failStatus(e); } };",
+        "export const remove = (p) => { try { checkPath(p); fs.rmSync(p); return okStatus(); } catch (e) { return failStatus(e); } };",
+        "export const removeAll = (p) => { try { checkPath(p); fs.rmSync(p, { recursive: true, force: true }); return okStatus(); } catch (e) { return failStatus(e); } };",
+        "export const rename = (o, n) => { try { checkPath(o); checkPath(n); fs.renameSync(o, n); return okStatus(); } catch (e) { return failStatus(e); } };",
+        "export const copyFile = (s, d) => { try { checkPath(s); checkPath(d); fs.copyFileSync(s, d); return okStatus(); } catch (e) { return failStatus(e); } };",
       ].join("\n"),
     };
   }
