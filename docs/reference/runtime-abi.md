@@ -47,7 +47,7 @@ go run ./cmd/tynel dump abi
 - 对象、元组、联合和字符串存储由 Go 堆分配，bridge 不手写分配器；
 - GC 随产物分发，当前是 Go GC 基座，不承诺替换成独立 GC 或跨平台 ABI。
 
-[GC 可见指针回归](../../tests/source/source_test.go)在 `GOGC=1` 下同时覆盖对象/数组/元组/联合/字符串以及 `@tynel/collections` 的 `List<T>` 扩容、`listPop`/`listClear` 槽位清零与切片重分配；隐藏指针会在回收后表现为错误数值或崩溃。
+[GC 可见指针回归](../../tests/source/source_test.go)在 `GOGC=1` 下同时覆盖对象/数组/元组/联合/字符串、`@tynel/collections` 的 `List<T>` 扩容与 `listPop`/`listClear` 槽位清零、`@tynel/path` / `@tynel/fs` 的结果对象以及 `@tynel/time` 的嵌套 `TimeResult<UtcDateTime>`；隐藏指针会在回收后表现为错误数值或崩溃。
 
 ## 错误边界
 
@@ -59,7 +59,7 @@ go run ./cmd/tynel dump abi
 | 3 | 能力限制 |
 | 4 | 环境缺失 |
 | 5 | 内部故障 |
-| 6 | 运行时数据错误：数组/`List` 索引越界、空 `listPop`、非法容量/步长/重复次数、联合标签不符、`argAt` 越界或非法 `exit` 码 |
+| 6 | 运行时数据错误：数组/`List` 索引越界、空 `listPop`、非法容量/步长/重复次数、联合标签不符、`argAt` 越界、非法 `exit` 码或非法 `sleepMs` 时长 |
 
 编译失败使用 1–5，运行时数据错误单独使用 6，不复用 Go panic。数据错误由 `tynelDataError` 写出原因后退出，不是 JavaScript 异常。
 

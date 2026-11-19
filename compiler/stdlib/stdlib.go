@@ -6,20 +6,36 @@
 package stdlib
 
 import (
+	"bytes"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
 	"strings"
 
+	"github.com/Mahoo12138/tynel/compiler/abi"
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 	"github.com/Mahoo12138/tynel/compiler/natives"
 )
 
-// Prefix 是全部编译器内置标准库模块说明符的保留前缀。
-const Prefix = "@tynel/"
+const (
+	// Prefix 是全部编译器内置标准库模块说明符的保留前缀。
+	Prefix = "@tynel/"
+	// Name 是标准库契约的稳定名称。
+	Name = "tynel-stdlib"
+	// Version 是标准库公共 API 版本；破坏性变更时递增。
+	Version = 1
+	// DefaultTarget 是当前已验证的目标平台。
+	DefaultTarget = natives.DefaultTarget
+)
+
+// VersionString 返回写进清单与版本输出的标准库版本标识。
+func VersionString() string {
+	return fmt.Sprintf("%s/%d", Name, Version)
+}
 
 //go:embed declarations/math.d.ts
 var mathDeclaration []byte
@@ -41,6 +57,9 @@ var pathDeclaration []byte
 
 //go:embed declarations/fs.d.ts
 var fsDeclaration []byte
+
+//go:embed declarations/time.d.ts
+var timeDeclaration []byte
 
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
@@ -270,6 +289,46 @@ func buildCatalog() map[string]*Module {
 	}
 	fsMod.SHA256 = hashModule(fsMod)
 
+	timeMod := buildNativeModule("@tynel/time", "/__tynel__/stdlib/time.d.ts", timeDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"nowUnixMs", "tynel.time.now_unix_ms"},
+		{"nowUnixSec", "tynel.time.now_unix_sec"},
+		{"monotonicMs", "tynel.time.monotonic_ms"},
+		{"monotonicNs", "tynel.time.monotonic_ns"},
+		{"sleepMs", "tynel.time.sleep_ms"},
+		{"toUtcDateTime", "tynel.time.to_utc_date_time"},
+		{"fromUtcDateTime", "tynel.time.from_utc_date_time"},
+		{"formatUtcIso", "tynel.time.format_utc_iso"},
+		{"parseUtcIso", "tynel.time.parse_utc_iso"},
+	})
+	for _, c := range []struct {
+		name  string
+		value float64
+	}{
+		{"MILLISECOND", 1},
+		{"SECOND", 1000},
+		{"MINUTE", 60000},
+		{"HOUR", 3600000},
+		{"DAY", 86400000},
+	} {
+		timeMod.Exports[c.name] = Export{
+			Name:     c.name,
+			Kind:     ExportConstant,
+			TypeKind: frontend.KindNumber,
+			Bits:     fmt.Sprintf("0x%016x", math.Float64bits(c.value)),
+		}
+	}
+	for _, typeName := range []string{"UtcDateTime", "TimeResult"} {
+		timeMod.Exports[typeName] = Export{
+			Name:     typeName,
+			Kind:     ExportType,
+			TypeOnly: true,
+		}
+	}
+	timeMod.SHA256 = hashModule(timeMod)
+
 	return map[string]*Module{
 		mathMod.Specifier:        mathMod,
 		textMod.Specifier:        textMod,
@@ -278,6 +337,7 @@ func buildCatalog() map[string]*Module {
 		collectionsMod.Specifier: collectionsMod,
 		pathMod.Specifier:        pathMod,
 		fsMod.Specifier:          fsMod,
+		timeMod.Specifier:        timeMod,
 	}
 }
 
@@ -378,4 +438,89 @@ func Digest() string {
 	h.Write([]byte("natives\x00"))
 	h.Write([]byte(natives.Digest()))
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// ExportSummary 是标准库清单中单个导出的机器可读摘要。
+type ExportSummary struct {
+	Name     string     `json:"name"`
+	Kind     ExportKind `json:"kind"`
+	TypeKind string     `json:"typeKind,omitempty"`
+	NativeID string     `json:"nativeId,omitempty"`
+	TypeOnly bool       `json:"typeOnly,omitempty"`
+}
+
+// ModuleSummary 是标准库清单中单个模块的机器可读摘要。
+type ModuleSummary struct {
+	Specifier   string          `json:"specifier"`
+	VirtualPath string          `json:"virtualPath"`
+	SHA256      string          `json:"sha256"`
+	Targets     []string        `json:"targets"`
+	Exports     []ExportSummary `json:"exports"`
+}
+
+// Snapshot 是 Tynel 标准库的机器可读契约快照（由 tynel dump stdlib 输出）。
+type Snapshot struct {
+	SchemaVersion int             `json:"schemaVersion"`
+	Name          string          `json:"name"`
+	Version       int             `json:"version"`
+	Target        string          `json:"target"`
+	RuntimeABI    string          `json:"runtimeABI"`
+	NativeABI     string          `json:"nativeABI"`
+	NativeDigest  string          `json:"nativeDigest"`
+	Digest        string          `json:"digest"`
+	Modules       []ModuleSummary `json:"modules"`
+}
+
+// Current 返回当前内置标准库的机器可读快照，按模块与导出名升序排列。
+func Current() Snapshot {
+	mods := Modules()
+	summaries := make([]ModuleSummary, 0, len(mods))
+	for _, mod := range mods {
+		names := make([]string, 0, len(mod.Exports))
+		for name := range mod.Exports {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		exports := make([]ExportSummary, 0, len(names))
+		for _, name := range names {
+			exp := mod.Exports[name]
+			exports = append(exports, ExportSummary{
+				Name:     exp.Name,
+				Kind:     exp.Kind,
+				TypeKind: string(exp.TypeKind),
+				NativeID: exp.NativeID,
+				TypeOnly: exp.TypeOnly,
+			})
+		}
+		summaries = append(summaries, ModuleSummary{
+			Specifier:   mod.Specifier,
+			VirtualPath: mod.VirtualPath,
+			SHA256:      mod.SHA256,
+			Targets:     []string{DefaultTarget},
+			Exports:     exports,
+		})
+	}
+	return Snapshot{
+		SchemaVersion: 1,
+		Name:          Name,
+		Version:       Version,
+		Target:        DefaultTarget,
+		RuntimeABI:    abi.VersionString(),
+		NativeABI:     natives.VersionString(),
+		NativeDigest:  natives.Digest(),
+		Digest:        Digest(),
+		Modules:       summaries,
+	}
+}
+
+// Encode 返回稳定的缩进 JSON（末尾换行），不转义 `<` 与 `>`。
+func Encode() ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(Current()); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }

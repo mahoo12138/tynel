@@ -332,6 +332,34 @@ func TestGCVisiblePathFs(t *testing.T) {
 	}
 }
 
+// TestGCVisibleTime 在激进 GC 设置下反复构造 TimeResult<UtcDateTime>、TimeResult<string>
+// 与 TimeResult<number>，验证 @tynel/time 返还的嵌套对象与字符串字段对 GC 可见。
+func TestGCVisibleTime(t *testing.T) {
+	root := repoRoot(t)
+	h := ensureHost(t, root)
+	outDir := t.TempDir()
+	spec := caseSpec{Name: "gc-visible-time", File: "gc-visible-time.ts", Kind: "program"}
+	record, _ := buildCase(t, root, h, spec, outDir)
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, record.Output.Path)
+	cmd.Env = []string{"GOGC=1", "GOMAXPROCS=1"}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("GC time 压力程序失败：%v\nstderr=%s", err, stderr.String())
+	}
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("GC time 压力程序超时")
+	}
+	const want = "20434\n"
+	if got := stdout.String(); got != want {
+		t.Fatalf("GC time 压力输出 %q，期望 %q", got, want)
+	}
+}
+
 // TestGCVisiblePointers 用激进的 GC 设置反复分配对象、数组、元组、联合和
 // 字符串，再读取其中的指针字段。它验证 bridge 的布局没有把需要保活的对象
 // 藏进 uintptr；隐藏指针会在回收后表现为错误的数值或崩溃。
@@ -648,6 +676,9 @@ func runNodeWithStdlib(t *testing.T, node, file string) string {
   if (specifier === "@tynel/fs") {
     return { url: "tynel-stdlib:fs", shortCircuit: true };
   }
+  if (specifier === "@tynel/time") {
+    return { url: "tynel-stdlib:time", shortCircuit: true };
+  }
   return nextResolve(specifier, context);
 }
 export async function load(url, context, nextLoad) {
@@ -783,6 +814,33 @@ export async function load(url, context, nextLoad) {
         "export const removeAll = (p) => { try { checkPath(p); fs.rmSync(p, { recursive: true, force: true }); return okStatus(); } catch (e) { return failStatus(e); } };",
         "export const rename = (o, n) => { try { checkPath(o); checkPath(n); fs.renameSync(o, n); return okStatus(); } catch (e) { return failStatus(e); } };",
         "export const copyFile = (s, d) => { try { checkPath(s); checkPath(d); fs.copyFileSync(s, d); return okStatus(); } catch (e) { return failStatus(e); } };",
+      ].join("\n"),
+    };
+  }
+  if (url === "tynel-stdlib:time") {
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: [
+        "export const MILLISECOND = 1;",
+        "export const SECOND = 1000;",
+        "export const MINUTE = 60000;",
+        "export const HOUR = 3600000;",
+        "export const DAY = 86400000;",
+        "const MIN_MS = -62167219200000;",
+        "const MAX_MS = 253402300799999;",
+        "const zeroDt = () => ({ year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0, millisecond: 0, weekday: 0 });",
+        "const daysInMonth = (y, m) => m === 2 ? (((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0) ? 29 : 28) : ([4, 6, 9, 11].includes(m) ? 30 : 31);",
+        "const clip = (ms) => { if (!Number.isFinite(ms)) return null; const t = Math.trunc(ms); return t >= MIN_MS && t <= MAX_MS ? t : null; };",
+        "export const nowUnixMs = () => Date.now();",
+        "export const nowUnixSec = () => Math.floor(Date.now() / 1000);",
+        "export const monotonicMs = () => performance.now();",
+        "export const monotonicNs = () => Math.trunc(performance.now() * 1e6);",
+        "export const sleepMs = (ms) => { if (!Number.isFinite(ms) || ms < 0 || ms > 9223372036854) process.exit(6); if (ms === 0) return; const end = performance.now() + ms; while (performance.now() < end) {} };",
+        "export const toUtcDateTime = (ms) => { const c = clip(ms); if (c === null) return { ok: false, value: zeroDt(), error: \"out of range\" }; const d = new Date(c); return { ok: true, value: { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(), hour: d.getUTCHours(), minute: d.getUTCMinutes(), second: d.getUTCSeconds(), millisecond: d.getUTCMilliseconds(), weekday: d.getUTCDay() }, error: \"\" }; };",
+        "export const fromUtcDateTime = (dt) => { const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi; if (!isInt(dt.year, 0, 9999) || !isInt(dt.month, 1, 12) || !isInt(dt.day, 1, daysInMonth(dt.year, dt.month)) || !isInt(dt.hour, 0, 23) || !isInt(dt.minute, 0, 59) || !isInt(dt.second, 0, 59) || !isInt(dt.millisecond, 0, 999)) return { ok: false, value: 0, error: \"invalid datetime\" }; const d = new Date(0); d.setUTCFullYear(dt.year, dt.month - 1, dt.day); d.setUTCHours(dt.hour, dt.minute, dt.second, dt.millisecond); return { ok: true, value: d.getTime(), error: \"\" }; };",
+        "export const formatUtcIso = (ms) => { const c = clip(ms); if (c === null) return { ok: false, value: \"\", error: \"out of range\" }; return { ok: true, value: new Date(c).toISOString(), error: \"\" }; };",
+        "export const parseUtcIso = (s) => { const m = /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,9}))?(Z|([+-])(\\d{2}):(\\d{2}))$/.exec(s); if (!m) return { ok: false, value: 0, error: \"bad iso\" }; const y = +m[1], mo = +m[2], day = +m[3], h = +m[4], mi = +m[5], sec = +m[6]; if (mo < 1 || mo > 12 || day < 1 || day > daysInMonth(y, mo) || h > 23 || mi > 59 || sec > 59) return { ok: false, value: 0, error: \"bad date\" }; const ms = m[7] ? Number(m[7].slice(0, 3).padEnd(3, \"0\")) : 0; let off = 0; if (m[8] !== \"Z\") { const oh = +m[10], om = +m[11]; if (oh > 23 || om > 59) return { ok: false, value: 0, error: \"bad tz\" }; off = (oh * 3600 + om * 60) * 1000 * (m[9] === \"-\" ? -1 : 1); } const d = new Date(0); d.setUTCFullYear(y, mo - 1, day); d.setUTCHours(h, mi, sec, ms); const utcMs = d.getTime() - off; if (utcMs < MIN_MS || utcMs > MAX_MS) return { ok: false, value: 0, error: \"out of range\" }; return { ok: true, value: utcMs, error: \"\" }; };",
       ].join("\n"),
     };
   }

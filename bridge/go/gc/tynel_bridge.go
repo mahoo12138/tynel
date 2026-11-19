@@ -123,25 +123,35 @@ var nativeSupportMap = map[string]string{
 	"tynel.path.normalize":            "tynelPathNormalize",
 	"tynel.path.relative":             "tynelPathRelative",
 	"tynel.path.resolve_from":         "tynelPathResolveFrom",
+
+	"tynel.time.monotonic_ms": "tynelTimeMonotonicMs",
+	"tynel.time.monotonic_ns": "tynelTimeMonotonicNs",
+	"tynel.time.now_unix_ms":  "tynelTimeNowUnixMs",
+	"tynel.time.now_unix_sec": "tynelTimeNowUnixSec",
+	"tynel.time.sleep_ms":     "tynelTimeSleepMs",
 }
 
 // objectNativeSupportMap 记录由 bridge 生成对象参数/结果包装器的支持函数。
 var objectNativeSupportMap = map[string]string{
-	"tynel.path.parse":          "tynelPathParse",
-	"tynel.path.format":         "tynelPathFormat",
-	"tynel.fs.append_text_file": "tynelFsAppendTextFile",
-	"tynel.fs.copy_file":        "tynelFsCopyFile",
-	"tynel.fs.cwd":              "tynelFsCwd",
-	"tynel.fs.exists":           "tynelFsExists",
-	"tynel.fs.mkdir":            "tynelFsMkdir",
-	"tynel.fs.mkdir_all":        "tynelFsMkdirAll",
-	"tynel.fs.read_dir":         "tynelFsReadDir",
-	"tynel.fs.read_text_file":   "tynelFsReadTextFile",
-	"tynel.fs.remove":           "tynelFsRemove",
-	"tynel.fs.remove_all":       "tynelFsRemoveAll",
-	"tynel.fs.rename":           "tynelFsRename",
-	"tynel.fs.stat":             "tynelFsStat",
-	"tynel.fs.write_text_file":  "tynelFsWriteTextFile",
+	"tynel.path.parse":              "tynelPathParse",
+	"tynel.path.format":             "tynelPathFormat",
+	"tynel.fs.append_text_file":     "tynelFsAppendTextFile",
+	"tynel.fs.copy_file":            "tynelFsCopyFile",
+	"tynel.fs.cwd":                  "tynelFsCwd",
+	"tynel.fs.exists":               "tynelFsExists",
+	"tynel.fs.mkdir":                "tynelFsMkdir",
+	"tynel.fs.mkdir_all":            "tynelFsMkdirAll",
+	"tynel.fs.read_dir":             "tynelFsReadDir",
+	"tynel.fs.read_text_file":       "tynelFsReadTextFile",
+	"tynel.fs.remove":               "tynelFsRemove",
+	"tynel.fs.remove_all":           "tynelFsRemoveAll",
+	"tynel.fs.rename":               "tynelFsRename",
+	"tynel.fs.stat":                 "tynelFsStat",
+	"tynel.fs.write_text_file":      "tynelFsWriteTextFile",
+	"tynel.time.format_utc_iso":     "tynelTimeFormatUtcIso",
+	"tynel.time.from_utc_date_time": "tynelTimeFromUtcDateTime",
+	"tynel.time.parse_utc_iso":      "tynelTimeParseUtcIso",
+	"tynel.time.to_utc_date_time":   "tynelTimeToUtcDateTime",
 }
 
 // NIR schema 3 的内置类型 ID。桥接包只实现当前后端能表示的类型。
@@ -896,10 +906,11 @@ func newBridgeHelperFunc(baseName string, paramTypes, resultTypes []*types.Type,
 }
 
 // objectNativeHelper 为返回或接受复合 NIR 对象（@tynel/path.parse / format、@tynel/fs
-// 的 FsStatus / FsResult<T>）的原生绑定生成静态类型 Go IR 包装函数，按 NIR info.fields
-// 构造非空结果结构体，不依赖 support.go 与 NIR 间的匿名结构体字段排序同步，亦无 any 装箱。
-func (s *supportSymbols) objectNativeHelper(nativeID string, objTypeID typeID, pos src.XPos) (*ir.Func, error) {
-	key := fmt.Sprintf("%s#%d", nativeID, objTypeID)
+// 的 FsStatus / FsResult<T>、@tynel/time 的 UtcDateTime / TimeResult<T>）的原生绑定
+// 生成静态类型 Go IR 包装函数，按 NIR info.fields 构造非空结果结构体，不依赖
+// support.go 与 NIR 间的匿名结构体字段排序同步，亦无 any 装箱。
+func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, resultObjTypeID typeID, pos src.XPos) (*ir.Func, error) {
+	key := fmt.Sprintf("%s#%d#%d", nativeID, paramObjTypeID, resultObjTypeID)
 	if fn, ok := s.collFuncs[key]; ok {
 		return fn, nil
 	}
@@ -907,9 +918,20 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, objTypeID typeID, p
 	if !ok {
 		return nil, fmt.Errorf("未知的对象原生绑定 %q", nativeID)
 	}
-	info, err := s.object(objTypeID)
-	if err != nil {
-		return nil, fmt.Errorf("原生绑定 %q 的对象类型：%w", nativeID, err)
+	var paramInfo, info *objectInfo
+	if paramObjTypeID != 0 {
+		var err error
+		paramInfo, err = s.object(paramObjTypeID)
+		if err != nil {
+			return nil, fmt.Errorf("原生绑定 %q 的参数对象类型：%w", nativeID, err)
+		}
+	}
+	if resultObjTypeID != 0 {
+		var err error
+		info, err = s.object(resultObjTypeID)
+		if err != nil {
+			return nil, fmt.Errorf("原生绑定 %q 的返回对象类型：%w", nativeID, err)
+		}
 	}
 
 	strType := s.stringType
@@ -923,7 +945,7 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, objTypeID typeID, p
 	case "tynel.path.parse":
 		paramTypes, resultType = []*types.Type{strType}, info.ptrType
 	case "tynel.path.format":
-		paramTypes, resultType = []*types.Type{info.ptrType}, strType
+		paramTypes, resultType = []*types.Type{paramInfo.ptrType}, strType
 	case "tynel.fs.cwd":
 		resultType = info.ptrType
 	case "tynel.fs.read_text_file", "tynel.fs.exists", "tynel.fs.stat", "tynel.fs.read_dir",
@@ -931,12 +953,18 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, objTypeID typeID, p
 		paramTypes, resultType = []*types.Type{strType}, info.ptrType
 	case "tynel.fs.write_text_file", "tynel.fs.append_text_file", "tynel.fs.rename", "tynel.fs.copy_file":
 		paramTypes, resultType = []*types.Type{strType, strType}, info.ptrType
+	case "tynel.time.to_utc_date_time", "tynel.time.format_utc_iso":
+		paramTypes, resultType = []*types.Type{floatType}, info.ptrType
+	case "tynel.time.parse_utc_iso":
+		paramTypes, resultType = []*types.Type{strType}, info.ptrType
+	case "tynel.time.from_utc_date_time":
+		paramTypes, resultType = []*types.Type{paramInfo.ptrType}, info.ptrType
 	default:
 		return nil, fmt.Errorf("未支持的对象原生包装 %q", nativeID)
 	}
 
 	shortOp := strings.NewReplacer(".", "_", "-", "_").Replace(nativeID)
-	baseName := fmt.Sprintf("_tynel_wrap_%s$t%d", shortOp, objTypeID)
+	baseName := fmt.Sprintf("_tynel_wrap_%s$p%d$r%d", shortOp, paramObjTypeID, resultObjTypeID)
 	fn := newBridgeHelperFunc(baseName, paramTypes, resultTypesFromSingle(resultType), pos)
 
 	localSeq := 0
@@ -975,7 +1003,7 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, objTypeID typeID, p
 	if nativeID == "tynel.path.format" {
 		args := make([]ir.Node, 0, 5)
 		for _, fname := range []string{"root", "dir", "base", "ext", "name"} {
-			sel, err := dotField(fn.Dcl[0], info, fname)
+			sel, err := dotField(fn.Dcl[0], paramInfo, fname)
 			if err != nil {
 				return nil, err
 			}
@@ -985,6 +1013,18 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, objTypeID typeID, p
 			ir.NewReturnStmt(pos, []ir.Node{ir.NewCallExpr(pos, ir.OCALL, supportSym, args)}),
 		}
 	} else {
+		callArgs := paramArgs
+		if nativeID == "tynel.time.from_utc_date_time" {
+			callArgs = make([]ir.Node, 0, 7)
+			for _, fname := range []string{"year", "month", "day", "hour", "minute", "second", "millisecond"} {
+				sel, err := dotField(fn.Dcl[0], paramInfo, fname)
+				if err != nil {
+					return nil, err
+				}
+				callArgs = append(callArgs, sel)
+			}
+		}
+
 		type retSlot struct {
 			name string
 			typ  *types.Type
@@ -1006,6 +1046,18 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, objTypeID typeID, p
 				{"ok", boolType}, {"isFile", boolType}, {"isDir", boolType}, {"size", floatType},
 				{"code", strType}, {"err", strType},
 			}
+		case "tynel.time.format_utc_iso":
+			slots = []retSlot{{"ok", boolType}, {"val", strType}, {"err", strType}}
+		case "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time":
+			slots = []retSlot{{"ok", boolType}, {"val", floatType}, {"err", strType}}
+		case "tynel.time.to_utc_date_time":
+			slots = []retSlot{
+				{"ok", boolType},
+				{"year", floatType}, {"month", floatType}, {"day", floatType},
+				{"hour", floatType}, {"minute", floatType}, {"second", floatType},
+				{"millisecond", floatType}, {"weekday", floatType},
+				{"err", strType},
+			}
 		default: // FsStatus
 			slots = []retSlot{{"ok", boolType}, {"code", strType}, {"err", strType}}
 		}
@@ -1016,7 +1068,7 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, objTypeID typeID, p
 			vars[i] = v
 			lhs[i] = v
 		}
-		call := ir.NewCallExpr(pos, ir.OCALL, supportSym, paramArgs)
+		call := ir.NewCallExpr(pos, ir.OCALL, supportSym, callArgs)
 		body = append(body, ir.NewAssignListStmt(pos, ir.OAS2, lhs, []ir.Node{call}))
 
 		res := newLocal("res", info.ptrType)
@@ -1076,6 +1128,50 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, objTypeID typeID, p
 				return nil, err
 			}
 			body = append(body, assigns...)
+		case "tynel.time.format_utc_iso", "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time":
+			assigns, err := assignFields(res, info, []struct {
+				name string
+				val  ir.Node
+			}{
+				{"ok", vars[0]}, {"value", vars[1]}, {"error", vars[2]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, assigns...)
+		case "tynel.time.to_utc_date_time":
+			valType, ok := info.fieldTypes["value"]
+			if !ok {
+				return nil, fmt.Errorf("%s 目标对象缺少 field value", nativeID)
+			}
+			dtInfo, ok := s.byPointer[valType]
+			if !ok {
+				return nil, fmt.Errorf("%s 的 value 字段不是已知对象类型", nativeID)
+			}
+			dt := newLocal("dt", dtInfo.ptrType)
+			body = append(body, ir.NewAssignStmt(pos, dt, ir.NewUnaryExpr(pos, ir.ONEW, ir.TypeNode(dtInfo.structType))))
+			dtAssigns, err := assignFields(dt, dtInfo, []struct {
+				name string
+				val  ir.Node
+			}{
+				{"year", vars[1]}, {"month", vars[2]}, {"day", vars[3]},
+				{"hour", vars[4]}, {"minute", vars[5]}, {"second", vars[6]},
+				{"millisecond", vars[7]}, {"weekday", vars[8]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, dtAssigns...)
+			resAssigns, err := assignFields(res, info, []struct {
+				name string
+				val  ir.Node
+			}{
+				{"ok", vars[0]}, {"value", dt}, {"error", vars[9]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, resAssigns...)
 		default:
 			assigns, err := assignFields(res, info, []struct {
 				name string
@@ -2070,8 +2166,8 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope) (ir.Node, error) {
 			return ir.NewCallExpr(b.pos, ir.OCALL, target.Nname, args), nil
 		}
 		if _, isObjWrap := objectNativeSupportMap[e.Function]; isObjWrap {
-			objTypeID := e.Type
-			if e.Function == "tynel.path.format" {
+			var paramObjTypeID, resultObjTypeID typeID
+			if e.Function == "tynel.path.format" || e.Function == "tynel.time.from_utc_date_time" {
 				if len(e.Args) != 1 {
 					return nil, fmt.Errorf("%s 缺少参数", e.Function)
 				}
@@ -2083,9 +2179,12 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope) (ir.Node, error) {
 				if !ok {
 					return nil, fmt.Errorf("%s 参数不是已知对象类型", e.Function)
 				}
-				objTypeID = typeID(info.id)
+				paramObjTypeID = typeID(info.id)
 			}
-			target, err := b.support.objectNativeHelper(e.Function, objTypeID, b.pos)
+			if e.Function != "tynel.path.format" {
+				resultObjTypeID = e.Type
+			}
+			target, err := b.support.objectNativeHelper(e.Function, paramObjTypeID, resultObjTypeID, b.pos)
 			if err != nil {
 				return nil, err
 			}

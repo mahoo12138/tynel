@@ -1,0 +1,638 @@
+{
+  "schemaVersion": 3,
+  "types": [
+    {
+      "id": 8,
+      "kind": "object",
+      "properties": [
+        {
+          "name": "day",
+          "type": 1
+        },
+        {
+          "name": "hour",
+          "type": 1
+        },
+        {
+          "name": "millisecond",
+          "type": 1
+        },
+        {
+          "name": "minute",
+          "type": 1
+        },
+        {
+          "name": "month",
+          "type": 1
+        },
+        {
+          "name": "second",
+          "type": 1
+        },
+        {
+          "name": "weekday",
+          "type": 1
+        },
+        {
+          "name": "year",
+          "type": 1
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "kind": "object",
+      "properties": [
+        {
+          "name": "error",
+          "type": 4
+        },
+        {
+          "name": "ok",
+          "type": 2
+        },
+        {
+          "name": "value",
+          "type": 8
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "kind": "object",
+      "properties": [
+        {
+          "name": "error",
+          "type": 4
+        },
+        {
+          "name": "ok",
+          "type": 2
+        },
+        {
+          "name": "value",
+          "type": 1
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "kind": "object",
+      "properties": [
+        {
+          "name": "error",
+          "type": 4
+        },
+        {
+          "name": "ok",
+          "type": 2
+        },
+        {
+          "name": "value",
+          "type": 4
+        }
+      ]
+    }
+  ],
+  "entry": "main",
+  "functions": [
+    {
+      "name": "main",
+      "params": [],
+      "result": 3,
+      "body": [
+        {
+          "op": "let",
+          "name": "m1",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.monotonic_ms",
+            "type": 1
+          }
+        },
+        {
+          "op": "let",
+          "name": "n1",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.monotonic_ns",
+            "type": 1
+          }
+        },
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.sleep_ms",
+            "type": 3,
+            "args": [
+              {
+                "op": "number",
+                "bits": "0x4014000000000000"
+              }
+            ]
+          }
+        },
+        {
+          "op": "let",
+          "name": "m2",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.monotonic_ms",
+            "type": 1
+          }
+        },
+        {
+          "op": "let",
+          "name": "n2",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.monotonic_ns",
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "compare",
+            "operator": ">=",
+            "left": {
+              "op": "local",
+              "name": "m1"
+            },
+            "right": {
+              "op": "number",
+              "bits": "0x0000000000000000"
+            }
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "compare",
+            "operator": ">=",
+            "left": {
+              "op": "local",
+              "name": "m2"
+            },
+            "right": {
+              "op": "local",
+              "name": "m1"
+            }
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "compare",
+            "operator": ">=",
+            "left": {
+              "op": "local",
+              "name": "n2"
+            },
+            "right": {
+              "op": "local",
+              "name": "n1"
+            }
+          }
+        },
+        {
+          "op": "let",
+          "name": "wms",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.now_unix_ms",
+            "type": 1
+          }
+        },
+        {
+          "op": "let",
+          "name": "wsec",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.now_unix_sec",
+            "type": 1
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "compare",
+            "operator": ">",
+            "left": {
+              "op": "local",
+              "name": "wms"
+            },
+            "right": {
+              "op": "number",
+              "bits": "0x4278bcfe56800000"
+            }
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "compare",
+            "operator": ">",
+            "left": {
+              "op": "local",
+              "name": "wsec"
+            },
+            "right": {
+              "op": "number",
+              "bits": "0x41d954fc40000000"
+            }
+          }
+        },
+        {
+          "op": "let",
+          "name": "p",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.parse_utc_iso",
+            "type": 10,
+            "args": [
+              {
+                "op": "string",
+                "value": "2026-11-19T17:05:06.789+08:00"
+              }
+            ]
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "ok",
+            "operand": {
+              "op": "local",
+              "name": "p"
+            }
+          }
+        },
+        {
+          "op": "let",
+          "name": "f",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.format_utc_iso",
+            "type": 11,
+            "args": [
+              {
+                "op": "field",
+                "name": "value",
+                "operand": {
+                  "op": "local",
+                  "name": "p"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "ok",
+            "operand": {
+              "op": "local",
+              "name": "f"
+            }
+          }
+        },
+        {
+          "op": "discard",
+          "value": {
+            "op": "native",
+            "function": "tynel.io.write_stdout_line",
+            "type": 3,
+            "args": [
+              {
+                "op": "field",
+                "name": "value",
+                "operand": {
+                  "op": "local",
+                  "name": "f"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "let",
+          "name": "dtRes",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.to_utc_date_time",
+            "type": 9,
+            "args": [
+              {
+                "op": "field",
+                "name": "value",
+                "operand": {
+                  "op": "local",
+                  "name": "p"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "ok",
+            "operand": {
+              "op": "local",
+              "name": "dtRes"
+            }
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "year",
+            "operand": {
+              "op": "field",
+              "name": "value",
+              "operand": {
+                "op": "local",
+                "name": "dtRes"
+              }
+            }
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "month",
+            "operand": {
+              "op": "field",
+              "name": "value",
+              "operand": {
+                "op": "local",
+                "name": "dtRes"
+              }
+            }
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "day",
+            "operand": {
+              "op": "field",
+              "name": "value",
+              "operand": {
+                "op": "local",
+                "name": "dtRes"
+              }
+            }
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "hour",
+            "operand": {
+              "op": "field",
+              "name": "value",
+              "operand": {
+                "op": "local",
+                "name": "dtRes"
+              }
+            }
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "weekday",
+            "operand": {
+              "op": "field",
+              "name": "value",
+              "operand": {
+                "op": "local",
+                "name": "dtRes"
+              }
+            }
+          }
+        },
+        {
+          "op": "let",
+          "name": "rt",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.from_utc_date_time",
+            "type": 10,
+            "args": [
+              {
+                "op": "field",
+                "name": "value",
+                "operand": {
+                  "op": "local",
+                  "name": "dtRes"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "ok",
+            "operand": {
+              "op": "local",
+              "name": "rt"
+            }
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "compare",
+            "operator": "===",
+            "left": {
+              "op": "field",
+              "name": "value",
+              "operand": {
+                "op": "local",
+                "name": "rt"
+              }
+            },
+            "right": {
+              "op": "field",
+              "name": "value",
+              "operand": {
+                "op": "local",
+                "name": "p"
+              }
+            }
+          }
+        },
+        {
+          "op": "object",
+          "name": "badInput",
+          "type": 8,
+          "fields": [
+            {
+              "name": "day",
+              "value": {
+                "op": "number",
+                "bits": "0x403d000000000000"
+              }
+            },
+            {
+              "name": "hour",
+              "value": {
+                "op": "number",
+                "bits": "0x0000000000000000"
+              }
+            },
+            {
+              "name": "millisecond",
+              "value": {
+                "op": "number",
+                "bits": "0x0000000000000000"
+              }
+            },
+            {
+              "name": "minute",
+              "value": {
+                "op": "number",
+                "bits": "0x0000000000000000"
+              }
+            },
+            {
+              "name": "month",
+              "value": {
+                "op": "number",
+                "bits": "0x4000000000000000"
+              }
+            },
+            {
+              "name": "second",
+              "value": {
+                "op": "number",
+                "bits": "0x0000000000000000"
+              }
+            },
+            {
+              "name": "weekday",
+              "value": {
+                "op": "number",
+                "bits": "0x0000000000000000"
+              }
+            },
+            {
+              "name": "year",
+              "value": {
+                "op": "number",
+                "bits": "0x409fa80000000000"
+              }
+            }
+          ]
+        },
+        {
+          "op": "let",
+          "name": "badDt",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.from_utc_date_time",
+            "type": 10,
+            "args": [
+              {
+                "op": "local",
+                "name": "badInput"
+              }
+            ]
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "ok",
+            "operand": {
+              "op": "local",
+              "name": "badDt"
+            }
+          }
+        },
+        {
+          "op": "let",
+          "name": "badRange",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.to_utc_date_time",
+            "type": 9,
+            "args": [
+              {
+                "op": "number",
+                "bits": "0x4309945ca2620000"
+              }
+            ]
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "ok",
+            "operand": {
+              "op": "local",
+              "name": "badRange"
+            }
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "year",
+            "operand": {
+              "op": "field",
+              "name": "value",
+              "operand": {
+                "op": "local",
+                "name": "badRange"
+              }
+            }
+          }
+        },
+        {
+          "op": "let",
+          "name": "badIso",
+          "value": {
+            "op": "native",
+            "function": "tynel.time.parse_utc_iso",
+            "type": 10,
+            "args": [
+              {
+                "op": "string",
+                "value": "2026-02-29T00:00:00Z"
+              }
+            ]
+          }
+        },
+        {
+          "op": "print",
+          "value": {
+            "op": "field",
+            "name": "ok",
+            "operand": {
+              "op": "local",
+              "name": "badIso"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

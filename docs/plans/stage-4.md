@@ -1,6 +1,6 @@
 # Stage 4 实施计划：Tynel 标准库与模块生态
 
-> 状态：S4.1–S4.5 已实现并验证；S4.6 为待办候选顺序，尚未开始
+> 状态：S4.1–S4.5 已实现并验证；S4.6 Phase 1（`@tynel/time`、`tynel-stdlib/1` 清单与本地发行验证）已实现并验证，Phase 2（干净 worktree 发行构建与 Stage 4 总结）待提交后执行
 > 前置：Stage 3 已提交（`7685698`，S3.1–S3.12 全部实现并验证）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 4
 > 关联：[语言宪章](../../LANGUAGE.md)、[兼容性矩阵](../language/compatibility.md)、[操作支持表](../reference/support.md)、[Runtime ABI v1](../reference/runtime-abi.md)
@@ -54,7 +54,7 @@ Stage 4 建立由 Tynel 自己定义与维护的 `@tynel/*` 标准库体系及�
 | S4.3 | `@tynel/process` 与 `@tynel/io` | S4.1–S4.2 | 命令行参数读取、受控退出状态、标准输出/标准错误写入 | 参数读取、退出码传递、I/O 副作用顺序验证 |
 | S4.4 | `@tynel/collections` 基础切片 | S4.1–S4.2；数组/泛型演进 | 基于 Tynel 值模型的动态 `List<T>` 与复制语义 `T[]` 集合接口、多态 `OpNative` / `NoInfer<T>` | 分配、扩容、ECMA-262 切片、`GOGC=1` 可见指针压力、Node 22 对照、退出 `6` 边界与类型/能力限制用例 |
 | S4.5 | `@tynel/path` 与 `@tynel/fs` | S4.2–S4.3 | POSIX 词法 `@tynel/path`（`15` 项导出）与无异常 `@tynel/fs`（`16` 项导出，扁平 `FsResult<T>` / `FsStatus` 显式错误模型） | POSIX / Node 22 对照、真实目录读写与 `ENOENT`/`EACCES`/`EISDIR`/`ENOTDIR`/`EINVAL` 边界、`GOGC=1` 与 `module.type-import` |
-| S4.6 | `@tynel/time` 与标准库发行验收 | S4.1–S4.5 | 单调时钟 / 墙上时钟 / Duration、标准库摘要纳入发行验证与 Stage 4 验收报告 | 干净 worktree 发行包构建与累计回归 |
+| S4.6 | `@tynel/time` 与标准库发行验收 | S4.1–S4.5 | `@tynel/time`（`5` 常量、`2` 接口、`9` 函数，`EffectClock`）、`tynel-stdlib/1` 与 `tynel dump stdlib`、`release.json` v2 标准库摘要校验与 `examples/stdlib/` | 本地发行/搬移/篡改验证、累计回归，以及提交后干净 worktree 发行包构建与 Stage 4 验收报告 |
 
 工作包顺序是建议，不是承诺；每个工作包须先确定具体规格与验收标准，再开始实现。
 
@@ -79,6 +79,10 @@ Stage 4 建立由 Tynel 自己定义与维护的 `@tynel/*` 标准库体系及�
 ### S4.5：`@tynel/path` 与 `@tynel/fs`
 
 > 状态：已实现并验证，详见 [S4.5 实施规格](../specs/s4-05-path-fs-modules/spec.md)、[任务清单](../specs/s4-05-path-fs-modules/tasks.md) 与 [S4.5 验收记录](../validation/s4-05-path-fs-modules.md)。
+
+### S4.6：`@tynel/time` 与标准库发行验收
+
+> 状态：Phase 1 已实现并验证（Phase 2 干净 worktree 重建待提交后执行），详见 [S4.6 实施规格](../specs/s4-06-time-stdlib-release/spec.md)、[任务清单](../specs/s4-06-time-stdlib-release/tasks.md) 与 [S4.6 验收记录](../validation/s4-06-time-stdlib-release.md)。
 
 选择 `@tynel/math` 作为 Stage 4 首刀的理由：
 

@@ -18,11 +18,18 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Mahoo12138/tynel/compiler/abi"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/compiler/natives"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
 )
 
 // ManifestName 是发行根下的清单文件名。
 const ManifestName = "release.json"
+
+// CurrentSchemaVersion 是当前发行清单结构版本。
+// v2 在 v1 基础上新增必填的 stdlib 身份节，把标准库版本、模块摘要与 ABI 纳入校验。
+const CurrentSchemaVersion = 2
 
 // RequiredFiles 是发行目录必须带的文件。清单缺任何一项都不能启动构建。
 var RequiredFiles = []string{
@@ -48,20 +55,57 @@ type Identity struct {
 	License string `json:"license"`
 }
 
+// StdlibModule 是发行清单中登记的单个内置标准库模块摘要。
+type StdlibModule struct {
+	Specifier string `json:"specifier"`
+	SHA256    string `json:"sha256"`
+}
+
+// StdlibIdentity 是发行包绑定的标准库与 ABI 身份。
+type StdlibIdentity struct {
+	Version      string         `json:"version"`
+	Digest       string         `json:"digest"`
+	RuntimeABI   string         `json:"runtimeABI"`
+	NativeABI    string         `json:"nativeABI"`
+	NativeDigest string         `json:"nativeDigest"`
+	Modules      []StdlibModule `json:"modules"`
+}
+
+// CurrentStdlib 返回当前编译器内置标准库与 ABI 的规范身份。
+func CurrentStdlib() StdlibIdentity {
+	mods := stdlib.Modules()
+	items := make([]StdlibModule, 0, len(mods))
+	for _, mod := range mods {
+		items = append(items, StdlibModule{
+			Specifier: mod.Specifier,
+			SHA256:    mod.SHA256,
+		})
+	}
+	return StdlibIdentity{
+		Version:      stdlib.VersionString(),
+		Digest:       stdlib.Digest(),
+		RuntimeABI:   abi.VersionString(),
+		NativeABI:    natives.VersionString(),
+		NativeDigest: natives.Digest(),
+		Modules:      items,
+	}
+}
+
 // Manifest 是发行目录的完整文件清单。
 //
 // Files 不含 release.json 自身，避免清单记录自己的哈希。目录里的运行时
 // 状态（例如 .work/build/snapshots）不属于发行内容，可以额外存在。
 type Manifest struct {
-	SchemaVersion int        `json:"schemaVersion"`
-	Name          string     `json:"name"`
-	Version       string     `json:"version"`
-	Commit        string     `json:"commit"`
-	Target        string     `json:"target"`
-	GeneratedAt   string     `json:"generatedAt"`
-	Go            Identity   `json:"go"`
-	Frontend      Identity   `json:"frontend"`
-	Files         []FileSpec `json:"files"`
+	SchemaVersion int            `json:"schemaVersion"`
+	Name          string         `json:"name"`
+	Version       string         `json:"version"`
+	Commit        string         `json:"commit"`
+	Target        string         `json:"target"`
+	GeneratedAt   string         `json:"generatedAt"`
+	Go            Identity       `json:"go"`
+	Frontend      Identity       `json:"frontend"`
+	Stdlib        StdlibIdentity `json:"stdlib"`
+	Files         []FileSpec     `json:"files"`
 }
 
 // FileSpec 是一个发行文件的内容和权限身份。
@@ -115,11 +159,14 @@ func validateManifest(m *Manifest) error {
 		return diagnostic.New(diagnostic.Environment, "release.invalid", format, args...).
 			WithStage(diagnostic.StageToolchain)
 	}
-	if m.SchemaVersion != 1 {
-		return bad("发行清单的 schemaVersion 是 %d，本版本只认识 1", m.SchemaVersion)
+	if m.SchemaVersion != CurrentSchemaVersion {
+		return bad("发行清单的 schemaVersion 是 %d，本版本只认识 %d", m.SchemaVersion, CurrentSchemaVersion)
 	}
 	if m.Name == "" || m.Version == "" || m.Commit == "" || m.Target == "" {
 		return bad("发行清单缺少 name、version、commit 或 target")
+	}
+	if err := validateStdlibIdentity(m.Stdlib); err != nil {
+		return err
 	}
 	seen := make(map[string]bool, len(m.Files))
 	for _, f := range m.Files {
@@ -146,6 +193,76 @@ func validateManifest(m *Manifest) error {
 	for _, path := range RequiredFiles {
 		if !seen[path] {
 			return bad("发行清单没有登记必需文件 %s", path)
+		}
+	}
+	return nil
+}
+
+func validateStdlibIdentity(s StdlibIdentity) error {
+	bad := func(format string, args ...any) error {
+		return diagnostic.New(diagnostic.Environment, "release.invalid", format, args...).
+			WithStage(diagnostic.StageToolchain)
+	}
+	if s.Version == "" || s.RuntimeABI == "" || s.NativeABI == "" {
+		return bad("发行清单缺少 stdlib.version、runtimeABI 或 nativeABI")
+	}
+	if len(s.Digest) != 64 || !isHex(s.Digest) {
+		return bad("发行清单里的 stdlib.digest 非法")
+	}
+	if len(s.NativeDigest) != 64 || !isHex(s.NativeDigest) {
+		return bad("发行清单里的 stdlib.nativeDigest 非法")
+	}
+	if len(s.Modules) == 0 {
+		return bad("发行清单缺少 stdlib.modules")
+	}
+	prev := ""
+	for _, mod := range s.Modules {
+		if !stdlib.IsSpecifier(mod.Specifier) {
+			return bad("发行清单里的标准库模块名 %q 非法", mod.Specifier)
+		}
+		if prev != "" && mod.Specifier <= prev {
+			return bad("发行清单里的 stdlib.modules 未按模块名严格升序排列：%s", mod.Specifier)
+		}
+		if len(mod.SHA256) != 64 || !isHex(mod.SHA256) {
+			return bad("发行清单里标准库模块 %s 的 sha256 非法", mod.Specifier)
+		}
+		prev = mod.Specifier
+	}
+	return nil
+}
+
+func verifyStdlibIdentity(got StdlibIdentity) error {
+	want := CurrentStdlib()
+	fail := func(reason string) error {
+		return diagnostic.New(diagnostic.Environment, "release.stdlib-mismatch",
+			"发行清单的标准库身份与当前编译器不符：%s", reason).
+			WithStage(diagnostic.StageToolchain)
+	}
+	if got.Version != want.Version {
+		return fail(fmt.Sprintf("stdlib.version 是 %s，编译器内置 %s", got.Version, want.Version))
+	}
+	if got.RuntimeABI != want.RuntimeABI {
+		return fail(fmt.Sprintf("runtimeABI 是 %s，编译器内置 %s", got.RuntimeABI, want.RuntimeABI))
+	}
+	if got.NativeABI != want.NativeABI {
+		return fail(fmt.Sprintf("nativeABI 是 %s，编译器内置 %s", got.NativeABI, want.NativeABI))
+	}
+	if got.NativeDigest != want.NativeDigest {
+		return fail(fmt.Sprintf("nativeDigest 是 %s，编译器内置 %s", short(got.NativeDigest), short(want.NativeDigest)))
+	}
+	if got.Digest != want.Digest {
+		return fail(fmt.Sprintf("stdlib.digest 是 %s，编译器内置 %s", short(got.Digest), short(want.Digest)))
+	}
+	if len(got.Modules) != len(want.Modules) {
+		return fail(fmt.Sprintf("stdlib.modules 共 %d 个，编译器内置 %d 个", len(got.Modules), len(want.Modules)))
+	}
+	for i := range want.Modules {
+		if got.Modules[i].Specifier != want.Modules[i].Specifier {
+			return fail(fmt.Sprintf("stdlib.modules[%d] 是 %s，期望 %s", i, got.Modules[i].Specifier, want.Modules[i].Specifier))
+		}
+		if got.Modules[i].SHA256 != want.Modules[i].SHA256 {
+			return fail(fmt.Sprintf("标准库模块 %s 摘要是 %s，编译器内置 %s",
+				want.Modules[i].Specifier, short(got.Modules[i].SHA256), short(want.Modules[i].SHA256)))
 		}
 	}
 	return nil
@@ -185,7 +302,10 @@ func isOctal(s string) bool {
 
 // Collect 按目录当前内容生成清单。它不写文件，也不修改目录。
 func Collect(root string, m Manifest) (*Manifest, error) {
-	m.SchemaVersion = 1
+	m.SchemaVersion = CurrentSchemaVersion
+	if m.Stdlib.Version == "" {
+		m.Stdlib = CurrentStdlib()
+	}
 	m.Files = nil
 	for _, path := range RequiredFiles {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(path))); err != nil {
@@ -256,10 +376,13 @@ func Write(root string, m *Manifest) error {
 	return nil
 }
 
-// Verify 读取清单并逐个复核文件的大小、哈希和权限。
+// Verify 读取清单并复核标准库/ABI 身份及每个文件的大小、哈希和权限。
 func Verify(root string) error {
 	m, err := Load(root)
 	if err != nil {
+		return err
+	}
+	if err := verifyStdlibIdentity(m.Stdlib); err != nil {
 		return err
 	}
 	for _, f := range m.Files {

@@ -23,8 +23,8 @@ func TestSnapshotMatchesFixture(t *testing.T) {
 
 func TestAllBindingsWellFormed(t *testing.T) {
 	all := All()
-	if len(all) != 92 {
-		t.Fatalf("原生绑定总数应为 92（22 math + 21 text + 3 process + 4 io + 17 collections + 12 path + 13 fs），实际 %d", len(all))
+	if len(all) != 101 {
+		t.Fatalf("原生绑定总数应为 101（22 math + 21 text + 3 process + 4 io + 17 collections + 12 path + 13 fs + 9 time），实际 %d", len(all))
 	}
 	seen := make(map[string]bool, len(all))
 	for _, b := range all {
@@ -51,7 +51,7 @@ func TestAllBindingsWellFormed(t *testing.T) {
 			t.Errorf("%s 应声明支持 %s", b.ID, DefaultTarget)
 		}
 	}
-	for _, e := range []Effect{EffectPure, EffectIO, EffectProcess, EffectAlloc, EffectRead, EffectMutate} {
+	for _, e := range []Effect{EffectPure, EffectIO, EffectProcess, EffectAlloc, EffectRead, EffectMutate, EffectClock} {
 		if !e.Valid() {
 			t.Errorf("Effect %q 应有效", e)
 		}

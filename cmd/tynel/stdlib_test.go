@@ -10,9 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Mahoo12138/tynel/compiler/abi"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/natives"
 	"github.com/Mahoo12138/tynel/compiler/stdlib"
+	"github.com/Mahoo12138/tynel/internal/build"
 )
 
 func TestDumpNativesCommand(t *testing.T) {
@@ -768,6 +770,179 @@ func TestStdlibPathAndFsMultiFileCLI(t *testing.T) {
 				"import { ok } from \"./dep.ts\";\n"+
 				"const s: FsStatus = { ok: true, code: \"\", error: \"\" };\n"+
 				"console.log(s.ok && ok === 1);\n",
+		)
+		var bOut, bErr bytes.Buffer
+		code := run([]string{"--diagnostics=json", "check", "--root", badDir, "main.ts"}, &bOut, &bErr)
+		if code != diagnostic.ExitSource {
+			t.Fatalf("退出 %d，期望 1；stderr=%s", code, bErr.String())
+		}
+		env := decodeEnvelope(t, bErr.Bytes())
+		if len(env.Diagnostics) == 0 || env.Diagnostics[0].Code != "module.type-import" {
+			t.Fatalf("诊断应为 module.type-import：%+v", env.Diagnostics)
+		}
+	})
+}
+
+func TestDumpStdlibCommand(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"dump", "stdlib"}, &stdout, &stderr)
+	if code != diagnostic.ExitOK {
+		t.Fatalf("dump stdlib 退出 %d，期望 0；stderr=%s", code, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("dump stdlib 不应输出 stderr：%q", stderr.String())
+	}
+	var snap stdlib.Snapshot
+	if err := json.Unmarshal(stdout.Bytes(), &snap); err != nil {
+		t.Fatalf("dump stdlib 输出不是合法 JSON：%v\n%s", err, stdout.String())
+	}
+	want := stdlib.Current()
+	if snap.Name != want.Name || snap.Version != want.Version || snap.Digest != want.Digest ||
+		snap.NativeDigest != want.NativeDigest || snap.RuntimeABI != abi.VersionString() ||
+		snap.NativeABI != natives.VersionString() || len(snap.Modules) != 8 {
+		t.Fatalf("stdlib 快照不符：%+v", snap)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"dump", "stdlib", "extra.ts"}, &stdout, &stderr); code != diagnostic.ExitUsage {
+		t.Fatalf("dump stdlib 带多余参数应退出 2，实际 %d；stderr=%s", code, stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"version"}, &stdout, &stderr); code != diagnostic.ExitOK {
+		t.Fatalf("version 退出 %d，期望 0；stderr=%s", code, stderr.String())
+	}
+	for _, token := range []string{"tynel-stdlib/1", "8 个模块", abi.VersionString(), natives.VersionString()} {
+		if !strings.Contains(stdout.String(), token) {
+			t.Fatalf("version 输出缺少 %q：\n%s", token, stdout.String())
+		}
+	}
+}
+
+func TestStdlibTimeAndReleaseCLI(t *testing.T) {
+	root, ok := findRepoRoot()
+	if !ok {
+		t.Fatal("找不到仓库根")
+	}
+	dir, err := os.MkdirTemp(filepath.Join(root, ".work"), "stdlib-time-cli-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	writeSource(t, filepath.Join(dir, "timehelper.ts"),
+		"import { DAY, SECOND, formatUtcIso, fromUtcDateTime, parseUtcIso, toUtcDateTime } from \"@tynel/time\";\n"+
+			"import type { TimeResult, UtcDateTime } from \"@tynel/time\";\n"+
+			"\n"+
+			"export function unwrapTime<T>(res: TimeResult<T>, fallback: T): T {\n"+
+			"  if (res.ok) {\n"+
+			"    return res.value;\n"+
+			"  }\n"+
+			"  return fallback;\n"+
+			"}\n"+
+			"\n"+
+			"export function addOneDayTwoSec(iso: string): string {\n"+
+			"  const parsed = parseUtcIso(iso);\n"+
+			"  const next = unwrapTime(parsed, 0) + DAY + 2 * SECOND;\n"+
+			"  const dtRes = toUtcDateTime(next);\n"+
+			"  const dt: UtcDateTime = dtRes.value;\n"+
+			"  const back = fromUtcDateTime(dt);\n"+
+			"  return unwrapTime(formatUtcIso(unwrapTime(back, 0)), \"bad\");\n"+
+			"}\n",
+	)
+	writeSource(t, filepath.Join(dir, "main.ts"),
+		"import { abs, floor } from \"@tynel/math\";\n"+
+			"import { monotonicMs, monotonicNs, nowUnixMs, nowUnixSec, sleepMs } from \"@tynel/time\";\n"+
+			"import { addOneDayTwoSec } from \"./timehelper.ts\";\n"+
+			"\n"+
+			"console.log(addOneDayTwoSec(\"2026-11-19T17:00:00+08:00\"));\n"+
+			"sleepMs(0);\n"+
+			"sleepMs(-0);\n"+
+			"const m1 = monotonicMs();\n"+
+			"const n1 = monotonicNs();\n"+
+			"sleepMs(15);\n"+
+			"const m2 = monotonicMs();\n"+
+			"const n2 = monotonicNs();\n"+
+			"console.log(m1 >= 0 && m2 >= m1 && (m2 - m1) >= 10);\n"+
+			"console.log(n1 >= 0 && n2 > n1);\n"+
+			"const wallMs = nowUnixMs();\n"+
+			"const wallSec = nowUnixSec();\n"+
+			"console.log(wallMs > 1700000000000 && abs(wallSec - floor(wallMs / 1000)) <= 1);\n",
+	)
+
+	var out, errOut bytes.Buffer
+	if code := run([]string{"dump", "graph", "--root", dir, "main.ts"}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("dump graph 失败（%d）：%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), `"@tynel/time"`) {
+		t.Fatalf("graph 缺少 @tynel/time：%s", out.String())
+	}
+
+	output := filepath.Join(dir, "time-app")
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"build", "main.ts", "--root", dir, "-o", output}, &out, &errOut); code != diagnostic.ExitOK {
+		t.Fatalf("build 失败（%d）：%s", code, errOut.String())
+	}
+	recBytes, err := os.ReadFile(build.RecordPath(output))
+	if err != nil {
+		t.Fatalf("读取构建记录失败：%v", err)
+	}
+	var rec build.Record
+	if err := json.Unmarshal(recBytes, &rec); err != nil {
+		t.Fatalf("解析构建记录失败：%v", err)
+	}
+	if rec.RuntimeABI != abi.VersionString() || rec.NativeABI != natives.VersionString() || rec.Identity.Toolchain.StdlibSHA256 != stdlib.Digest() {
+		t.Fatalf("构建记录 ABI/Stdlib 身份不符：runtime=%s native=%s stdlib=%s",
+			rec.RuntimeABI, rec.NativeABI, rec.Identity.Toolchain.StdlibSHA256)
+	}
+
+	var runOut, runErr bytes.Buffer
+	cmd := exec.Command(output)
+	cmd.Stdout = &runOut
+	cmd.Stderr = &runErr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("time 多文件产物执行失败：%v\nstderr=%s", err, runErr.String())
+	}
+	want := "2026-11-20T09:00:02.000Z\ntrue\ntrue\ntrue\n"
+	if got := runOut.String(); got != want {
+		t.Fatalf("time 多文件输出：\n%s\n期望：\n%s", got, want)
+	}
+
+	for _, tc := range []struct {
+		name string
+		expr string
+	}{
+		{"negative", "-1"},
+		{"nan", "0 / 0"},
+		{"inf", "1 / 0"},
+		{"overflow", "9223372036855"},
+	} {
+		t.Run("sleepMs_"+tc.name+"_exits_6", func(t *testing.T) {
+			caseFile := filepath.Join(dir, "sleep-"+tc.name+".ts")
+			writeSource(t, caseFile, "import { sleepMs } from \"@tynel/time\";\nsleepMs("+tc.expr+");\n")
+			var sOut, sErr bytes.Buffer
+			code := run([]string{"run", "--root", dir, filepath.Base(caseFile)}, &sOut, &sErr)
+			if code != abi.DataErrorExit {
+				t.Fatalf("sleepMs(%s) 退出 %d，期望 %d；stderr=%s", tc.expr, code, abi.DataErrorExit, sErr.String())
+			}
+		})
+	}
+
+	t.Run("value import of type-only UtcDateTime fails with module.type-import", func(t *testing.T) {
+		badDir, err := os.MkdirTemp(filepath.Join(root, ".work"), "stdlib-time-typeonly-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(badDir) })
+		writeSource(t, filepath.Join(badDir, "dep.ts"), "export const ok = 1;\n")
+		writeSource(t, filepath.Join(badDir, "main.ts"),
+			"import { UtcDateTime } from \"@tynel/time\";\n"+
+				"import { ok } from \"./dep.ts\";\n"+
+				"const dt: UtcDateTime = { year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0, millisecond: 0, weekday: 4 };\n"+
+				"console.log(dt.year + ok);\n",
 		)
 		var bOut, bErr bytes.Buffer
 		code := run([]string{"--diagnostics=json", "check", "--root", badDir, "main.ts"}, &bOut, &bErr)

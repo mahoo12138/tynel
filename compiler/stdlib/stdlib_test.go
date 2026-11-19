@@ -2,6 +2,8 @@ package stdlib
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"sort"
@@ -228,6 +230,12 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 }
 
 func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
+	if got := len(Modules()); got != 8 {
+		t.Fatalf("内置标准库模块总数应为 8，实际 %d", got)
+	}
+	if VersionString() != "tynel-stdlib/1" {
+		t.Fatalf("标准库版本标识应为 tynel-stdlib/1，实际 %q", VersionString())
+	}
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/math", 30)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/text", 21)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/process", 3)
@@ -235,13 +243,28 @@ func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/collections", 18)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/path", 15)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/fs", 16)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/time", 16)
+}
+
+func TestSnapshotMatchesFixture(t *testing.T) {
+	want, err := os.ReadFile(filepath.Join("testdata", "stdlib-v1.json"))
+	if err != nil {
+		t.Fatalf("读取标准库快照失败：%v", err)
+	}
+	got, err := Encode()
+	if err != nil {
+		t.Fatalf("编码标准库快照失败：%v", err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("标准库快照与夹具不一致；标准库契约变化需同步更新夹具。\n实际：\n%s", got)
+	}
 }
 
 func TestIsSpecifier(t *testing.T) {
 	if !IsSpecifier("@tynel/math") || !IsSpecifier("@tynel/text") ||
 		!IsSpecifier("@tynel/process") || !IsSpecifier("@tynel/io") ||
 		!IsSpecifier("@tynel/collections") || !IsSpecifier("@tynel/path") ||
-		!IsSpecifier("@tynel/fs") || !IsSpecifier("@tynel/nope") {
+		!IsSpecifier("@tynel/fs") || !IsSpecifier("@tynel/time") || !IsSpecifier("@tynel/nope") {
 		t.Fatal("@tynel/* 应被识别为标准库说明符")
 	}
 	if IsSpecifier("./math.ts") || IsSpecifier("lodash") || IsSpecifier("@other/pkg") {

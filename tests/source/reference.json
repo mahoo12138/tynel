@@ -100,6 +100,10 @@
     "path": {
       "comparison": "tynel-stdlib",
       "note": "通过 Node 22 ESM loader 将 @tynel/path 映射到 node:path/posix 后与原生产物逐字节一致"
+    },
+    "time": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 将 @tynel/time 纯 UTC 历法与 ISO-8601 映射到 Date.prototype.toISOString 与严格公历校验后与原生产物逐字节一致"
     }
   }
 }

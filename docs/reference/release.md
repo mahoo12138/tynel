@@ -17,7 +17,7 @@
 
 默认目录名是 `tynel-<commit>-<goos>-<goarch>`，当前只允许在 `darwin/arm64` 上组装。打包入口先调用 `./tools/build`，然后复用 `.work` 中已准备的 SDK、前端宿主和修改版编译器；它不会重新下载工具链，也不会改写 `.work`。
 
-打包在目标父目录创建临时目录，复制完成后写 `release.json`，用包内 `bin/tynel` 编译并运行 `examples/add.ts`，确认输出 `42`，最后把临时目录改名为目标目录。目标已存在时直接拒绝，不覆盖旧发行包。
+打包在目标父目录创建临时目录，复制完成后写 `release.json`（`schemaVersion: 2`，含标准库版本与摘要），用包内 `bin/tynel` 复核 `dump stdlib` 摘要，并编译运行 `examples/add.ts`（输出 `42`）与覆盖全部 `8` 个 `@tynel/*` 模块的多文件示例 `examples/stdlib/main.ts`，最后把临时目录改名为目标目录。目标已存在时直接拒绝，不覆盖旧发行包。
 
 ## 目录内容
 
@@ -35,8 +35,8 @@
 | `bridge/go/gc`、`bridge/go/patches` | 修改版编译器源码身份与补丁 | 从仓库复制 |
 | `tools/toolchain/go.lock.json` | Go 与前端版本、提交、许可证和目标 | 从仓库复制 |
 | `go.mod` | 支持包的模块边界 | 从仓库复制 |
-| `examples/add.ts` | 打包自测示例 | 从仓库复制 |
-| `release.json` | 每个文件的 sha256、大小和权限 | 重新打包 |
+| `examples/add.ts`、`examples/stdlib/` | 打包自测示例与覆盖 8 个 `@tynel/*` 模块的多文件标准库示例 | 从仓库复制 |
+| `release.json` | schema v2 发行清单：内置标准库与 ABI 摘要，以及每个文件的 sha256、大小和权限 | 重新打包 |
 | `LICENSES/` | Go 与 typescript-go 的许可证文本和来源说明 | 重新打包 |
 
 发行包不带 `bridge/tsgo` 源码、`.work/frontend/typescript-go` 源码树或模块缓存：它使用预构建宿主，不在这里重建前端。因此发行包不能用于修改前端代码；开发构建仍使用仓库。
@@ -73,6 +73,7 @@
 | `release.invalid` | 清单结构、路径或必需文件列表不合法 | 4 |
 | `release.unreadable` | 清单或文件无法读取 | 4 |
 | `release.host-stamp` | 前端宿主与自己的戳记不一致 | 4 |
+| `release.stdlib-mismatch` | 清单记录的 `stdlib` / `nativeABI` / `runtimeABI` 摘要与当前编译器内置契约不符 | 4 |
 
 清单校验成功后在进程内缓存，同一构建不会对几百 MB 的目录重复哈希；失败不缓存。构建产生的 `.work/build/snapshots`、输出记录和用户程序不属于发行清单，可以额外存在。
 

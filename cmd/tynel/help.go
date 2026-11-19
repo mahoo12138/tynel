@@ -24,6 +24,7 @@ const usageText = `tynel 是 TypeScript 到原生二进制的编译器，首版�
 开发与调试命令（不属于用户构建流程）：
   dump abi                      输出 ABI 布局快照（JSON）
   dump natives                  输出 Native ABI 绑定契约（JSON）
+  dump stdlib                   输出内置标准库版本与模块清单（JSON）
   dump facts|nir|graph|modules|init <file.ts> [--root <目录>]
                                 输出事实、NIR、依赖图、符号表或初始化计划（JSON）
   build-ir <NIR> -o <路径> [--target <平台>]
@@ -110,16 +111,17 @@ var topicHelp = map[string]string{
 `,
 	"dump": `tynel dump abi
        tynel dump natives
+       tynel dump stdlib
        tynel dump facts|nir|graph|modules|init <file.ts> [--root <目录>]
 
-输出 ABI 布局快照、Native ABI 绑定表、前端事实、降低后的 NIR、依赖图、模块符号表
-或初始化计划，只有 JSON，没有进度日志。dump abi 与 dump natives 不需要源文件；其他主题
+输出 ABI 布局快照、Native ABI 绑定表、内置标准库清单、前端事实、降低后的 NIR、依赖图、模块符号表
+或初始化计划，只有 JSON，没有进度日志。dump abi、dump natives 与 dump stdlib 不需要源文件；其他主题
 在源码有错时退出 1，超出原生子集时退出 3，两种情况都不输出 JSON。dump 是调试接口，不生成机器码，
 也不接受 -o、--json 或 --target。
 
 参数：
-  <内容名>       abi、natives、facts、nir、graph、modules 或 init，必须写在源文件前面。
-  <file.ts>      入口源文件；相对 --root 解释。dump abi 与 dump natives 不使用它。
+  <内容名>       abi、natives、stdlib、facts、nir、graph、modules 或 init，必须写在源文件前面。
+  <file.ts>      入口源文件；相对 --root 解释。dump abi、dump natives 与 dump stdlib 不使用它。
   --root <目录>  项目根。省略时使用编译器检出根。
 
 退出状态：源码错误 1，用法错误 2，能力限制 3，环境缺失 4，内部故障 5。

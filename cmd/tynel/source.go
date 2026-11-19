@@ -23,6 +23,7 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/pipeline"
 	"github.com/Mahoo12138/tynel/compiler/project"
 	"github.com/Mahoo12138/tynel/compiler/source"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
 	"github.com/Mahoo12138/tynel/internal/build"
 	"github.com/Mahoo12138/tynel/internal/host"
 	"github.com/Mahoo12138/tynel/internal/toolchain"
@@ -649,10 +650,10 @@ func (a *app) run(args []string) error {
 	return nil
 }
 
-// dump 输出前端事实、NIR、ABI 或 Native ABI 快照，只写 JSON。
+// dump 输出前端事实、NIR、ABI、Native ABI 或标准库快照，只写 JSON。
 func (a *app) dump(args []string) error {
 	if len(args) < 1 {
-		return diagnostic.New(diagnostic.Usage, "cli.missing-argument", "dump 需要内容名：dump abi|natives 或 dump facts|nir|graph|modules|init <file.ts>")
+		return diagnostic.New(diagnostic.Usage, "cli.missing-argument", "dump 需要内容名：dump abi|natives|stdlib 或 dump facts|nir|graph|modules|init <file.ts>")
 	}
 	what := args[0]
 	if what == "abi" {
@@ -681,13 +682,26 @@ func (a *app) dump(args []string) error {
 		}
 		return nil
 	}
+	if what == "stdlib" {
+		if len(args) != 1 {
+			return diagnostic.New(diagnostic.Usage, "cli.unexpected-argument", "dump stdlib 不接受源文件或其他参数")
+		}
+		data, err := stdlib.Encode()
+		if err != nil {
+			return diagnostic.New(diagnostic.Internal, "cli.encode-failed", "无法序列化标准库清单快照").WithDetail(err.Error())
+		}
+		if _, err := a.stdout.Write(data); err != nil {
+			return diagnostic.New(diagnostic.Internal, "cli.write-failed", "写出标准库清单快照失败").WithDetail(err.Error())
+		}
+		return nil
+	}
 	if len(args) < 2 {
 		return diagnostic.New(diagnostic.Usage, "cli.missing-argument", "dump 需要内容名和一份源文件：dump facts|nir|graph|modules|init <file.ts>")
 	}
 	switch what {
 	case "facts", "nir", "graph", "modules", "init":
 	default:
-		return diagnostic.New(diagnostic.Usage, "cli.unknown-topic", "dump 只接受 abi、natives、facts、nir、graph、modules 或 init，收到 %q", what)
+		return diagnostic.New(diagnostic.Usage, "cli.unknown-topic", "dump 只接受 abi、natives、stdlib、facts、nir、graph、modules 或 init，收到 %q", what)
 	}
 	parsed, err := parseSourceArgs("dump", "TypeScript 文件", args[1:], optionSet{root: true}, false)
 	if err != nil {

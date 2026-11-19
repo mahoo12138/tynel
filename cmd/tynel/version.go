@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/Mahoo12138/tynel/compiler/abi"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/compiler/natives"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
 	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
 
@@ -37,6 +40,8 @@ func (a *app) version(args []string) error {
 	} else {
 		fmt.Fprintln(a.stdout, "  前端        未记录")
 	}
+	fmt.Fprintf(a.stdout, "  标准库      %s（%d 个模块，摘要 %s，%s / %s）\n",
+		stdlib.VersionString(), len(stdlib.Modules()), shortSHA(stdlib.Digest()), abi.VersionString(), natives.VersionString())
 	fmt.Fprintf(a.stdout, "  锁文件      %s\n", toolchain.LockPath)
 	if report, err := toolchain.LoadReport(filepath.Join(a.root, filepath.FromSlash(toolchain.ReportPath))); err == nil {
 		if sdk, ok := report.SDK(); ok {

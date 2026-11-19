@@ -148,3 +148,55 @@ func TestMalformedManifestIsExplicit(t *testing.T) {
 	}
 	wantCode(t, Verify(root), "release.invalid")
 }
+
+func TestManifestRecordsStdlibIdentityAndRejectsLegacySchema(t *testing.T) {
+	root, m := buildFixture(t)
+	if m.SchemaVersion != CurrentSchemaVersion {
+		t.Fatalf("schemaVersion 为 %d，期望 %d", m.SchemaVersion, CurrentSchemaVersion)
+	}
+	if m.Stdlib.Version != "tynel-stdlib/1" || len(m.Stdlib.Modules) != 8 {
+		t.Fatalf("stdlib 身份不对：%+v", m.Stdlib)
+	}
+
+	m.SchemaVersion = 1
+	if err := Write(root, m); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, Verify(root), "release.invalid")
+}
+
+func TestVerifyRejectsStdlibDigestMismatch(t *testing.T) {
+	root, m := buildFixture(t)
+	m.Stdlib.Digest = strings.Repeat("0", 64)
+	if err := Write(root, m); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, Verify(root), "release.stdlib-mismatch")
+}
+
+func TestVerifyRejectsNativeDigestMismatch(t *testing.T) {
+	root, m := buildFixture(t)
+	m.Stdlib.NativeDigest = strings.Repeat("f", 64)
+	if err := Write(root, m); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, Verify(root), "release.stdlib-mismatch")
+}
+
+func TestVerifyRejectsStdlibModuleMismatch(t *testing.T) {
+	root, m := buildFixture(t)
+	m.Stdlib.Modules[0].SHA256 = strings.Repeat("a", 64)
+	if err := Write(root, m); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, Verify(root), "release.stdlib-mismatch")
+}
+
+func TestManifestRejectsInvalidStdlibMetadata(t *testing.T) {
+	root, m := buildFixture(t)
+	m.Stdlib.Modules = []StdlibModule{{Specifier: "bad/pkg", SHA256: strings.Repeat("b", 64)}}
+	if err := Write(root, m); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, Verify(root), "release.invalid")
+}

@@ -19,6 +19,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Mahoo12138/tynel/compiler/abi"
+	"github.com/Mahoo12138/tynel/compiler/natives"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
+	"github.com/Mahoo12138/tynel/internal/build"
 	"github.com/Mahoo12138/tynel/internal/release"
 	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
@@ -71,7 +75,8 @@ func run() error {
 			return err
 		}
 		if !*quiet {
-			fmt.Printf("清单有效：%s（%d 个文件，%s）\n", dir, len(m.Files), m.Target)
+			fmt.Printf("清单有效：%s（%d 个文件，%s，标准库 %s / %d 个模块）\n",
+				dir, len(m.Files), m.Target, m.Stdlib.Version, len(m.Stdlib.Modules))
 		}
 		return nil
 	}
@@ -166,6 +171,9 @@ func run() error {
 			return err
 		}
 	}
+	if err := copyTree(filepath.Join(root, "examples", "stdlib"), filepath.Join(stage, "examples", "stdlib")); err != nil {
+		return err
+	}
 	if err := copyTree(filepath.Join(root, "bridge", "go", "support"), filepath.Join(stage, "bridge", "go", "support")); err != nil {
 		return err
 	}
@@ -222,6 +230,7 @@ func run() error {
 		Frontend: release.Identity{
 			Name: lock.Frontend.Name, Version: lock.Frontend.Version, Commit: lock.Frontend.Commit, License: lock.Frontend.License,
 		},
+		Stdlib: release.CurrentStdlib(),
 	}
 	collected, err := release.Collect(stage, manifest)
 	if err != nil {
@@ -250,6 +259,7 @@ func run() error {
 	} else {
 		fmt.Printf("已生成 %s（%d 个文件，%s）\n", outDir, len(collected.Files), collected.Target)
 		fmt.Printf("  版本       tynel %s（commit %s）\n", version, commit)
+		fmt.Printf("  标准库     %s（%d 个模块，摘要 %s）\n", collected.Stdlib.Version, len(collected.Stdlib.Modules), collected.Stdlib.Digest[:12])
 		fmt.Printf("  清单       %s\n", filepath.Join(outDir, release.ManifestName))
 	}
 	return nil
@@ -387,6 +397,10 @@ func releaseReadme(name, version, commit string, lock *toolchain.Lock) string {
     /tmp/tynel-add
     # 42
 
+    # 也可以编译覆盖全部内置 @tynel/* 标准库模块的多文件示例。
+    ./bin/tynel build --root examples/stdlib main.ts -o /tmp/tynel-stdlib
+    /tmp/tynel-stdlib
+
 编译器会从这里带的 Go SDK、修改版编译器和前端宿主工作，不需要 Node、系统
 Go、npm 或仓库源码。生成的原生程序也不需要本目录。
 
@@ -397,8 +411,8 @@ Go、npm 或仓库源码。生成的原生程序也不需要本目录。
 - .work/bridge/compile：修改版 Go 编译器；.work/bridge/stamp.json 是它的戳记。
 - .work/toolchain/%s：Go SDK，包含 go、compile、link、asm 和标准库。
 - bridge/go/support、bridge/go/toolexec、bridge/go/gc、bridge/go/patches：后端支持文件和工具包装。
-- examples/add.ts：最小示例。
-- release.json：每个文件的 sha256、大小和权限。
+- examples/add.ts、examples/stdlib/：最小示例与覆盖 8 个 @tynel/* 模块的标准库示例。
+- release.json：schema v2 发行清单，包含内置标准库与 ABI 摘要及每个文件的 sha256、大小和权限。
 - LICENSES/：Go（%s）和 TypeScript 前端（%s）的许可证文本与来源说明。
 
 ## 校验
@@ -434,8 +448,10 @@ func smoke(root string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
+	tynelBin := filepath.Join(root, "bin", "tynel")
+
 	app := filepath.Join(tmp, "app")
-	cmd := exec.Command(filepath.Join(root, "bin", "tynel"), "build", "examples/add.ts", "-o", app)
+	cmd := exec.Command(tynelBin, "build", "examples/add.ts", "-o", app)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -449,6 +465,56 @@ func smoke(root string) error {
 	}
 	if string(got) != "42\n" {
 		return fmt.Errorf("发行示例输出 %q，期望 42", got)
+	}
+
+	// 验证发行包内 bin/tynel dump stdlib 与当前内置标准库摘要一致。
+	dumpCmd := exec.Command(tynelBin, "dump", "stdlib")
+	dumpCmd.Dir = root
+	dumpOut, err := dumpCmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("发行目录内运行 dump stdlib 失败：%v\n%s", err, dumpOut)
+	}
+	var snap stdlib.Snapshot
+	if err := json.Unmarshal(dumpOut, &snap); err != nil {
+		return fmt.Errorf("解析发行目录 dump stdlib 输出失败：%v", err)
+	}
+	if snap.Digest != stdlib.Digest() || snap.NativeDigest != natives.Digest() || snap.RuntimeABI != abi.VersionString() {
+		return fmt.Errorf("发行目录 dump stdlib 摘要不符：digest=%s nativeDigest=%s runtimeABI=%s",
+			snap.Digest, snap.NativeDigest, snap.RuntimeABI)
+	}
+
+	// 编译并运行覆盖全部 8 个标准库模块的多文件示例（附带临时目录参数覆盖 @tynel/fs 写入与清理）。
+	stdlibApp := filepath.Join(tmp, "stdlib-app")
+	stdlibBuild := exec.Command(tynelBin, "build", "--root", "examples/stdlib", "main.ts", "-o", stdlibApp)
+	stdlibBuild.Dir = root
+	if bout, err := stdlibBuild.CombinedOutput(); err != nil {
+		return fmt.Errorf("发行目录内构建标准库示例失败：%v\n%s", err, bout)
+	}
+	recBytes, err := os.ReadFile(build.RecordPath(stdlibApp))
+	if err != nil {
+		return fmt.Errorf("读取标准库示例构建记录失败：%v", err)
+	}
+	var rec build.Record
+	if err := json.Unmarshal(recBytes, &rec); err != nil {
+		return fmt.Errorf("解析标准库示例构建记录失败：%v", err)
+	}
+	if rec.RuntimeABI != abi.VersionString() || rec.NativeABI != natives.VersionString() || rec.Identity.Toolchain.StdlibSHA256 != stdlib.Digest() {
+		return fmt.Errorf("标准库示例构建记录 ABI/Stdlib 身份不符：runtime=%s native=%s stdlib=%s",
+			rec.RuntimeABI, rec.NativeABI, rec.Identity.Toolchain.StdlibSHA256)
+	}
+	fsTmp := filepath.Join(tmp, "fs-work")
+	if err := os.MkdirAll(fsTmp, 0o755); err != nil {
+		return err
+	}
+	stdlibRun := exec.Command(stdlibApp, fsTmp)
+	stdlibRun.Dir = tmp
+	stdlibGot, err := stdlibRun.Output()
+	if err != nil {
+		return fmt.Errorf("运行标准库发行示例失败：%v", err)
+	}
+	const wantStdlib = "math=ok\ntext=ok\npath=report.md:/tynel/report.md\ntime=2026-11-20T01:00:02.000Z\nclock=ok\nfs=ok\n"
+	if string(stdlibGot) != wantStdlib {
+		return fmt.Errorf("标准库发行示例输出 %q，期望 %q", string(stdlibGot), wantStdlib)
 	}
 	return nil
 }

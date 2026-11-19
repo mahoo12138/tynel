@@ -193,9 +193,9 @@ const console = { log: (x: number) => x };
 
 只看「模块名非空」就把它当成跨模块调用放行，降低阶段会拿到一个 `Target` 为 0 的调用，最后报 `lower.unknown-callee` 内部故障——这是能力检查漏判，不该让后端背锅。反过来，真正能落到 NIR 的跨模块引用是 `import { helper as h } from "./lib.ts"; h(1)`，事实里的 `calleeName` 是导出名 `helper`，源码里写的是本地名 `h`。
 
-能力检查因此只认一条规则：把前端解析出的 `(模块, 导出名)` 连同源码里的本地名，一起对本文件的**值导入**表核对，三者完全对上才放行。类型导入不算值绑定；模块名等于当前模块的，说明声明身份缺失，同样拒绝。`Identifier` 查 `References`、`CallExpression` 查 `Calls`，但两者最后都走这一套判定，不会出现「调用放行、名字引用拒绝」的分叉。若目标模块落在编译器内置 `@tynel/*` 标准库目录里：纯类型导出（如 `@tynel/collections` 的 `List`、`@tynel/path` 的 `ParsedPath`、`@tynel/fs` 的 `FsStatus` / `FsStat` / `FsResult`）必须以 `import type` / `type ...` 导入，否则在模块符号表阶段报 `module.type-import`；纯常量成员（如 `PI`、`SEP`）允许在函数体内外读取；原生绑定函数（如 `sin`、`listPush`）只允许在 `CallExpression` 位置按 `natives` 签名直接调用，多态原生调用还会核对推断后的具体类型实参可落到原生表示（空调用推断为 `any` / `unknown` / `never` 按 `cap.bad-type` 拒绝），若作为普通值引用（如 `const f = sin`）则按 `cap.unsupported-syntax` 拒绝。对于项目模块，导出存在性由[模块符号表](module-bindings.md)在合并之前用目标模块的事实再复核一次。
+能力检查因此只认一条规则：把前端解析出的 `(模块, 导出名)` 连同源码里的本地名，一起对本文件的**值导入**表核对，三者完全对上才放行。类型导入不算值绑定；模块名等于当前模块的，说明声明身份缺失，同样拒绝。`Identifier` 查 `References`、`CallExpression` 查 `Calls`，但两者最后都走这一套判定，不会出现「调用放行、名字引用拒绝」的分叉。若目标模块落在编译器内置 `@tynel/*` 标准库目录里：纯类型导出（如 `@tynel/collections` 的 `List`、`@tynel/path` 的 `ParsedPath`、`@tynel/fs` 的 `FsStatus` / `FsStat` / `FsResult`、`@tynel/time` 的 `UtcDateTime` / `TimeResult`）必须以 `import type` / `type ...` 导入，否则在模块符号表阶段报 `module.type-import`；纯常量成员（如 `PI`、`SEP`、`SECOND`）允许在函数体内外读取；原生绑定函数（如 `sin`、`listPush`、`nowUnixMs`）只允许在 `CallExpression` 位置按 `natives` 签名直接调用，多态原生调用还会核对推断后的具体类型实参可落到原生表示（空调用推断为 `any` / `unknown` / `never` 按 `cap.bad-type` 拒绝），若作为普通值引用（如 `const f = sin`）则按 `cap.unsupported-syntax` 拒绝。对于项目模块，导出存在性由[模块符号表](module-bindings.md)在合并之前用目标模块的事实再复核一次。
 
-`isFinite`、`NaN`、`Infinity` 和未导入的全局 `Math.*` 因此继续按 `cap.unknown-callee` 或 `cap.unknown-name` 退出 3，和 `eval` 一样属于「写法合法但后端不支持」，而不是内部故障。
+`isFinite`、`NaN`、`Infinity` 和未导入的全局 `Math.*` / `Date.*` 因此继续按 `cap.unknown-callee` 或 `cap.unknown-name` 退出 3，和 `eval` 一样属于「写法合法但后端不支持」，而不是内部故障。
 
 ## 检查不做什么
 

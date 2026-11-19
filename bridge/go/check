@@ -206,4 +206,11 @@ else
   fail "native path-fs 输出 \"${out-}\""
 fi
 
+# 23. Native ABI：time 单调/墙上时钟、休眠与严格 UTC 历法/ISO-8601 显式结果语义。
+if out=$("$ROOT/bridge/go/run" "$ROOT/bridge/go/testdata/native-time.nir.json" "$OUT/native-time" 2>/dev/null) && [[ "$out" == $'true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n2026-11-19T09:05:06.789Z\ntrue\n2026\n11\n19\n9\n4\ntrue\ntrue\nfalse\nfalse\n0\nfalse' ]]; then
+  pass "native time 时钟与 UTC 历法/ISO-8601 显式结果语义"
+else
+  fail "native time 输出 \"${out-}\""
+fi
+
 exit $FAILED

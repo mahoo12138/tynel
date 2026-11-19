@@ -1197,6 +1197,106 @@
         "darwin/arm64"
       ],
       "doc": "移除头部 ECMA-262 空白与行终结符"
+    },
+    {
+      "id": "tynel.time.format_utc_iso",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:string}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "将 [0000..9999] 年范围内的 Unix 毫秒时间戳格式化为 RFC 3339 / ISO-8601 UTC 字符串"
+    },
+    {
+      "id": "tynel.time.from_utc_date_time",
+      "paramSpecs": [
+        "object{day:number,hour:number,millisecond:number,minute:number,month:number,second:number,weekday:number,year:number}"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:number}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "严格校验公历 UTC 日期时间分量（忽略 weekday）并转换为 Unix 毫秒时间戳"
+    },
+    {
+      "id": "tynel.time.monotonic_ms",
+      "params": [],
+      "result": 1,
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "返回自进程启动以来的单调非递减毫秒浮点（带亚毫秒精度）"
+    },
+    {
+      "id": "tynel.time.monotonic_ns",
+      "params": [],
+      "result": 1,
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "返回自进程启动以来的单调非递减纳秒数"
+    },
+    {
+      "id": "tynel.time.now_unix_ms",
+      "params": [],
+      "result": 1,
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "返回当前 UTC 墙上时钟自 Unix 纪元起的毫秒时间戳"
+    },
+    {
+      "id": "tynel.time.now_unix_sec",
+      "params": [],
+      "result": 1,
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "返回当前 UTC 墙上时钟自 Unix 纪元起的整秒时间戳"
+    },
+    {
+      "id": "tynel.time.parse_utc_iso",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:number}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "严格解析 RFC 3339 / ISO-8601 字符串（含 Z 或 ±HH:MM 偏移）为 Unix 毫秒时间戳"
+    },
+    {
+      "id": "tynel.time.sleep_ms",
+      "params": [
+        1
+      ],
+      "result": 3,
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "同步休眠指定毫秒数（负数、NaN、无穷或越限按运行时数据错误退出 6）"
+    },
+    {
+      "id": "tynel.time.to_utc_date_time",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:object{day:number,hour:number,millisecond:number,minute:number,month:number,second:number,weekday:number,year:number}}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "将 [0000..9999] 年范围内的 Unix 毫秒时间戳分解为 UtcDateTime（越界返回 ok=false）"
     }
   ]
 }

@@ -150,6 +150,7 @@ build_example add "42" "$TREE/examples/add.ts"
 build_example choices $'-1\n0\n1\n1\nfalse\n3\ntrue' "$TREE/examples/choices.ts"
 build_example collatz $'111\n111\n8\n8\n0' "$TREE/examples/collatz.ts"
 build_example quote $'90\n10\n100' --root "$TREE/examples/quote" main.ts
+build_example stdlib $'math=ok\ntext=ok\npath=report.md:/tynel/report.md\ntime=2026-11-20T01:00:02.000Z\nclock=ok\nfs=ok' --root "$TREE/examples/stdlib" main.ts
 
 step "package"
 case "$(uname -m)" in
@@ -184,6 +185,32 @@ for field in ("go", "compiler", "toolexec"):
 PY
 print -- "PASS 搬移后的编译器：$SPACE_GOT"
 
+SPACE_STDLIB_OUT="$OUT/outputs/space-stdlib"
+(cd "$SPACED" && ./bin/tynel build --root examples/stdlib main.ts -o "$SPACE_STDLIB_OUT")
+SPACE_STDLIB_WORK="$OUT/outputs/space-stdlib-fs"
+mkdir -p "$SPACE_STDLIB_WORK"
+SPACE_STDLIB_GOT=$("$SPACE_STDLIB_OUT" "$SPACE_STDLIB_WORK")
+WANT_STDLIB=$'math=ok\ntext=ok\npath=report.md:/tynel/report.md\ntime=2026-11-20T01:00:02.000Z\nclock=ok\nfs=ok'
+if [[ "$SPACE_STDLIB_GOT" != "$WANT_STDLIB" ]]; then
+  print -u2 -- "搬移后的标准库示例输出为 $(printf %q "$SPACE_STDLIB_GOT")，期望 $(printf %q "$WANT_STDLIB")"
+  exit 1
+fi
+rmdir "$SPACE_STDLIB_WORK"
+python3 - "$SPACE_STDLIB_OUT.build.json" "$SPACED" "$SPACED/release.json" <<'PY'
+import json
+import sys
+record = json.load(open(sys.argv[1], encoding="utf-8"))
+root = sys.argv[2] + "/"
+rel = json.load(open(sys.argv[3], encoding="utf-8"))
+for field in ("go", "compiler", "toolexec"):
+    path = record["tools"][field]
+    if not path.startswith(root):
+        raise SystemExit("搬移标准库记录中的 %s 不在搬移目录：%s" % (field, path))
+if record["identity"]["toolchain"]["stdlibSha256"] != rel["stdlib"]["digest"]:
+    raise SystemExit("搬移标准库构建记录的 stdlibSha256 与 release.json 不一致")
+PY
+print -- "PASS 搬移后的标准库示例：6 行全部通过"
+
 step "report"
 python3 - "$OUT" "$TREE" "$COMMIT" "$PACKAGE" "$SPACED" "$SHORT" <<'PY'
 import hashlib
@@ -217,7 +244,7 @@ prep = load(os.path.join(tree, ".work/toolchain/toolchain.json"))
 lock = load(os.path.join(tree, "tools/toolchain/go.lock.json"))
 release = load(os.path.join(package, "release.json"))
 records = {}
-for name in ("add", "choices", "collatz", "quote", "space-add"):
+for name in ("add", "choices", "collatz", "quote", "stdlib", "space-add", "space-stdlib"):
     exe = os.path.join(out, "outputs", name)
     record = exe + ".build.json"
     records[name] = {
@@ -252,6 +279,7 @@ report = {
     "userBuilds": records,
     "release": {
         "path": os.path.relpath(package, out),
+        "schemaVersion": release["schemaVersion"],
         "manifestSha256": sha(os.path.join(package, "release.json")),
         "name": release["name"],
         "commit": release["commit"],
@@ -259,6 +287,7 @@ report = {
         "fileCount": len(release["files"]),
         "go": release["go"],
         "frontend": release["frontend"],
+        "stdlib": release["stdlib"],
     },
     "spacePath": {
         "path": spaced,

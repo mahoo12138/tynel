@@ -47,12 +47,14 @@ const (
 	EffectRead Effect = "read"
 	// EffectMutate 表示原地修改可变堆容器的操作。
 	EffectMutate Effect = "mutate"
+	// EffectClock 表示读取系统时钟或挂起等待时间的原生操作。
+	EffectClock Effect = "clock"
 )
 
 // Valid 报告副作用标签是否为已定义的 Native ABI 分类。
 func (e Effect) Valid() bool {
 	switch e {
-	case EffectPure, EffectIO, EffectProcess, EffectAlloc, EffectRead, EffectMutate:
+	case EffectPure, EffectIO, EffectProcess, EffectAlloc, EffectRead, EffectMutate, EffectClock:
 		return true
 	}
 	return false
@@ -248,13 +250,26 @@ func buildRegistry() map[string]Binding {
 		{"tynel.io.write_stderr_line", str1, TypeVoid, "将 UTF-16 文本转为 UTF-8 并换行写入标准错误"},
 	}
 
+	clockSpecs := []bindingSpec{
+		// @tynel/time clock bindings (5; UTC calendar/ISO bindings in specBindings)
+		{"tynel.time.monotonic_ms", []int{}, TypeNumber, "返回自进程启动以来的单调非递减毫秒浮点（带亚毫秒精度）"},
+		{"tynel.time.monotonic_ns", []int{}, TypeNumber, "返回自进程启动以来的单调非递减纳秒数"},
+		{"tynel.time.now_unix_ms", []int{}, TypeNumber, "返回当前 UTC 墙上时钟自 Unix 纪元起的毫秒时间戳"},
+		{"tynel.time.now_unix_sec", []int{}, TypeNumber, "返回当前 UTC 墙上时钟自 Unix 纪元起的整秒时间戳"},
+		{"tynel.time.sleep_ms", num1, TypeVoid, "同步休眠指定毫秒数（负数、NaN、无穷或越限按运行时数据错误退出 6）"},
+	}
+
 	const (
-		parsedPathSpec = "object{base:string,dir:string,ext:string,name:string,root:string}"
-		fsStatusSpec   = "object{code:string,error:string,ok:bool}"
-		fsStatSpec     = "object{isDir:bool,isFile:bool,size:number}"
+		parsedPathSpec  = "object{base:string,dir:string,ext:string,name:string,root:string}"
+		fsStatusSpec    = "object{code:string,error:string,ok:bool}"
+		fsStatSpec      = "object{isDir:bool,isFile:bool,size:number}"
+		utcDateTimeSpec = "object{day:number,hour:number,millisecond:number,minute:number,month:number,second:number,weekday:number,year:number}"
 	)
 	fsResultSpec := func(valSpec string) string {
 		return "object{code:string,error:string,ok:bool,value:" + valSpec + "}"
+	}
+	timeResultSpec := func(valSpec string) string {
+		return "object{error:string,ok:bool,value:" + valSpec + "}"
 	}
 
 	specBindings := []struct {
@@ -303,9 +318,15 @@ func buildRegistry() map[string]Binding {
 		{"tynel.fs.rename", nil, []string{"string", "string"}, fsStatusSpec, EffectIO, "移动或重命名文件/目录，返回显式 FsStatus"},
 		{"tynel.fs.stat", nil, []string{"string"}, fsResultSpec(fsStatSpec), EffectIO, "读取文件或目录基础元数据，返回 FsResult<FsStat>"},
 		{"tynel.fs.write_text_file", nil, []string{"string", "string"}, fsStatusSpec, EffectIO, "以 UTF-8 覆写文本文件（按需创建），返回显式 FsStatus"},
+
+		// @tynel/time pure UTC calendar & ISO-8601 bindings (4)
+		{"tynel.time.format_utc_iso", nil, []string{"number"}, timeResultSpec("string"), EffectPure, "将 [0000..9999] 年范围内的 Unix 毫秒时间戳格式化为 RFC 3339 / ISO-8601 UTC 字符串"},
+		{"tynel.time.from_utc_date_time", nil, []string{utcDateTimeSpec}, timeResultSpec("number"), EffectPure, "严格校验公历 UTC 日期时间分量（忽略 weekday）并转换为 Unix 毫秒时间戳"},
+		{"tynel.time.parse_utc_iso", nil, []string{"string"}, timeResultSpec("number"), EffectPure, "严格解析 RFC 3339 / ISO-8601 字符串（含 Z 或 ±HH:MM 偏移）为 Unix 毫秒时间戳"},
+		{"tynel.time.to_utc_date_time", nil, []string{"number"}, timeResultSpec(utcDateTimeSpec), EffectPure, "将 [0000..9999] 年范围内的 Unix 毫秒时间戳分解为 UtcDateTime（越界返回 ok=false）"},
 	}
 
-	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(specBindings))
+	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(clockSpecs)+len(specBindings))
 	registerGroup := func(effect Effect, group []bindingSpec) {
 		for _, spec := range group {
 			out[spec.id] = Binding{
@@ -321,6 +342,7 @@ func buildRegistry() map[string]Binding {
 	registerGroup(EffectPure, pureSpecs)
 	registerGroup(EffectProcess, processSpecs)
 	registerGroup(EffectIO, ioSpecs)
+	registerGroup(EffectClock, clockSpecs)
 	for _, spec := range specBindings {
 		out[spec.id] = Binding{
 			ID:         spec.id,

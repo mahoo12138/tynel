@@ -219,6 +219,12 @@
     {"name": "fs-function-value", "file": "errors/fs-function-value.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "@tynel/fs 原生绑定函数禁止直接作为一等函数值使用"},
     {"name": "fs-global", "file": "errors/fs-global.ts", "kind": "source-error", "code": "2304", "note": "全局 fs 对象不在内置声明内，必须从 @tynel/fs 导入"},
     {"name": "fs-print-result", "file": "errors/fs-print-result.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "console.log 直接打印 FsResult<string> 按能力限制拒绝"},
+    {"name": "time", "file": "time.ts", "kind": "program", "stdout": "1\n1000\n60000\n3600\n24\ntrue\ntrue\ntrue\n1970\n1\n1\n0\n0\n0\n0\n4\n1970-01-01T00:00:00.000Z\ntrue\n1969\n12\n31\n23\n59\n59\n999\n3\n1969-12-31T23:59:59.999Z\n1970-01-01T00:00:01.000Z\n1970-01-01T00:00:00.000Z\n1969-12-31T23:59:59.000Z\n0000-01-01T00:00:00.000Z\n9999-12-31T23:59:59.999Z\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n2026-11-19T09:05:06.789Z\ntrue\n2026-11-19T09:05:06.500Z\ntrue\n2026-11-19T09:05:06.050Z\ntrue\n2026-11-19T09:05:06.123Z\ntrue\n2026-11-19T09:05:06.000Z\ntrue\ntrue\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\nfalse\nfalse\nfalse\nfalse\nfalse\ntrue\n2026\n11\n21\n12\n9\n11\n795\n6\ntrue\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\narg:2026-01-02T03:04:05.006Z\n2026-01-02T03:04:05.006Z\n"},
+    {"name": "time-bad-arg", "file": "errors/time-bad-arg.ts", "kind": "source-error", "code": "2345", "note": "@tynel/time 函数收到非 number 实参按 TS2345 源码错误拒绝"},
+    {"name": "time-bad-datetime", "file": "errors/time-bad-datetime.ts", "kind": "source-error", "code": "2740", "note": "@tynel/time.fromUtcDateTime 缺少 UtcDateTime 必填字段按 TS2740 源码错误拒绝"},
+    {"name": "time-function-value", "file": "errors/time-function-value.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "@tynel/time 原生绑定函数禁止直接作为一等函数值使用"},
+    {"name": "time-global-date", "file": "errors/time-global-date.ts", "kind": "capability", "code": "cap.unknown-callee", "note": "全局 Date.now() 保持拒绝，必须从 @tynel/time 导入"},
+    {"name": "time-print-result", "file": "errors/time-print-result.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "console.log 直接打印 TimeResult<string> 按能力限制拒绝"},
     {"name": "missing-file", "file": "errors/missing.ts", "kind": "environment", "note": "文件不存在"}
   ]
 }
