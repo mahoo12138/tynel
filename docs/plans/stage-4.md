@@ -1,6 +1,6 @@
 # Stage 4 实施计划：Tynel 标准库与模块生态
 
-> 状态：S4.1–S4.5 已实现并验证；S4.6 Phase 1（`@tynel/time`、`tynel-stdlib/1` 清单与本地发行验证）已实现并验证，Phase 2（干净 worktree 发行构建与 Stage 4 总结）待提交后执行
+> 状态：S4.1–S4.6 全部实现并验证，详见 [Stage 4 综合验收报告](../validation/stage-4-stdlib.md)
 > 前置：Stage 3 已提交（`7685698`，S3.1–S3.12 全部实现并验证）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 4
 > 关联：[语言宪章](../../LANGUAGE.md)、[兼容性矩阵](../language/compatibility.md)、[操作支持表](../reference/support.md)、[Runtime ABI v1](../reference/runtime-abi.md)
@@ -82,7 +82,7 @@ Stage 4 建立由 Tynel 自己定义与维护的 `@tynel/*` 标准库体系及�
 
 ### S4.6：`@tynel/time` 与标准库发行验收
 
-> 状态：Phase 1 已实现并验证（Phase 2 干净 worktree 重建待提交后执行），详见 [S4.6 实施规格](../specs/s4-06-time-stdlib-release/spec.md)、[任务清单](../specs/s4-06-time-stdlib-release/tasks.md) 与 [S4.6 验收记录](../validation/s4-06-time-stdlib-release.md)。
+> 状态：已实现并验证（含干净 worktree 发行构建 `out/clean/s4-06` 与空格/中文搬移验证），详见 [S4.6 实施规格](../specs/s4-06-time-stdlib-release/spec.md)、[任务清单](../specs/s4-06-time-stdlib-release/tasks.md)、[S4.6 验收记录](../validation/s4-06-time-stdlib-release.md) 与 [Stage 4 综合验收报告](../validation/stage-4-stdlib.md)。
 
 选择 `@tynel/math` 作为 Stage 4 首刀的理由：
 

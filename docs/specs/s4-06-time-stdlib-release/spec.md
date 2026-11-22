@@ -1,6 +1,6 @@
 # S4.6 实施规格：`@tynel/time` 与标准库发行验收
 
-> 状态：Phase 1 已实现并验证（2026-11-19）；Phase 2（提交后干净 worktree 发行重建与 Stage 4 收口）待执行
+> 状态：已实现并验证（2026-11-19，Phase 1 与 Phase 2 全部完成）
 > 关联：[Stage 4 计划](../../plans/stage-4.md)、[任务清单](./tasks.md)、[兼容性矩阵](../../language/compatibility.md)、[操作支持表](../../reference/support.md)、[Runtime ABI v1](../../reference/runtime-abi.md)
 
 ## 1. 背景与目标

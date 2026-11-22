@@ -13,8 +13,8 @@
 - [x] 7. 本地发行与篡改验收：运行 `./tools/package`、搬移验证与 `stdlib.digest` 篡改退出 `4` 验证
 - [x] 8. 文档同步与串行全量复检：更新规格/计划/参考/兼容性矩阵与 `docs/validation/s4-06-time-stdlib-release.md`，串行跑通格式、链接、bridge、frontend 与全部 Go 测试包
 
-## Phase 2：干净 worktree 发行构建与 Stage 4 收口（待提交 Phase 1 后执行）
+## Phase 2：干净 worktree 发行构建与 Stage 4 收口（已完成）
 
-- [ ] 9. 提交 Phase 1 实现（`Task: S4.6`）
-- [ ] 10. 运行 `./tools/clean-build --out out/clean/s4-06 --tests` 完成干净 worktree 全量工具链重建、测试、发行打包与空格/中文搬移验证
-- [ ] 11. 补充 Stage 4 验收报告与干净构建证据并收口
+- [x] 9. 提交 Phase 1 实现（`Task: S4.6`，本地提交 `b54bf53`）
+- [x] 10. 运行 `./tools/clean-build --out out/clean/s4-06 --tests` 完成干净 worktree 全量工具链重建、测试、发行打包与空格/中文搬移验证
+- [x] 11. 补充 [Stage 4 综合验收报告](../../validation/stage-4-stdlib.md) 与 [S4.6 验收记录](../../validation/s4-06-time-stdlib-release.md) 并收口

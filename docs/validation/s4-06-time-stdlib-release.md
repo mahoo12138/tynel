@@ -2,8 +2,8 @@
 
 > 验证日期：2026-11-19（本地实际运行时间，不是 Git 提交时间）
 > 目标：darwin/arm64
-> 状态：Phase 1（实现、本地发行打包搬移/篡改验证与全量回归）已完成；Phase 2（提交后干净 worktree 发行重建与 Stage 4 收口）待确认提交后执行
-> 关联：[Stage 4 计划](../plans/stage-4.md)、[S4.6 实施规格](../specs/s4-06-time-stdlib-release/spec.md)、[S4.6 任务清单](../specs/s4-06-time-stdlib-release/tasks.md)、[兼容性矩阵](../language/compatibility.md)、[编译器发行目录](../reference/release.md)
+> 状态：Phase 1 与 Phase 2 均已完成并验证
+> 关联：[Stage 4 计划](../plans/stage-4.md)、[Stage 4 综合验收报告](./stage-4-stdlib.md)、[S4.6 实施规格](../specs/s4-06-time-stdlib-release/spec.md)、[S4.6 任务清单](../specs/s4-06-time-stdlib-release/tasks.md)、[兼容性矩阵](../language/compatibility.md)、[编译器发行目录](../reference/release.md)
 
 ## 1. 范围
 
@@ -131,6 +131,48 @@ git diff --check
 - `./tools/toolchain/prep --frontend-only && ./bridge/tsgo/check` 全部通过；
 - 全量 `23` 个 Go 测试包全部通过。
 
-## 7. 待办（Phase 2）
+## 7. 干净 worktree 发行构建与搬移验证（Phase 2）
 
-- 待确认提交 S4.6 Phase 1（`Task: S4.6`）后，执行 `./tools/clean-build --out out/clean/s4-06 --tests` 完成干净 worktree 全量工具链重建、测试、发行打包与搬移验证，并补记最终 Stage 4 验收报告。
+在提交 Phase 1（本地提交 `b54bf537c7a04ad2dd97bee7c93929f4ab9eea5b`，简写 `b54bf53`）后，从干净 detached worktree 重建工具链、运行全量测试并组装可搬移发行目录（`headOnly: true`）：
+
+```zsh
+# 从已提交的 HEAD 建立独立 worktree，联网核验锁文件归档、重建编译器与 CLI，运行全量测试并组装发行包与搬移测试。
+./tools/clean-build --out out/clean/s4-06 --tests
+```
+
+### 环境与锁定归档复核
+
+| 项目 | 实际值 |
+| --- | --- |
+| 被测提交 | `b54bf537c7a04ad2dd97bee7c93929f4ab9eea5b`（`b54bf53`） |
+| 干净工作树 | `out/clean/s4-06/source`（建立前不含 `.work` / `.tynel` / `.upstream` / `dist` / `bin` / `out`） |
+| 系统与芯片 | `macOS 26.6.2`（Darwin `25.6.0` `arm64`），`Apple M4` |
+| 宿主与隔离 Go | 宿主 `go1.27.0 darwin/arm64`（`GOROOT /usr/local/go` 未改动）；隔离 `go1.27.3 darwin/arm64`（全新下载校验） |
+| 锁文件 SHA256 | `6df1cf01c9b6640ec9d59e5d51e313982a0fee8a830cc8c803e4547b4da708b4` |
+| 报告产物 | `out/clean/s4-06/report.json`、`out/clean/s4-06/environment.txt`、`out/clean/s4-06/steps.log` |
+
+三份上游归档均从锁文件重新下载并通过 SHA256 核验（`reused: false`、`verified: true`）：
+
+- `go1.27.3.darwin-arm64.tar.gz`：`68,196,737` 字节，`sha256` `dd3908cf20959d798c1e06ebe5b72213f0505ce01373b40ce3110975a6cd99c2`；
+- `go1.27.3.src.tar.gz`：`35,134,035` 字节，`sha256` `6e7749035cf360f06b2575d162ea79df9fda8ef671889e5c375f8e50777f26bb`；
+- `typescript-go-2bd066d8.tar.gz`（`typescript/v7.0.2`）：`20,375,158` 字节，`sha256` `5ccb47dbb3f68cd0da58b71e6f445eee36a50bd3e9f9f330cc23a97b88500119`。
+
+### 干净树全量测试、示例构建与搬移结果
+
+干净树 `./tools/test`（`go test -p 1 -count=1 ./cmd/... ./compiler/... ./internal/... ./tests/... ./tools/...`）报告 `测试通过：24 个包`（`tools/release` 与 `tools/toolchain` 无测试文件且编译通过）。`5` 个干净树示例与 `2` 个空格/中文搬移目录构建产物全部通过验证（构建记录 `tools.go`、`tools.compiler`、`tools.toolexec` 均位于各自根目录内，`runtimeABI: tynel-runtime-abi/1`、`nativeABI: tynel-native-abi/1`、`stdlibSha256: 86422ab9b387e0865439d1cc68af74f0b5311e7c4ff8d730d43b0a214678dc47`）：
+
+| 产物 | 输出摘要 | 字节 | SHA256 前缀 |
+| --- | --- | ---: | --- |
+| `outputs/add` | `42` | 2,446,658 | `496d7c1d82a1` |
+| `outputs/choices` | `-1, 0, 1, 1, false, 3, true` | 2,446,690 | `7c88b908983a` |
+| `outputs/collatz` | `111, 111, 8, 8, 0` | 2,446,690 | `cfd332ff5f98` |
+| `outputs/quote` | `90, 10, 100` | 2,446,690 | `ced5b8d9715b` |
+| `outputs/stdlib` | `math=ok` / `text=ok` / `path=report.md:/tynel/report.md` / `time=2026-11-20T01:00:02.000Z` / `clock=ok` / `fs=ok` | 2,655,490 | `e7963e2f6a78` |
+| `outputs/space-add`（于 `搬移 后的编译器` 构建） | `42` | 2,446,658 | `0a8fa62f3bea` |
+| `outputs/space-stdlib`（于 `搬移 后的编译器` 构建） | 全部 `6` 行通过（带临时目录参数覆盖 `@tynel/fs` 写入与清理） | 2,672,002 | `50a1746f606f` |
+
+### 发行清单 `release.json` v2 实证
+
+- **发行目录**：`source/out/release/tynel-b54bf53-darwin-arm64`（`15,676` 个文件，`darwin/arm64`），`schemaVersion: 2`，清单 `manifestSha256` 为 `d1e85a0f78599c90d6a9bb263094d1edeae7f50bc003dabb7c9039267ddd79f7`；
+- **标准库节（`release.stdlib`）**：版本 `tynel-stdlib/1`，共登记 `8` 个内置模块，`stdlib.digest` 为 `86422ab9b387e0865439d1cc68af74f0b5311e7c4ff8d730d43b0a214678dc47`，`nativeDigest` 为 `186024deebfed7dffe679f03c59fe69f23f69dcbcee8919e31a116b59f831ff9`，`runtimeABI` 为 `tynel-runtime-abi/1`，`nativeABI` 为 `tynel-native-abi/1`；
+- **搬移验证**：完整复制至 `out/clean/s4-06/搬移 后的编译器` 后 `./tools/package --verify` 通过，清单与原发行目录逐字节一致。
