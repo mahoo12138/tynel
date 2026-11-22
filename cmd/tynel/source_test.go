@@ -92,13 +92,27 @@ func newBackendProject(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(root, "bridge", "go", "support", "support.go"), []byte("package support\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(root, "toolchain", "go", "patches"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifestBytes := []byte("{}\n")
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(toolchain.ForkManifestPath)), manifestBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manifestSum := sha256.Sum256(manifestBytes)
 	sum := sha256.Sum256([]byte("fake compiler"))
 	writeJSON(t, filepath.Join(root, ".work", "bridge", "stamp.json"), map[string]any{
-		"schemaVersion":  1,
-		"compilerSHA256": hex.EncodeToString(sum[:]),
-		"sdkVersion":     "go1.27.3",
-		"builtAt":        "2026-10-26T00:00:00+08:00",
-		"sources":        map[string]string{},
+		"schemaVersion":    toolchain.ForkStampSchemaVersion,
+		"buildMode":        toolchain.ForkBuildModeOverlay,
+		"toolchainVersion": toolchain.ToolchainVersion,
+		"upstreamVersion":  "go1.27.3",
+		"upstreamCommit":   "2aae1000ea1d4b28923b96db28acf4e3b99d6aff",
+		"compilerSHA256":   hex.EncodeToString(sum[:]),
+		"patchSetSHA256":   strings.Repeat("a", 64),
+		"builtAt":          "2026-11-22T00:00:00+08:00",
+		"sources": map[string]string{
+			toolchain.ForkManifestPath: hex.EncodeToString(manifestSum[:]),
+		},
 	})
 	return root
 }

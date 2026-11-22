@@ -16,14 +16,10 @@ fi
 NIR=$1
 OUT=${2:-"$ROOT/.work/bridge/out/app"}
 
-SDK=$(ls -d "$ROOT"/.work/toolchain/go*-sdk-* 2>/dev/null | head -1)
+GO=$("$ROOT/tools/toolchain/build-fork" --go-bin)
 COMPILE="$ROOT/.work/bridge/compile"
-if [[ -z "$SDK" ]]; then
-  print -u2 -- "找不到隔离 Go SDK；先在项目根运行 ./tools/toolchain/prep"
-  exit 1
-fi
 if [[ ! -x "$COMPILE" ]]; then
-  print -u2 -- "找不到修改版编译器；先运行 ./bridge/go/build"
+  print -u2 -- "找不到修改版编译器；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）"
   exit 1
 fi
 if [[ ! -f "$NIR" ]]; then
@@ -38,7 +34,7 @@ mkdir -p "$(dirname "$OUT")"
 TAG="tynel_$(shasum -a 256 "$NIR" | cut -c1-8)_$(shasum -a 256 "$COMPILE" | cut -c1-8)"
 
 cd "$ROOT"
-TYNEL_NIR="$NIR" TYNEL_COMPILE="$COMPILE" "$SDK/bin/go" build \
+TYNEL_NIR="$NIR" TYNEL_COMPILE="$COMPILE" "$GO" build \
   -toolexec="$ROOT/bridge/go/toolexec" \
   -tags "tynelapp $TAG" \
   -o "$OUT" \

@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -153,13 +152,20 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	if err != nil {
 		return nil, err
 	}
+	srcDir := ""
+	if src, ok := report.Source(); ok {
+		srcDir, err = toolchain.ResolvePath(opts.Root, src.Dir)
+		if err != nil {
+			return nil, err
+		}
+	}
 	goTool := filepath.Join(sdkDir, "bin", "go")
 	compiler := filepath.Join(opts.Root, filepath.FromSlash(CompilerPath))
 	compilerSHA, err := hashFile(compiler)
 	if err != nil {
-		return nil, diagnostic.New(diagnostic.Environment, "build.no-compiler", "找不到修改版编译器 %s；先运行 ./bridge/go/build", CompilerPath).WithDetail(err.Error())
+		return nil, diagnostic.New(diagnostic.Environment, "build.no-compiler", "找不到修改版编译器 %s；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）", CompilerPath).WithDetail(err.Error())
 	}
-	if err := checkStamp(opts.Root, sdkDir, compilerSHA); err != nil {
+	if err := checkStamp(opts.Root, sdkDir, srcDir, compilerSHA); err != nil {
 		return nil, err
 	}
 	goSHA, err := hashFile(goTool)
@@ -490,34 +496,40 @@ func toolexecArgument(path string) (string, error) {
 // RecordPath 返回某个产物对应的构建记录路径。
 func RecordPath(output string) string { return output + ".build.json" }
 
-type stamp struct {
-	SchemaVersion  int               `json:"schemaVersion"`
-	CompilerSHA256 string            `json:"compilerSHA256"`
-	SDKVersion     string            `json:"sdkVersion"`
-	BuiltAt        string            `json:"builtAt"`
-	Sources        map[string]string `json:"sources"`
-}
-
-// checkStamp 确认修改版编译器与当前 bridge 源码、SDK 源码一致。过期编译器
-// 直接拒绝，避免用旧 bridge 生成产物。
-func checkStamp(root, sdkDir, compilerSHA string) error {
+// checkStamp 确认修改版编译器与当前 Go Fork 补丁清单、补丁、overlay 源码和上游
+// 源码一致。过期编译器或旧版戳记直接拒绝，避免用旧 bridge 生成产物。
+func checkStamp(root, sdkDir, srcDir, compilerSHA string) error {
 	path := filepath.Join(root, filepath.FromSlash(StampPath))
-	data, err := os.ReadFile(path)
+	st, err := toolchain.LoadForkStamp(path)
 	if err != nil {
-		return diagnostic.New(diagnostic.Environment, "build.no-stamp", "找不到编译器戳记 %s；先运行 ./bridge/go/build", StampPath).WithDetail(err.Error())
-	}
-	var st stamp
-	if err := json.Unmarshal(data, &st); err != nil {
+		if os.IsNotExist(err) {
+			return diagnostic.New(diagnostic.Environment, "build.no-stamp", "找不到编译器戳记 %s；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）", StampPath).WithDetail(err.Error())
+		}
 		return diagnostic.New(diagnostic.Environment, "build.bad-stamp", "编译器戳记无法解析").WithDetail(err.Error())
+	}
+	if st.SchemaVersion != toolchain.ForkStampSchemaVersion {
+		return staleCompiler(fmt.Sprintf("戳记版本为 %d，期望 %d", st.SchemaVersion, toolchain.ForkStampSchemaVersion))
+	}
+	if st.BuildMode == "" {
+		return staleCompiler("戳记缺少 buildMode")
 	}
 	if st.CompilerSHA256 != compilerSHA {
 		return staleCompiler("编译器二进制与戳记不符")
 	}
+	if _, ok := st.Sources[toolchain.ForkManifestPath]; !ok {
+		return staleCompiler("戳记缺少补丁清单摘要")
+	}
 	for rel, want := range st.Sources {
 		var got string
 		var err error
-		if rel == "sdk/cmd/compile/internal/gc/main.go" {
-			got, err = hashFile(filepath.Join(sdkDir, "src", "cmd", "compile", "internal", "gc", "main.go"))
+		if strings.HasPrefix(rel, "upstream/") {
+			sub := strings.TrimPrefix(rel, "upstream/")
+			baseDir := srcDir
+			if baseDir == "" {
+				// 密封发行包不随包分发完整的上游源码树，回退核对随包密封的 SDK 对应源码文件。
+				baseDir = sdkDir
+			}
+			got, err = hashFile(filepath.Join(baseDir, filepath.FromSlash(sub)))
 		} else {
 			got, err = hashFile(filepath.Join(root, filepath.FromSlash(rel)))
 		}
@@ -532,7 +544,7 @@ func checkStamp(root, sdkDir, compilerSHA string) error {
 }
 
 func staleCompiler(reason string) error {
-	return diagnostic.New(diagnostic.Environment, "build.stale-compiler", "修改版编译器已过期（%s）；重新运行 ./bridge/go/build", reason)
+	return diagnostic.New(diagnostic.Environment, "build.stale-compiler", "修改版编译器已过期（%s）；重新运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）", reason)
 }
 
 func hashFile(path string) (string, error) {

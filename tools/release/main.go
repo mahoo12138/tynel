@@ -92,6 +92,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	forkManifest, err := toolchain.LoadForkManifest(root)
+	if err != nil {
+		return err
+	}
+	if err := toolchain.VerifyForkAgainstLock(lock, forkManifest); err != nil {
+		return err
+	}
 	target := runtime.GOOS + "/" + runtime.GOARCH
 	if lock.Targets.Host != target {
 		return fmt.Errorf("发行目标为 %s，本机是 %s；不在错误平台上组装", lock.Targets.Host, target)
@@ -156,8 +163,7 @@ func run() error {
 		{filepath.Join(root, "go.mod"), "go.mod"},
 		{filepath.Join(root, filepath.FromSlash(toolchain.LockPath)), filepath.FromSlash(toolchain.LockPath)},
 		{filepath.Join(root, "bridge", "go", "toolexec"), "bridge/go/toolexec"},
-		{filepath.Join(root, "bridge", "go", "gc", "tynel_bridge.go"), "bridge/go/gc/tynel_bridge.go"},
-		{filepath.Join(root, "bridge", "go", "patches", "0001-inject.patch"), "bridge/go/patches/0001-inject.patch"},
+		{filepath.Join(root, filepath.FromSlash(toolchain.ForkManifestPath)), toolchain.ForkManifestPath},
 		{filepath.Join(root, filepath.FromSlash(compilerPath)), filepath.FromSlash(compilerPath)},
 		{filepath.Join(root, filepath.FromSlash(stampPath)), filepath.FromSlash(stampPath)},
 		{filepath.Join(root, filepath.FromSlash(hostBinary)), filepath.FromSlash(hostBinary)},
@@ -165,6 +171,16 @@ func run() error {
 		{filepath.Join(root, "examples", "add.ts"), "examples/add.ts"},
 		{filepath.Join(sdkDir, "LICENSE"), "LICENSES/go.LICENSE"},
 		{filepath.Join(root, ".work", "frontend", "typescript-go", "LICENSE"), "LICENSES/typescript-go.LICENSE"},
+	}
+	for _, p := range forkManifest.Patches {
+		files = append(files, struct{ src, dst string }{
+			filepath.Join(root, filepath.FromSlash(p.File)), p.File,
+		})
+	}
+	for _, ov := range forkManifest.Overlays {
+		files = append(files, struct{ src, dst string }{
+			filepath.Join(root, filepath.FromSlash(ov.Source)), ov.Source,
+		})
 	}
 	for _, f := range files {
 		if err := copyOne(f.src, filepath.Join(stage, filepath.FromSlash(f.dst))); err != nil {
@@ -410,7 +426,7 @@ Go、npm 或仓库源码。生成的原生程序也不需要本目录。
 - .work/frontend/bin/consumer：预构建的 TypeScript 前端宿主。
 - .work/bridge/compile：修改版 Go 编译器；.work/bridge/stamp.json 是它的戳记。
 - .work/toolchain/%s：Go SDK，包含 go、compile、link、asm 和标准库。
-- bridge/go/support、bridge/go/toolexec、bridge/go/gc、bridge/go/patches：后端支持文件和工具包装。
+- bridge/go/support、bridge/go/toolexec、bridge/go/gc、toolchain/go/patches：后端支持文件、工具包装与 Go Fork 补丁清单。
 - examples/add.ts、examples/stdlib/：最小示例与覆盖 8 个 @tynel/* 模块的标准库示例。
 - release.json：schema v2 发行清单，包含内置标准库与 ABI 摘要及每个文件的 sha256、大小和权限。
 - LICENSES/：Go（%s）和 TypeScript 前端（%s）的许可证文本与来源说明。

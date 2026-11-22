@@ -32,7 +32,7 @@
 | `.work/toolchain/toolchain.json` | 发行包内的 SDK 安装报告 | 重新打包 |
 | `bridge/go/support` | 固定支持包，提供受限输出函数 | 从仓库复制 |
 | `bridge/go/toolexec` | 只替换 `compile` 的工具包装 | 从仓库复制 |
-| `bridge/go/gc`、`bridge/go/patches` | 修改版编译器源码身份与补丁 | 从仓库复制 |
+| `bridge/go/gc`、`toolchain/go/patches` | 修改版编译器源码身份、Go Fork 补丁清单与补丁集 | 从仓库复制 |
 | `tools/toolchain/go.lock.json` | Go 与前端版本、提交、许可证和目标 | 从仓库复制 |
 | `go.mod` | 支持包的模块边界 | 从仓库复制 |
 | `examples/add.ts`、`examples/stdlib/` | 打包自测示例与覆盖 8 个 `@tynel/*` 模块的多文件标准库示例 | 从仓库复制 |

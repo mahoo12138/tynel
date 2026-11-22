@@ -30,6 +30,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
 
 // 退出码区分失败类别，便于脚本判断和负向验收。
@@ -85,15 +87,6 @@ type lockBootstrap struct {
 	Note             string `json:"note"`
 }
 
-type patchFile struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-}
-
-type lockBridge struct {
-	PatchFiles []patchFile `json:"patchFiles"`
-}
-
 // markerFile 是源码树里必须逐字节匹配的文件，用于判定解压出的内容是否就是
 // 锁文件登记的那一份。
 type markerFile struct {
@@ -125,13 +118,13 @@ type lockFrontend struct {
 }
 
 type lockFile struct {
-	SchemaVersion int           `json:"schemaVersion"`
-	LockedAt      string        `json:"lockedAt"`
-	Go            lockGo        `json:"go"`
-	Targets       lockTargets   `json:"targets"`
-	Bootstrap     lockBootstrap `json:"bootstrap"`
-	Bridge        lockBridge    `json:"bridge"`
-	Frontend      lockFrontend  `json:"frontend"`
+	SchemaVersion int                `json:"schemaVersion"`
+	LockedAt      string             `json:"lockedAt"`
+	Go            lockGo             `json:"go"`
+	Targets       lockTargets        `json:"targets"`
+	Bootstrap     lockBootstrap      `json:"bootstrap"`
+	Fork          toolchain.LockFork `json:"fork"`
+	Frontend      lockFrontend       `json:"frontend"`
 }
 
 // manifest 记录一次成功安装的来源身份，用于下次运行时判定目录是否完整。
@@ -283,12 +276,15 @@ func run() error {
 		}
 	}
 
-	patchPaths, err := verifyPatchFiles(root, lock)
-	if err != nil {
-		return err
-	}
-	if len(patchPaths) > 0 && !*quiet {
-		fmt.Printf("接入文件：%d 个，校验和与锁文件一致\n", len(patchPaths))
+	var patchPaths []string
+	if !*frontendOnly {
+		patchPaths, err = verifyPatchFiles(root, lockPath)
+		if err != nil {
+			return err
+		}
+		if len(patchPaths) > 0 && !*quiet {
+			fmt.Printf("Go Fork 补丁：%d 个，清单与摘要与锁文件一致（%s）\n", len(patchPaths), shortSHA(lock.Fork.PatchSetSHA256))
+		}
 	}
 
 	if *checkRemote {
@@ -436,8 +432,8 @@ func loadLock(path string) (*lockFile, error) {
 }
 
 func validateLock(lock *lockFile) error {
-	if lock.SchemaVersion != 1 {
-		return fmt.Errorf("不支持的 schemaVersion %d，本版本只认识 1", lock.SchemaVersion)
+	if lock.SchemaVersion != toolchain.LockSchemaVersion {
+		return fmt.Errorf("不支持的 schemaVersion %d，本版本只认识 %d", lock.SchemaVersion, toolchain.LockSchemaVersion)
 	}
 	if !goVersionPat.MatchString(lock.Go.Version) {
 		return fmt.Errorf("go.version %q 不是 goX.Y[.Z] 形式", lock.Go.Version)
@@ -462,9 +458,18 @@ func validateLock(lock *lockFile) error {
 	if lock.Targets.Host != lock.Targets.Primary {
 		return fmt.Errorf("targets.host %q 与 targets.primary %q 不一致", lock.Targets.Host, lock.Targets.Primary)
 	}
-	for _, p := range lock.Bridge.PatchFiles {
-		if p.Path == "" || !sha256Pattern.MatchString(p.SHA256) {
-			return fmt.Errorf("bridge.patchFiles 中的条目 %q 缺少路径或合法 sha256", p.Path)
+	if lock.Fork.ToolchainVersion == "" || lock.Fork.Manifest == "" {
+		return fmt.Errorf("fork 缺少 toolchainVersion 或 manifest")
+	}
+	if !sha256Pattern.MatchString(lock.Fork.PatchSetSHA256) {
+		return fmt.Errorf("fork.patchSetSha256 %q 不是 64 位小写十六进制", lock.Fork.PatchSetSHA256)
+	}
+	if len(lock.Fork.Patches) == 0 {
+		return fmt.Errorf("fork.patches 不能为空")
+	}
+	for _, p := range lock.Fork.Patches {
+		if p.ID == "" || p.Path == "" || !sha256Pattern.MatchString(p.SHA256) {
+			return fmt.Errorf("fork.patches 中的条目 %q 缺少路径或合法 sha256", p.ID)
 		}
 	}
 	if err := validateFrontend(lock.Frontend); err != nil {
@@ -860,27 +865,23 @@ func ensureArchive(a artifact, dir string, force, quiet bool) (string, bool, err
 	return path, true, nil
 }
 
-// verifyPatchFiles 检查锁文件登记的接入文件存在且内容匹配。首版补丁列表为空，
-// 该函数在 01.05 加入 overlay 或补丁后开始生效。
-func verifyPatchFiles(root string, lock *lockFile) ([]string, error) {
-	paths := make([]string, 0, len(lock.Bridge.PatchFiles))
-	for _, p := range lock.Bridge.PatchFiles {
-		path := filepath.Join(root, filepath.FromSlash(p.Path))
-		info, err := os.Stat(path)
-		if err != nil {
-			return nil, failf(exitVerify, "接入文件 %s 不可访问：%v", p.Path, err)
-		}
-		if info.IsDir() {
-			return nil, failf(exitVerify, "接入文件 %s 是目录", p.Path)
-		}
-		sum, err := fileSHA256(path)
-		if err != nil {
-			return nil, failf(exitFS, "读取接入文件 %s 失败：%v", p.Path, err)
-		}
-		if sum != p.SHA256 {
-			return nil, failf(exitVerify, "接入文件 %s 的 sha256 为 %s，与锁文件 %s 不同", p.Path, sum, p.SHA256)
-		}
-		paths = append(paths, path)
+// verifyPatchFiles 检查 Go Fork 补丁清单、全部补丁文件摘要、未登记游离补丁，
+// 以及与锁文件 v2 的交叉一致性。
+func verifyPatchFiles(root, lockPath string) ([]string, error) {
+	tlLock, err := toolchain.LoadLock(lockPath)
+	if err != nil {
+		return nil, failf(exitLock, "%v", err)
+	}
+	manifest, err := toolchain.LoadForkManifest(root)
+	if err != nil {
+		return nil, failf(exitVerify, "%v", err)
+	}
+	if err := toolchain.VerifyForkAgainstLock(tlLock, manifest); err != nil {
+		return nil, failf(exitVerify, "%v", err)
+	}
+	paths := make([]string, 0, len(manifest.Patches))
+	for _, p := range manifest.Patches {
+		paths = append(paths, filepath.Join(root, filepath.FromSlash(p.File)))
 	}
 	return paths, nil
 }

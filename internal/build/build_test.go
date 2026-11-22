@@ -82,16 +82,23 @@ func newProjectAt(t *testing.T, root string) (string, *fakeRunner) {
 		t.Fatalf("创建项目根失败：%v", err)
 	}
 	sdk := filepath.Join(root, ".work", "toolchain", "go1.27.3-sdk-darwin-arm64")
+	src := filepath.Join(root, ".work", "toolchain", "go1.27.3-src")
 	writeFile(t, filepath.Join(sdk, "src", "cmd", "compile", "internal", "gc", "main.go"), "package gc\n")
+	writeFile(t, filepath.Join(src, "src", "cmd", "compile", "internal", "gc", "main.go"), "package gc\n")
 	writeFile(t, filepath.Join(sdk, "bin", "go"), "#!/bin/sh\n")
 
 	report := toolchain.Report{SchemaVersion: 1, LockedVersion: "go1.27.3", Target: "darwin/arm64"}
-	report.Installs = []toolchain.Install{{Kind: "sdk", Name: "go1.27.3-sdk-darwin-arm64", Dir: sdk}}
+	report.Installs = []toolchain.Install{
+		{Kind: "sdk", Name: "go1.27.3-sdk-darwin-arm64", Dir: sdk},
+		{Kind: "src", Name: "go1.27.3-src", Dir: src},
+	}
 	writeJSON(t, filepath.Join(root, filepath.FromSlash(toolchain.ReportPath)), report)
 
 	bridgeSrc := filepath.Join(root, "bridge", "go", "gc", "tynel_bridge.go")
-	patchSrc := filepath.Join(root, "bridge", "go", "patches", "0001-inject.patch")
+	manifestSrc := filepath.Join(root, filepath.FromSlash(toolchain.ForkManifestPath))
+	patchSrc := filepath.Join(root, "toolchain", "go", "patches", "0001-gc-tynel-inject.patch")
 	writeFile(t, bridgeSrc, "package gc\n")
+	writeFile(t, manifestSrc, "{}\n")
 	writeFile(t, patchSrc, "patch\n")
 	// 构建身份会读取工具包装和固定支持目录；单元测试也要准备这两项。
 	writeFile(t, filepath.Join(root, filepath.FromSlash(ToolexecPath)), "#!/bin/sh\nexec \"$@\"\n")
@@ -100,14 +107,20 @@ func newProjectAt(t *testing.T, root string) (string, *fakeRunner) {
 	compiler := filepath.Join(root, filepath.FromSlash(CompilerPath))
 	writeFile(t, compiler, "compiler-binary")
 
-	stamp := stamp{
-		SchemaVersion:  1,
-		CompilerSHA256: sha256Hex([]byte("compiler-binary")),
-		SDKVersion:     "go1.27.3",
+	stamp := toolchain.ForkStamp{
+		SchemaVersion:    toolchain.ForkStampSchemaVersion,
+		BuildMode:        toolchain.ForkBuildModeOverlay,
+		ToolchainVersion: toolchain.ToolchainVersion,
+		UpstreamVersion:  "go1.27.3",
+		UpstreamCommit:   "2aae1000ea1d4b28923b96db28acf4e3b99d6aff",
+		CompilerSHA256:   sha256Hex([]byte("compiler-binary")),
+		PatchSetSHA256:   strings.Repeat("a", 64),
+		BuiltAt:          "2026-11-22T00:00:00+08:00",
 		Sources: map[string]string{
-			"bridge/go/gc/tynel_bridge.go":        sha256Hex([]byte("package gc\n")),
-			"bridge/go/patches/0001-inject.patch": sha256Hex([]byte("patch\n")),
-			"sdk/cmd/compile/internal/gc/main.go": sha256Hex([]byte("package gc\n")),
+			toolchain.ForkManifestPath:                        sha256Hex([]byte("{}\n")),
+			"toolchain/go/patches/0001-gc-tynel-inject.patch": sha256Hex([]byte("patch\n")),
+			"bridge/go/gc/tynel_bridge.go":                    sha256Hex([]byte("package gc\n")),
+			"upstream/src/cmd/compile/internal/gc/main.go":    sha256Hex([]byte("package gc\n")),
 		},
 	}
 	writeJSON(t, filepath.Join(root, filepath.FromSlash(StampPath)), stamp)
@@ -565,5 +578,59 @@ func TestBuildEnvIsControlled(t *testing.T) {
 	}
 	if record.Identity.Config.CGOEnabled != "0" || record.Identity.Config.Target != "darwin/arm64" {
 		t.Errorf("构建配置应记录受控值：%+v", record.Identity.Config)
+	}
+}
+
+func TestRunRejectsLegacyStampV1(t *testing.T) {
+	root, runner := newProject(t)
+	writeJSON(t, filepath.Join(root, filepath.FromSlash(StampPath)), map[string]any{
+		"schemaVersion":  1,
+		"compilerSHA256": sha256Hex([]byte("compiler-binary")),
+		"sdkVersion":     "go1.27.3",
+		"sources":        map[string]string{},
+	})
+	input := filepath.Join(root, "add.nir.json")
+	writeFile(t, input, string(exampleNIR(t)))
+
+	_, err := Run(Options{Root: root, Input: input, Output: filepath.Join(root, "out", "app")}, runner)
+	if err == nil || !strings.Contains(err.Error(), "stale-compiler") {
+		t.Fatalf("旧版 schema v1 戳记应报 build.stale-compiler，实际：%v", err)
+	}
+	if runner.calls != 0 {
+		t.Errorf("旧版戳记不应启动后端")
+	}
+}
+
+func TestRunRejectsUpstreamSourceDriftAndChecksSealedSDKFallback(t *testing.T) {
+	// 1. 开发树存在 src 安装记录时，upstream/ 路径核对 src 目录。
+	root, runner := newProject(t)
+	writeFile(t, filepath.Join(root, ".work", "toolchain", "go1.27.3-src", "src", "cmd", "compile", "internal", "gc", "main.go"), "package gc // drifted\n")
+	input := filepath.Join(root, "add.nir.json")
+	writeFile(t, input, string(exampleNIR(t)))
+
+	_, err := Run(Options{Root: root, Input: input, Output: filepath.Join(root, "out", "app")}, runner)
+	if err == nil || !strings.Contains(err.Error(), "stale-compiler") {
+		t.Fatalf("上游源码树漂移应报 build.stale-compiler，实际：%v", err)
+	}
+
+	// 2. 密封发行报告仅有 sdk 记录时，upstream/ 路径回退核对 sdk 目录。
+	sealedRoot, sealedRunner := newProject(t)
+	sealedRunner.writeOutput = true
+	report, err := toolchain.LoadReport(filepath.Join(sealedRoot, filepath.FromSlash(toolchain.ReportPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report.Installs = report.Installs[:1] // 只留 sdk，模拟密封发行包
+	report.Installs[0].Dir = ".work/toolchain/go1.27.3-sdk-darwin-arm64"
+	writeJSON(t, filepath.Join(sealedRoot, filepath.FromSlash(toolchain.ReportPath)), report)
+	sealedInput := filepath.Join(sealedRoot, "add.nir.json")
+	writeFile(t, sealedInput, string(exampleNIR(t)))
+	if _, err := Run(Options{Root: sealedRoot, Input: sealedInput, Output: filepath.Join(sealedRoot, "out", "app")}, sealedRunner); err != nil {
+		t.Fatalf("密封发行报告无 src 时应回退核对 sdk 并通过：%v", err)
+	}
+	// 改动密封 sdk 目标文件后应拒绝。
+	writeFile(t, filepath.Join(sealedRoot, ".work", "toolchain", "go1.27.3-sdk-darwin-arm64", "src", "cmd", "compile", "internal", "gc", "main.go"), "package gc // tampered\n")
+	if _, err := Run(Options{Root: sealedRoot, Input: sealedInput, Output: filepath.Join(sealedRoot, "out", "app2")}, sealedRunner); err == nil || !strings.Contains(err.Error(), "stale-compiler") {
+		t.Fatalf("密封 sdk 目标文件变化应报 build.stale-compiler，实际：%v", err)
 	}
 }

@@ -14,5 +14,5 @@ BIN_DIR="$ROOT/.work/bin"
 BIN="$BIN_DIR/prep"
 
 mkdir -p "$BIN_DIR"
-go build -o "$BIN" "$ROOT/tools/toolchain/prep.go"
+(cd "$ROOT" && go build -buildvcs=false -o "$BIN" "$ROOT/tools/toolchain/prep.go")
 exec "$BIN" --project "$ROOT" "$@"

@@ -3,11 +3,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-GO=$(find "$ROOT/.work/toolchain" -maxdepth 3 -path '*/bin/go' -type f 2>/dev/null | head -1)
-if [[ -z "$GO" ]]; then
-  print -u2 -- "找不到隔离 Go 工具链；先在项目根运行 ./tools/toolchain/prep"
-  exit 1
-fi
+GO=$("$ROOT/tools/toolchain/build-fork" --go-bin)
 
 COMMIT=${TYNEL_COMMIT:-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || print -- none)}
 

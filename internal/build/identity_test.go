@@ -204,7 +204,7 @@ func TestIdentityCoversToolchainContents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var st stamp
+	var st toolchain.ForkStamp
 	if err := json.Unmarshal(data, &st); err != nil {
 		t.Fatal(err)
 	}

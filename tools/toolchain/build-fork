@@ -1,0 +1,16 @@
+#!/bin/zsh
+# Tynel Go 基础设施 Fork 构筑与补丁校验入口。
+#
+#   ./tools/toolchain/build-fork                  # 校验补丁集并以 overlay 模式构筑 .work/bridge/compile
+#   ./tools/toolchain/build-fork --verify-patches # 在临时目录对锁定上游源码干跑补丁
+#   ./tools/toolchain/build-fork --go-bin         # 按 .work/toolchain/toolchain.json 输出隔离 go 路径
+#   ./tools/toolchain/build-fork --print-digest   # 校验补丁清单并输出规范 patchSetSha256
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+BIN_DIR="$ROOT/.work/bin"
+BIN="$BIN_DIR/fork"
+
+mkdir -p "$BIN_DIR"
+(cd "$ROOT" && go build -buildvcs=false -o "$BIN" ./tools/toolchain/fork)
+exec "$BIN" --project "$ROOT" "$@"

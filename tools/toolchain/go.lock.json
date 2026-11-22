@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 1,
-  "lockedAt": "2026-10-22",
+  "schemaVersion": 2,
+  "lockedAt": "2026-11-22",
   "go": {
     "version": "go1.27.3",
     "sourceTag": "go1.27.3",
@@ -33,8 +33,17 @@
     "hostGoObserved": "go1.27.0 darwin/arm64",
     "note": "源码自举由宿主 Go 提供 GOROOT_BOOTSTRAP；准备阶段只解压源码，不修改宿主安装。"
   },
-  "bridge": {
-    "patchFiles": []
+  "fork": {
+    "toolchainVersion": "tynel-toolchain/1",
+    "manifest": "toolchain/go/patches/manifest.json",
+    "patchSetSha256": "4f39572960f971547b587f5d17dc02365cb879783f43943755f8c8a91d107b6b",
+    "patches": [
+      {
+        "id": "0001-gc-tynel-inject",
+        "path": "toolchain/go/patches/0001-gc-tynel-inject.patch",
+        "sha256": "c018b7d2879a60cd681733457f8800e69850a257435da338f734468b1f9bdf60"
+      }
+    ]
   },
   "frontend": {
     "name": "typescript-go",

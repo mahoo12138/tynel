@@ -1,6 +1,6 @@
 # Stage 5 实施计划：Go 基础设施 Fork 与原生工具链自主化
 
-> 状态：S5.0 已确认（2026-11-22）；S5.1 进行中，S5.2–S5.6 均为计划项，尚未开始实现
+> 状态：S5.0 已确认（`451f9ea`）；S5.1 已实现并验证；S5.2–S5.6 均为计划项，尚未开始实现
 > 前置：Stage 4 已收口（`4cbc205`，S4.1–S4.6 全部实现并验证，详见 [Stage 4 综合验收报告](../validation/stage-4-stdlib.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 5
 > 关联：[语言宪章](../../LANGUAGE.md)、[ADR 0004：Go 基础设施 Fork 维护边界](../decisions/0004-go-toolchain-fork-boundary.md)、[bridge 说明](../reference/bridge.md)、[Runtime ABI v1](../reference/runtime-abi.md)、[构建身份](../reference/build-identity.md)、[编译器发行目录](../reference/release.md)
@@ -98,7 +98,11 @@ Native Executable（darwin/arm64，CGO_ENABLED=0，携带真实 .ts 源码行号
 | S5.5 | `compiler/backend` 抽象、Go 工具包装器与 `tynel-toolchain/1` | S5.1–S5.4 | `compiler/backend` 抽象接口与 `internal/backend/gofork` 实现；编译型 Go 工具包装器（替代 `/bin/sh` `bridge/go/toolexec`，显式记录 `go`/`compile`/`link`/`asm` 路由）；`tynel-toolchain/1` 身份、`tynel dump toolchain` 与黄金快照、`build.Identity` v3、`release.json` v3（`release.toolchain-mismatch` 退出 `4`）与 `internal/archtest` 扩展检查 | 正向：`dump toolchain` 快照与 `version`/`toolchain` 输出一致，`internal/build` 不直接依赖 Go `-toolexec` 细节，打包与空格/中文目录搬移通过；负向：篡改 `release.json` 的 `toolchain` 或 `patchSetSha256` 立即退出 `4`，非法包装工具路由或根外路径按 `toolchain.path-escape` 拒绝，`archtest` 拦截逆向依赖 |
 | S5.6 | 全源码自举（`source-bootstrap`）、上游同步演练与 Stage 5 验收 | S5.1–S5.5 | `./tools/toolchain/bootstrap`（计划中，从锁定 `go1.27.3-src` + 补丁集经 `make.bash` 完整自举 Tynel Go 工具链）、`./tools/toolchain/sync-check`（计划中，补丁干跑与上游漂移检查）、`docs/reference/toolchain-fork.md`（计划中，Go Fork 维护与升级/回滚手册）、`./tools/clean-build` + `./tools/independent-run` 双模式对比验证与 `docs/validation/stage-5-toolchain-fork.md` | 正向：`source-bootstrap` 自举出的工具链通过全量测试、5 个示例、发行打包搬移与 Seatbelt 独立运行，与 `overlay` 模式行为逐项一致；负向：对模拟漂移的上游文件执行 `sync-check` 明确失败并输出冲突位置，按回滚步骤可恢复原基线，宿主 Go 全程未改动 |
 
-## 5. 推荐第一刀：S5.1（`toolchain/go/` 补丁清单、锁文件 v2 与 Fork 构筑器）
+## 5. 已落地的 Stage 5 切片
+
+### S5.1：`toolchain/go/` 补丁清单、锁文件 v2 与 Fork 构筑器
+
+> 状态：已实现并验证（2026-11-22），详见 [S5.1 实施规格](../specs/s5-01-toolchain-fork-manifest/spec.md)、[任务清单](../specs/s5-01-toolchain-fork-manifest/tasks.md) 与 [S5.1 验收记录](../validation/s5-01-toolchain-fork-manifest.md)。
 
 选择 **S5.1** 作为 Stage 5 第一刀的原因：
 

@@ -48,13 +48,24 @@ func newFakeProject(t *testing.T) (string, map[string]string) {
 		"link":    filepath.Join(sdkDir, "pkg", "tool", "darwin_arm64", "link"),
 		"asm":     filepath.Join(sdkDir, "pkg", "tool", "darwin_arm64", "asm"),
 	}
-	lock := toolchain.Lock{SchemaVersion: 1}
+	lock := toolchain.Lock{SchemaVersion: toolchain.LockSchemaVersion}
 	lock.Go.Version = "go1.27.3"
+	lock.Go.SourceTag = "go1.27.3"
 	lock.Go.SourceCommit = "2aae1000ea1d4b28923b96db28acf4e3b99d6aff"
 	lock.Go.License = "BSD-3-Clause"
 	lock.Targets.Host = "darwin/arm64"
 	lock.Targets.Primary = "darwin/arm64"
 	lock.Targets.Deferred = []string{"windows/amd64"}
+	lock.Fork = toolchain.LockFork{
+		ToolchainVersion: toolchain.ToolchainVersion,
+		Manifest:         toolchain.ForkManifestPath,
+		PatchSetSHA256:   strings.Repeat("a", 64),
+		Patches: []toolchain.LockPatch{{
+			ID:     "0001-gc-tynel-inject",
+			Path:   "toolchain/go/patches/0001-gc-tynel-inject.patch",
+			SHA256: strings.Repeat("b", 64),
+		}},
+	}
 	lock.Frontend.Name = "typescript-go"
 	lock.Frontend.Version = "typescript/v7.0.2"
 	lock.Frontend.Commit = "2bd066d87f5bafd315be9f40889d0a60b9e58e0b"

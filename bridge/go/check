@@ -5,17 +5,13 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-SDK=$(ls -d "$ROOT"/.work/toolchain/go*-sdk-* 2>/dev/null | head -1)
+GO=$("$ROOT/tools/toolchain/build-fork" --go-bin)
 COMPILE="$ROOT/.work/bridge/compile"
 OUT="$ROOT/.work/bridge/out"
 FAILED=0
 
-if [[ -z "$SDK" ]]; then
-  print -u2 -- "找不到隔离 Go SDK；先在项目根运行 ./tools/toolchain/prep"
-  exit 1
-fi
 if [[ ! -x "$COMPILE" ]]; then
-  print -u2 -- "找不到修改版编译器；先运行 ./bridge/go/build"
+  print -u2 -- "找不到修改版编译器；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）"
   exit 1
 fi
 mkdir -p "$OUT"
@@ -106,14 +102,14 @@ else
 fi
 
 # 12. 普通构建：不设置 TYNEL_NIR 时，替换编译器不改变行为。
-if out=$(TYNEL_COMPILE="$COMPILE" "$SDK/bin/go" run -toolexec="$ROOT/bridge/go/toolexec" "$ROOT/bridge/go/testdata/hello" 2>&1) && [[ "$out" == "hello" ]]; then
+if out=$(TYNEL_COMPILE="$COMPILE" "$GO" run -toolexec="$ROOT/bridge/go/toolexec" "$ROOT/bridge/go/testdata/hello" 2>&1) && [[ "$out" == "hello" ]]; then
   pass "普通构建不受影响"
 else
   fail "普通构建输出 \"${out-}\""
 fi
 
 # 13. 支持签名不对：缺少 tynelPrintFloat64 时必须拒绝。
-if msg=$(TYNEL_NIR="$ROOT/examples/ir/add.nir.json" TYNEL_COMPILE="$COMPILE" "$SDK/bin/go" build \
+if msg=$(TYNEL_NIR="$ROOT/examples/ir/add.nir.json" TYNEL_COMPILE="$COMPILE" "$GO" build \
   -toolexec="$ROOT/bridge/go/toolexec" -tags "tynel_missing_$$" -o "$OUT/missing" \
   "$ROOT/bridge/go/testdata/support-missing" 2>&1); then
   fail "缺少支持函数竟然构建成功"

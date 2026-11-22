@@ -44,7 +44,7 @@ var RequiredFiles = []string{
 	"bridge/go/toolexec",
 	"bridge/go/support/support.go",
 	"bridge/go/gc/tynel_bridge.go",
-	"bridge/go/patches/0001-inject.patch",
+	"toolchain/go/patches/manifest.json",
 }
 
 // Identity 是一份上游组件在发行时的身份。

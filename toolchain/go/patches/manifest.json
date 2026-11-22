@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "toolchainVersion": "tynel-toolchain/1",
+  "upstreamGo": {
+    "version": "go1.27.3",
+    "sourceTag": "go1.27.3",
+    "sourceCommit": "2aae1000ea1d4b28923b96db28acf4e3b99d6aff"
+  },
+  "buildTags": [
+    "tynelgc"
+  ],
+  "patches": [
+    {
+      "id": "0001-gc-tynel-inject",
+      "file": "toolchain/go/patches/0001-gc-tynel-inject.patch",
+      "subsystem": "compile",
+      "targetFiles": [
+        "src/cmd/compile/internal/gc/main.go"
+      ],
+      "strip": 1,
+      "baseDir": "src",
+      "reason": "在 cmd/compile/internal/gc/main.go 的 GenABIWrappers 与 deadlocals 之间注册 Tynel NIR 注入钩子；未设置 TYNEL_NIR 时立即返回，不影响普通 Go 构建。",
+      "tests": [
+        "./bridge/go/check",
+        "go test -p 1 -count=1 ./tests/native ./tests/source"
+      ],
+      "upstreamStrategy": "carry",
+      "sha256": "c018b7d2879a60cd681733457f8800e69850a257435da338f734468b1f9bdf60"
+    }
+  ],
+  "overlays": [
+    {
+      "source": "bridge/go/gc/tynel_bridge.go",
+      "target": "src/cmd/compile/internal/gc/tynel_bridge.go",
+      "subsystem": "compile",
+      "reason": "在合法的 cmd/compile/internal/gc 编译器内部包中将 NIR 构造为 Go 高层 IR 节点（计划于 S5.2 拆分为 cmd/compile/internal/tynel）。"
+    }
+  ]
+}
