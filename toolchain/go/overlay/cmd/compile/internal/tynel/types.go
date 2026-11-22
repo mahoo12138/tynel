@@ -477,22 +477,26 @@ func (s *supportSymbols) union(id typeID) (*unionInfo, error) {
 	return info, nil
 }
 
-func signature(f function, pos irPos, support *supportSymbols) (*irType, error) {
+func signature(f function, fnPos irPos, pm *posMapper, support *supportSymbols) (*irType, error) {
 	params := make([]*irField, 0, len(f.Params))
 	for _, p := range f.Params {
+		paramPos := fnPos
+		if pm != nil {
+			paramPos = pm.resolve(p.Pos, fnPos)
+		}
 		t, err := goType(p.Type, support)
 		if err != nil {
-			return nil, fmt.Errorf("函数 %q 的参数 %q：%w", f.Name, p.Name, err)
+			return nil, errAtf(paramPos, "函数 %q 的参数 %q：%w", f.Name, p.Name, err)
 		}
-		params = append(params, irNewField(pos, nil, t))
+		params = append(params, irNewField(paramPos, nil, t))
 	}
 	var results []*irField
 	if f.Result != typeVoid {
 		t, err := goType(f.Result, support)
 		if err != nil {
-			return nil, fmt.Errorf("函数 %q 的返回类型：%w", f.Name, err)
+			return nil, errAtf(fnPos, "函数 %q 的返回类型：%w", f.Name, err)
 		}
-		results = append(results, irNewField(pos, nil, t))
+		results = append(results, irNewField(fnPos, nil, t))
 	}
 	return irNewSignature(params, results), nil
 }

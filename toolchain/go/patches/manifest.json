@@ -49,6 +49,12 @@
       "reason": "纯标准库 NIR schema 1/2/3 解码、位模式与控制流分析辅助逻辑。"
     },
     {
+      "source": "toolchain/go/overlay/cmd/compile/internal/tynel/pos.go",
+      "target": "src/cmd/compile/internal/tynel/pos.go",
+      "subsystem": "compile",
+      "reason": "纯标准库 NIR Pos 路径规范化、Go src.XPos 映射与带位置错误封装。"
+    },
+    {
       "source": "toolchain/go/overlay/cmd/compile/internal/tynel/types.go",
       "target": "src/cmd/compile/internal/tynel/types.go",
       "subsystem": "compile",

@@ -209,4 +209,20 @@ else
   fail "native time 输出 \"${out-}\""
 fi
 
+# 24. NIR Pos 容错：缺失、空文件、零/负行列与超大行列不导致编译器崩溃。
+if out=$("$ROOT/bridge/go/run" "$ROOT/bridge/go/testdata/pos-tolerance.nir.json" "$OUT/pos-tolerance" 2>/dev/null) && [[ "$out" == "42" ]]; then
+  pass "非法与边界 NIR Pos 安全回退并正常输出 42"
+else
+  fail "pos-tolerance 输出 \"${out-}\"，期望 42"
+fi
+
+# 25. 坏 NIR 源码定位：带合法 Pos 的坏节点在编译期报错时应定位到规范化相对 file:line:col，且不泄漏宿主绝对前缀。
+if msg=$("$ROOT/bridge/go/run" "$ROOT/bridge/go/testdata/bad-pos-diag.nir.json" "$OUT/bad-pos-diag" 2>&1); then
+  fail "带 Pos 的坏 NIR 竟然构建成功"
+elif [[ "$msg" == *"bad_call.ts:17:5: tynel bridge:"*"missing_fn"* && "$msg" != *"/tmp/fake-host-root/"* ]]; then
+  pass "带 Pos 的坏 NIR 报错精确定位到 bad_call.ts:17:5 且不泄漏绝对路径"
+else
+  fail "带 Pos 的坏 NIR 报错信息不符：$msg"
+fi
+
 exit $FAILED

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 3,
+  "entry": "main",
+  "functions": [
+    {
+      "name": "main",
+      "params": [],
+      "result": 3,
+      "pos": { "file": "/tmp/fake-host-root/bad_call.ts", "line": 1, "column": 1 },
+      "body": [
+        {
+          "op": "print",
+          "pos": { "file": "/tmp/fake-host-root/bad_call.ts", "line": 17, "column": 1 },
+          "value": {
+            "op": "call",
+            "function": "missing_fn",
+            "pos": { "file": "/tmp/fake-host-root/bad_call.ts", "line": 17, "column": 5 }
+          }
+        },
+        { "op": "return" }
+      ]
+    }
+  ]
+}

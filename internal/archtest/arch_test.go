@@ -125,10 +125,10 @@ func TestCompilerLayerDirection(t *testing.T) {
 }
 
 // TestForkTynelIsolatesGoCompilerInternals 守住 Go 编译器内部包隔离边界：
-// toolchain/go/overlay/cmd/compile/internal/tynel 下的业务文件（nir.go、types.go、
-// natives.go、collections.go、lower.go）不得直接导入 Go 编译器内部包或 go/constant；
-// 只有 goir_adapter.go 作为唯一隔离适配层，以及 inject.go 的公开入口签名允许导入
-// cmd/compile/internal/ir。
+// toolchain/go/overlay/cmd/compile/internal/tynel 下的业务文件（nir.go、pos.go、
+// types.go、natives.go、collections.go、lower.go）不得直接导入 Go 编译器内部包或
+// go/constant；只有 goir_adapter.go 作为唯一隔离适配层，以及 inject.go 的公开入口
+// 签名允许导入 cmd/compile/internal/ir。
 func TestForkTynelIsolatesGoCompilerInternals(t *testing.T) {
 	dir := filepath.Join("..", "..", "toolchain", "go", "overlay", "cmd", "compile", "internal", "tynel")
 	entries, err := os.ReadDir(dir)
@@ -171,7 +171,7 @@ func TestForkTynelIsolatesGoCompilerInternals(t *testing.T) {
 			}
 		}
 	}
-	if checked < 7 {
-		t.Fatalf("只检查到 %d 个 cmd/compile/internal/tynel 源文件，期望至少 7 个", checked)
+	if checked < 8 {
+		t.Fatalf("只检查到 %d 个 cmd/compile/internal/tynel 源文件，期望至少 8 个", checked)
 	}
 }

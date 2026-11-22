@@ -3,6 +3,7 @@
 package tynel
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -23,8 +24,14 @@ func Inject(target *ir.Package) {
 		return
 	}
 	if err := inject(target, path); err != nil {
-		// 输入不合法按普通编译错误上报，不用内部故障的措辞。
-		irReportError(irDefaultPos(), "tynel bridge: %v", err)
+		// 输入不合法按普通编译错误上报，不用内部故障的措辞；若坏节点带合法
+		// NIR Pos，则把错误定位到对应的源码文件与行列。
+		errPos := irDefaultPos()
+		var pe *posError
+		if errors.As(err, &pe) {
+			errPos = pe.pos
+		}
+		irReportError(errPos, "tynel bridge: %v", err)
 	}
 }
 
@@ -34,7 +41,8 @@ func inject(target *irPkg, path string) error {
 		return err
 	}
 
-	pos := irDefaultPos()
+	defaultPos := irDefaultPos()
+	pm := newPosMapper(m)
 
 	support, err := loadSupport(m.Types)
 	if err != nil {
@@ -43,19 +51,24 @@ func inject(target *irPkg, path string) error {
 
 	// 先建全部签名：函数体里的调用可能指向后面才声明的函数。
 	funcs := make(map[string]*irFunc, len(m.Functions))
+	fnPosMap := make(map[string]irPos, len(m.Functions))
 	for _, f := range m.Functions {
+		fnPos := pm.funcPos(f)
 		if _, dup := funcs[f.Name]; dup {
-			return fmt.Errorf("NIR 函数 %q 重复", f.Name)
+			return errAtf(fnPos, "NIR 函数 %q 重复", f.Name)
 		}
 		sym := irLookupLocalSym(f.Name)
 		if sym.Def != nil {
-			return fmt.Errorf("NIR 函数 %q 与包内已有声明冲突", f.Name)
+			return errAtf(fnPos, "NIR 函数 %q 与包内已有声明冲突", f.Name)
 		}
-		sig, err := signature(f, pos, support)
+		sig, err := signature(f, fnPos, pm, support)
 		if err != nil {
-			return err
+			return errAt(fnPos, err)
 		}
-		funcs[f.Name] = irCreateFunc(pos, sym, sig)
+		fn := irCreateFunc(fnPos, sym, sig)
+		irSetFuncEndPos(fn, pm.funcEndPos(f, fnPos))
+		funcs[f.Name] = fn
+		fnPosMap[f.Name] = fnPos
 	}
 
 	// bridge/go/run 不经 compiler/nir 验证，入口的最基本规则在这里兜底：
@@ -68,12 +81,14 @@ func inject(target *irPkg, path string) error {
 		return fmt.Errorf("NIR 入口函数 %q 不存在", m.Entry)
 	}
 	if sig := entry.Type(); len(sig.Params()) != 0 || len(sig.Results()) != 0 {
-		return fmt.Errorf("NIR 入口函数 %q 必须没有参数且返回 void", m.Entry)
+		return errAtf(fnPosMap[m.Entry], "NIR 入口函数 %q 必须没有参数且返回 void", m.Entry)
 	}
 
 	for _, f := range m.Functions {
-		if err := buildBody(funcs[f.Name], f, funcs, support, pos); err != nil {
-			return err
+		fnPos := fnPosMap[f.Name]
+		fn := funcs[f.Name]
+		if err := buildBody(fn, f, funcs, support, pm, fnPos, fn.Endlineno); err != nil {
+			return errAt(fnPos, err)
 		}
 	}
 
@@ -87,7 +102,7 @@ func inject(target *irPkg, path string) error {
 	// Go 可执行程序从 main.main 开始。NIR 入口不叫 main 时生成一个包装
 	// 函数转发调用，entry 字段因此真正决定程序从哪里开始。
 	if m.Entry != "main" {
-		if err := injectMain(target, entry, m.Entry, pos); err != nil {
+		if err := injectMain(target, entry, m.Entry, defaultPos); err != nil {
 			return err
 		}
 	}

@@ -55,6 +55,30 @@ type module struct {
 	Types         []typeDef  `json:"types"`
 	Entry         string     `json:"entry"`
 	Functions     []function `json:"functions"`
+	Debug         *debugInfo `json:"debug,omitempty"`
+}
+
+type nirPos struct {
+	File   string `json:"file"`
+	Line   int    `json:"line"`
+	Column int    `json:"column"`
+}
+
+type debugInfo struct {
+	Functions []debugFunction `json:"functions"`
+}
+
+type debugFunction struct {
+	Function string       `json:"function"`
+	Scopes   []debugScope `json:"scopes"`
+}
+
+type debugScope struct {
+	ID     int     `json:"id"`
+	Parent int     `json:"parent"`
+	Kind   string  `json:"kind"`
+	Start  *nirPos `json:"start"`
+	End    *nirPos `json:"end"`
 }
 
 type typeDef struct {
@@ -105,11 +129,13 @@ type function struct {
 	Params []param `json:"params"`
 	Result typeID  `json:"result"`
 	Body   []stmt  `json:"body"`
+	Pos    *nirPos `json:"pos,omitempty"`
 }
 
 type param struct {
-	Name string `json:"name"`
-	Type typeID `json:"type"`
+	Name string  `json:"name"`
+	Type typeID  `json:"type"`
+	Pos  *nirPos `json:"pos,omitempty"`
 }
 
 type stmt struct {
@@ -133,6 +159,7 @@ type stmt struct {
 	Body      []stmt        `json:"body"`
 	ID        int           `json:"id"`
 	Target    int           `json:"target"`
+	Pos       *nirPos       `json:"pos,omitempty"`
 }
 
 type objectField struct {
@@ -154,6 +181,7 @@ type expr struct {
 	Right    *expr           `json:"right"`
 	Operand  *expr           `json:"operand"`
 	Type     typeID          `json:"type"`
+	Pos      *nirPos         `json:"pos,omitempty"`
 }
 
 // BoolValue 取出 bool 字面量；false 与缺字段靠 RawMessage 的长度区分。
