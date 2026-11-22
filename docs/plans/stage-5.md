@@ -1,6 +1,6 @@
 # Stage 5 实施计划：Go 基础设施 Fork 与原生工具链自主化
 
-> 状态：S5.0 已确认（`451f9ea`）；S5.1 已实现并验证；S5.2–S5.6 均为计划项，尚未开始实现
+> 状态：S5.0 已确认（`451f9ea`）；S5.1（`6df5e3e`）、S5.2 已实现并验证；S5.3–S5.6 均为计划项，尚未开始实现
 > 前置：Stage 4 已收口（`4cbc205`，S4.1–S4.6 全部实现并验证，详见 [Stage 4 综合验收报告](../validation/stage-4-stdlib.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 5
 > 关联：[语言宪章](../../LANGUAGE.md)、[ADR 0004：Go 基础设施 Fork 维护边界](../decisions/0004-go-toolchain-fork-boundary.md)、[bridge 说明](../reference/bridge.md)、[Runtime ABI v1](../reference/runtime-abi.md)、[构建身份](../reference/build-identity.md)、[编译器发行目录](../reference/release.md)
@@ -109,6 +109,12 @@ Native Executable（darwin/arm64，CGO_ENABLED=0，携带真实 .ts 源码行号
 1. **先补齐供应链与身份基线**：在拆分 2,490 行桥接代码和 1,594 行支持文件之前，先消除 `go.lock.json` 里 `bridge.patchFiles: []` 的校验盲区，把 `go1.27.3-src` 真正接入构建链路，后续每个工作包（S5.2–S5.6）的补丁、增量文件和戳记都会自动进入同一套受控校验体系；
 2. **风险小、可逆性强**：S5.1 不改动任何 NIR 生成逻辑、类型布局或运行时行为，先建立 `toolchain/go/patches/manifest.json`、升级锁文件与 Go 构筑器，并直接用全部 23 项 bridge 夹具和 24 个 Go 测试包做等价性验证；
 3. **打通双模式构建底座**：一旦 Go 编写的补丁应用器与源树物化逻辑在 S5.1 落地，S5.2 的多文件包注入与 S5.6 的全源码 `make.bash` 自举都可以复用同一套清单解析、补丁校验与戳记格式，不再维护多套 shell / Python 脚本。
+
+### S5.2：`cmd/compile/internal/tynel` 模块化与 Go API 隔离层
+
+> 状态：已实现并验证（2026-11-22），详见 [S5.2 实施规格](../specs/s5-02-compile-internal-tynel/spec.md)、[任务清单](../specs/s5-02-compile-internal-tynel/tasks.md) 与 [S5.2 验收记录](../validation/s5-02-compile-internal-tynel.md)。
+
+S5.2 将 2,490 行单体 `bridge/go/gc/tynel_bridge.go` 迁出上游 `gc` 包并拆分为 `toolchain/go/overlay/cmd/compile/internal/tynel/` 下的 7 个生产文件与 `tynel_test.go`，把全部 Go 编译器内部 API 收敛到 `goir_adapter.go`（由 `internal/archtest` 的 `TestForkTynelIsolatesGoCompilerInternals` 静态守卫），将上游 `gc/main.go` 补丁收敛为 1 行 import 与 1 行 `tynel.Inject(typecheck.Target)` 调用，并通过 `./tools/toolchain/build-fork --test-fork`（`go test -c -vet=off -tags tynelgc -overlay=...`）把 Fork 内部包单测接入 `./tools/test` 与 `./tools/clean-build`。
 
 ## 6. 明确不在本阶段
 

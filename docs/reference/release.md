@@ -26,13 +26,13 @@
 | `bin/tynel` | 命令行入口与编译驱动 | 从仓库重新构建 |
 | `.work/frontend/bin/consumer` | 预构建的 tsgo 前端宿主 | 从仓库和前端源码重建 |
 | `.work/frontend/bin/consumer.stamp.json` | 宿主二进制戳记 | 随宿主重建 |
-| `.work/bridge/compile` | 修改版 Go 编译器 | 用 `./bridge/go/build` 重建 |
-| `.work/bridge/stamp.json` | 编译器、bridge 源码和 SDK 源码戳记 | 随编译器重建 |
+| `.work/bridge/compile` | 修改版 Go 编译器 | 用 `./tools/toolchain/build-fork`（或 `./bridge/go/build`）重建 |
+| `.work/bridge/stamp.json` | 编译器、Go Fork 补丁与 overlay 源码、SDK 源码戳记（schema v2） | 随编译器重建 |
 | `.work/toolchain/<sdk>` | Go SDK、标准库、`go`、`compile`、`link`、`asm` | 按锁文件重新准备 |
 | `.work/toolchain/toolchain.json` | 发行包内的 SDK 安装报告 | 重新打包 |
-| `bridge/go/support` | 固定支持包，提供受限输出函数 | 从仓库复制 |
+| `bridge/go/support` | 固定支持包，提供受限输出函数与标准库原生支持 | 从仓库复制 |
 | `bridge/go/toolexec` | 只替换 `compile` 的工具包装 | 从仓库复制 |
-| `bridge/go/gc`、`toolchain/go/patches` | 修改版编译器源码身份、Go Fork 补丁清单与补丁集 | 从仓库复制 |
+| `toolchain/go/patches`、`toolchain/go/overlay` | Go Fork 补丁清单、补丁集与 `cmd/compile/internal/tynel` 源码身份 | 从仓库复制 |
 | `tools/toolchain/go.lock.json` | Go 与前端版本、提交、许可证和目标 | 从仓库复制 |
 | `go.mod` | 支持包的模块边界 | 从仓库复制 |
 | `examples/add.ts`、`examples/stdlib/` | 打包自测示例与覆盖 8 个 `@tynel/*` 模块的多文件标准库示例 | 从仓库复制 |

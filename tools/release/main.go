@@ -426,7 +426,7 @@ Go、npm 或仓库源码。生成的原生程序也不需要本目录。
 - .work/frontend/bin/consumer：预构建的 TypeScript 前端宿主。
 - .work/bridge/compile：修改版 Go 编译器；.work/bridge/stamp.json 是它的戳记。
 - .work/toolchain/%s：Go SDK，包含 go、compile、link、asm 和标准库。
-- bridge/go/support、bridge/go/toolexec、bridge/go/gc、toolchain/go/patches：后端支持文件、工具包装与 Go Fork 补丁清单。
+- bridge/go/support、bridge/go/toolexec、toolchain/go/patches、toolchain/go/overlay：后端支持文件、工具包装、Go Fork 补丁清单与 cmd/compile/internal/tynel 源码。
 - examples/add.ts、examples/stdlib/：最小示例与覆盖 8 个 @tynel/* 模块的标准库示例。
 - release.json：schema v2 发行清单，包含内置标准库与 ABI 摘要及每个文件的 sha256、大小和权限。
 - LICENSES/：Go（%s）和 TypeScript 前端（%s）的许可证文本与来源说明。

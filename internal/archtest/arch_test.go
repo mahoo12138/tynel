@@ -8,9 +8,13 @@ package archtest
 import (
 	"bytes"
 	"encoding/json"
+	"go/parser"
+	"go/token"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -65,7 +69,7 @@ func TestNoGoCompilerInternalsOutsideBridge(t *testing.T) {
 	for _, p := range listPackages(t) {
 		for _, imp := range p.Imports {
 			if strings.HasPrefix(imp, "cmd/compile/internal") || strings.HasPrefix(imp, "cmd/internal") {
-				t.Errorf("%s 导入了 %s；Go 编译器内部对象只能在 bridge/go 的合法桥接包内使用", p.ImportPath, imp)
+				t.Errorf("%s 导入了 %s；Go 编译器内部对象只能在 toolchain/go/overlay/cmd/compile/internal/tynel 合法桥接包树内使用", p.ImportPath, imp)
 			}
 		}
 	}
@@ -117,5 +121,57 @@ func TestCompilerLayerDirection(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestForkTynelIsolatesGoCompilerInternals 守住 Go 编译器内部包隔离边界：
+// toolchain/go/overlay/cmd/compile/internal/tynel 下的业务文件（nir.go、types.go、
+// natives.go、collections.go、lower.go）不得直接导入 Go 编译器内部包或 go/constant；
+// 只有 goir_adapter.go 作为唯一隔离适配层，以及 inject.go 的公开入口签名允许导入
+// cmd/compile/internal/ir。
+func TestForkTynelIsolatesGoCompilerInternals(t *testing.T) {
+	dir := filepath.Join("..", "..", "toolchain", "go", "overlay", "cmd", "compile", "internal", "tynel")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("无法读取 Fork 内部包目录 %s：%v", dir, err)
+	}
+	fset := token.NewFileSet()
+	checked := 0
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		checked++
+		filePath := filepath.Join(dir, name)
+		parsed, err := parser.ParseFile(fset, filePath, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("解析 %s 导入失败：%v", name, err)
+		}
+		for _, spec := range parsed.Imports {
+			imp, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				t.Fatalf("解析 %s 导入路径 %s 失败：%v", name, spec.Path.Value, err)
+			}
+			isGoInternal := strings.HasPrefix(imp, "cmd/compile/internal") ||
+				strings.HasPrefix(imp, "cmd/internal") ||
+				imp == "go/constant"
+			if !isGoInternal {
+				continue
+			}
+			switch name {
+			case "goir_adapter.go":
+				// 唯一允许集中封装 Go 编译器内部 API 的隔离层。
+			case "inject.go":
+				if imp != "cmd/compile/internal/ir" {
+					t.Errorf("inject.go 只能为 Inject 签名导入 cmd/compile/internal/ir，不能直接导入 %s", imp)
+				}
+			default:
+				t.Errorf("%s 不能直接导入 %s；请通过 goir_adapter.go 隔离层访问 Go 编译器内部 API", name, imp)
+			}
+		}
+	}
+	if checked < 7 {
+		t.Fatalf("只检查到 %d 个 cmd/compile/internal/tynel 源文件，期望至少 7 个", checked)
 	}
 }

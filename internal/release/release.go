@@ -43,8 +43,9 @@ var RequiredFiles = []string{
 	".work/frontend/bin/consumer.stamp.json",
 	"bridge/go/toolexec",
 	"bridge/go/support/support.go",
-	"bridge/go/gc/tynel_bridge.go",
 	"toolchain/go/patches/manifest.json",
+	"toolchain/go/overlay/cmd/compile/internal/tynel/goir_adapter.go",
+	"toolchain/go/overlay/cmd/compile/internal/tynel/inject.go",
 }
 
 // Identity 是一份上游组件在发行时的身份。

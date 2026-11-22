@@ -1,0 +1,515 @@
+//go:build tynelgc
+
+package tynel
+
+import "fmt"
+
+// 固定支持文件提供的函数与类型名。
+const (
+	supportPrintFloat  = "tynelPrintFloat64"
+	supportPrintBool   = "tynelPrintBool"
+	supportPrintString = "tynelPrintString"
+	supportBits        = "tynelNumberFromBits"
+
+	supportStringType     = "tynelString"
+	supportStringFromUTF8 = "tynelStringFromUTF8"
+	supportStringConcat   = "tynelStringConcat"
+	supportStringLen      = "tynelStringLen"
+	supportStringEqual    = "tynelStringEqual"
+
+	supportIndexToInt = "tynelIndexToInt"
+	supportBounds     = "tynelCheckBounds"
+	supportCheckTag   = "tynelCheckUnionTag"
+
+	supportCollCap       = "tynelCollectionCap"
+	supportCollCount     = "tynelCollectionCount"
+	supportCollIndex     = "tynelCheckCollectionIndex"
+	supportCollLast      = "tynelCheckCollectionLastIndex"
+	supportCollConcatLen = "tynelCheckCollectionConcatLen"
+	supportCollSliceFrom = "tynelCollectionSliceStart"
+	supportCollSliceTo   = "tynelCollectionSliceEnd"
+)
+
+// supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
+// 后端不假设 Go 类型的内存布局，只使用支持文件声明的名字。
+type supportSymbols struct {
+	printFloat    *irName
+	printBool     *irName
+	printString   *irName
+	bits          *irName
+	fromUTF8      *irName
+	concat        *irName
+	length        *irName
+	equal         *irName
+	indexToInt    *irName
+	bounds        *irName
+	checkTag      *irName
+	collCap       *irName
+	collCount     *irName
+	collIndex     *irName
+	collLast      *irName
+	collConcatLen *irName
+	collSliceFrom *irName
+	collSliceTo   *irName
+	natives       map[string]*irName
+	objectNatives map[string]*irName
+	stringType    *irType
+	defs          map[int]typeDef
+	objects       map[int]*objectInfo
+	byPointer     map[*irType]*objectInfo
+	tuples        map[int]*tupleInfo
+	tupleByPtr    map[*irType]*tupleInfo
+	unions        map[int]*unionInfo
+	unionByPtr    map[*irType]*unionInfo
+	lists         map[int]*listInfo
+	listByElem    map[int]*listInfo
+	collFuncs     map[string]*irFunc
+	collOrder     []*irFunc
+	funcTypes     map[int]*irType
+	building      map[int]bool
+}
+
+// listInfo 是动态列表 List<T> 在 Go 类型系统里的引用包装：指向含 Go 切片
+// 字段 items 的堆结构体指针，保持元素指针与引用身份对 GC 可见。
+type listInfo struct {
+	id         int
+	elemID     int
+	structType *irType
+	ptrType    *irType
+	sliceType  *irType
+	elemType   *irType
+	itemsField *irSym
+}
+
+// objectInfo 是一个对象形状在 Go 类型系统里的布局。字段按 NIR 类型表里的
+// 顺序排列；对象值用指针表示，=== 因此就是指针身份比较。
+type objectInfo struct {
+	id         int
+	structType *irType
+	ptrType    *irType
+	fields     map[string]*irSym
+	fieldTypes map[string]*irType
+}
+
+// tupleInfo 是一个定长元组在 Go 类型系统里的布局。字段按位置命名 f0、f1。
+type tupleInfo struct {
+	id         int
+	structType *irType
+	ptrType    *irType
+	fields     []*irSym
+	fieldTypes []*irType
+}
+
+// unionInfo 是可空联合在 Go 类型系统里的布局：tag 记录成员位置，非空成员
+// 各占一个 payload 字段，保证其中指针字段对 GC 可见。
+type unionInfo struct {
+	id           int
+	structType   *irType
+	ptrType      *irType
+	tagField     *irSym
+	members      []typeID
+	tags         map[typeID]int
+	payloadField map[typeID]*irSym
+	payloadType  map[typeID]*irType
+}
+
+func loadSupport(defs []typeDef) (*supportSymbols, error) {
+	lookup := func(name string) (*irName, error) {
+		def, ok := irLookupSupportName(name)
+		if !ok {
+			return nil, fmt.Errorf("缺少固定支持声明 %s", name)
+		}
+		return def, nil
+	}
+	s := &supportSymbols{
+		defs:          make(map[int]typeDef, len(defs)),
+		objects:       make(map[int]*objectInfo),
+		byPointer:     make(map[*irType]*objectInfo),
+		tuples:        make(map[int]*tupleInfo),
+		tupleByPtr:    make(map[*irType]*tupleInfo),
+		unions:        make(map[int]*unionInfo),
+		unionByPtr:    make(map[*irType]*unionInfo),
+		lists:         make(map[int]*listInfo),
+		listByElem:    make(map[int]*listInfo),
+		collFuncs:     make(map[string]*irFunc),
+		funcTypes:     make(map[int]*irType),
+		building:      make(map[int]bool),
+		natives:       make(map[string]*irName, len(nativeSupportMap)),
+		objectNatives: make(map[string]*irName, len(objectNativeSupportMap)),
+	}
+	for _, def := range defs {
+		s.defs[def.ID] = def
+	}
+	var err error
+	for _, item := range []struct {
+		name string
+		dst  **irName
+	}{
+		{supportPrintFloat, &s.printFloat},
+		{supportPrintBool, &s.printBool},
+		{supportPrintString, &s.printString},
+		{supportBits, &s.bits},
+		{supportStringFromUTF8, &s.fromUTF8},
+		{supportStringConcat, &s.concat},
+		{supportStringLen, &s.length},
+		{supportStringEqual, &s.equal},
+		{supportIndexToInt, &s.indexToInt},
+		{supportBounds, &s.bounds},
+		{supportCheckTag, &s.checkTag},
+		{supportCollCap, &s.collCap},
+		{supportCollCount, &s.collCount},
+		{supportCollIndex, &s.collIndex},
+		{supportCollLast, &s.collLast},
+		{supportCollConcatLen, &s.collConcatLen},
+		{supportCollSliceFrom, &s.collSliceFrom},
+		{supportCollSliceTo, &s.collSliceTo},
+	} {
+		if *item.dst, err = lookup(item.name); err != nil {
+			return nil, err
+		}
+	}
+	for id, fnName := range nativeSupportMap {
+		fn, err := lookup(fnName)
+		if err != nil {
+			return nil, err
+		}
+		s.natives[id] = fn
+	}
+	for id, fnName := range objectNativeSupportMap {
+		fn, err := lookup(fnName)
+		if err != nil {
+			return nil, err
+		}
+		s.objectNatives[id] = fn
+	}
+	typeName, err := lookup(supportStringType)
+	if err != nil {
+		return nil, err
+	}
+	s.stringType = typeName.Type()
+	if !irIsStructType(s.stringType) {
+		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportStringType)
+	}
+	for _, def := range defs {
+		switch def.Kind {
+		case "object":
+			if _, err := s.object(typeID(def.ID)); err != nil {
+				return nil, err
+			}
+		case "list":
+			if _, err := s.list(typeID(def.ID)); err != nil {
+				return nil, err
+			}
+		case "tuple":
+			if _, err := s.tuple(typeID(def.ID)); err != nil {
+				return nil, err
+			}
+		case "union":
+			if _, err := s.union(typeID(def.ID)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return s, nil
+}
+
+// object 为一个 NIR object 类型构造 Go 结构体和指针类型。字段类型可以是
+// 标量、string 或另一个对象；递归对象目前直接拒绝，避免在 Go 类型尚未完成
+// 时建立自引用。
+func (s *supportSymbols) object(id typeID) (*objectInfo, error) {
+	if info, ok := s.objects[int(id)]; ok {
+		return info, nil
+	}
+	def, ok := s.defs[int(id)]
+	if !ok || def.Kind != "object" {
+		return nil, fmt.Errorf("类型 id %d 不是 object 类型", id)
+	}
+	if s.building[int(id)] {
+		return nil, fmt.Errorf("递归对象类型 id %d 还没有实现", id)
+	}
+	s.building[int(id)] = true
+	defer delete(s.building, int(id))
+
+	info := &objectInfo{
+		id:         def.ID,
+		fields:     make(map[string]*irSym, len(def.Properties)),
+		fieldTypes: make(map[string]*irType, len(def.Properties)),
+	}
+	fields := make([]*irField, 0, len(def.Properties))
+	for _, prop := range def.Properties {
+		fieldType, err := s.typeFor(prop.Type)
+		if err != nil {
+			return nil, fmt.Errorf("对象类型 id %d 的属性 %q：%w", id, prop.Name, err)
+		}
+		sym := irLookupLocalSym(prop.Name)
+		fields = append(fields, irNewField(irDefaultPos(), sym, fieldType))
+		info.fields[prop.Name] = sym
+		info.fieldTypes[prop.Name] = fieldType
+	}
+	info.structType = irNewStruct(fields)
+	info.ptrType = irNewPtr(info.structType)
+	s.objects[int(id)] = info
+	s.byPointer[info.ptrType] = info
+	return info, nil
+}
+
+// typeFor 把 NIR 类型 ID 映射成 Go 类型。对象和元组变成指针，数组变成 Go
+// 切片；切片头对 GC 可见，元素中的指针保持可见。
+func (s *supportSymbols) typeFor(id typeID) (*irType, error) {
+	switch int(id) {
+	case typeNumber:
+		return irTypeFloat64(), nil
+	case typeBool:
+		return irTypeBool(), nil
+	case typeString:
+		return s.stringType, nil
+	}
+	if int(id) < 8 {
+		return nil, fmt.Errorf("类型 id %d 不是值类型", id)
+	}
+	def, ok := s.defs[int(id)]
+	if !ok {
+		return nil, fmt.Errorf("类型 id %d 不存在", id)
+	}
+	switch def.Kind {
+	case "object":
+		info, err := s.object(id)
+		if err != nil {
+			return nil, err
+		}
+		return info.ptrType, nil
+	case "array":
+		element, err := s.typeFor(def.Element)
+		if err != nil {
+			return nil, fmt.Errorf("数组类型 id %d 的元素：%w", id, err)
+		}
+		return irNewSlice(element), nil
+	case "list":
+		info, err := s.list(id)
+		if err != nil {
+			return nil, err
+		}
+		return info.ptrType, nil
+	case "tuple":
+		info, err := s.tuple(id)
+		if err != nil {
+			return nil, err
+		}
+		return info.ptrType, nil
+	case "union":
+		info, err := s.union(id)
+		if err != nil {
+			return nil, err
+		}
+		return info.ptrType, nil
+	case "function":
+		return s.functionType(id, def)
+	}
+	return nil, fmt.Errorf("类型 id %d 的 kind %q 还没有 Go 表示", id, def.Kind)
+}
+
+// list 为动态列表 List<T> 构造 Go 指针包装类型，底层元素 ID 相同者复用同一布局。
+func (s *supportSymbols) list(id typeID) (*listInfo, error) {
+	if info, ok := s.lists[int(id)]; ok {
+		return info, nil
+	}
+	def, ok := s.defs[int(id)]
+	if !ok || def.Kind != "list" {
+		return nil, fmt.Errorf("类型 id %d 不是 list 类型", id)
+	}
+	if s.building[int(id)] {
+		return nil, fmt.Errorf("递归列表类型 id %d 还没有实现", id)
+	}
+	s.building[int(id)] = true
+	defer delete(s.building, int(id))
+
+	if existing, ok := s.listByElem[int(def.Element)]; ok {
+		s.lists[int(id)] = existing
+		return existing, nil
+	}
+	elemType, err := s.typeFor(def.Element)
+	if err != nil {
+		return nil, fmt.Errorf("列表类型 id %d 的元素：%w", id, err)
+	}
+	itemsSym := irLookupLocalSym("items")
+	sliceType := irNewSlice(elemType)
+	structType := irNewStruct([]*irField{irNewField(irDefaultPos(), itemsSym, sliceType)})
+	ptrType := irNewPtr(structType)
+	info := &listInfo{
+		id:         def.ID,
+		elemID:     int(def.Element),
+		structType: structType,
+		ptrType:    ptrType,
+		sliceType:  sliceType,
+		elemType:   elemType,
+		itemsField: itemsSym,
+	}
+	s.lists[int(id)] = info
+	s.listByElem[int(def.Element)] = info
+	return info, nil
+}
+
+func (s *supportSymbols) listForElem(elemID typeID) (*listInfo, error) {
+	if info, ok := s.listByElem[int(elemID)]; ok {
+		return info, nil
+	}
+	return nil, fmt.Errorf("元素类型 %d 缺少对应的 list 类型定义", elemID)
+}
+
+// tuple 为定长元组构造 Go 结构体。字段名是位置名 f0、f1，索引越界在 NIR
+// 验证阶段已经拒绝，后端只按位置选择字段。
+func (s *supportSymbols) tuple(id typeID) (*tupleInfo, error) {
+	if info, ok := s.tuples[int(id)]; ok {
+		return info, nil
+	}
+	def, ok := s.defs[int(id)]
+	if !ok || def.Kind != "tuple" {
+		return nil, fmt.Errorf("类型 id %d 不是 tuple 类型", id)
+	}
+	if len(def.Elements) == 0 {
+		return nil, fmt.Errorf("元组类型 id %d 没有元素", id)
+	}
+	if s.building[int(id)] {
+		return nil, fmt.Errorf("递归元组类型 id %d 还没有实现", id)
+	}
+	s.building[int(id)] = true
+	defer delete(s.building, int(id))
+
+	info := &tupleInfo{id: def.ID}
+	fields := make([]*irField, 0, len(def.Elements))
+	for index, element := range def.Elements {
+		fieldType, err := s.typeFor(element)
+		if err != nil {
+			return nil, fmt.Errorf("元组类型 id %d 的第 %d 个元素：%w", id, index+1, err)
+		}
+		sym := irLookupLocalSym(fmt.Sprintf("f%d", index))
+		fields = append(fields, irNewField(irDefaultPos(), sym, fieldType))
+		info.fields = append(info.fields, sym)
+		info.fieldTypes = append(info.fieldTypes, fieldType)
+	}
+	info.structType = irNewStruct(fields)
+	info.ptrType = irNewPtr(info.structType)
+	s.tuples[int(id)] = info
+	s.tupleByPtr[info.ptrType] = info
+	return info, nil
+}
+
+// functionType 把 NIR 函数类型构造成 Go 签名。函数值直接使用 Go func 值，
+// 这只是后端表示，不进入 NIR。
+func (s *supportSymbols) functionType(id typeID, def typeDef) (*irType, error) {
+	if t, ok := s.funcTypes[int(id)]; ok {
+		return t, nil
+	}
+	if s.building[int(id)] {
+		return nil, fmt.Errorf("递归函数类型 id %d 还没有实现", id)
+	}
+	s.building[int(id)] = true
+	defer delete(s.building, int(id))
+
+	params := make([]*irField, 0, len(def.Params))
+	for _, pid := range def.Params {
+		t, err := goType(pid, s)
+		if err != nil {
+			return nil, fmt.Errorf("函数类型 id %d 的参数：%w", id, err)
+		}
+		params = append(params, irNewField(irDefaultPos(), nil, t))
+	}
+	var results []*irField
+	if def.Result != typeVoid {
+		t, err := goType(def.Result, s)
+		if err != nil {
+			return nil, fmt.Errorf("函数类型 id %d 的返回值：%w", id, err)
+		}
+		results = append(results, irNewField(irDefaultPos(), nil, t))
+	}
+	sig := irNewSignature(params, results)
+	s.funcTypes[int(id)] = sig
+	return sig, nil
+}
+
+// union 为带标签联合构造 Go 结构体。空值成员只写标签，非空成员各有一个
+// payload 字段；标签编号就是成员在类型表里的位置。
+func (s *supportSymbols) union(id typeID) (*unionInfo, error) {
+	if info, ok := s.unions[int(id)]; ok {
+		return info, nil
+	}
+	def, ok := s.defs[int(id)]
+	if !ok || def.Kind != "union" {
+		return nil, fmt.Errorf("类型 id %d 不是 union 类型", id)
+	}
+	if len(def.Members) < 2 {
+		return nil, fmt.Errorf("联合类型 id %d 少于两个成员", id)
+	}
+	if s.building[int(id)] {
+		return nil, fmt.Errorf("递归联合类型 id %d 还没有实现", id)
+	}
+	s.building[int(id)] = true
+	defer delete(s.building, int(id))
+
+	info := &unionInfo{
+		id:           def.ID,
+		members:      def.Members,
+		tags:         make(map[typeID]int, len(def.Members)),
+		payloadField: make(map[typeID]*irSym),
+		payloadType:  make(map[typeID]*irType),
+	}
+	tag := irLookupLocalSym("tag")
+	info.tagField = tag
+	fields := []*irField{irNewField(irDefaultPos(), tag, irTypeInt32())}
+	for index, member := range def.Members {
+		info.tags[member] = index
+		if int(member) == typeNull || int(member) == typeUndefined {
+			continue
+		}
+		fieldType, err := s.typeFor(member)
+		if err != nil {
+			return nil, fmt.Errorf("联合类型 id %d 的成员 %d：%w", id, member, err)
+		}
+		sym := irLookupLocalSym(fmt.Sprintf("v%d", index))
+		fields = append(fields, irNewField(irDefaultPos(), sym, fieldType))
+		info.payloadField[member] = sym
+		info.payloadType[member] = fieldType
+	}
+	info.structType = irNewStruct(fields)
+	info.ptrType = irNewPtr(info.structType)
+	s.unions[int(id)] = info
+	s.unionByPtr[info.ptrType] = info
+	return info, nil
+}
+
+func signature(f function, pos irPos, support *supportSymbols) (*irType, error) {
+	params := make([]*irField, 0, len(f.Params))
+	for _, p := range f.Params {
+		t, err := goType(p.Type, support)
+		if err != nil {
+			return nil, fmt.Errorf("函数 %q 的参数 %q：%w", f.Name, p.Name, err)
+		}
+		params = append(params, irNewField(pos, nil, t))
+	}
+	var results []*irField
+	if f.Result != typeVoid {
+		t, err := goType(f.Result, support)
+		if err != nil {
+			return nil, fmt.Errorf("函数 %q 的返回类型：%w", f.Name, err)
+		}
+		results = append(results, irNewField(pos, nil, t))
+	}
+	return irNewSignature(params, results), nil
+}
+
+// goType 把 NIR 类型 ID 映射成 Go 类型。bool 用一字节的 TBOOL，不借 float64
+// 的 0 与 1 表示；string 用支持文件声明的 UTF-16 结构体。
+func goType(t typeID, support *supportSymbols) (*irType, error) {
+	switch int(t) {
+	case typeNumber:
+		return irTypeFloat64(), nil
+	case typeBool:
+		return irTypeBool(), nil
+	case typeString:
+		return support.stringType, nil
+	}
+	if int(t) >= 8 {
+		return support.typeFor(t)
+	}
+	return nil, fmt.Errorf("类型 id %d 不支持", t)
+}

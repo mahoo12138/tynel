@@ -2,6 +2,7 @@
 //
 //	./tools/toolchain/build-fork                  # 校验补丁集并以 overlay 模式构筑 .work/bridge/compile
 //	./tools/toolchain/build-fork --verify-patches # 在临时目录对锁定 go1.27.3-src 干跑全部补丁
+//	./tools/toolchain/build-fork --test-fork      # 编译并执行 Fork overlay 内部包 Go 单元测试
 //	./tools/toolchain/build-fork --go-bin         # 按 .work/toolchain/toolchain.json 输出隔离 go 路径
 //	./tools/toolchain/build-fork --print-digest   # 校验补丁清单并输出规范 patchSetSha256
 package main
@@ -39,6 +40,7 @@ func usage() {
 选项：
   --project DIR      指定项目根目录，默认按当前位置向上查找锁文件
   --verify-patches   只校验补丁清单与锁文件并在临时目录干跑补丁，不构筑编译器
+  --test-fork        通过 -overlay 编译并执行 Fork 内部包单元测试（不修改 SDK 与源码树）
   --go-bin           按 .work/toolchain/toolchain.json 输出隔离 go 可执行文件路径
   --print-digest     只校验补丁清单并输出规范 patchSetSha256
   --quiet            减少常规输出
@@ -49,6 +51,7 @@ func run() error {
 	fs := flag.NewFlagSet("fork", flag.ContinueOnError)
 	projectFlag := fs.String("project", "", "项目根目录")
 	verifyPatches := fs.Bool("verify-patches", false, "只干跑校验补丁集")
+	testFork := fs.Bool("test-fork", false, "运行 Fork overlay 内部包单元测试")
 	goBinOnly := fs.Bool("go-bin", false, "输出隔离 go 路径")
 	printDigest := fs.Bool("print-digest", false, "输出规范 patchSetSha256")
 	quiet := fs.Bool("quiet", false, "减少常规输出")
@@ -65,6 +68,9 @@ func run() error {
 	if *verifyPatches {
 		modes++
 	}
+	if *testFork {
+		modes++
+	}
 	if *goBinOnly {
 		modes++
 	}
@@ -72,12 +78,32 @@ func run() error {
 		modes++
 	}
 	if modes > 1 {
-		return diagnostic.New(diagnostic.Usage, "fork.bad-args", "--verify-patches、--go-bin 与 --print-digest 不能同时指定")
+		return diagnostic.New(diagnostic.Usage, "fork.bad-args", "--verify-patches、--test-fork、--go-bin 与 --print-digest 不能同时指定")
 	}
 
 	root, err := resolveRoot(*projectFlag)
 	if err != nil {
 		return err
+	}
+
+	if *testFork {
+		var stdout, stderr *os.File
+		if !*quiet {
+			stdout, stderr = os.Stdout, os.Stderr
+		}
+		pkgs, err := toolchain.TestForkPackages(toolchain.ForkTestOptions{
+			Root:    root,
+			Verbose: !*quiet,
+			Stdout:  stdout,
+			Stderr:  stderr,
+		})
+		if err != nil {
+			return err
+		}
+		if !*quiet {
+			fmt.Printf("Fork 内部包单测通过：%s（%d 个包）\n", strings.Join(pkgs, ", "), len(pkgs))
+		}
+		return nil
 	}
 
 	if *goBinOnly {

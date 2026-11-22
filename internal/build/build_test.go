@@ -94,10 +94,10 @@ func newProjectAt(t *testing.T, root string) (string, *fakeRunner) {
 	}
 	writeJSON(t, filepath.Join(root, filepath.FromSlash(toolchain.ReportPath)), report)
 
-	bridgeSrc := filepath.Join(root, "bridge", "go", "gc", "tynel_bridge.go")
+	bridgeSrc := filepath.Join(root, "toolchain", "go", "overlay", "cmd", "compile", "internal", "tynel", "inject.go")
 	manifestSrc := filepath.Join(root, filepath.FromSlash(toolchain.ForkManifestPath))
 	patchSrc := filepath.Join(root, "toolchain", "go", "patches", "0001-gc-tynel-inject.patch")
-	writeFile(t, bridgeSrc, "package gc\n")
+	writeFile(t, bridgeSrc, "package tynel\n")
 	writeFile(t, manifestSrc, "{}\n")
 	writeFile(t, patchSrc, "patch\n")
 	// 构建身份会读取工具包装和固定支持目录；单元测试也要准备这两项。
@@ -117,10 +117,10 @@ func newProjectAt(t *testing.T, root string) (string, *fakeRunner) {
 		PatchSetSHA256:   strings.Repeat("a", 64),
 		BuiltAt:          "2026-11-22T00:00:00+08:00",
 		Sources: map[string]string{
-			toolchain.ForkManifestPath:                        sha256Hex([]byte("{}\n")),
-			"toolchain/go/patches/0001-gc-tynel-inject.patch": sha256Hex([]byte("patch\n")),
-			"bridge/go/gc/tynel_bridge.go":                    sha256Hex([]byte("package gc\n")),
-			"upstream/src/cmd/compile/internal/gc/main.go":    sha256Hex([]byte("package gc\n")),
+			toolchain.ForkManifestPath:                                  sha256Hex([]byte("{}\n")),
+			"toolchain/go/patches/0001-gc-tynel-inject.patch":           sha256Hex([]byte("patch\n")),
+			"toolchain/go/overlay/cmd/compile/internal/tynel/inject.go": sha256Hex([]byte("package tynel\n")),
+			"upstream/src/cmd/compile/internal/gc/main.go":              sha256Hex([]byte("package gc\n")),
 		},
 	}
 	writeJSON(t, filepath.Join(root, filepath.FromSlash(StampPath)), stamp)
@@ -285,7 +285,7 @@ func TestRunRejectsMissingCompiler(t *testing.T) {
 
 func TestRunRejectsStaleCompiler(t *testing.T) {
 	root, runner := newProject(t)
-	writeFile(t, filepath.Join(root, "bridge", "go", "gc", "tynel_bridge.go"), "package gc\n// changed\n")
+	writeFile(t, filepath.Join(root, "toolchain", "go", "overlay", "cmd", "compile", "internal", "tynel", "inject.go"), "package tynel\n// changed\n")
 	input := filepath.Join(root, "add.nir.json")
 	writeFile(t, input, string(exampleNIR(t)))
 	output := filepath.Join(root, "out", "app")

@@ -1,6 +1,7 @@
 package toolchain
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -71,9 +72,9 @@ func newForkFixture(t *testing.T) (string, *Lock, *ForkManifest) {
 	root := t.TempDir()
 
 	patchRel := "toolchain/go/patches/0001-gc-hook.patch"
-	overlayRel := "bridge/go/gc/tynel_bridge.go"
+	overlayRel := "toolchain/go/overlay/cmd/compile/internal/tynel/inject.go"
 	writeFile(t, filepath.Join(root, filepath.FromSlash(patchRel)), samplePatch1)
-	writeFile(t, filepath.Join(root, filepath.FromSlash(overlayRel)), "package gc\n")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(overlayRel)), "package tynel\n")
 
 	m := &ForkManifest{
 		SchemaVersion:    ForkManifestSchemaVersion,
@@ -98,9 +99,9 @@ func newForkFixture(t *testing.T) (string, *Lock, *ForkManifest) {
 		}},
 		Overlays: []ForkOverlay{{
 			Source:    overlayRel,
-			Target:    "src/cmd/compile/internal/gc/tynel_bridge.go",
+			Target:    "src/cmd/compile/internal/tynel/inject.go",
 			Subsystem: "compile",
-			Reason:    "桥接实现",
+			Reason:    "独立 Tynel 编译后端包",
 		}},
 	}
 	writeJSONTest(t, filepath.Join(root, filepath.FromSlash(ForkManifestPath)), m)
@@ -243,9 +244,11 @@ func TestLoadForkManifestRejectsInvalidMetadata(t *testing.T) {
 			code:   "fork.manifest-invalid",
 		},
 		{
-			name:   "missing overlay source",
-			mutate: func(m *ForkManifest) { m.Overlays[0].Source = "bridge/go/gc/missing.go" },
-			code:   "fork.overlay-missing",
+			name: "missing overlay source",
+			mutate: func(m *ForkManifest) {
+				m.Overlays[0].Source = "toolchain/go/overlay/cmd/compile/internal/tynel/missing.go"
+			},
+			code: "fork.overlay-missing",
 		},
 	}
 
@@ -385,7 +388,7 @@ func TestBuildForkOverlayWritesStampV2AndChecksSDKConsistency(t *testing.T) {
 	for _, key := range []string{
 		ForkManifestPath,
 		"toolchain/go/patches/0001-gc-hook.patch",
-		"bridge/go/gc/tynel_bridge.go",
+		"toolchain/go/overlay/cmd/compile/internal/tynel/inject.go",
 		"upstream/src/cmd/compile/internal/gc/main.go",
 	} {
 		if _, ok := st.Sources[key]; !ok {
@@ -425,4 +428,107 @@ func TestResolveGoBin(t *testing.T) {
 	writeJSONTest(t, filepath.Join(root, filepath.FromSlash(ReportPath)), report)
 	_, err = ResolveGoBin(root)
 	wantDiagCode(t, err, "toolchain.path-escape")
+}
+
+type recordedCall struct {
+	name string
+	args []string
+}
+
+type fakeForkTestRunner struct {
+	calls          []recordedCall
+	overlayReplace map[string]string
+	buildExit      int
+	runExit        int
+	runStdout      string
+	runStderr      string
+}
+
+func (f *fakeForkTestRunner) LookPath(name string) (string, error) { return name, nil }
+func (f *fakeForkTestRunner) Run(name string, args ...string) (Output, error) {
+	return f.RunEnv(nil, name, args...)
+}
+func (f *fakeForkTestRunner) RunEnv(_ []string, name string, args ...string) (Output, error) {
+	copied := append([]string(nil), args...)
+	f.calls = append(f.calls, recordedCall{name: name, args: copied})
+	if len(f.calls) == 1 {
+		for _, a := range args {
+			if strings.HasPrefix(a, "-overlay=") {
+				data, err := os.ReadFile(strings.TrimPrefix(a, "-overlay="))
+				if err != nil {
+					return Output{}, err
+				}
+				var doc struct {
+					Replace map[string]string `json:"Replace"`
+				}
+				if err := json.Unmarshal(data, &doc); err != nil {
+					return Output{}, err
+				}
+				f.overlayReplace = doc.Replace
+			}
+		}
+		if f.buildExit != 0 {
+			return Output{ExitCode: f.buildExit, Stderr: "compile failed"}, nil
+		}
+		return Output{ExitCode: 0}, nil
+	}
+	return Output{ExitCode: f.runExit, Stdout: f.runStdout, Stderr: f.runStderr}, nil
+}
+
+func TestTestForkPackages(t *testing.T) {
+	root, _, _ := newForkFixture(t)
+
+	// 无 *_test.go 文件时明确返回 fork.no-tests。
+	_, err := TestForkPackages(ForkTestOptions{Root: root, Runner: &fakeForkTestRunner{}})
+	wantDiagCode(t, err, "fork.no-tests")
+
+	// 放置测试文件后，应通过 go test -c -vet=off -tags tynelgc -overlay=... 并执行测试二进制。
+	testFile := filepath.Join(root, "toolchain", "go", "overlay", "cmd", "compile", "internal", "tynel", "tynel_test.go")
+	writeFile(t, testFile, "package tynel\n")
+
+	var stdout bytes.Buffer
+	runner := &fakeForkTestRunner{runStdout: "PASS\n"}
+	pkgs, err := TestForkPackages(ForkTestOptions{
+		Root:    root,
+		Verbose: true,
+		Stdout:  &stdout,
+		Runner:  runner,
+	})
+	if err != nil {
+		t.Fatalf("TestForkPackages 失败：%v", err)
+	}
+	if len(pkgs) != 1 || pkgs[0] != "cmd/compile/internal/tynel" {
+		t.Fatalf("返回包列表为 %v，期望 [cmd/compile/internal/tynel]", pkgs)
+	}
+	if stdout.String() != "PASS\n" {
+		t.Fatalf("标准输出为 %q，期望 PASS\\n", stdout.String())
+	}
+	if len(runner.calls) != 2 {
+		t.Fatalf("应调用 2 次命令（编译+执行），实际 %d 次", len(runner.calls))
+	}
+	buildArgs := strings.Join(runner.calls[0].args, " ")
+	for _, want := range []string{"test -c -vet=off -tags tynelgc", "cmd/compile/internal/tynel"} {
+		if !strings.Contains(buildArgs, want) {
+			t.Errorf("go test -c 参数 %q 缺少 %q", buildArgs, want)
+		}
+	}
+	if len(runner.calls[1].args) != 1 || runner.calls[1].args[0] != "-test.v" {
+		t.Errorf("测试二进制参数为 %v，期望 [-test.v]", runner.calls[1].args)
+	}
+	sdkDir := filepath.Join(root, ".work", "toolchain", "go1.27.3-sdk-darwin-arm64")
+	for _, wantTarget := range []string{
+		filepath.Join(sdkDir, "src", "cmd", "compile", "internal", "tynel", "inject.go"),
+		filepath.Join(sdkDir, "src", "cmd", "compile", "internal", "tynel", "tynel_test.go"),
+	} {
+		if _, ok := runner.overlayReplace[wantTarget]; !ok {
+			t.Errorf("测试 overlay 缺少键 %q：%+v", wantTarget, runner.overlayReplace)
+		}
+	}
+
+	// 编译失败与执行失败分别返回 fork.test-build-failed 与 fork.test-failed。
+	_, err = TestForkPackages(ForkTestOptions{Root: root, Runner: &fakeForkTestRunner{buildExit: 2}})
+	wantDiagCode(t, err, "fork.test-build-failed")
+
+	_, err = TestForkPackages(ForkTestOptions{Root: root, Runner: &fakeForkTestRunner{runExit: 1, runStderr: "FAIL"}})
+	wantDiagCode(t, err, "fork.test-failed")
 }

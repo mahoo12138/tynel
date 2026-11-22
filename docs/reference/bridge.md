@@ -8,7 +8,7 @@
 bridge/go/run add.nir.json
    │
    ├─ 固定支持包 bridge/go/support（package main，提供打印与按位构造 number 的函数）
-   ├─ 修改版 compile（gc 包 + 一个注入钩子）
+   ├─ 修改版 compile（gc/main.go 极简钩子 + 独立内部包 cmd/compile/internal/tynel）
    └─ Go 的 link
 ```
 
@@ -124,9 +124,11 @@ noder.LoadPackage       ← Go 前端读完支持包，得到类型信息
 bloop / inlining        ← 编译器自己的优化
 MakeWrappers            ← 编译器自己生成包装函数
 GenABIWrappers
-tynelInject(target)     ← bridge 在这里加入 NIR 函数
+tynel.Inject(typecheck.Target) ← cmd/compile/internal/tynel 在这里加入 NIR 函数
 deadlocals / escape / walk / SSA / obj / link
 ```
+
+从 S5.2 起，上游 `cmd/compile/internal/gc/main.go` 仅保留 `toolchain/go/patches/0001-gc-tynel-inject.patch` 的 1 行 import 与 1 行 `tynel.Inject(typecheck.Target)` 调用；后端实现位于 `toolchain/go/overlay/cmd/compile/internal/tynel/`（`goir_adapter.go`、`inject.go`、`nir.go`、`types.go`、`natives.go`、`collections.go`、`lower.go` 与 `tynel_test.go`），其中所有 Go 编译器内部 API 访问均由 `goir_adapter.go` 单点隔离（由 `internal/archtest` 静态守卫），并可通过 `./tools/toolchain/build-fork --test-fork` 直接运行包内单元测试。
 
 位置是试出来的，有两个硬约束：
 

@@ -828,6 +828,180 @@ func BuildForkOverlay(opts ForkBuildOptions) (*ForkBuildResult, error) {
 	}, nil
 }
 
+// ForkTestOptions 是运行仓库内 Go Fork overlay 内部包单元测试的参数。
+type ForkTestOptions struct {
+	Root    string
+	Verbose bool
+	Stdout  io.Writer
+	Stderr  io.Writer
+	Runner  Runner
+}
+
+// TestForkPackages 通过 -overlay 与 go test -c 编译并执行所有带 *_test.go 的
+// Fork overlay 内部包单元测试，不修改隔离 SDK 或锁定上游源码树。
+func TestForkPackages(opts ForkTestOptions) ([]string, error) {
+	if opts.Root == "" {
+		return nil, forkDiag("fork.bad-root", "测试需要项目根目录")
+	}
+	root, err := filepath.Abs(opts.Root)
+	if err != nil {
+		return nil, forkDiag("fork.bad-root", "无法解析项目根目录 %s", opts.Root).WithDetail(err.Error())
+	}
+
+	lock, err := LoadLock(filepath.Join(root, filepath.FromSlash(LockPath)))
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := LoadForkManifest(root)
+	if err != nil {
+		return nil, err
+	}
+	if err := VerifyForkAgainstLock(lock, manifest); err != nil {
+		return nil, err
+	}
+
+	report, err := LoadReport(filepath.Join(root, filepath.FromSlash(ReportPath)))
+	if err != nil {
+		return nil, err
+	}
+	sdkInst, ok := report.SDK()
+	if !ok {
+		return nil, forkDiag("fork.no-sdk", "准备报告里没有 SDK 记录；先运行 ./tools/toolchain/prep")
+	}
+	sdkDir, err := ResolvePath(root, sdkInst.Dir)
+	if err != nil {
+		return nil, err
+	}
+	goBin, err := ResolveGoBin(root)
+	if err != nil {
+		return nil, err
+	}
+	env, err := controlledGoEnv(sdkDir, lock.Targets.Host)
+	if err != nil {
+		return nil, err
+	}
+
+	// 收集所有 overlay 文件以及同源目录中的 *_test.go 文件，并按目标包分组。
+	replace := make(map[string]string, len(manifest.Overlays)+4)
+	testPkgSet := make(map[string]bool)
+	scannedDirs := make(map[string]bool)
+
+	for _, ov := range manifest.Overlays {
+		replace[filepath.Join(sdkDir, filepath.FromSlash(ov.Target))] = filepath.Join(root, filepath.FromSlash(ov.Source))
+
+		srcDirRel := path.Dir(ov.Source)
+		targetDirRel := path.Dir(ov.Target)
+		key := srcDirRel + "->" + targetDirRel
+		if scannedDirs[key] {
+			continue
+		}
+		scannedDirs[key] = true
+
+		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(srcDirRel)))
+		if err != nil {
+			return nil, forkDiag("fork.overlay-unreadable", "无法读取 overlay 目录 %s", srcDirRel).WithDetail(err.Error())
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
+				continue
+			}
+			targetFile := path.Join(targetDirRel, entry.Name())
+			replace[filepath.Join(sdkDir, filepath.FromSlash(targetFile))] = filepath.Join(root, filepath.FromSlash(srcDirRel), entry.Name())
+			if strings.HasPrefix(targetDirRel, "src/") {
+				testPkgSet[strings.TrimPrefix(targetDirRel, "src/")] = true
+			}
+		}
+	}
+
+	if len(testPkgSet) == 0 {
+		return nil, forkDiag("fork.no-tests", "补丁清单对应的 overlay 目录中没有可执行的 *_test.go 文件")
+	}
+
+	pkgs := make([]string, 0, len(testPkgSet))
+	for pkg := range testPkgSet {
+		pkgs = append(pkgs, pkg)
+	}
+	sort.Strings(pkgs)
+
+	tmpDir, err := os.MkdirTemp("", "tynel-fork-test-")
+	if err != nil {
+		return nil, forkDiag("fork.stage-failed", "无法创建 Fork 测试临时目录").WithDetail(err.Error())
+	}
+	defer os.RemoveAll(tmpDir)
+
+	overlayPath := filepath.Join(tmpDir, "test-overlay.json")
+	if err := writeJSONFile(overlayPath, struct {
+		Replace map[string]string `json:"Replace"`
+	}{Replace: replace}); err != nil {
+		return nil, forkDiag("fork.overlay-write-failed", "无法写入测试 overlay 文件").WithDetail(err.Error())
+	}
+
+	runner := opts.Runner
+	if runner == nil {
+		runner = Exec{}
+	}
+	tags := strings.Join(manifest.BuildTags, ",")
+
+	for i, pkg := range pkgs {
+		moduleDir := filepath.Join(sdkDir, "src")
+		if strings.HasPrefix(pkg, "cmd/") {
+			moduleDir = filepath.Join(sdkDir, "src", "cmd")
+		}
+		testBin := filepath.Join(tmpDir, fmt.Sprintf("pkg-%d.test", i))
+		buildArgs := []string{
+			"-C", moduleDir,
+			"test",
+			"-c",
+			"-vet=off",
+			"-tags", tags,
+			"-overlay=" + overlayPath,
+			"-o", testBin,
+			pkg,
+		}
+		buildOut, err := runner.RunEnv(env, goBin, buildArgs...)
+		if err != nil {
+			return nil, forkDiag("fork.test-launch-failed", "无法启动隔离 go 编译 %s 单元测试", pkg).WithDetail(err.Error())
+		}
+		if buildOut.ExitCode != 0 {
+			detail := strings.TrimSpace(buildOut.Stderr)
+			if detail == "" {
+				detail = strings.TrimSpace(buildOut.Stdout)
+			}
+			return nil, diagnostic.New(diagnostic.Internal, "fork.test-build-failed",
+				"编译 Fork 内部包 %s 单元测试失败（退出状态 %d）", pkg, buildOut.ExitCode).
+				WithStage(diagnostic.StageToolchain).
+				WithDetail(detail)
+		}
+
+		runArgs := []string{}
+		if opts.Verbose {
+			runArgs = append(runArgs, "-test.v")
+		}
+		runOut, err := runner.RunEnv(env, testBin, runArgs...)
+		if err != nil {
+			return nil, forkDiag("fork.test-launch-failed", "无法执行 %s 单元测试二进制", pkg).WithDetail(err.Error())
+		}
+		if opts.Stdout != nil && runOut.Stdout != "" {
+			io.WriteString(opts.Stdout, runOut.Stdout)
+		}
+		if opts.Stderr != nil && runOut.Stderr != "" {
+			io.WriteString(opts.Stderr, runOut.Stderr)
+		}
+		if runOut.ExitCode != 0 {
+			detail := strings.TrimSpace(runOut.Stderr)
+			if detail == "" {
+				detail = strings.TrimSpace(runOut.Stdout)
+			}
+			return nil, diagnostic.New(diagnostic.Internal, "fork.test-failed",
+				"Fork 内部包 %s 单元测试失败（退出状态 %d）", pkg, runOut.ExitCode).
+				WithStage(diagnostic.StageToolchain).
+				WithDetail(detail)
+		}
+	}
+
+	return pkgs, nil
+}
+
 // LoadForkStamp 读取并解析 .work/bridge/stamp.json。
 func LoadForkStamp(path string) (*ForkStamp, error) {
 	data, err := os.ReadFile(path)

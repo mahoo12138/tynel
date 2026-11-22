@@ -108,6 +108,7 @@ fi
 step "bridge"
 "$TREE/tools/toolchain/build-fork" --verify-patches
 "$TREE/bridge/go/build"
+"$TREE/tools/toolchain/build-fork" --test-fork
 
 step "cli"
 "$TREE/tools/build"

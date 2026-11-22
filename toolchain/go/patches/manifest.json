@@ -19,21 +19,58 @@
       ],
       "strip": 1,
       "baseDir": "src",
-      "reason": "在 cmd/compile/internal/gc/main.go 的 GenABIWrappers 与 deadlocals 之间注册 Tynel NIR 注入钩子；未设置 TYNEL_NIR 时立即返回，不影响普通 Go 构建。",
+      "reason": "在 cmd/compile/internal/gc/main.go 中引入 cmd/compile/internal/tynel，并在 GenABIWrappers 与 deadlocals 之间调用 tynel.Inject(typecheck.Target)；未设置 TYNEL_NIR 时立即返回，不影响普通 Go 构建。",
       "tests": [
+        "./tools/toolchain/build-fork --test-fork",
         "./bridge/go/check",
         "go test -p 1 -count=1 ./tests/native ./tests/source"
       ],
       "upstreamStrategy": "carry",
-      "sha256": "c018b7d2879a60cd681733457f8800e69850a257435da338f734468b1f9bdf60"
+      "sha256": "b9f82b54b7bbb2b585daa67299c1dc641cde6dca00120f8591105667b1229c3a"
     }
   ],
   "overlays": [
     {
-      "source": "bridge/go/gc/tynel_bridge.go",
-      "target": "src/cmd/compile/internal/gc/tynel_bridge.go",
+      "source": "toolchain/go/overlay/cmd/compile/internal/tynel/goir_adapter.go",
+      "target": "src/cmd/compile/internal/tynel/goir_adapter.go",
       "subsystem": "compile",
-      "reason": "在合法的 cmd/compile/internal/gc 编译器内部包中将 NIR 构造为 Go 高层 IR 节点（计划于 S5.2 拆分为 cmd/compile/internal/tynel）。"
+      "reason": "Go 编译器内部 API 的唯一隔离适配层，集中封装 base/ir/typecheck/types/src 与 go/constant 调用。"
+    },
+    {
+      "source": "toolchain/go/overlay/cmd/compile/internal/tynel/inject.go",
+      "target": "src/cmd/compile/internal/tynel/inject.go",
+      "subsystem": "compile",
+      "reason": "cmd/compile/internal/tynel 的 Inject 入口、包与入口函数校验以及 main 包装生成。"
+    },
+    {
+      "source": "toolchain/go/overlay/cmd/compile/internal/tynel/nir.go",
+      "target": "src/cmd/compile/internal/tynel/nir.go",
+      "subsystem": "compile",
+      "reason": "纯标准库 NIR schema 1/2/3 解码、位模式与控制流分析辅助逻辑。"
+    },
+    {
+      "source": "toolchain/go/overlay/cmd/compile/internal/tynel/types.go",
+      "target": "src/cmd/compile/internal/tynel/types.go",
+      "subsystem": "compile",
+      "reason": "Runtime ABI v1 物理类型构造与固定支持符号表加载。"
+    },
+    {
+      "source": "toolchain/go/overlay/cmd/compile/internal/tynel/natives.go",
+      "target": "src/cmd/compile/internal/tynel/natives.go",
+      "subsystem": "compile",
+      "reason": "Native ABI v1 标量/切片映射表与对象原生绑定的静态 Go IR 包装函数生成。"
+    },
+    {
+      "source": "toolchain/go/overlay/cmd/compile/internal/tynel/collections.go",
+      "target": "src/cmd/compile/internal/tynel/collections.go",
+      "subsystem": "compile",
+      "reason": "@tynel/collections 多态 List<T> 与数组原语的静态 Go IR 助手生成。"
+    },
+    {
+      "source": "toolchain/go/overlay/cmd/compile/internal/tynel/lower.go",
+      "target": "src/cmd/compile/internal/tynel/lower.go",
+      "subsystem": "compile",
+      "reason": "函数体作用域、语句与表达式降低及表达式类型推导。"
     }
   ]
 }
