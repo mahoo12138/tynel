@@ -100,9 +100,10 @@ func newProjectAt(t *testing.T, root string) (string, *fakeRunner) {
 	writeFile(t, bridgeSrc, "package tynel\n")
 	writeFile(t, manifestSrc, "{}\n")
 	writeFile(t, patchSrc, "patch\n")
-	// 构建身份会读取工具包装和固定支持目录；单元测试也要准备这两项。
+	// 构建身份会读取工具包装、固定支持目录与分层运行时目录；单元测试也要准备这三项。
 	writeFile(t, filepath.Join(root, filepath.FromSlash(ToolexecPath)), "#!/bin/sh\nexec \"$@\"\n")
 	writeFile(t, filepath.Join(root, filepath.FromSlash(SupportDir), "support.go"), "package support\n")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(RuntimeDir), "tynelrt", "string.go"), "package tynelrt\n")
 
 	compiler := filepath.Join(root, filepath.FromSlash(CompilerPath))
 	writeFile(t, compiler, "compiler-binary")

@@ -193,6 +193,9 @@ func run() error {
 	if err := copyTree(filepath.Join(root, "bridge", "go", "support"), filepath.Join(stage, "bridge", "go", "support")); err != nil {
 		return err
 	}
+	if err := copyTreeSkipTests(filepath.Join(root, "runtime"), filepath.Join(stage, "runtime")); err != nil {
+		return err
+	}
 	if err := copyTree(sdkDir, filepath.Join(stage, ".work", "toolchain", sdk.Name)); err != nil {
 		return err
 	}
@@ -360,6 +363,14 @@ func copyOne(src, dst string) error {
 }
 
 func copyTree(src, dst string) error {
+	return copyTreeFiltered(src, dst, false)
+}
+
+func copyTreeSkipTests(src, dst string) error {
+	return copyTreeFiltered(src, dst, true)
+}
+
+func copyTreeFiltered(src, dst string, skipTests bool) error {
 	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -371,6 +382,9 @@ func copyTree(src, dst string) error {
 		target := filepath.Join(dst, rel)
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
+		}
+		if skipTests && strings.HasSuffix(d.Name(), "_test.go") {
+			return nil
 		}
 		if d.Type()&os.ModeSymlink != 0 {
 			return fmt.Errorf("打包输入包含符号链接：%s", path)
@@ -426,7 +440,7 @@ Go、npm 或仓库源码。生成的原生程序也不需要本目录。
 - .work/frontend/bin/consumer：预构建的 TypeScript 前端宿主。
 - .work/bridge/compile：修改版 Go 编译器；.work/bridge/stamp.json 是它的戳记。
 - .work/toolchain/%s：Go SDK，包含 go、compile、link、asm 和标准库。
-- bridge/go/support、bridge/go/toolexec、toolchain/go/patches、toolchain/go/overlay：后端支持文件、工具包装、Go Fork 补丁清单与 cmd/compile/internal/tynel 源码。
+- bridge/go/support、runtime/、bridge/go/toolexec、toolchain/go/patches、toolchain/go/overlay：固定支持入口、分层 Tynel Runtime 适配与原生支持包、工具包装、Go Fork 补丁清单与 cmd/compile/internal/tynel 源码。
 - examples/add.ts、examples/stdlib/：最小示例与覆盖 8 个 @tynel/* 模块的标准库示例。
 - release.json：schema v2 发行清单，包含内置标准库与 ABI 摘要及每个文件的 sha256、大小和权限。
 - LICENSES/：Go（%s）和 TypeScript 前端（%s）的许可证文本与来源说明。

@@ -52,7 +52,7 @@ bridge 在 `TYNEL_NIR` 指向的文件里直接读 `schemaVersion`，当前接�
 
 ## 固定支持文件建立了什么
 
-`bridge/go/support/support.go` 是一个对所有输入都相同的 `package main`，提供当前值类型所需的最小宿主支持：
+`bridge/go/support/support.go` 是一个对所有输入都相同的极薄 `package main` 入口壳（从 S5.4 起所有实现已拆分至可直接 `go test` 的 `runtime/tynelrt` 与 8 个 `runtime/{math,text,io,process,collections,path,fs,time}` 包，详见 [Runtime 适配契约](runtime-adapter.md)），通过 `type tynelString = tynelrt.String` 与单行转发函数提供最小宿主支持：
 
 - `tynelPrintFloat64(float64)`：NIR 里 `print` 一个 `number` 时的目标。它用 `fmt.Fprintln` 输出，42 打印成 `42`。
 - `tynelPrintBool(bool)`：`print` 一个 `boolean` 时的目标，固定输出 `true` 或 `false`。

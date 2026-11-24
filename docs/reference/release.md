@@ -30,7 +30,7 @@
 | `.work/bridge/stamp.json` | 编译器、Go Fork 补丁与 overlay 源码、SDK 源码戳记（schema v2） | 随编译器重建 |
 | `.work/toolchain/<sdk>` | Go SDK、标准库、`go`、`compile`、`link`、`asm` | 按锁文件重新准备 |
 | `.work/toolchain/toolchain.json` | 发行包内的 SDK 安装报告 | 重新打包 |
-| `bridge/go/support` | 固定支持包，提供受限输出函数与标准库原生支持 | 从仓库复制 |
+| `bridge/go/support`、`runtime/` | 极薄固定支持入口（`package main`）与分层 Tynel Runtime 适配及 8 个原生域支持包（不含 `*_test.go`） | 从仓库复制 |
 | `bridge/go/toolexec` | 只替换 `compile` 的工具包装 | 从仓库复制 |
 | `toolchain/go/patches`、`toolchain/go/overlay` | Go Fork 补丁清单、补丁集与 `cmd/compile/internal/tynel` 源码身份 | 从仓库复制 |
 | `tools/toolchain/go.lock.json` | Go 与前端版本、提交、许可证和目标 | 从仓库复制 |

@@ -197,6 +197,25 @@ func TestIdentityCoversToolchainContents(t *testing.T) {
 		t.Error("固定支持变化没有改变构建身份")
 	}
 
+	// 运行时生产源码变化：刷新 SupportSHA256 与 ArtifactSHA256；单测文件变化不扰动产物身份。
+	writeFile(t, filepath.Join(root, filepath.FromSlash(RuntimeDir), "tynelrt", "string.go"), "package tynelrt\n// changed\n")
+	rtChanged, err := Run(options, runner)
+	if err != nil {
+		t.Fatalf("运行时源码变化后构建失败：%v", err)
+	}
+	if rtChanged.Identity.Toolchain.SupportSHA256 == third.Identity.Toolchain.SupportSHA256 ||
+		rtChanged.Identity.ArtifactSHA256 == third.Identity.ArtifactSHA256 {
+		t.Error("runtime/ 生产源码变化必须改变 SupportSHA256 与 ArtifactSHA256")
+	}
+	writeFile(t, filepath.Join(root, filepath.FromSlash(RuntimeDir), "tynelrt", "tynelrt_test.go"), "package tynelrt\n")
+	rtTestAdded, err := Run(options, runner)
+	if err != nil {
+		t.Fatalf("运行时新增测试文件后构建失败：%v", err)
+	}
+	if rtTestAdded.Identity.ArtifactSHA256 != rtChanged.Identity.ArtifactSHA256 {
+		t.Error("runtime/*_test.go 变化不应改变产物输入身份")
+	}
+
 	// 修改版编译器变化；戳记同步更新，确保失败原因只是身份不同。
 	writeFile(t, filepath.Join(root, filepath.FromSlash(CompilerPath)), "compiler-binary-v2")
 	stampPath := filepath.Join(root, filepath.FromSlash(StampPath))

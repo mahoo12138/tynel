@@ -225,4 +225,20 @@ else
   fail "带 Pos 的坏 NIR 报错信息不符：$msg"
 fi
 
+# 26. 缺失必需原生支持绑定：移除 tynelMathAbs 后应在编译期以明确错误拒绝。
+MISSING_NATIVE_DIR="$OUT/support-missing-native"
+rm -rf "$MISSING_NATIVE_DIR"
+mkdir -p "$MISSING_NATIVE_DIR"
+grep -v 'func tynelMathAbs' "$ROOT/bridge/go/support/support.go" >"$MISSING_NATIVE_DIR/support.go"
+if msg=$(TYNEL_NIR="$ROOT/bridge/go/testdata/native-math.nir.json" TYNEL_COMPILE="$COMPILE" "$GO" build \
+  -C "$ROOT" -toolexec="$ROOT/bridge/go/toolexec" -tags "tynelapp tynel_missing_native_$$" \
+  -o "$OUT/missing-native" "./.work/bridge/out/support-missing-native" 2>&1); then
+  fail "缺少原生支持函数 tynelMathAbs 竟然构建成功"
+elif [[ "$msg" == *"缺少固定支持声明 tynelMathAbs"* ]]; then
+  pass "缺少必需原生支持绑定 tynelMathAbs 在编译期被拒绝"
+else
+  fail "缺少原生支持绑定的错误信息不符：$msg"
+fi
+rm -rf "$MISSING_NATIVE_DIR"
+
 exit $FAILED

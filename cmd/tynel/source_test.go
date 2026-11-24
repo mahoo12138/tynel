@@ -92,6 +92,12 @@ func newBackendProject(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(root, "bridge", "go", "support", "support.go"), []byte("package support\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(root, "runtime", "tynelrt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "runtime", "tynelrt", "string.go"), []byte("package tynelrt\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(root, "toolchain", "go", "patches"), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,7 @@ type listedPackage struct {
 // listPackages 只列根模块的源码包，不列 out/、.work/ 里的构建产物。
 func listPackages(t *testing.T) []listedPackage {
 	t.Helper()
-	cmd := exec.Command("go", "list", "-json", "./compiler/...", "./cmd/...", "./internal/...", "./tests/...")
+	cmd := exec.Command("go", "list", "-json", "./compiler/...", "./cmd/...", "./internal/...", "./runtime/...", "./tests/...")
 	cmd.Dir = filepath.Join("..", "..")
 	out, err := cmd.Output()
 	if err != nil {
@@ -173,5 +173,63 @@ func TestForkTynelIsolatesGoCompilerInternals(t *testing.T) {
 	}
 	if checked < 8 {
 		t.Fatalf("只检查到 %d 个 cmd/compile/internal/tynel 源文件，期望至少 8 个", checked)
+	}
+}
+
+// TestRuntimePackagesStayIsolated 守住分层 Runtime 包的依赖边界：
+// runtime/... 只能依赖 Go 标准库与 runtime/tynelrt，不得反向依赖编译器或工具代码；
+// runtime/tynelrt 核心层也不得反向依赖任何域子包。
+func TestRuntimePackagesStayIsolated(t *testing.T) {
+	seen := 0
+	for _, p := range listPackages(t) {
+		if !strings.HasPrefix(p.ImportPath, modulePath+"runtime/") {
+			continue
+		}
+		seen++
+		for _, imp := range p.Imports {
+			if strings.HasPrefix(imp, modulePath+"compiler/") ||
+				strings.HasPrefix(imp, modulePath+"internal/") ||
+				strings.HasPrefix(imp, modulePath+"cmd/") ||
+				strings.HasPrefix(imp, modulePath+"tools/") ||
+				strings.HasPrefix(imp, modulePath+"tests/") {
+				t.Errorf("%s 不能导入 %s；runtime 包必须独立于编译器和工具层", p.ImportPath, imp)
+			}
+			if p.ImportPath == modulePath+"runtime/tynelrt" && strings.HasPrefix(imp, modulePath+"runtime/") {
+				t.Errorf("核心包 runtime/tynelrt 不能反向依赖子包 %s", imp)
+			}
+		}
+	}
+	if seen < 9 {
+		t.Fatalf("只检查到 %d 个 runtime/... 包，期望至少 9 个（tynelrt + 8 个标准库域包）", seen)
+	}
+}
+
+// TestNoUpstreamRuntimePatches 守住 ADR 0004 的零投机 src/runtime 补丁基线：
+// 在没有新 ADR 批准前，toolchain/go/patches/manifest.json 不得引入 runtime 子系统补丁。
+func TestNoUpstreamRuntimePatches(t *testing.T) {
+	manifestPath := filepath.Join("..", "..", "toolchain", "go", "patches", "manifest.json")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatalf("读取补丁清单失败：%v", err)
+	}
+	var m struct {
+		Patches []struct {
+			ID          string   `json:"id"`
+			Subsystem   string   `json:"subsystem"`
+			TargetFiles []string `json:"targetFiles"`
+		} `json:"patches"`
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("解析补丁清单失败：%v", err)
+	}
+	for _, p := range m.Patches {
+		if p.Subsystem == "runtime" {
+			t.Errorf("补丁 %s 声明了 runtime 子系统；按 ADR 0004 阶段 5 保持零非必要 src/runtime 补丁", p.ID)
+		}
+		for _, f := range p.TargetFiles {
+			if strings.HasPrefix(f, "src/runtime/") {
+				t.Errorf("补丁 %s 修改了上游运行时文件 %s；按 ADR 0004 须先另立 ADR", p.ID, f)
+			}
+		}
 	}
 }

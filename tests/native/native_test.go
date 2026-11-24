@@ -448,3 +448,250 @@ func TestSourcePosMappingAndDeterminism(t *testing.T) {
 		t.Fatalf("pos-tolerance 输出 %q，期望 42", got)
 	}
 }
+
+func runBinaryWithEnv(t *testing.T, bin string, extraEnv []string, timeout time.Duration) (stdout, stderr string, exitCode int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin)
+	if len(extraEnv) > 0 {
+		cmd.Env = append(os.Environ(), extraEnv...)
+	}
+	var outBuf, errBuf strings.Builder
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("程序 %s 运行超时（>%v）", bin, timeout)
+	}
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			return outBuf.String(), errBuf.String(), exitErr.ExitCode()
+		}
+		t.Fatalf("运行 %s 失败：%v", bin, err)
+	}
+	return outBuf.String(), errBuf.String(), 0
+}
+
+func TestRuntimeBoundaries(t *testing.T) {
+	root := repoRoot(t)
+	tmp := t.TempDir()
+
+	buildNIR := func(name, content string) string {
+		t.Helper()
+		nirPath := filepath.Join(tmp, name+".nir.json")
+		if err := os.WriteFile(nirPath, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		bin := filepath.Join(tmp, name)
+		if _, err := build.Run(build.Options{Root: root, Input: nirPath, Output: bin}, toolchain.Exec{}); err != nil {
+			t.Fatalf("构建 %s 失败：%v", name, err)
+		}
+		return bin
+	}
+
+	// 1. GOGC=1 压力回归：反复分配对象、数组、字符串、List<string>（含 push/pop/clear）与可空联合。
+	gcStressNIR := `{
+  "schemaVersion": 3,
+  "types": [
+    {"id": 8, "kind": "object", "properties": [{"name": "label", "type": 4}, {"name": "count", "type": 1}]},
+    {"id": 9, "kind": "array", "element": 8},
+    {"id": 10, "kind": "list", "element": 4},
+    {"id": 11, "kind": "union", "members": [8, 5]}
+  ],
+  "entry": "main",
+  "functions": [
+    {
+      "name": "main",
+      "params": [],
+      "result": 3,
+      "body": [
+        {"op": "let", "name": "i", "mutable": true, "value": {"op": "number", "bits": "0x0000000000000000"}},
+        {"op": "let", "name": "total", "mutable": true, "value": {"op": "number", "bits": "0x0000000000000000"}},
+        {"op": "let", "name": "xs", "value": {"op": "native", "function": "tynel.collections.list_new", "typeArgs": [4], "type": 10}},
+        {
+          "op": "while",
+          "id": 1,
+          "cond": {"op": "compare", "operator": "<", "left": {"op": "local", "name": "i"}, "right": {"op": "number", "bits": "0x4079000000000000"}},
+          "body": [
+            {"op": "let", "name": "s", "value": {"op": "concat", "left": {"op": "string", "value": "item-"}, "right": {"op": "string", "value": "中文😀"}}},
+            {"op": "discard", "value": {"op": "native", "function": "tynel.collections.list_push", "typeArgs": [4], "type": 1, "args": [{"op": "local", "name": "xs"}, {"op": "local", "name": "s"}]}},
+            {"op": "let", "name": "popped", "value": {"op": "native", "function": "tynel.collections.list_pop", "typeArgs": [4], "type": 4, "args": [{"op": "local", "name": "xs"}]}},
+            {"op": "object", "name": "obj", "type": 8, "fields": [{"name": "label", "value": {"op": "local", "name": "popped"}}, {"name": "count", "value": {"op": "strlen", "operand": {"op": "local", "name": "popped"}}}]},
+            {"op": "array", "name": "arr", "type": 9, "items": [{"op": "local", "name": "obj"}]},
+            {"op": "index", "name": "got", "type": 8, "value": {"op": "local", "name": "arr"}, "index": {"op": "number", "bits": "0x0000000000000000"}},
+            {"op": "wrap", "name": "wrapped", "type": 11, "value": {"op": "local", "name": "got"}},
+            {"op": "unwrap", "name": "unwrapped", "type": 8, "value": {"op": "local", "name": "wrapped"}},
+            {"op": "set", "name": "total", "value": {"op": "binary", "operator": "+", "left": {"op": "local", "name": "total"}, "right": {"op": "field", "name": "count", "operand": {"op": "local", "name": "unwrapped"}}}},
+            {"op": "set", "name": "i", "value": {"op": "binary", "operator": "+", "left": {"op": "local", "name": "i"}, "right": {"op": "number", "bits": "0x3ff0000000000000"}}}
+          ]
+        },
+        {"op": "discard", "value": {"op": "native", "function": "tynel.collections.list_clear", "typeArgs": [4], "type": 3, "args": [{"op": "local", "name": "xs"}]}},
+        {"op": "print", "value": {"op": "local", "name": "total"}},
+        {"op": "return"}
+      ]
+    }
+  ]
+}`
+	gcBin := buildNIR("gc-stress", gcStressNIR)
+	// 400 次迭代，每次 "item-中文😀" 长度为 5 + 2 + 2 = 9，总和 3600。
+	gcOut, gcErr, gcCode := runBinaryWithEnv(t, gcBin, []string{"GOGC=1"}, 15*time.Second)
+	if gcCode != 0 || gcOut != "3600\n" || gcErr != "" {
+		t.Fatalf("GOGC=1 压力回归异常：code=%d stdout=%q stderr=%q", gcCode, gcOut, gcErr)
+	}
+
+	// 2. 深递归栈增长：sum(20000) == 200010000，远超初始 2 KiB goroutine 栈。
+	deepRecNIR := `{
+  "schemaVersion": 3,
+  "entry": "main",
+  "functions": [
+    {
+      "name": "sum",
+      "params": [{"name": "n", "type": 1}],
+      "result": 1,
+      "body": [
+        {
+          "op": "if",
+          "cond": {"op": "compare", "operator": "<=", "left": {"op": "param", "name": "n"}, "right": {"op": "number", "bits": "0x0000000000000000"}},
+          "then": [{"op": "return", "value": {"op": "number", "bits": "0x0000000000000000"}}],
+          "else": [{
+            "op": "return",
+            "value": {
+              "op": "binary",
+              "operator": "+",
+              "left": {"op": "param", "name": "n"},
+              "right": {
+                "op": "call",
+                "function": "sum",
+                "args": [{"op": "binary", "operator": "-", "left": {"op": "param", "name": "n"}, "right": {"op": "number", "bits": "0x3ff0000000000000"}}]
+              }
+            }
+          }]
+        }
+      ]
+    },
+    {
+      "name": "main",
+      "params": [],
+      "result": 3,
+      "body": [
+        {"op": "print", "value": {"op": "call", "function": "sum", "args": [{"op": "number", "bits": "0x40d3880000000000"}]}},
+        {"op": "return"}
+      ]
+    }
+  ]
+}`
+	deepBin := buildNIR("deep-rec", deepRecNIR)
+	deepOut, deepErr, deepCode := runBinaryWithEnv(t, deepBin, nil, 10*time.Second)
+	if deepCode != 0 || deepOut != "2.0001e+08\n" || deepErr != "" {
+		t.Fatalf("深递归栈增长异常：code=%d stdout=%q stderr=%q", deepCode, deepOut, deepErr)
+	}
+
+	// 3. 数据错误边界：数组越界与联合标签不符严格退出 6，且绝不泄漏 Go panic 栈。
+	oobNIR := `{
+  "schemaVersion": 3,
+  "types": [{"id": 8, "kind": "array", "element": 1}],
+  "entry": "main",
+  "functions": [{
+    "name": "main",
+    "params": [],
+    "result": 3,
+    "body": [
+      {"op": "array", "name": "a", "type": 8, "items": [{"op": "number", "bits": "0x3ff0000000000000"}]},
+      {"op": "index", "name": "x", "type": 1, "value": {"op": "local", "name": "a"}, "index": {"op": "number", "bits": "0x4014000000000000"}},
+      {"op": "print", "value": {"op": "local", "name": "x"}},
+      {"op": "return"}
+    ]
+  }]
+}`
+	oobBin := buildNIR("data-err-oob", oobNIR)
+	_, oobErr, oobCode := runBinaryWithEnv(t, oobBin, nil, 5*time.Second)
+	if oobCode != 6 || !strings.Contains(oobErr, "tynel: 数据错误：") || strings.Contains(oobErr, "panic:") || strings.Contains(oobErr, "goroutine ") {
+		t.Fatalf("数组越界数据错误边界异常：code=%d stderr=%q", oobCode, oobErr)
+	}
+
+	badTagNIR := `{
+  "schemaVersion": 3,
+  "types": [{"id": 8, "kind": "union", "members": [1, 5]}],
+  "entry": "main",
+  "functions": [{
+    "name": "main",
+    "params": [],
+    "result": 3,
+    "body": [
+      {"op": "wrap", "name": "u", "type": 8, "value": {"op": "null"}},
+      {"op": "unwrap", "name": "n", "type": 1, "value": {"op": "local", "name": "u"}},
+      {"op": "print", "value": {"op": "local", "name": "n"}},
+      {"op": "return"}
+    ]
+  }]
+}`
+	tagBin := buildNIR("data-err-tag", badTagNIR)
+	_, tagErr, tagCode := runBinaryWithEnv(t, tagBin, nil, 5*time.Second)
+	if tagCode != 6 || !strings.Contains(tagErr, "tynel: 数据错误：") || strings.Contains(tagErr, "panic:") || strings.Contains(tagErr, "goroutine ") {
+		t.Fatalf("联合标签数据错误边界异常：code=%d stderr=%q", tagCode, tagErr)
+	}
+
+	// 4. 非预期 Go 运行时致命故障（无限递归栈溢出）：与退出 6 严格区分，不伪装成数据错误。
+	overflowNIR := `{
+  "schemaVersion": 3,
+  "entry": "main",
+  "functions": [
+    {
+      "name": "boom",
+      "params": [{"name": "n", "type": 1}],
+      "result": 1,
+      "body": [{
+        "op": "return",
+        "value": {
+          "op": "binary",
+          "operator": "+",
+          "left": {"op": "param", "name": "n"},
+          "right": {
+            "op": "call",
+            "function": "boom",
+            "args": [{"op": "binary", "operator": "+", "left": {"op": "param", "name": "n"}, "right": {"op": "number", "bits": "0x3ff0000000000000"}}]
+          }
+        }
+      }]
+    },
+    {
+      "name": "main",
+      "params": [],
+      "result": 3,
+      "body": [
+        {"op": "print", "value": {"op": "call", "function": "boom", "args": [{"op": "number", "bits": "0x3ff0000000000000"}]}},
+        {"op": "return"}
+      ]
+    }
+  ]
+}`
+	overflowBin := buildNIR("stack-overflow", overflowNIR)
+	_, ovErr, ovCode := runBinaryWithEnv(t, overflowBin, []string{"GOTRACEBACK=none"}, 15*time.Second)
+	if ovCode == 0 || ovCode == 6 || !strings.Contains(ovErr, "stack overflow") || strings.Contains(ovErr, "tynel: 数据错误：") {
+		t.Fatalf("栈溢出非预期故障边界异常：code=%d stderr=%q", ovCode, ovErr)
+	}
+
+	// 5. Mach-O 动态库白名单：CGO_ENABLED=0 产物仅允许链接 darwin/arm64 基础系统库。
+	otoolRes, err := (toolchain.Exec{}).Run("otool", "-L", gcBin)
+	if err != nil || otoolRes.ExitCode != 0 {
+		t.Fatalf("otool -L 失败：%v code=%d stderr=%s", err, otoolRes.ExitCode, otoolRes.Stderr)
+	}
+	allowedLibs := map[string]bool{
+		"/usr/lib/libSystem.B.dylib": true,
+		"/usr/lib/libresolv.9.dylib": true,
+	}
+	lines := strings.Split(strings.TrimSpace(otoolRes.Stdout), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("otool -L 输出过短：%q", otoolRes.Stdout)
+	}
+	for _, line := range lines[1:] {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if !allowedLibs[fields[0]] {
+			t.Errorf("原生产物链接了白名单之外的动态库：%s\n完整输出：\n%s", fields[0], otoolRes.Stdout)
+		}
+	}
+}

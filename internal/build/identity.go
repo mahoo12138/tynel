@@ -191,7 +191,7 @@ func newIdentity(entry string, files []File, inputSHA string, config Config, too
 // 文件；如果快照在读取前后被别的程序替换，产物就不再对应记录里的 NIR。
 // go、编译器、工具包装和固定支持文件同样复核，避免「构建成功但用的是另一份
 // 工具」这种无法从记录解释的结果。
-func verifyPostBuildInputs(snapshot, inputSHA, goTool, goSHA, compiler, compilerSHA, toolexec, toolexecSHA, supportDir, supportSHA string) error {
+func verifyPostBuildInputs(snapshot, inputSHA, goTool, goSHA, compiler, compilerSHA, toolexec, toolexecSHA, supportDir, runtimeDir, supportSHA string) error {
 	checks := []struct {
 		name string
 		path string
@@ -209,37 +209,46 @@ func verifyPostBuildInputs(snapshot, inputSHA, goTool, goSHA, compiler, compiler
 				"构建期间%s被替换，产物不发布", check.name)
 		}
 	}
-	got, err := hashTree(supportDir)
+	got, err := hashSupportAndRuntime(supportDir, runtimeDir)
 	if err != nil || got != supportSHA {
 		return diagnostic.New(diagnostic.Environment, "build.input-changed",
-			"构建期间固定支持目录被替换，产物不发布")
+			"构建期间固定支持或运行时目录被替换，产物不发布")
 	}
 	return nil
 }
 
-// hashTree 计算一个目录的稳定哈希：排序后的相对路径加内容哈希。支持目录当前
-// 只有一个文件，按目录计算可以覆盖以后增加的文件，不依赖文件名清单。
-func hashTree(dir string) (string, error) {
+// hashSupportAndRuntime 汇总固定支持入口（bridge/go/support）与分层运行时
+// 源码目录（runtime，跳过 *_test.go）的稳定内容哈希。跳过测试文件确保开发树
+// 与不随包分发 *_test.go 的密封发行目录算得一致身份，且编辑单测不扰动产物标签。
+func hashSupportAndRuntime(supportDir, runtimeDir string) (string, error) {
 	var lines []string
-	err := filepath.WalkDir(dir, func(filePath string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	walk := func(prefix, dir string, skipTests bool) error {
+		return filepath.WalkDir(dir, func(filePath string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			if skipTests && strings.HasSuffix(entry.Name(), "_test.go") {
+				return nil
+			}
+			rel, err := filepath.Rel(dir, filePath)
+			if err != nil {
+				return err
+			}
+			sum, err := hashFile(filePath)
+			if err != nil {
+				return err
+			}
+			lines = append(lines, prefix+"/"+filepath.ToSlash(rel)+"\x00"+sum)
 			return nil
-		}
-		rel, err := filepath.Rel(dir, filePath)
-		if err != nil {
-			return err
-		}
-		sum, err := hashFile(filePath)
-		if err != nil {
-			return err
-		}
-		lines = append(lines, filepath.ToSlash(rel)+"\x00"+sum)
-		return nil
-	})
-	if err != nil {
+		})
+	}
+	if err := walk(SupportDir, supportDir, false); err != nil {
+		return "", err
+	}
+	if err := walk(RuntimeDir, runtimeDir, true); err != nil {
 		return "", err
 	}
 	sort.Strings(lines)

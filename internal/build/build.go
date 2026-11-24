@@ -27,6 +27,7 @@ import (
 // 仓库内的固定位置。
 const (
 	SupportDir   = "bridge/go/support"
+	RuntimeDir   = "runtime"
 	ToolexecPath = "bridge/go/toolexec"
 	CompilerPath = ".work/bridge/compile"
 	StampPath    = ".work/bridge/stamp.json"
@@ -178,9 +179,10 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 		return nil, diagnostic.New(diagnostic.Environment, "build.no-toolexec", "无法读取工具包装 %s", ToolexecPath).WithDetail(err.Error())
 	}
 	supportDir := filepath.Join(opts.Root, filepath.FromSlash(SupportDir))
-	supportSHA, err := hashTree(supportDir)
+	runtimeDir := filepath.Join(opts.Root, filepath.FromSlash(RuntimeDir))
+	supportSHA, err := hashSupportAndRuntime(supportDir, runtimeDir)
 	if err != nil {
-		return nil, diagnostic.New(diagnostic.Environment, "build.no-support", "无法读取固定支持目录 %s", SupportDir).WithDetail(err.Error())
+		return nil, diagnostic.New(diagnostic.Environment, "build.no-support", "无法读取固定支持与运行时目录（%s / %s）", SupportDir, RuntimeDir).WithDetail(err.Error())
 	}
 
 	// 3. 构建身份：入口、全部依赖、NIR、配置和工具内容必须一起成立。
@@ -359,7 +361,7 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	}
 
 	// 7. 发布前复核关键输入没有被替换。
-	if err := verifyPostBuildInputs(snapshot, inputSHA, goTool, goSHA, compiler, compilerSHA, toolexec, toolexecSHA, supportDir, supportSHA); err != nil {
+	if err := verifyPostBuildInputs(snapshot, inputSHA, goTool, goSHA, compiler, compilerSHA, toolexec, toolexecSHA, supportDir, runtimeDir, supportSHA); err != nil {
 		os.Remove(tmpPath)
 		return nil, err
 	}
