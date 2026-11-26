@@ -17,6 +17,8 @@ const usageText = `tynel 是 TypeScript 到原生二进制的编译器，首版�
   init [目录] [--name <包名>]   初始化新的 Tynel 项目（tynel.json 与 src/main.ts）
   pkg lock|verify|list|cache [--root <目录>] [--json]
                                 管理本地与归档包依赖、锁文件（tynel.lock）与缓存
+  fmt [<file.ts|目录>...] [--check] [--diff] [--stdin] [--json]
+                                按规范格式整理 TypeScript 源码，或校验格式一致性
   check [<file.ts>] [--root <目录>] [--json]
                                 检查类型与原生能力，验证 NIR，不生成机器码
   build [<file.ts>] -o <路径> [--root <目录>] [--target <平台>]
@@ -74,6 +76,22 @@ tynel pkg cache [list|verify|prune] [--root <目录>] [--json]
 或 node_modules。
 
 退出状态：清单或依赖语义错误 1，用法错误 2，npm 不支持 3，锁/摘要/环境错误 4，成功 0。
+`,
+	"fmt": `tynel fmt [<file.ts|目录>...] [--check] [--diff] [--stdin] [--json]
+
+按 Tynel 规范（2 空格缩进、LF 换行、保留注释与字面量）确定性格式化 TypeScript 源文件。
+目录参数会递归发现普通 .ts 文件（自动跳过 .d.ts、.git、.work、out、bin 与 node_modules）；
+在含 tynel.json 的项目目录内可省略路径直接格式化整个项目。
+
+参数：
+  --check   仅检查是否符合规范，不改写磁盘；存在未格式化文件或语法错误时退出 1。
+  --diff    输出统一差异（Unified Diff），不改写磁盘；可与 --check 组合用于 CI 门禁。
+  --stdin   从标准输入读取源码并将格式化结果写到标准输出，不接受路径参数。
+  --json    输出结构化 JSON 摘要（不能与不带 --check 的 --stdin 同时使用）。
+
+任一目标文件存在语法错误时整批拒绝改写磁盘并输出行列诊断。
+
+退出状态：语法错误或 --check 发现未规范文件 1，用法错误 2，环境错误 4，成功 0。
 `,
 	"check": `tynel check [<file.ts>] [--root <目录>] [--json]
 
@@ -163,8 +181,8 @@ version 不接受参数。不在项目目录内运行时仍输出程序版本，
 	"help": `tynel help [命令]
 
 不带参数时输出总体用法。带命令名时输出该命令的参数、路径和退出说明；
-未知命令名按用法错误退出。可用主题为 version、init、pkg、check、build、run、
-dump、build-ir、toolchain 和 help。
+未知命令名按用法错误退出。可用主题为 version、init、pkg、fmt、check、build、
+run、dump、build-ir、toolchain 和 help。
 `,
 	"build-ir": `tynel build-ir <NIR> -o <路径> [--target <平台>]
 

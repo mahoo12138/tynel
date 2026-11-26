@@ -124,6 +124,18 @@ func TestCompilerLayerDirection(t *testing.T) {
 			modulePath + "compiler/capability",
 			modulePath + "compiler/pipeline",
 		},
+		// 格式化器只依赖源码快照与诊断结构，不反向依赖依赖图、语义合并、降低器、清单或 NIR。
+		modulePath + "compiler/format": {
+			modulePath + "compiler/graph",
+			modulePath + "compiler/modules",
+			modulePath + "compiler/merge",
+			modulePath + "compiler/lower",
+			modulePath + "compiler/nir",
+			modulePath + "compiler/frontend",
+			modulePath + "compiler/capability",
+			modulePath + "compiler/project",
+			modulePath + "compiler/manifest",
+		},
 	}
 	for _, p := range listPackages(t) {
 		for _, imp := range p.Imports {

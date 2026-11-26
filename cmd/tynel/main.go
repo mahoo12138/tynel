@@ -31,6 +31,7 @@ func main() {
 // app 保存一次调用的输出目标和可替换依赖。测试通过替换 runner 和 root
 // 来构造环境缺失、工具不存在等路径，不需要真的改动磁盘上的工具链。
 type app struct {
+	stdin           io.Reader
 	stdout          io.Writer
 	stderr          io.Writer
 	progress        io.Writer
@@ -46,7 +47,14 @@ type app struct {
 
 func newApp(stdout, stderr io.Writer) *app {
 	root, ok := findRepoRoot()
-	return &app{stdout: stdout, stderr: stderr, diag: stderr, runner: toolchain.Exec{}, root: root, hasRoot: ok}
+	return &app{stdin: os.Stdin, stdout: stdout, stderr: stderr, diag: stderr, runner: toolchain.Exec{}, root: root, hasRoot: ok}
+}
+
+func (a *app) stdinReader() io.Reader {
+	if a.stdin != nil {
+		return a.stdin
+	}
+	return os.Stdin
 }
 
 // progressWriter 接收宿主重建等进度；JSON 诊断模式把它丢弃，避免进度文本
@@ -176,6 +184,8 @@ func (a *app) dispatch(command string, args []string) error {
 		return a.initCommand(args)
 	case "pkg":
 		return a.pkgCommand(args)
+	case "fmt":
+		return a.fmtCommand(args)
 	case "check":
 		return a.check(args)
 	case "build":

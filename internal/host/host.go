@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/compiler/format"
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 	"github.com/Mahoo12138/tynel/compiler/pipeline"
 	"github.com/Mahoo12138/tynel/internal/release"
@@ -226,6 +227,47 @@ func (h *Host) AnalyzeFilesWithPaths(file string, deps []string, want string, pa
 		return nil, diagnostic.New(diagnostic.Internal, "host.bad-result", "前端宿主返回的结果无法解析").WithDetail(err.Error())
 	}
 	return result, nil
+}
+
+// FormatBatch 让前端宿主一次批量格式化多份源码。
+func (h *Host) FormatBatch(inputs []format.Input, runner toolchain.Runner) ([]format.Output, error) {
+	if len(inputs) == 0 {
+		return []format.Output{}, nil
+	}
+	data, err := json.Marshal(inputs)
+	if err != nil {
+		return nil, diagnostic.New(diagnostic.Internal, "host.encode-format", "无法序列化格式化请求").WithDetail(err.Error())
+	}
+	reqFile, err := os.CreateTemp("", "tynel-format-*.json")
+	if err != nil {
+		return nil, diagnostic.New(diagnostic.Environment, "host.temp-format", "无法创建临时格式化请求文件").WithDetail(err.Error())
+	}
+	reqName := reqFile.Name()
+	defer os.Remove(reqName)
+	if _, err := reqFile.Write(data); err != nil {
+		_ = reqFile.Close()
+		return nil, diagnostic.New(diagnostic.Environment, "host.temp-format", "无法写入临时格式化请求文件").WithDetail(err.Error())
+	}
+	if err := reqFile.Close(); err != nil {
+		return nil, diagnostic.New(diagnostic.Environment, "host.temp-format", "无法关闭临时格式化请求文件").WithDetail(err.Error())
+	}
+
+	out, err := runner.Run(h.Path, "-format", reqName)
+	if err != nil {
+		return nil, diagnostic.New(diagnostic.Environment, "host.start-failed", "无法启动前端宿主 %s", h.Path).WithDetail(err.Error())
+	}
+	if out.ExitCode != 0 {
+		d := diagnostic.New(childCategory(out.ExitCode), "host.format-failed", "前端宿主格式化失败（退出状态 %d）", out.ExitCode)
+		if detail := strings.TrimSpace(out.Stderr); detail != "" {
+			d = d.WithDetail(detail)
+		}
+		return nil, d
+	}
+	var outputs []format.Output
+	if err := json.Unmarshal([]byte(out.Stdout), &outputs); err != nil {
+		return nil, diagnostic.New(diagnostic.Internal, "host.bad-format-result", "前端宿主返回的格式化结果无法解析").WithDetail(err.Error())
+	}
+	return outputs, nil
 }
 
 func writeTempPaths(paths map[string]string) (string, func(), error) {

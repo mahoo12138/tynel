@@ -25,6 +25,7 @@ import (
 
 	"github.com/Mahoo12138/tynel/compiler/capability"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/compiler/format"
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 	"github.com/Mahoo12138/tynel/compiler/lower"
 	"github.com/Mahoo12138/tynel/compiler/nir"
@@ -43,10 +44,16 @@ func main() {
 	pipelineOut := flag.Bool("pipeline", false, "输出主命令行使用的一次性结果")
 	want := flag.String("want", "check", "pipeline 附带的内容：check、build、facts 或 nir")
 	pathsFile := flag.String("paths", "", "可选：包模块说明符到绝对文件路径的 JSON 映射文件")
+	formatFile := flag.String("format", "", "批量格式化请求 JSON 文件")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "用法：consumer [-quiet] <file.ts>")
 	}
 	flag.Parse()
+
+	if *formatFile != "" {
+		runFormatBatch(*formatFile)
+		return
+	}
 
 	pathMap, err := loadPaths(*pathsFile)
 	if err != nil {
@@ -324,6 +331,31 @@ func loadPaths(file string) (map[string]string, error) {
 		return nil, diagnostic.New(diagnostic.Internal, "frontend.paths-invalid", "路径映射 %s 不是合法 JSON", file).WithDetail(err.Error())
 	}
 	return m, nil
+}
+
+// runFormatBatch 一次进程调用批量处理多份 TypeScript 源码的语法检查与规范格式化。
+func runFormatBatch(requestFile string) {
+	data, err := os.ReadFile(requestFile)
+	if err != nil {
+		report(diagnostic.New(diagnostic.Environment, "frontend.format-unreadable", "无法读取格式化请求 %s", requestFile).WithDetail(err.Error()))
+	}
+	var inputs []format.Input
+	if err := json.Unmarshal(data, &inputs); err != nil {
+		report(diagnostic.New(diagnostic.Internal, "frontend.format-invalid", "格式化请求不是合法 JSON").WithDetail(err.Error()))
+	}
+	outputs := make([]format.Output, 0, len(inputs))
+	for _, in := range inputs {
+		formatted, diags, err := tyneladapter.Format(in.Path, in.Source)
+		if err != nil {
+			report(diagnostic.New(diagnostic.Internal, "frontend.format-failed", "格式化 %s 失败", in.Path).WithDetail(err.Error()))
+		}
+		outputs = append(outputs, format.Output{
+			Path:        in.Path,
+			Formatted:   formatted,
+			Diagnostics: convert(diags),
+		})
+	}
+	writeJSON(outputs)
 }
 
 // runImports 输出入口文件的导入声明，供依赖图构建器使用。它只读语法树，
