@@ -18,8 +18,9 @@ OUT=${2:-"$ROOT/.work/bridge/out/app"}
 
 GO=$("$ROOT/tools/toolchain/build-fork" --go-bin)
 COMPILE="$ROOT/.work/bridge/compile"
-if [[ ! -x "$COMPILE" ]]; then
-  print -u2 -- "找不到修改版编译器；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）"
+TOOLEXEC="$ROOT/.work/bridge/toolexec"
+if [[ ! -x "$COMPILE" || ! -x "$TOOLEXEC" ]]; then
+  print -u2 -- "找不到修改版编译器或编译型工具包装；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）"
   exit 1
 fi
 if [[ ! -f "$NIR" ]]; then
@@ -34,8 +35,8 @@ mkdir -p "$(dirname "$OUT")"
 TAG="tynel_$(shasum -a 256 "$NIR" | cut -c1-8)_$(shasum -a 256 "$COMPILE" | cut -c1-8)"
 
 cd "$ROOT"
-TYNEL_NIR="$NIR" TYNEL_COMPILE="$COMPILE" "$GO" build \
-  -toolexec="$ROOT/bridge/go/toolexec" \
+TYNEL_NIR="$NIR" TYNEL_COMPILE="$COMPILE" TYNEL_TOOL_ROOT="$ROOT" "$GO" build \
+  -toolexec="$TOOLEXEC" \
   -tags "tynelapp $TAG" \
   -o "$OUT" \
   "$ROOT/bridge/go/support"

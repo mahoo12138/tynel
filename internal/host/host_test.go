@@ -207,6 +207,110 @@ func sealedRoot(t *testing.T) string {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
+	// 补齐 release.json v3 校验所需的锁文件、补丁清单、补丁文件与 Fork 戳记。
+	patchRel := "toolchain/go/patches/0001-gc-tynel-inject.patch"
+	patchPath := filepath.Join(root, filepath.FromSlash(patchRel))
+	if err := os.MkdirAll(filepath.Dir(patchPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(patchPath, []byte("--- a/x\n+++ b/x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	patchSHA, err := hashFile(patchPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fm := &toolchain.ForkManifest{
+		SchemaVersion:    toolchain.ForkManifestSchemaVersion,
+		ToolchainVersion: toolchain.ToolchainVersion,
+		UpstreamGo: toolchain.ForkUpstreamGo{
+			Version:      "go1.27.3",
+			SourceTag:    "go1.27.3",
+			SourceCommit: "2aae1000ea1d4b28923b96db28acf4e3b99d6aff",
+		},
+		BuildTags: []string{"tynelgc"},
+		Patches: []toolchain.ForkPatch{{
+			ID:               "0001-gc-tynel-inject",
+			File:             patchRel,
+			Subsystem:        "compile",
+			TargetFiles:      []string{"src/cmd/compile/internal/gc/main.go"},
+			Strip:            1,
+			BaseDir:          "src",
+			Reason:           "hook",
+			Tests:            []string{"./bridge/go/check"},
+			UpstreamStrategy: "carry",
+			SHA256:           patchSHA,
+		}},
+		Overlays: []toolchain.ForkOverlay{
+			{Source: "toolchain/go/overlay/cmd/compile/internal/tynel/goir_adapter.go", Target: "src/cmd/compile/internal/tynel/goir_adapter.go", Subsystem: "compile", Reason: "adapter"},
+			{Source: "toolchain/go/overlay/cmd/compile/internal/tynel/inject.go", Target: "src/cmd/compile/internal/tynel/inject.go", Subsystem: "compile", Reason: "inject"},
+			{Source: "toolchain/go/overlay/cmd/compile/internal/tynel/pos.go", Target: "src/cmd/compile/internal/tynel/pos.go", Subsystem: "compile", Reason: "pos"},
+		},
+	}
+	fmRaw, err := json.MarshalIndent(fm, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(toolchain.ForkManifestPath)), fmRaw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	patchSetSHA, err := fm.PatchSetDigest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := toolchain.Lock{SchemaVersion: toolchain.LockSchemaVersion}
+	lock.Go.Version = "go1.27.3"
+	lock.Go.SourceTag = "go1.27.3"
+	lock.Go.SourceCommit = "2aae1000ea1d4b28923b96db28acf4e3b99d6aff"
+	lock.Go.License = "BSD-3-Clause"
+	lock.Targets.Host = "darwin/arm64"
+	lock.Targets.Primary = "darwin/arm64"
+	lock.Fork = toolchain.LockFork{
+		ToolchainVersion: toolchain.ToolchainVersion,
+		Manifest:         toolchain.ForkManifestPath,
+		PatchSetSHA256:   patchSetSHA,
+		Patches:          []toolchain.LockPatch{{ID: "0001-gc-tynel-inject", Path: patchRel, SHA256: patchSHA}},
+	}
+	lockRaw, err := json.MarshalIndent(lock, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(toolchain.LockPath)), lockRaw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	compileSHA, err := hashFile(filepath.Join(root, filepath.FromSlash(toolchain.ForkCompilerPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolexecSHA, err := hashFile(filepath.Join(root, filepath.FromSlash(toolchain.ForkToolexecPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifestSHA, err := hashFile(filepath.Join(root, filepath.FromSlash(toolchain.ForkManifestPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	forkStamp := toolchain.ForkStamp{
+		SchemaVersion:    toolchain.ForkStampSchemaVersion,
+		BuildMode:        toolchain.ForkBuildModeOverlay,
+		ToolchainVersion: toolchain.ToolchainVersion,
+		UpstreamVersion:  "go1.27.3",
+		UpstreamCommit:   "2aae1000ea1d4b28923b96db28acf4e3b99d6aff",
+		CompilerSHA256:   compileSHA,
+		ToolexecSHA256:   toolexecSHA,
+		PatchSetSHA256:   patchSetSHA,
+		BuiltAt:          time.Now().Format(time.RFC3339),
+		Sources:          map[string]string{toolchain.ForkManifestPath: manifestSHA},
+	}
+	forkStampRaw, err := json.MarshalIndent(forkStamp, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(toolchain.ForkStampPath)), forkStampRaw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	m, err := release.Collect(root, release.Manifest{
 		Name: "tynel-test-darwin-arm64", Version: "dev", Commit: "abcdef0",
 		Target: "darwin/arm64", GeneratedAt: time.Now().Format(time.RFC3339),

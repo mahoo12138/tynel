@@ -25,6 +25,7 @@ const usageText = `tynel 是 TypeScript 到原生二进制的编译器，首版�
   dump abi                      输出 ABI 布局快照（JSON）
   dump natives                  输出 Native ABI 绑定契约（JSON）
   dump stdlib                   输出内置标准库版本与模块清单（JSON）
+  dump toolchain                输出工具链版本、补丁集与运行时快照（JSON）
   dump facts|nir|graph|modules|init <file.ts> [--root <目录>]
                                 输出事实、NIR、依赖图、符号表或初始化计划（JSON）
   build-ir <NIR> -o <路径> [--target <平台>]
@@ -112,26 +113,27 @@ var topicHelp = map[string]string{
 	"dump": `tynel dump abi
        tynel dump natives
        tynel dump stdlib
+       tynel dump toolchain
        tynel dump facts|nir|graph|modules|init <file.ts> [--root <目录>]
 
-输出 ABI 布局快照、Native ABI 绑定表、内置标准库清单、前端事实、降低后的 NIR、依赖图、模块符号表
-或初始化计划，只有 JSON，没有进度日志。dump abi、dump natives 与 dump stdlib 不需要源文件；其他主题
-在源码有错时退出 1，超出原生子集时退出 3，两种情况都不输出 JSON。dump 是调试接口，不生成机器码，
-也不接受 -o、--json 或 --target。
+输出 ABI 布局快照、Native ABI 绑定表、内置标准库清单、工具链身份快照（tynel-toolchain/1）、
+前端事实、降低后的 NIR、依赖图、模块符号表或初始化计划，只有 JSON，没有进度日志。
+dump abi、dump natives、dump stdlib 与 dump toolchain 不需要源文件；其他主题在源码有错时退出 1，
+超出原生子集时退出 3，两种情况都不输出 JSON。dump 是调试接口，不生成机器码，也不接受 -o、--json 或 --target。
 
 参数：
-  <内容名>       abi、natives、stdlib、facts、nir、graph、modules 或 init，必须写在源文件前面。
-  <file.ts>      入口源文件；相对 --root 解释。dump abi、dump natives 与 dump stdlib 不使用它。
+  <内容名>       abi、natives、stdlib、toolchain、facts、nir、graph、modules 或 init，必须写在源文件前面。
+  <file.ts>      入口源文件；相对 --root 解释。dump abi、natives、stdlib 与 toolchain 不使用它。
   --root <目录>  项目根。省略时使用编译器检出根。
 
 退出状态：源码错误 1，用法错误 2，能力限制 3，环境缺失 4，内部故障 5。
 `,
 	"version": `tynel version
 
-显示程序版本、编译时记录的提交、目标平台、锁定的 Go 与 TypeScript 前端
-身份，以及工具链准备状态。Go 和前端身份来自 tools/toolchain/go.lock.json，
-准备状态来自 .work/toolchain/toolchain.json；文件缺失时如实标注，不猜造
-身份。
+显示程序版本、编译时记录的提交、目标平台、工具链版本（tynel-toolchain/1）、
+锁定的 Go 与 TypeScript 前端身份，以及工具链准备状态。Go 和前端身份来自
+tools/toolchain/go.lock.json，构筑模式来自 .work/bridge/stamp.json，
+准备状态来自 .work/toolchain/toolchain.json；文件缺失时如实标注，不猜造身份。
 
 version 不接受参数。不在项目目录内运行时仍输出程序版本，但把目标平台标为
 未知并以 0 退出；需要项目的命令按环境缺失以 4 退出。
@@ -164,8 +166,9 @@ build-ir 是开发调试接口，不读 TypeScript，也不接受 --root：输�
 	"toolchain": `tynel toolchain
 tynel toolchain which <名>
 
-第一条命令读取 .work/toolchain/toolchain.json，列出 SDK 目录和
-go、compile、link、asm 的实际路径，并确认每个工具都能解析。
+第一条命令读取 tools/toolchain/go.lock.json 与 .work/toolchain/toolchain.json，
+列出工具链版本（tynel-toolchain/1）、SDK 目录、go/compile/link/asm 以及 Fork
+编译器与编译型 toolexec 的实际路径，并确认每个工具都能解析。
 第二条命令只解析一个工具，可用名称为 go、compile、link、asm。
 
 两条命令都只做检查，不修改工具链；准备工具链请用 ./tools/toolchain/prep。

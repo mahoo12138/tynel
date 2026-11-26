@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -36,7 +37,7 @@ func (a *app) loadReport() (*toolchain.Report, error) {
 	return toolchain.LoadReport(filepath.Join(a.root, filepath.FromSlash(toolchain.ReportPath)))
 }
 
-// showToolchain 列出锁定的身份和每个工具的实际路径，并确认工具可用。
+// showToolchain 列出工具链版本、锁定身份和每个工具的实际路径，并确认工具可用。
 func (a *app) showToolchain() error {
 	report, err := a.loadReport()
 	if err != nil {
@@ -46,7 +47,18 @@ func (a *app) showToolchain() error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.stdout, "锁定工具链 %s（提交 %s，%s）\n", lock.Go.Version, shortSHA(lock.Go.SourceCommit), lock.Go.License)
+	buildMode := toolchain.BuildModeUnbuilt
+	if st, err := toolchain.LoadForkStamp(filepath.Join(a.root, filepath.FromSlash(toolchain.ForkStampPath))); err == nil &&
+		st.SchemaVersion == toolchain.ForkStampSchemaVersion && st.BuildMode != "" {
+		buildMode = st.BuildMode
+	}
+	runtimePart := ""
+	if runtimeSHA, err := toolchain.RuntimeHash(a.root); err == nil {
+		runtimePart = fmt.Sprintf("，运行时 %s", shortSHA(runtimeSHA))
+	}
+	fmt.Fprintf(a.stdout, "工具链版本   %s（模式 %s，补丁集 %s%s）\n",
+		lock.Fork.ToolchainVersion, buildMode, shortSHA(lock.Fork.PatchSetSHA256), runtimePart)
+	fmt.Fprintf(a.stdout, "锁定工具链   %s（提交 %s，%s）\n", lock.Go.Version, shortSHA(lock.Go.SourceCommit), lock.Go.License)
 	fmt.Fprintf(a.stdout, "目标平台     %s\n", lock.Targets.Host)
 	if sdk, ok := report.SDK(); ok {
 		dir, err := toolchain.ResolvePath(a.root, sdk.Dir)
@@ -71,7 +83,19 @@ func (a *app) showToolchain() error {
 			missing = append(missing, name)
 			continue
 		}
-		fmt.Fprintf(a.stdout, "  %-8s %s\n", name, resolved)
+		fmt.Fprintf(a.stdout, "  %-12s %s\n", name, resolved)
+	}
+	for _, extra := range []struct {
+		label string
+		rel   string
+	}{
+		{"fork-compile", toolchain.ForkCompilerPath},
+		{"toolexec", toolchain.ForkToolexecPath},
+	} {
+		p := filepath.Join(a.root, filepath.FromSlash(extra.rel))
+		if _, err := os.Stat(p); err == nil {
+			fmt.Fprintf(a.stdout, "  %-12s %s\n", extra.label, p)
+		}
 	}
 	if src, ok := report.Source(); ok {
 		fmt.Fprintf(a.stdout, "源码目录     %s\n", src.Dir)

@@ -27,6 +27,7 @@ const (
 	ForkStampSchemaVersion    = 2
 	ForkBuildModeOverlay      = "overlay"
 	ForkCompilerPath          = ".work/bridge/compile"
+	ForkToolexecPath          = ".work/bridge/toolexec"
 	ForkStampPath             = ".work/bridge/stamp.json"
 	ForkWorkDir               = ".work/bridge"
 )
@@ -78,6 +79,7 @@ type ForkStamp struct {
 	UpstreamVersion  string            `json:"upstreamVersion"`
 	UpstreamCommit   string            `json:"upstreamCommit"`
 	CompilerSHA256   string            `json:"compilerSHA256"`
+	ToolexecSHA256   string            `json:"toolexecSHA256"`
 	PatchSetSHA256   string            `json:"patchSetSHA256"`
 	BuiltAt          string            `json:"builtAt"`
 	Sources          map[string]string `json:"sources"`
@@ -93,12 +95,14 @@ type ForkBuildOptions struct {
 // ForkBuildResult 汇总一次成功的 Fork 构筑产物与摘要。
 type ForkBuildResult struct {
 	CompilerPath     string
+	ToolexecPath     string
 	StampPath        string
 	OverlayPath      string
 	BuildMode        string
 	ToolchainVersion string
 	UpstreamVersion  string
 	CompilerSHA256   string
+	ToolexecSHA256   string
 	PatchSetSHA256   string
 }
 
@@ -759,6 +763,38 @@ func BuildForkOverlay(opts ForkBuildOptions) (*ForkBuildResult, error) {
 			WithDetail(detail)
 	}
 
+	// 同步构筑编译型 Go 工具包装器（.work/bridge/toolexec），替代旧 /bin/sh 包装脚本。
+	tmpToolexecFile, err := os.CreateTemp(workDir, ".toolexec-build-*")
+	if err != nil {
+		return nil, forkDiag("fork.output-unwritable", "无法在 %s 创建临时工具包装文件", workDir).WithDetail(err.Error())
+	}
+	tmpToolexec := tmpToolexecFile.Name()
+	tmpToolexecFile.Close()
+	os.Remove(tmpToolexec)
+	defer os.Remove(tmpToolexec)
+
+	toolexecArgs := []string{
+		"-C", root,
+		"build",
+		"-trimpath",
+		"-o", tmpToolexec,
+		"./cmd/tynel-toolexec",
+	}
+	toolexecOut, err := runner.RunEnv(env, goBin, toolexecArgs...)
+	if err != nil {
+		return nil, forkDiag("fork.toolexec-launch-failed", "无法启动隔离 go 构筑工具包装器").WithDetail(err.Error())
+	}
+	if toolexecOut.ExitCode != 0 {
+		detail := strings.TrimSpace(toolexecOut.Stderr)
+		if detail == "" {
+			detail = strings.TrimSpace(toolexecOut.Stdout)
+		}
+		return nil, diagnostic.New(diagnostic.Internal, "fork.toolexec-build-failed",
+			"构筑工具包装器失败（退出状态 %d）", toolexecOut.ExitCode).
+			WithStage(diagnostic.StageToolchain).
+			WithDetail(detail)
+	}
+
 	// 构建完成后复核锁定源码树与 SDK 未被修改。
 	for target := range patchedMap {
 		want := upstreamHashes["upstream/"+target]
@@ -795,9 +831,17 @@ func BuildForkOverlay(opts ForkBuildOptions) (*ForkBuildResult, error) {
 	if err != nil {
 		return nil, forkDiag("fork.output-unreadable", "无法读取构筑生成的编译器").WithDetail(err.Error())
 	}
+	toolexecSHA, err := sha256File(tmpToolexec)
+	if err != nil {
+		return nil, forkDiag("fork.output-unreadable", "无法读取构筑生成的工具包装器").WithDetail(err.Error())
+	}
 	compilerPath := filepath.Join(root, filepath.FromSlash(ForkCompilerPath))
 	if err := os.Rename(tmpOut, compilerPath); err != nil {
 		return nil, forkDiag("fork.publish-failed", "无法发布编译器 %s", compilerPath).WithDetail(err.Error())
+	}
+	toolexecPath := filepath.Join(root, filepath.FromSlash(ForkToolexecPath))
+	if err := os.Rename(tmpToolexec, toolexecPath); err != nil {
+		return nil, forkDiag("fork.publish-failed", "无法发布工具包装器 %s", toolexecPath).WithDetail(err.Error())
 	}
 
 	stampPath := filepath.Join(root, filepath.FromSlash(ForkStampPath))
@@ -808,6 +852,7 @@ func BuildForkOverlay(opts ForkBuildOptions) (*ForkBuildResult, error) {
 		UpstreamVersion:  manifest.UpstreamGo.Version,
 		UpstreamCommit:   manifest.UpstreamGo.SourceCommit,
 		CompilerSHA256:   compilerSHA,
+		ToolexecSHA256:   toolexecSHA,
 		PatchSetSHA256:   patchSetSHA,
 		BuiltAt:          time.Now().Format(time.RFC3339),
 		Sources:          sources,
@@ -818,12 +863,14 @@ func BuildForkOverlay(opts ForkBuildOptions) (*ForkBuildResult, error) {
 
 	return &ForkBuildResult{
 		CompilerPath:     compilerPath,
+		ToolexecPath:     toolexecPath,
 		StampPath:        stampPath,
 		OverlayPath:      overlayPath,
 		BuildMode:        ForkBuildModeOverlay,
 		ToolchainVersion: manifest.ToolchainVersion,
 		UpstreamVersion:  manifest.UpstreamGo.Version,
 		CompilerSHA256:   compilerSHA,
+		ToolexecSHA256:   toolexecSHA,
 		PatchSetSHA256:   patchSetSHA,
 	}, nil
 }

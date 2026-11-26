@@ -7,11 +7,12 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 GO=$("$ROOT/tools/toolchain/build-fork" --go-bin)
 COMPILE="$ROOT/.work/bridge/compile"
+TOOLEXEC="$ROOT/.work/bridge/toolexec"
 OUT="$ROOT/.work/bridge/out"
 FAILED=0
 
-if [[ ! -x "$COMPILE" ]]; then
-  print -u2 -- "找不到修改版编译器；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）"
+if [[ ! -x "$COMPILE" || ! -x "$TOOLEXEC" ]]; then
+  print -u2 -- "找不到修改版编译器或编译型工具包装；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）"
   exit 1
 fi
 mkdir -p "$OUT"
@@ -102,15 +103,15 @@ else
 fi
 
 # 12. 普通构建：不设置 TYNEL_NIR 时，替换编译器不改变行为。
-if out=$(TYNEL_COMPILE="$COMPILE" "$GO" run -toolexec="$ROOT/bridge/go/toolexec" "$ROOT/bridge/go/testdata/hello" 2>&1) && [[ "$out" == "hello" ]]; then
+if out=$(TYNEL_TOOL_ROOT="$ROOT" TYNEL_COMPILE="$COMPILE" "$GO" run -toolexec="$TOOLEXEC" "$ROOT/bridge/go/testdata/hello" 2>&1) && [[ "$out" == "hello" ]]; then
   pass "普通构建不受影响"
 else
   fail "普通构建输出 \"${out-}\""
 fi
 
 # 13. 支持签名不对：缺少 tynelPrintFloat64 时必须拒绝。
-if msg=$(TYNEL_NIR="$ROOT/examples/ir/add.nir.json" TYNEL_COMPILE="$COMPILE" "$GO" build \
-  -toolexec="$ROOT/bridge/go/toolexec" -tags "tynel_missing_$$" -o "$OUT/missing" \
+if msg=$(TYNEL_NIR="$ROOT/examples/ir/add.nir.json" TYNEL_TOOL_ROOT="$ROOT" TYNEL_COMPILE="$COMPILE" "$GO" build \
+  -toolexec="$TOOLEXEC" -tags "tynel_missing_$$" -o "$OUT/missing" \
   "$ROOT/bridge/go/testdata/support-missing" 2>&1); then
   fail "缺少支持函数竟然构建成功"
 elif [[ "$msg" == *"缺少固定支持声明"* ]]; then
@@ -230,8 +231,8 @@ MISSING_NATIVE_DIR="$OUT/support-missing-native"
 rm -rf "$MISSING_NATIVE_DIR"
 mkdir -p "$MISSING_NATIVE_DIR"
 grep -v 'func tynelMathAbs' "$ROOT/bridge/go/support/support.go" >"$MISSING_NATIVE_DIR/support.go"
-if msg=$(TYNEL_NIR="$ROOT/bridge/go/testdata/native-math.nir.json" TYNEL_COMPILE="$COMPILE" "$GO" build \
-  -C "$ROOT" -toolexec="$ROOT/bridge/go/toolexec" -tags "tynelapp tynel_missing_native_$$" \
+if msg=$(TYNEL_NIR="$ROOT/bridge/go/testdata/native-math.nir.json" TYNEL_TOOL_ROOT="$ROOT" TYNEL_COMPILE="$COMPILE" "$GO" build \
+  -C "$ROOT" -toolexec="$TOOLEXEC" -tags "tynelapp tynel_missing_native_$$" \
   -o "$OUT/missing-native" "./.work/bridge/out/support-missing-native" 2>&1); then
   fail "缺少原生支持函数 tynelMathAbs 竟然构建成功"
 elif [[ "$msg" == *"缺少固定支持声明 tynelMathAbs"* ]]; then

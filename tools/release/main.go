@@ -75,8 +75,8 @@ func run() error {
 			return err
 		}
 		if !*quiet {
-			fmt.Printf("清单有效：%s（%d 个文件，%s，标准库 %s / %d 个模块）\n",
-				dir, len(m.Files), m.Target, m.Stdlib.Version, len(m.Stdlib.Modules))
+			fmt.Printf("清单有效：%s（%d 个文件，%s，工具链 %s / %s，标准库 %s / %d 个模块）\n",
+				dir, len(m.Files), m.Target, m.Toolchain.Version, m.Toolchain.BuildMode, m.Stdlib.Version, len(m.Stdlib.Modules))
 		}
 		return nil
 	}
@@ -162,9 +162,9 @@ func run() error {
 	files := []struct{ src, dst string }{
 		{filepath.Join(root, "go.mod"), "go.mod"},
 		{filepath.Join(root, filepath.FromSlash(toolchain.LockPath)), filepath.FromSlash(toolchain.LockPath)},
-		{filepath.Join(root, "bridge", "go", "toolexec"), "bridge/go/toolexec"},
 		{filepath.Join(root, filepath.FromSlash(toolchain.ForkManifestPath)), toolchain.ForkManifestPath},
 		{filepath.Join(root, filepath.FromSlash(compilerPath)), filepath.FromSlash(compilerPath)},
+		{filepath.Join(root, filepath.FromSlash(toolexecPath)), filepath.FromSlash(toolexecPath)},
 		{filepath.Join(root, filepath.FromSlash(stampPath)), filepath.FromSlash(stampPath)},
 		{filepath.Join(root, filepath.FromSlash(hostBinary)), filepath.FromSlash(hostBinary)},
 		{filepath.Join(root, filepath.FromSlash(hostStamp)), filepath.FromSlash(hostStamp)},
@@ -278,6 +278,9 @@ func run() error {
 	} else {
 		fmt.Printf("已生成 %s（%d 个文件，%s）\n", outDir, len(collected.Files), collected.Target)
 		fmt.Printf("  版本       tynel %s（commit %s）\n", version, commit)
+		fmt.Printf("  工具链     %s（模式 %s，补丁集 %s，运行时 %s）\n",
+			collected.Toolchain.Version, collected.Toolchain.BuildMode,
+			collected.Toolchain.PatchSetSHA256[:12], collected.Toolchain.RuntimeSHA256[:12])
 		fmt.Printf("  标准库     %s（%d 个模块，摘要 %s）\n", collected.Stdlib.Version, len(collected.Stdlib.Modules), collected.Stdlib.Digest[:12])
 		fmt.Printf("  清单       %s\n", filepath.Join(outDir, release.ManifestName))
 	}
@@ -286,6 +289,7 @@ func run() error {
 
 const (
 	compilerPath = ".work/bridge/compile"
+	toolexecPath = ".work/bridge/toolexec"
 	stampPath    = ".work/bridge/stamp.json"
 	hostBinary   = ".work/frontend/bin/consumer"
 	hostStamp    = ".work/frontend/bin/consumer.stamp.json"
@@ -438,11 +442,11 @@ Go、npm 或仓库源码。生成的原生程序也不需要本目录。
 
 - bin/tynel：命令行入口和 Tynel 编译器驱动。
 - .work/frontend/bin/consumer：预构建的 TypeScript 前端宿主。
-- .work/bridge/compile：修改版 Go 编译器；.work/bridge/stamp.json 是它的戳记。
+- .work/bridge/compile 与 .work/bridge/toolexec：修改版 Go 编译器与编译型 Go 工具包装器；.work/bridge/stamp.json 是它们的戳记。
 - .work/toolchain/%s：Go SDK，包含 go、compile、link、asm 和标准库。
-- bridge/go/support、runtime/、bridge/go/toolexec、toolchain/go/patches、toolchain/go/overlay：固定支持入口、分层 Tynel Runtime 适配与原生支持包、工具包装、Go Fork 补丁清单与 cmd/compile/internal/tynel 源码。
+- bridge/go/support、runtime/、toolchain/go/patches、toolchain/go/overlay：固定支持入口、分层 Tynel Runtime 适配与原生支持包、Go Fork 补丁清单与 cmd/compile/internal/tynel 源码。
 - examples/add.ts、examples/stdlib/：最小示例与覆盖 8 个 @tynel/* 模块的标准库示例。
-- release.json：schema v2 发行清单，包含内置标准库与 ABI 摘要及每个文件的 sha256、大小和权限。
+- release.json：schema v3 发行清单，包含工具链版本（tynel-toolchain/1）、补丁集与运行时摘要、内置标准库与 ABI 摘要及每个文件的 sha256、大小和权限。
 - LICENSES/：Go（%s）和 TypeScript 前端（%s）的许可证文本与来源说明。
 
 ## 校验
@@ -495,6 +499,30 @@ func smoke(root string) error {
 	}
 	if string(got) != "42\n" {
 		return fmt.Errorf("发行示例输出 %q，期望 42", got)
+	}
+
+	// 验证发行包内 bin/tynel dump toolchain 与发行清单工具链身份一致。
+	tcCmd := exec.Command(tynelBin, "dump", "toolchain")
+	tcCmd.Dir = root
+	tcOut, err := tcCmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("发行目录内运行 dump toolchain 失败：%v\n%s", err, tcOut)
+	}
+	var tcSnap toolchain.Snapshot
+	if err := json.Unmarshal(tcOut, &tcSnap); err != nil {
+		return fmt.Errorf("解析发行目录 dump toolchain 输出失败：%v", err)
+	}
+	relManifest, err := release.Load(root)
+	if err != nil {
+		return fmt.Errorf("读取发行目录清单失败：%v", err)
+	}
+	if tcSnap.Version != relManifest.Toolchain.Version ||
+		tcSnap.BuildMode != relManifest.Toolchain.BuildMode ||
+		tcSnap.Fork.PatchSetSHA256 != relManifest.Toolchain.PatchSetSHA256 ||
+		tcSnap.Runtime.SHA256 != relManifest.Toolchain.RuntimeSHA256 {
+		return fmt.Errorf("发行目录 dump toolchain 与 release.json 工具链身份不符：snap=(%s,%s,%s,%s) manifest=(%s,%s,%s,%s)",
+			tcSnap.Version, tcSnap.BuildMode, tcSnap.Fork.PatchSetSHA256, tcSnap.Runtime.SHA256,
+			relManifest.Toolchain.Version, relManifest.Toolchain.BuildMode, relManifest.Toolchain.PatchSetSHA256, relManifest.Toolchain.RuntimeSHA256)
 	}
 
 	// 验证发行包内 bin/tynel dump stdlib 与当前内置标准库摘要一致。

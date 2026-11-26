@@ -17,7 +17,7 @@
 
 默认目录名是 `tynel-<commit>-<goos>-<goarch>`，当前只允许在 `darwin/arm64` 上组装。打包入口先调用 `./tools/build`，然后复用 `.work` 中已准备的 SDK、前端宿主和修改版编译器；它不会重新下载工具链，也不会改写 `.work`。
 
-打包在目标父目录创建临时目录，复制完成后写 `release.json`（`schemaVersion: 2`，含标准库版本与摘要），用包内 `bin/tynel` 复核 `dump stdlib` 摘要，并编译运行 `examples/add.ts`（输出 `42`）与覆盖全部 `8` 个 `@tynel/*` 模块的多文件示例 `examples/stdlib/main.ts`，最后把临时目录改名为目标目录。目标已存在时直接拒绝，不覆盖旧发行包。
+打包在目标父目录创建临时目录，复制完成后写 `release.json`（`schemaVersion: 3`，含 `tynel-toolchain/1` 工具链身份与 `tynel-stdlib/1` 标准库身份），用包内 `bin/tynel` 复核 `dump toolchain` 与 `dump stdlib` 摘要，并编译运行 `examples/add.ts`（输出 `42`）与覆盖全部 `8` 个 `@tynel/*` 模块的多文件示例 `examples/stdlib/main.ts`，最后把临时目录改名为目标目录。目标已存在时直接拒绝，不覆盖旧发行包。
 
 ## 目录内容
 
@@ -27,16 +27,16 @@
 | `.work/frontend/bin/consumer` | 预构建的 tsgo 前端宿主 | 从仓库和前端源码重建 |
 | `.work/frontend/bin/consumer.stamp.json` | 宿主二进制戳记 | 随宿主重建 |
 | `.work/bridge/compile` | 修改版 Go 编译器 | 用 `./tools/toolchain/build-fork`（或 `./bridge/go/build`）重建 |
-| `.work/bridge/stamp.json` | 编译器、Go Fork 补丁与 overlay 源码、SDK 源码戳记（schema v2） | 随编译器重建 |
+| `.work/bridge/toolexec` | 编译型 Go 工具包装器（白名单与根内路径校验） | 随 `./tools/toolchain/build-fork` 同步重建 |
+| `.work/bridge/stamp.json` | 编译器、工具包装、Go Fork 补丁与 overlay 源码、SDK 源码戳记（schema v2） | 随编译器重建 |
 | `.work/toolchain/<sdk>` | Go SDK、标准库、`go`、`compile`、`link`、`asm` | 按锁文件重新准备 |
 | `.work/toolchain/toolchain.json` | 发行包内的 SDK 安装报告 | 重新打包 |
 | `bridge/go/support`、`runtime/` | 极薄固定支持入口（`package main`）与分层 Tynel Runtime 适配及 8 个原生域支持包（不含 `*_test.go`） | 从仓库复制 |
-| `bridge/go/toolexec` | 只替换 `compile` 的工具包装 | 从仓库复制 |
 | `toolchain/go/patches`、`toolchain/go/overlay` | Go Fork 补丁清单、补丁集与 `cmd/compile/internal/tynel` 源码身份 | 从仓库复制 |
 | `tools/toolchain/go.lock.json` | Go 与前端版本、提交、许可证和目标 | 从仓库复制 |
 | `go.mod` | 支持包的模块边界 | 从仓库复制 |
 | `examples/add.ts`、`examples/stdlib/` | 打包自测示例与覆盖 8 个 `@tynel/*` 模块的多文件标准库示例 | 从仓库复制 |
-| `release.json` | schema v2 发行清单：内置标准库与 ABI 摘要，以及每个文件的 sha256、大小和权限 | 重新打包 |
+| `release.json` | schema v3 发行清单：工具链版本（`tynel-toolchain/1`）与补丁集/运行时摘要、内置标准库与 ABI 摘要，以及每个文件的 sha256、大小和权限 | 重新打包 |
 | `LICENSES/` | Go 与 typescript-go 的许可证文本和来源说明 | 重新打包 |
 
 发行包不带 `bridge/tsgo` 源码、`.work/frontend/typescript-go` 源码树或模块缓存：它使用预构建宿主，不在这里重建前端。因此发行包不能用于修改前端代码；开发构建仍使用仓库。
@@ -74,6 +74,7 @@
 | `release.unreadable` | 清单或文件无法读取 | 4 |
 | `release.host-stamp` | 前端宿主与自己的戳记不一致 | 4 |
 | `release.stdlib-mismatch` | 清单记录的 `stdlib` / `nativeABI` / `runtimeABI` 摘要与当前编译器内置契约不符 | 4 |
+| `release.toolchain-mismatch` | 清单记录的 `toolchain` 版本（`tynel-toolchain/1`）、构建模式或 `patchSetSha256` / `runtimeSha256` / `compilerSha256` / `toolexecSha256` 与目录内工具链或编译器不符 | 4 |
 
 清单校验成功后在进程内缓存，同一构建不会对几百 MB 的目录重复哈希；失败不缓存。构建产生的 `.work/build/snapshots`、输出记录和用户程序不属于发行清单，可以额外存在。
 

@@ -23,20 +23,15 @@ bridge/go/run add.nir.json
 也就是说包装程序收到的参数形状固定为「工具路径 + 工具原本的参数」：
 
 ```text
-./bridge/go/toolexec  ./.work/.../pkg/tool/darwin_arm64/compile  -o $WORK/b001/_pkg_.a  -p main  -lang=go1.27 …
-     包装程序                    真正的工具                              工具原本的参数，原样不动
+./.work/bridge/toolexec  ./.work/.../pkg/tool/darwin_arm64/compile  -o $WORK/b001/_pkg_.a  -p main  -lang=go1.27 …
+      编译型包装程序                    真正的工具                              工具原本的参数，原样不动
 ```
 
-`go` 还会设置 `TOOLEXEC_IMPORTPATH`，值等于 `go list -f {{.ImportPath}}`，即当前正在构建的包。包装脚本只做一件事：认出 `compile` 就换成修改版，其余原样转交。
+`go` 还会设置 `TOOLEXEC_IMPORTPATH`，值等于 `go list -f {{.ImportPath}}`，即当前正在构建的包。从 S5.5 起，包装程序不再是 `/bin/sh` 脚本，而是由 `cmd/tynel-toolexec`（复用 `internal/toolchain/toolexec.go`）与修改版编译器同步构筑到 `.work/bridge/toolexec` 的原生 Go 二进制：
 
-```sh
-tool=$1
-shift
-case "$tool" in
-*/compile) exec "${TYNEL_COMPILE:?}" "$@" ;;
-esac
-exec "$tool" "$@"
-```
+- **白名单与根内边界校验**：只允许 `compile`、`link`、`asm` 等 Go SDK 标准工具名通过，非白名单工具名按 `toolexec.disallowed-tool`（退出 `4`）拒绝；设置 `TYNEL_TOOL_ROOT` 与 `TYNEL_TOOL_SDK` 时强制校验请求工具与 `TYNEL_COMPILE` 均落在允许目录内（含符号链接真实路径），越界立即按 `toolchain.path-escape`（退出 `4`）拒绝；
+- **零额外子进程开销**：通过 Unix `syscall.Exec` 将 `compile` 替换为 `TYNEL_COMPILE`，其余白名单工具原样转交，并可选通过 `TYNEL_TOOL_TRACE` 写出 JSONL 路由追踪；
+- **后端抽象封装**：`internal/build` 不直接拼装 `-toolexec` 或 Go 环境变量，全部封装在 `compiler/backend` 接口与 `internal/backend/gofork` 实现内。
 
 这个机制有三个后果：
 

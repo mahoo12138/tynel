@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/Mahoo12138/tynel/compiler/abi"
+	"github.com/Mahoo12138/tynel/compiler/backend"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/nir"
+	"github.com/Mahoo12138/tynel/internal/backend/gofork"
 	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
 
@@ -100,12 +102,12 @@ func newProjectAt(t *testing.T, root string) (string, *fakeRunner) {
 	writeFile(t, bridgeSrc, "package tynel\n")
 	writeFile(t, manifestSrc, "{}\n")
 	writeFile(t, patchSrc, "patch\n")
-	// 构建身份会读取工具包装、固定支持目录与分层运行时目录；单元测试也要准备这三项。
-	writeFile(t, filepath.Join(root, filepath.FromSlash(ToolexecPath)), "#!/bin/sh\nexec \"$@\"\n")
-	writeFile(t, filepath.Join(root, filepath.FromSlash(SupportDir), "support.go"), "package support\n")
-	writeFile(t, filepath.Join(root, filepath.FromSlash(RuntimeDir), "tynelrt", "string.go"), "package tynelrt\n")
+	// 构建身份会读取编译型工具包装、固定支持目录与分层运行时目录；单元测试也要准备这三项。
+	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.ToolexecPath)), "toolexec-binary")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.SupportDir), "support.go"), "package support\n")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.RuntimeDir), "tynelrt", "string.go"), "package tynelrt\n")
 
-	compiler := filepath.Join(root, filepath.FromSlash(CompilerPath))
+	compiler := filepath.Join(root, filepath.FromSlash(gofork.CompilerPath))
 	writeFile(t, compiler, "compiler-binary")
 
 	stamp := toolchain.ForkStamp{
@@ -115,6 +117,7 @@ func newProjectAt(t *testing.T, root string) (string, *fakeRunner) {
 		UpstreamVersion:  "go1.27.3",
 		UpstreamCommit:   "2aae1000ea1d4b28923b96db28acf4e3b99d6aff",
 		CompilerSHA256:   sha256Hex([]byte("compiler-binary")),
+		ToolexecSHA256:   sha256Hex([]byte("toolexec-binary")),
 		PatchSetSHA256:   strings.Repeat("a", 64),
 		BuiltAt:          "2026-11-22T00:00:00+08:00",
 		Sources: map[string]string{
@@ -124,7 +127,7 @@ func newProjectAt(t *testing.T, root string) (string, *fakeRunner) {
 			"upstream/src/cmd/compile/internal/gc/main.go":              sha256Hex([]byte("package gc\n")),
 		},
 	}
-	writeJSON(t, filepath.Join(root, filepath.FromSlash(StampPath)), stamp)
+	writeJSON(t, filepath.Join(root, filepath.FromSlash(gofork.StampPath)), stamp)
 
 	return root, &fakeRunner{}
 }
@@ -271,7 +274,7 @@ func TestRunRejectsBadNIRBeforeBuild(t *testing.T) {
 
 func TestRunRejectsMissingCompiler(t *testing.T) {
 	root, runner := newProject(t)
-	os.Remove(filepath.Join(root, filepath.FromSlash(CompilerPath)))
+	os.Remove(filepath.Join(root, filepath.FromSlash(gofork.CompilerPath)))
 	input := filepath.Join(root, "add.nir.json")
 	writeFile(t, input, string(exampleNIR(t)))
 
@@ -440,7 +443,7 @@ func TestRunQuotesToolexecPathWithSpaces(t *testing.T) {
 	if _, err := Run(Options{Root: root, Input: input, Output: filepath.Join(root, "out", "app")}, runner); err != nil {
 		t.Fatalf("带空格的工具根应可用：%v", err)
 	}
-	want := "-toolexec='" + filepath.Join(root, filepath.FromSlash(ToolexecPath)) + "'"
+	want := "-toolexec='" + filepath.Join(root, filepath.FromSlash(gofork.ToolexecPath)) + "'"
 	for _, arg := range runner.lastArgs {
 		if strings.HasPrefix(arg, "-toolexec=") {
 			if arg != want {
@@ -452,21 +455,88 @@ func TestRunQuotesToolexecPathWithSpaces(t *testing.T) {
 	t.Fatalf("没有找到 -toolexec 参数：%v", runner.lastArgs)
 }
 
-func TestToolexecArgument(t *testing.T) {
-	plain := filepath.Join("a", "b")
-	if got, err := toolexecArgument(plain); err != nil || got != plain {
-		t.Fatalf("普通路径：%q %v", got, err)
+type stubBackend struct {
+	prepareCalls int
+	buildCalls   int
+	verifyCalls  int
+}
+
+func (s *stubBackend) Name() string { return "stub" }
+
+func (s *stubBackend) Prepare(root string) (*backend.Prepared, error) {
+	s.prepareCalls++
+	return &backend.Prepared{
+		Backend: "stub",
+		Config: backend.Config{
+			Target:     "darwin/arm64",
+			SupportDir: "stub/support",
+			CGOEnabled: "0",
+		},
+		Toolchain: backend.ToolchainIdentity{
+			ToolchainVersion: toolchain.ToolchainVersion,
+			BuildMode:        "stub-mode",
+			UpstreamGo:       "go1.27.3",
+			PatchSetSHA256:   strings.Repeat("1", 64),
+			RuntimeSHA256:    strings.Repeat("2", 64),
+			GoSHA256:         strings.Repeat("3", 64),
+			CompilerSHA256:   strings.Repeat("4", 64),
+			ToolexecSHA256:   strings.Repeat("5", 64),
+			SupportSHA256:    strings.Repeat("2", 64),
+		},
+		Routes: backend.ToolRoutes{
+			Go:       filepath.Join(root, "stub/go"),
+			Compile:  filepath.Join(root, "stub/compile"),
+			Link:     filepath.Join(root, "stub/link"),
+			Asm:      filepath.Join(root, "stub/asm"),
+			Toolexec: filepath.Join(root, "stub/toolexec"),
+		},
+	}, nil
+}
+
+func (s *stubBackend) Build(_ context.Context, prepared *backend.Prepared, req backend.Request) (*backend.Result, error) {
+	s.buildCalls++
+	if err := os.WriteFile(req.OutputPath, []byte("stub-native-binary"), 0o755); err != nil {
+		return nil, err
 	}
-	spaced := filepath.Join("a b", "toolexec")
-	if got, err := toolexecArgument(spaced); err != nil || got != "'"+spaced+"'" {
-		t.Fatalf("空格路径：%q %v", got, err)
+	return &backend.Result{
+		BuildTag: "stub_" + req.ArtifactSHA256,
+		Routes:   prepared.Routes,
+	}, nil
+}
+
+func (s *stubBackend) VerifyPostBuild(*backend.Prepared) error {
+	s.verifyCalls++
+	return nil
+}
+
+// TestRunWithCustomBackendNeedsNoGoToolchain 证明 internal/build 通过 compiler/backend.Backend
+// 即可完成快照、身份 v3、输出锁与原子发布，不需要磁盘上存在任何 Go SDK 或 -toolexec 文件。
+func TestRunWithCustomBackendNeedsNoGoToolchain(t *testing.T) {
+	root := t.TempDir()
+	output := filepath.Join(root, "out", "app")
+	stub := &stubBackend{}
+
+	rec, err := Run(Options{
+		Root:      root,
+		InputData: exampleNIR(t),
+		Output:    output,
+		Backend:   stub,
+	}, nil)
+	if err != nil {
+		t.Fatalf("使用自定义抽象后端构建失败：%v", err)
 	}
-	quoted := "a'b c"
-	if got, err := toolexecArgument(quoted); err != nil || got != `"`+quoted+`"` {
-		t.Fatalf("单引号路径：%q %v", got, err)
+	if stub.prepareCalls != 1 || stub.buildCalls != 1 || stub.verifyCalls != 1 {
+		t.Fatalf("抽象后端调用次数不符：%+v", stub)
 	}
-	if _, err := toolexecArgument(`a'b"c d`); err == nil {
-		t.Fatal("同时含两种引号的路径应被拒绝")
+	if rec.Identity.SchemaVersion != IdentitySchemaVersion {
+		t.Errorf("Identity.SchemaVersion=%d，期望 %d", rec.Identity.SchemaVersion, IdentitySchemaVersion)
+	}
+	if rec.Toolchain.ToolchainVersion != toolchain.ToolchainVersion || rec.Toolchain.BuildMode != "stub-mode" ||
+		rec.Toolchain.PatchSetSHA256 != strings.Repeat("1", 64) || rec.Toolchain.RuntimeSHA256 != strings.Repeat("2", 64) {
+		t.Errorf("构建记录 toolchain 字段不符：%+v", rec.Toolchain)
+	}
+	if rec.Tools.Link != filepath.Join(root, "stub/link") || rec.Tools.Asm != filepath.Join(root, "stub/asm") {
+		t.Errorf("构建记录缺少 link/asm 路由：%+v", rec.Tools)
 	}
 }
 
@@ -584,7 +654,7 @@ func TestBuildEnvIsControlled(t *testing.T) {
 
 func TestRunRejectsLegacyStampV1(t *testing.T) {
 	root, runner := newProject(t)
-	writeJSON(t, filepath.Join(root, filepath.FromSlash(StampPath)), map[string]any{
+	writeJSON(t, filepath.Join(root, filepath.FromSlash(gofork.StampPath)), map[string]any{
 		"schemaVersion":  1,
 		"compilerSHA256": sha256Hex([]byte("compiler-binary")),
 		"sdkVersion":     "go1.27.3",

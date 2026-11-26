@@ -1,48 +1,38 @@
 // Package build 编排一次「NIR 到原生程序」的构建。
 //
-// 它固定一次输入快照，把工具调用交给可替换的 Runner，构建产物先写到目标
-// 目录的临时文件，成功后才改名发布；失败时不覆盖已有的成功产物。构建本身
-// 不运行用户程序。
+// 它固定一次输入快照，通过 compiler/backend.Backend 接口委托原生代码生成与
+// 链接后端，把构建产物先写到目标目录的临时文件，成功后才改名发布；失败时
+// 不覆盖已有的成功产物。构建本身不运行用户程序，也不直接耦合 Go -toolexec
+// 或环境变量细节。
 package build
 
 import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/Mahoo12138/tynel/compiler/abi"
+	"github.com/Mahoo12138/tynel/compiler/backend"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/natives"
 	"github.com/Mahoo12138/tynel/compiler/nir"
 	"github.com/Mahoo12138/tynel/compiler/stdlib"
+	"github.com/Mahoo12138/tynel/internal/backend/gofork"
 	"github.com/Mahoo12138/tynel/internal/release"
 	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
 
-// 仓库内的固定位置。
-const (
-	SupportDir   = "bridge/go/support"
-	RuntimeDir   = "runtime"
-	ToolexecPath = "bridge/go/toolexec"
-	CompilerPath = ".work/bridge/compile"
-	StampPath    = ".work/bridge/stamp.json"
-	SnapshotDir  = ".work/build/snapshots"
-)
-
-// cgoEnabled 是构建强制使用的 CGO_ENABLED 值。固定支持文件是纯 Go，关闭 cgo
-// 让产物不依赖宿主的 C 编译器，构建环境因此完全由锁定输入决定。
-const cgoEnabled = "0"
+// SnapshotDir 是构建输入的 NIR 内容寻址快照目录。
+const SnapshotDir = ".work/build/snapshots"
 
 // Options 是一次构建的输入。
 //
 // Input 与 InputData 二选一：前者读文件，后者直接用内存里的 NIR 字节。从
 // TypeScript 构建时降低结果在内存里，没必要先落一份用户可见的文件；快照仍会
-// 写到 .work 下，编译器读的始终是快照。
+// 写到 .work 下，后端读的始终是快照。
 type Options struct {
 	Root        string          // 构建根：工具链、支持目录和快照都在它下面
 	ProjectRoot string          // 源码根；Files 与 Source.Path 相对它，默认等于 Root
@@ -54,6 +44,7 @@ type Options struct {
 	GraphHash   string          // 可选：依赖图内容哈希；给 Files 时必须同时给出
 	Files       []File          // 可选：入口与全部类型/值依赖的身份；从 NIR 构建时没有
 	Context     context.Context // 可选：取消后停止后端，未发布的临时文件会被清理
+	Backend     backend.Backend // 可选：原生后端实现；为空时默认使用 internal/backend/gofork
 }
 
 // Source 是产生这份 NIR 的源码。从 NIR 文件构建时没有这一项。
@@ -77,8 +68,12 @@ type Record struct {
 		Bytes  int    `json:"bytes"`
 	} `json:"input"`
 	Toolchain struct {
-		Version string `json:"version"`
-		Target  string `json:"target"`
+		ToolchainVersion string `json:"toolchainVersion"`
+		BuildMode        string `json:"buildMode"`
+		Version          string `json:"version"`
+		Target           string `json:"target"`
+		PatchSetSHA256   string `json:"patchSetSha256"`
+		RuntimeSHA256    string `json:"runtimeSha256"`
 	} `json:"toolchain"`
 	RuntimeABI string `json:"runtimeABI"`
 	NativeABI  string `json:"nativeABI,omitempty"`
@@ -86,6 +81,8 @@ type Record struct {
 		Go             string `json:"go"`
 		Compiler       string `json:"compiler"`
 		CompilerSHA256 string `json:"compilerSHA256"`
+		Link           string `json:"link"`
+		Asm            string `json:"asm"`
 		Toolexec       string `json:"toolexec"`
 		BuildTag       string `json:"buildTag"`
 		Snapshot       string `json:"snapshot"`
@@ -130,8 +127,8 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	if err := nir.Verify(module); err != nil {
 		return nil, err
 	}
-	// 迁移过的 NIR 要以当前版本落盘：后端桥接包只读当前 schema，不能把旧
-	// 字节原样交给它。当前版本则保持原始字节，避免手写 NIR 的格式被重排。
+	// 迁移过的 NIR 要以当前版本落盘：后端只读当前 schema，不能把旧字节
+	// 原样交给它。当前版本则保持原始字节，避免手写 NIR 的格式被重排。
 	if module.OriginalSchemaVersion != nir.SchemaVersion {
 		data, err = nir.EncodeBytes(module)
 		if err != nil {
@@ -140,49 +137,14 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 		inputSHA = sha256Hex(data)
 	}
 
-	// 2. 工具：隔离 SDK 的 go、修改版 compiler、工具包装。
-	report, err := toolchain.LoadReport(filepath.Join(opts.Root, filepath.FromSlash(toolchain.ReportPath)))
+	// 2. 准备原生后端：校验工具链、戳记、运行时与工具路由。
+	be := opts.Backend
+	if be == nil {
+		be = gofork.New(runner)
+	}
+	prepared, err := be.Prepare(opts.Root)
 	if err != nil {
 		return nil, err
-	}
-	sdk, ok := report.SDK()
-	if !ok {
-		return nil, diagnostic.New(diagnostic.Environment, "build.no-sdk", "准备报告里没有 SDK 记录；重新运行 ./tools/toolchain/prep")
-	}
-	sdkDir, err := toolchain.ResolvePath(opts.Root, sdk.Dir)
-	if err != nil {
-		return nil, err
-	}
-	srcDir := ""
-	if src, ok := report.Source(); ok {
-		srcDir, err = toolchain.ResolvePath(opts.Root, src.Dir)
-		if err != nil {
-			return nil, err
-		}
-	}
-	goTool := filepath.Join(sdkDir, "bin", "go")
-	compiler := filepath.Join(opts.Root, filepath.FromSlash(CompilerPath))
-	compilerSHA, err := hashFile(compiler)
-	if err != nil {
-		return nil, diagnostic.New(diagnostic.Environment, "build.no-compiler", "找不到修改版编译器 %s；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）", CompilerPath).WithDetail(err.Error())
-	}
-	if err := checkStamp(opts.Root, sdkDir, srcDir, compilerSHA); err != nil {
-		return nil, err
-	}
-	goSHA, err := hashFile(goTool)
-	if err != nil {
-		return nil, diagnostic.New(diagnostic.Environment, "build.no-go", "无法读取工具链里的 go：%s", goTool).WithDetail(err.Error())
-	}
-	toolexec := filepath.Join(opts.Root, filepath.FromSlash(ToolexecPath))
-	toolexecSHA, err := hashFile(toolexec)
-	if err != nil {
-		return nil, diagnostic.New(diagnostic.Environment, "build.no-toolexec", "无法读取工具包装 %s", ToolexecPath).WithDetail(err.Error())
-	}
-	supportDir := filepath.Join(opts.Root, filepath.FromSlash(SupportDir))
-	runtimeDir := filepath.Join(opts.Root, filepath.FromSlash(RuntimeDir))
-	supportSHA, err := hashSupportAndRuntime(supportDir, runtimeDir)
-	if err != nil {
-		return nil, diagnostic.New(diagnostic.Environment, "build.no-support", "无法读取固定支持与运行时目录（%s / %s）", SupportDir, RuntimeDir).WithDetail(err.Error())
 	}
 
 	// 3. 构建身份：入口、全部依赖、NIR、配置和工具内容必须一起成立。
@@ -237,22 +199,26 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 		}
 	}
 	identity, err := newIdentity(entry, files, inputSHA, Config{
-		Target:     report.Target,
-		SupportDir: SupportDir,
-		CGOEnabled: cgoEnabled,
+		Target:     prepared.Config.Target,
+		SupportDir: prepared.Config.SupportDir,
+		CGOEnabled: prepared.Config.CGOEnabled,
 	}, Toolchain{
-		GoVersion:      report.LockedVersion,
-		GoSHA256:       goSHA,
-		CompilerSHA256: compilerSHA,
-		ToolexecSHA256: toolexecSHA,
-		SupportSHA256:  supportSHA,
-		StdlibSHA256:   stdlib.Digest(),
+		ToolchainVersion: prepared.Toolchain.ToolchainVersion,
+		BuildMode:        prepared.Toolchain.BuildMode,
+		GoVersion:        prepared.Toolchain.UpstreamGo,
+		PatchSetSHA256:   prepared.Toolchain.PatchSetSHA256,
+		RuntimeSHA256:    prepared.Toolchain.RuntimeSHA256,
+		GoSHA256:         prepared.Toolchain.GoSHA256,
+		CompilerSHA256:   prepared.Toolchain.CompilerSHA256,
+		ToolexecSHA256:   prepared.Toolchain.ToolexecSHA256,
+		SupportSHA256:    prepared.Toolchain.SupportSHA256,
+		StdlibSHA256:     stdlib.Digest(),
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	// 4. 快照落盘：编译器读的是这份文件，不是用户路径。
+	// 4. 快照落盘：后端读的是这份文件，不是用户路径。
 	snapshotDir := filepath.Join(opts.Root, filepath.FromSlash(SnapshotDir))
 	if err := os.MkdirAll(snapshotDir, 0o755); err != nil {
 		return nil, diagnostic.New(diagnostic.Environment, "build.snapshot-failed", "无法创建快照目录").WithDetail(err.Error())
@@ -268,8 +234,7 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	}
 
 	// 5. 输出先写到同目录临时文件。输出路径按调用时的工作目录解析；
-	// 临时路径必须是绝对的，因为下面的 go build 会用 -C 切换目录，
-	// 相对路径会在错误的位置解析。
+	// 临时路径必须是绝对的，因为后端可能切换工作目录，相对路径会落到错误位置。
 	output, err := filepath.Abs(opts.Output)
 	if err != nil {
 		return nil, diagnostic.New(diagnostic.Environment, "build.output-unwritable", "无法解析输出路径 %s", opts.Output).WithDetail(err.Error())
@@ -310,58 +275,32 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	}
 	os.Remove(tmpPath)
 
-	// 6. 构建：Go 缓存键不含 NIR、配置和 bridge 身份，用产物输入身份作为
-	// build tag。NIR、配置或工具链变化都会换标签；源码文件清单只影响完整
-	// 身份，不改变同一份 NIR 的产物，因此不参与标签。
-	tag := "tynel_" + identity.ArtifactSHA256
-	env, err := goBuildEnv(sdkDir, report.Target)
-	if err != nil {
-		os.Remove(tmpPath)
-		return nil, err
-	}
-	env = append(env,
-		"TYNEL_NIR="+snapshot,
-		"TYNEL_COMPILE="+compiler,
-	)
-	toolexecValue, err := toolexecArgument(toolexec)
-	if err != nil {
-		os.Remove(tmpPath)
-		return nil, err
-	}
-	args := []string{
-		"-C", opts.Root,
-		"build",
-		"-toolexec=" + toolexecValue,
-		"-tags", "tynelapp " + tag,
-		"-o", tmpPath,
-		"./" + SupportDir,
-	}
+	// 6. 调用抽象后端执行原生代码生成与链接。
 	if err := checkContext(opts.Context); err != nil {
 		os.Remove(tmpPath)
 		return nil, err
 	}
-	out, err := runBackend(opts.Context, runner, env, goTool, args...)
+	result, err := be.Build(opts.Context, prepared, backend.Request{
+		Root:           opts.Root,
+		SnapshotPath:   snapshot,
+		OutputPath:     tmpPath,
+		ArtifactSHA256: identity.ArtifactSHA256,
+	})
 	if err != nil {
 		os.Remove(tmpPath)
-		if canceled := checkContext(opts.Context); canceled != nil {
-			return nil, canceled
-		}
-		return nil, diagnostic.New(diagnostic.Environment, "build.tool-missing", "无法启动 %s", goTool).WithDetail(err.Error())
-	}
-	if out.ExitCode != 0 {
-		os.Remove(tmpPath)
-		if canceled := checkContext(opts.Context); canceled != nil {
-			return nil, canceled
-		}
-		return nil, out.Failure("go", args)
+		return nil, err
 	}
 	if err := checkContext(opts.Context); err != nil {
 		os.Remove(tmpPath)
 		return nil, err
 	}
 
-	// 7. 发布前复核关键输入没有被替换。
-	if err := verifyPostBuildInputs(snapshot, inputSHA, goTool, goSHA, compiler, compilerSHA, toolexec, toolexecSHA, supportDir, runtimeDir, supportSHA); err != nil {
+	// 7. 发布前复核 NIR 快照与后端关键输入没有被替换。
+	if err := verifyPostBuildSnapshot(snapshot, inputSHA); err != nil {
+		os.Remove(tmpPath)
+		return nil, err
+	}
+	if err := be.VerifyPostBuild(prepared); err != nil {
 		os.Remove(tmpPath)
 		return nil, err
 	}
@@ -387,6 +326,14 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	}
 
 	// 9. 构建记录。
+	routes := prepared.Routes
+	if result != nil && result.Routes != (backend.ToolRoutes{}) {
+		routes = result.Routes
+	}
+	buildTag := ""
+	if result != nil {
+		buildTag = result.BuildTag
+	}
 	record := &Record{SchemaVersion: 1, StartedAt: started.Format(time.RFC3339)}
 	record.DurationMillis = time.Since(started).Milliseconds()
 	record.Source = opts.Source
@@ -395,15 +342,21 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	record.Input.Path = inputPath
 	record.Input.SHA256 = inputSHA
 	record.Input.Bytes = len(data)
-	record.Toolchain.Version = report.LockedVersion
-	record.Toolchain.Target = report.Target
+	record.Toolchain.ToolchainVersion = prepared.Toolchain.ToolchainVersion
+	record.Toolchain.BuildMode = prepared.Toolchain.BuildMode
+	record.Toolchain.Version = prepared.Toolchain.UpstreamGo
+	record.Toolchain.Target = prepared.Config.Target
+	record.Toolchain.PatchSetSHA256 = prepared.Toolchain.PatchSetSHA256
+	record.Toolchain.RuntimeSHA256 = prepared.Toolchain.RuntimeSHA256
 	record.RuntimeABI = abi.VersionString()
 	record.NativeABI = natives.VersionString()
-	record.Tools.Go = goTool
-	record.Tools.Compiler = compiler
-	record.Tools.CompilerSHA256 = compilerSHA
-	record.Tools.Toolexec = toolexec
-	record.Tools.BuildTag = tag
+	record.Tools.Go = routes.Go
+	record.Tools.Compiler = routes.Compile
+	record.Tools.CompilerSHA256 = prepared.Toolchain.CompilerSHA256
+	record.Tools.Link = routes.Link
+	record.Tools.Asm = routes.Asm
+	record.Tools.Toolexec = routes.Toolexec
+	record.Tools.BuildTag = buildTag
 	record.Tools.Snapshot = snapshot
 	record.Output.Path = opts.Output
 	record.Output.SHA256 = outputSHA
@@ -423,35 +376,6 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	return record, nil
 }
 
-// goBuildEnv 构造隔离 SDK 的 go build 环境。构建身份只记录 NIR、配置与工具链
-// 内容，实际传给 go 的环境必须由这些输入决定，不能继承宿主里会改变构建的
-// 变量：GOROOT 可能指向另一套标准库，GOOS/GOARCH 可能交叉编译出别的平台，
-// GOFLAGS/GOEXPERIMENT/GCFLAGS 可能注入额外参数。这里移除所有 GO* 与 CGO*
-// 变量以及 CC/CXX/GCFLAGS，再按锁定目标与隔离 SDK 显式设置受控值；GOFLAGS
-// 清空，GOTOOLCHAIN 固定 local，避免外部参数或自动换工具链绕过项目约束。
-func goBuildEnv(sdkDir, target string) ([]string, error) {
-	goos, goarch, ok := strings.Cut(target, "/")
-	if !ok || goos == "" || goarch == "" || strings.ContainsAny(goarch, "/ ") {
-		return nil, diagnostic.New(diagnostic.Internal, "build.bad-target", "锁定目标 %q 不是 GOOS/GOARCH 形式", target)
-	}
-	env := make([]string, 0, len(os.Environ())+8)
-	for _, kv := range os.Environ() {
-		key, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(key, "GO") || strings.HasPrefix(key, "CGO") || key == "GCFLAGS" || key == "CC" || key == "CXX" {
-			continue
-		}
-		env = append(env, kv)
-	}
-	return append(env,
-		"GOROOT="+sdkDir,
-		"GOOS="+goos,
-		"GOARCH="+goarch,
-		"CGO_ENABLED="+cgoEnabled,
-		"GOFLAGS=",
-		"GOTOOLCHAIN=local",
-	), nil
-}
-
 // checkContext 把取消转换成环境类诊断，避免把它误报成源码或工具故障。
 func checkContext(ctx context.Context) error {
 	if ctx == nil {
@@ -465,89 +389,8 @@ func checkContext(ctx context.Context) error {
 	return nil
 }
 
-// runBackend 在 Runner 支持取消时把 context 传给外部进程。
-func runBackend(ctx context.Context, runner toolchain.Runner, env []string, name string, args ...string) (toolchain.Output, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if cancellable, ok := runner.(toolchain.ContextRunner); ok {
-		return cancellable.RunEnvContext(ctx, env, name, args...)
-	}
-	return runner.RunEnv(env, name, args...)
-}
-
-// toolexecArgument 把工具包装路径编码成 go build 的 -toolexec 值。
-//
-// go 命令用 quoted.Split 解析这个值；含空格的路径如果不加引号，会在第一个
-// 空格处被拆成程序名和额外参数。Go 的引号内没有转义，所以路径同时含单引号
-// 和双引号时无法安全表达，直接拒绝而不是悄悄生成错误命令。
-func toolexecArgument(path string) (string, error) {
-	if !strings.ContainsAny(path, " \t\n\r") {
-		return path, nil
-	}
-	if !strings.ContainsRune(path, '\'') {
-		return "'" + path + "'", nil
-	}
-	if !strings.ContainsRune(path, '"') {
-		return `"` + path + `"`, nil
-	}
-	return "", diagnostic.New(diagnostic.Environment, "build.toolexec-unquotable",
-		"工具包装路径同时含单引号和双引号，无法安全传给 Go：%s", path)
-}
-
 // RecordPath 返回某个产物对应的构建记录路径。
 func RecordPath(output string) string { return output + ".build.json" }
-
-// checkStamp 确认修改版编译器与当前 Go Fork 补丁清单、补丁、overlay 源码和上游
-// 源码一致。过期编译器或旧版戳记直接拒绝，避免用旧 bridge 生成产物。
-func checkStamp(root, sdkDir, srcDir, compilerSHA string) error {
-	path := filepath.Join(root, filepath.FromSlash(StampPath))
-	st, err := toolchain.LoadForkStamp(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return diagnostic.New(diagnostic.Environment, "build.no-stamp", "找不到编译器戳记 %s；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）", StampPath).WithDetail(err.Error())
-		}
-		return diagnostic.New(diagnostic.Environment, "build.bad-stamp", "编译器戳记无法解析").WithDetail(err.Error())
-	}
-	if st.SchemaVersion != toolchain.ForkStampSchemaVersion {
-		return staleCompiler(fmt.Sprintf("戳记版本为 %d，期望 %d", st.SchemaVersion, toolchain.ForkStampSchemaVersion))
-	}
-	if st.BuildMode == "" {
-		return staleCompiler("戳记缺少 buildMode")
-	}
-	if st.CompilerSHA256 != compilerSHA {
-		return staleCompiler("编译器二进制与戳记不符")
-	}
-	if _, ok := st.Sources[toolchain.ForkManifestPath]; !ok {
-		return staleCompiler("戳记缺少补丁清单摘要")
-	}
-	for rel, want := range st.Sources {
-		var got string
-		var err error
-		if strings.HasPrefix(rel, "upstream/") {
-			sub := strings.TrimPrefix(rel, "upstream/")
-			baseDir := srcDir
-			if baseDir == "" {
-				// 密封发行包不随包分发完整的上游源码树，回退核对随包密封的 SDK 对应源码文件。
-				baseDir = sdkDir
-			}
-			got, err = hashFile(filepath.Join(baseDir, filepath.FromSlash(sub)))
-		} else {
-			got, err = hashFile(filepath.Join(root, filepath.FromSlash(rel)))
-		}
-		if err != nil {
-			return staleCompiler(fmt.Sprintf("无法读取 %s", rel))
-		}
-		if got != want {
-			return staleCompiler(fmt.Sprintf("%s 已变化", rel))
-		}
-	}
-	return nil
-}
-
-func staleCompiler(reason string) error {
-	return diagnostic.New(diagnostic.Environment, "build.stale-compiler", "修改版编译器已过期（%s）；重新运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）", reason)
-}
 
 func hashFile(path string) (string, error) {
 	data, err := os.ReadFile(path)

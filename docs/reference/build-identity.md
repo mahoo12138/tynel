@@ -21,7 +21,7 @@
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "hash": "b867d5c8fe95071296f37b164135843bca92b87b71d202e6b783e27ad6d2796d",
   "artifactSha256": "e8282b8c9261790045f3e8d3dcf7b703f2e6f8ffdf67825248f75f9b5e56bbe7",
   "entry": "main.ts",
@@ -37,11 +37,16 @@
     "cgoEnabled": "0"
   },
   "toolchain": {
+    "toolchainVersion": "tynel-toolchain/1",
+    "buildMode": "overlay",
     "goVersion": "go1.27.3",
+    "patchSetSha256": "4e329261464b5dae68f85d3db0a9c04842d7a644b3751b6f09a139a710904ad7",
+    "runtimeSha256": "0f5b8f70152d0cf63cfc47a95eb72432e1527646a9a15c30f4d4800e92bd6433",
     "goSha256": "aa355b078a81158d418079a3f8c776719eb99cc6f527e39ffa3250c66566aafb",
-    "compilerSha256": "7a75b4acf10b81d96d3e0ec4855535e0c11a76c462d48ddcca5a7a11d278702e",
-    "toolexecSha256": "3af676c7e504178f4122524557479463c8cf0892ca4236c8e84517b182005a82",
-    "supportSha256": "fd36ba3483aa53ef63313172f0aaccded509ce016fbccd651ac215829b846377"
+    "compilerSha256": "0380a9689cdf35bcf46d35d874ea6ede5fbf48f9f50923b9d89fb0e587e139ed",
+    "toolexecSha256": "9bc379d869985a3f933f242db6c6731fdab9ae908f00dc4304a6826f8378f88c",
+    "supportSha256": "0f5b8f70152d0cf63cfc47a95eb72432e1527646a9a15c30f4d4800e92bd6433",
+    "stdlibSha256": "86422ab9b387e0865439d1cc68af74f0b5311e7c4ff8d730d43b0a214678dc47"
   }
 }
 ```
@@ -56,7 +61,7 @@
 
 身份假设「相同 NIR、配置和工具链对应相同构建输入」。如果 `go build` 原样继承宿主环境，这个假设就不成立：`GOROOT` 可能指向另一套标准库，`GOOS`/`GOARCH` 可能交叉编译出别的平台，`GOFLAGS`/`GOEXPERIMENT`/`GCFLAGS` 可能注入额外参数，而这些都不进入身份。
 
-因此构建不继承这些变量：`goBuildEnv` 先从环境里移除所有 `GO*`、`CGO*` 以及 `CC`/`CXX`/`GCFLAGS`，再按锁定输入显式设置 `GOROOT` 为隔离 SDK 目录、`GOOS`/`GOARCH` 为锁定目标、`CGO_ENABLED=0`、`GOFLAGS` 清空、`GOTOOLCHAIN=local`。固定支持文件是纯 Go，关闭 cgo 让产物不依赖宿主的 C 编译器；`cgoEnabled` 作为配置进入身份。其余变量（`PATH`、`HOME`、`TMPDIR` 等）保留，供 go 工具正常运行。这样实际构建环境完全由记录里的身份决定。
+因此构建不继承这些变量：`internal/backend/gofork` 中的 `goBuildEnv` 先从环境里移除所有 `GO*`、`CGO*` 以及 `CC`/`CXX`/`GCFLAGS`，再按锁定输入显式设置 `GOROOT` 为隔离 SDK 目录、`GOOS`/`GOARCH` 为锁定目标、`CGO_ENABLED=0`、`GOFLAGS` 清空、`GOTOOLCHAIN=local`，并注入 `TYNEL_TOOL_ROOT` 与 `TYNEL_TOOL_SDK` 约束编译型 `.work/bridge/toolexec` 的根内路由边界。固定支持入口与分层运行时均为纯 Go，关闭 cgo 让产物不依赖宿主的 C 编译器；`cgoEnabled` 作为配置进入身份。`internal/build` 只通过 `compiler/backend.Backend` 接口调用后端，不直接构造 Go `-toolexec` 或环境变量参数。
 
 ## 一次构建的检查顺序
 

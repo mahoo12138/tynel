@@ -365,11 +365,14 @@ func TestBuildForkOverlayWritesStampV2AndChecksSDKConsistency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("overlay 构筑失败：%v", err)
 	}
-	if runner.calls != 1 {
-		t.Fatalf("应调用一次 go build，实际 %d 次", runner.calls)
+	if runner.calls != 2 {
+		t.Fatalf("应调用 2 次 go build（compile + toolexec），实际 %d 次", runner.calls)
 	}
 	if res.BuildMode != ForkBuildModeOverlay || res.ToolchainVersion != ToolchainVersion {
 		t.Fatalf("构筑结果字段不对：%+v", res)
+	}
+	if res.ToolexecPath == "" || res.ToolexecSHA256 != sha256Text("fake-fork-compile") {
+		t.Fatalf("工具包装构筑结果不对：%+v", res)
 	}
 	if res.PatchSetSHA256 != lock.Fork.PatchSetSHA256 {
 		t.Errorf("补丁集摘要为 %s，期望 %s", res.PatchSetSHA256, lock.Fork.PatchSetSHA256)
@@ -382,8 +385,8 @@ func TestBuildForkOverlayWritesStampV2AndChecksSDKConsistency(t *testing.T) {
 	if st.SchemaVersion != ForkStampSchemaVersion || st.BuildMode != ForkBuildModeOverlay {
 		t.Fatalf("戳记版本或模式不对：%+v", st)
 	}
-	if st.CompilerSHA256 != sha256Text("fake-fork-compile") {
-		t.Errorf("戳记编译器哈希不符：%s", st.CompilerSHA256)
+	if st.CompilerSHA256 != sha256Text("fake-fork-compile") || st.ToolexecSHA256 != sha256Text("fake-fork-compile") {
+		t.Errorf("戳记编译器或工具包装哈希不符：compile=%s toolexec=%s", st.CompilerSHA256, st.ToolexecSHA256)
 	}
 	for _, key := range []string{
 		ForkManifestPath,

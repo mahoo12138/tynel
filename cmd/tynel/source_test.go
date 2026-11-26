@@ -83,10 +83,11 @@ func newBackendProject(t *testing.T) string {
 	if err := os.WriteFile(compiler, []byte("fake compiler"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "bridge", "go", "support"), 0o755); err != nil {
+	toolexec := filepath.Join(root, ".work", "bridge", "toolexec")
+	if err := os.WriteFile(toolexec, []byte("fake toolexec"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "bridge", "go", "toolexec"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "bridge", "go", "support"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "bridge", "go", "support", "support.go"), []byte("package support\n"), 0o644); err != nil {
@@ -107,6 +108,7 @@ func newBackendProject(t *testing.T) string {
 	}
 	manifestSum := sha256.Sum256(manifestBytes)
 	sum := sha256.Sum256([]byte("fake compiler"))
+	toolexecSum := sha256.Sum256([]byte("fake toolexec"))
 	writeJSON(t, filepath.Join(root, ".work", "bridge", "stamp.json"), map[string]any{
 		"schemaVersion":    toolchain.ForkStampSchemaVersion,
 		"buildMode":        toolchain.ForkBuildModeOverlay,
@@ -114,6 +116,7 @@ func newBackendProject(t *testing.T) string {
 		"upstreamVersion":  "go1.27.3",
 		"upstreamCommit":   "2aae1000ea1d4b28923b96db28acf4e3b99d6aff",
 		"compilerSHA256":   hex.EncodeToString(sum[:]),
+		"toolexecSHA256":   hex.EncodeToString(toolexecSum[:]),
 		"patchSetSHA256":   strings.Repeat("a", 64),
 		"builtAt":          "2026-11-22T00:00:00+08:00",
 		"sources": map[string]string{

@@ -5,8 +5,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 GO=$("$ROOT/tools/toolchain/build-fork" --go-bin)
 
-if [[ ! -x "$ROOT/.work/bridge/compile" ]]; then
-  print -u2 -- "找不到修改版编译器；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）"
+if [[ ! -x "$ROOT/.work/bridge/compile" || ! -x "$ROOT/.work/bridge/toolexec" ]]; then
+  print -u2 -- "找不到修改版编译器或编译型工具包装；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）"
   exit 1
 fi
 

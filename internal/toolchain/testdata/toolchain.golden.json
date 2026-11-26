@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "version": "tynel-toolchain/1",
+  "target": "darwin/arm64",
+  "deferredTargets": [
+    "windows/amd64"
+  ],
+  "backend": "gofork",
+  "buildMode": "overlay",
+  "upstreamGo": {
+    "version": "go1.27.3",
+    "sourceTag": "go1.27.3",
+    "sourceCommit": "2aae1000ea1d4b28923b96db28acf4e3b99d6aff",
+    "license": "BSD-3-Clause"
+  },
+  "frontend": {
+    "name": "typescript-go",
+    "version": "typescript/v7.0.2",
+    "commit": "2bd066d87f5bafd315be9f40889d0a60b9e58e0b",
+    "license": "Apache-2.0"
+  },
+  "fork": {
+    "manifest": "toolchain/go/patches/manifest.json",
+    "patchSetSha256": "4e329261464b5dae68f85d3db0a9c04842d7a644b3751b6f09a139a710904ad7",
+    "buildTags": [
+      "tynelgc"
+    ],
+    "patches": [
+      {
+        "id": "0001-gc-tynel-inject",
+        "file": "toolchain/go/patches/0001-gc-tynel-inject.patch",
+        "subsystem": "compile",
+        "targetFiles": [
+          "src/cmd/compile/internal/gc/main.go"
+        ],
+        "upstreamStrategy": "carry",
+        "sha256": "b9f82b54b7bbb2b585daa67299c1dc641cde6dca00120f8591105667b1229c3a"
+      }
+    ],
+    "overlays": [
+      {
+        "source": "toolchain/go/overlay/cmd/compile/internal/tynel/goir_adapter.go",
+        "target": "src/cmd/compile/internal/tynel/goir_adapter.go",
+        "subsystem": "compile"
+      },
+      {
+        "source": "toolchain/go/overlay/cmd/compile/internal/tynel/inject.go",
+        "target": "src/cmd/compile/internal/tynel/inject.go",
+        "subsystem": "compile"
+      },
+      {
+        "source": "toolchain/go/overlay/cmd/compile/internal/tynel/nir.go",
+        "target": "src/cmd/compile/internal/tynel/nir.go",
+        "subsystem": "compile"
+      },
+      {
+        "source": "toolchain/go/overlay/cmd/compile/internal/tynel/pos.go",
+        "target": "src/cmd/compile/internal/tynel/pos.go",
+        "subsystem": "compile"
+      },
+      {
+        "source": "toolchain/go/overlay/cmd/compile/internal/tynel/types.go",
+        "target": "src/cmd/compile/internal/tynel/types.go",
+        "subsystem": "compile"
+      },
+      {
+        "source": "toolchain/go/overlay/cmd/compile/internal/tynel/natives.go",
+        "target": "src/cmd/compile/internal/tynel/natives.go",
+        "subsystem": "compile"
+      },
+      {
+        "source": "toolchain/go/overlay/cmd/compile/internal/tynel/collections.go",
+        "target": "src/cmd/compile/internal/tynel/collections.go",
+        "subsystem": "compile"
+      },
+      {
+        "source": "toolchain/go/overlay/cmd/compile/internal/tynel/lower.go",
+        "target": "src/cmd/compile/internal/tynel/lower.go",
+        "subsystem": "compile"
+      }
+    ]
+  },
+  "runtime": {
+    "supportDir": "bridge/go/support",
+    "runtimeDir": "runtime",
+    "sha256": "0f5b8f70152d0cf63cfc47a95eb72432e1527646a9a15c30f4d4800e92bd6433",
+    "abi": "tynel-runtime-abi/1"
+  },
+  "stdlib": {
+    "version": "tynel-stdlib/1",
+    "digest": "86422ab9b387e0865439d1cc68af74f0b5311e7c4ff8d730d43b0a214678dc47",
+    "nativeABI": "tynel-native-abi/1",
+    "nativeDigest": "186024deebfed7dffe679f03c59fe69f23f69dcbcee8919e31a116b59f831ff9"
+  },
+  "tools": {
+    "go": "sdk/bin/go",
+    "compile": ".work/bridge/compile",
+    "link": "sdk/pkg/tool/link",
+    "asm": "sdk/pkg/tool/asm",
+    "toolexec": ".work/bridge/toolexec"
+  }
+}

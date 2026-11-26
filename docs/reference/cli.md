@@ -44,9 +44,9 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `tynel dump abi\|natives\|stdlib\|facts\|nir\|graph\|modules\|init <file.ts> [--root <目录>]` | 输出 ABI 布局快照、Native ABI 契约快照、内置标准库清单、前端事实、NIR、依赖图、符号表或初始化计划（JSON）；`abi`、`natives` 与 `stdlib` 不需要源文件 |
+| `tynel dump abi\|natives\|stdlib\|toolchain\|facts\|nir\|graph\|modules\|init <file.ts> [--root <目录>]` | 输出 ABI 布局快照、Native ABI 契约快照、内置标准库清单、工具链身份快照（`tynel-toolchain/1`）、前端事实、NIR、依赖图、符号表或初始化计划（JSON）；`abi`、`natives`、`stdlib` 与 `toolchain` 不需要源文件 |
 | `tynel build-ir <NIR> -o <路径> [--target <平台>]` | 把一份 NIR 编成原生程序，不读 TypeScript |
-| `tynel toolchain` | 列出 SDK 目录与 `go`、`compile`、`link`、`asm` 的实际路径 |
+| `tynel toolchain` | 列出工具链版本（`tynel-toolchain/1`）、SDK 目录、`go`/`compile`/`link`/`asm` 与 Fork 路由（`fork-compile`/`toolexec`）的实际路径 |
 | `tynel toolchain which <名>` | 只解析一个工具，输出绝对路径 |
 | `tynel help [命令]` | 总体用法或单个命令说明 |
 
@@ -140,8 +140,8 @@
 | `graphHash` | 入口和全部依赖的图哈希；从 NIR 构建时没有这一项 |
 | `identity` | 完整输入身份：入口、全部类型/值依赖、NIR、配置和工具链；另含产物输入身份 `artifactSha256` |
 | `input` | 实际被编译的 NIR 快照路径、sha256、字节数 |
-| `toolchain` | 锁定的 Go 版本与目标平台 |
-| `tools` | `go`、修改版 `compiler` 及其 sha256、`toolexec`、build tag、快照路径 |
+| `toolchain` | `toolchainVersion`（`tynel-toolchain/1`）、`buildMode`、上游 Go 版本、目标平台、`patchSetSha256` 与 `runtimeSha256` |
+| `tools` | `go`、修改版 `compiler` 及其 sha256、`link`、`asm`、编译型 `toolexec`、build tag、快照路径 |
 | `output` | 产物路径、sha256、字节数 |
 
 源码 → NIR → 产物是一条哈希链：`source.sha256` 对上入口，`identity.files` 对上全部类型和值依赖，`input.sha256` 对上降低结果，`output.sha256` 对上产物。完整身份还会在构建前后复核依赖与工具内容，规则见[构建身份与依赖变化](build-identity.md)。

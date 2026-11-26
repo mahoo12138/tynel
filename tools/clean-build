@@ -141,7 +141,7 @@ import json
 import sys
 record = json.load(open(sys.argv[1], encoding="utf-8"))
 root = sys.argv[2] + "/"
-for field in ("go", "compiler", "toolexec"):
+for field in ("go", "compiler", "link", "asm", "toolexec"):
     path = record["tools"][field]
     if not path.startswith(root):
         raise SystemExit("构建记录中的 %s 不在 clean tree：%s" % (field, path))
@@ -180,7 +180,7 @@ import json
 import sys
 record = json.load(open(sys.argv[1], encoding="utf-8"))
 root = sys.argv[2] + "/"
-for field in ("go", "compiler", "toolexec"):
+for field in ("go", "compiler", "link", "asm", "toolexec"):
     path = record["tools"][field]
     if not path.startswith(root):
         raise SystemExit("搬移记录中的 %s 不在搬移目录：%s" % (field, path))
@@ -204,12 +204,18 @@ import sys
 record = json.load(open(sys.argv[1], encoding="utf-8"))
 root = sys.argv[2] + "/"
 rel = json.load(open(sys.argv[3], encoding="utf-8"))
-for field in ("go", "compiler", "toolexec"):
+for field in ("go", "compiler", "link", "asm", "toolexec"):
     path = record["tools"][field]
     if not path.startswith(root):
         raise SystemExit("搬移标准库记录中的 %s 不在搬移目录：%s" % (field, path))
+if rel["schemaVersion"] != 3:
+    raise SystemExit("release.json schemaVersion 应为 3，实际 %r" % (rel["schemaVersion"],))
 if record["identity"]["toolchain"]["stdlibSha256"] != rel["stdlib"]["digest"]:
     raise SystemExit("搬移标准库构建记录的 stdlibSha256 与 release.json 不一致")
+if record["identity"]["toolchain"]["patchSetSha256"] != rel["toolchain"]["patchSetSha256"]:
+    raise SystemExit("搬移标准库构建记录的 patchSetSha256 与 release.json 不一致")
+if record["identity"]["toolchain"]["runtimeSha256"] != rel["toolchain"]["runtimeSha256"]:
+    raise SystemExit("搬移标准库构建记录的 runtimeSha256 与 release.json 不一致")
 PY
 print -- "PASS 搬移后的标准库示例：6 行全部通过"
 
@@ -289,6 +295,7 @@ report = {
         "fileCount": len(release["files"]),
         "go": release["go"],
         "frontend": release["frontend"],
+        "toolchain": release["toolchain"],
         "stdlib": release["stdlib"],
     },
     "spacePath": {

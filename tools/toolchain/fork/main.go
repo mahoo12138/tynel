@@ -175,8 +175,8 @@ func run() error {
 		fmt.Println(res.CompilerPath)
 		return nil
 	}
-	fmt.Printf("已生成 %s（戳记 %s，%s，模式 %s，补丁集 %s）\n",
-		res.CompilerPath, res.StampPath, res.ToolchainVersion, res.BuildMode, short(res.PatchSetSHA256))
+	fmt.Printf("已生成 %s 与 %s（戳记 %s，%s，模式 %s，补丁集 %s）\n",
+		res.CompilerPath, res.ToolexecPath, res.StampPath, res.ToolchainVersion, res.BuildMode, short(res.PatchSetSHA256))
 	return nil
 }
 

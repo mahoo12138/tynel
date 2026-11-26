@@ -1,6 +1,6 @@
 # Stage 5 实施计划：Go 基础设施 Fork 与原生工具链自主化
 
-> 状态：S5.0 已确认（`451f9ea`）；S5.1（`6df5e3e`）、S5.2（`0bf063a`）、S5.3（`6973848`）、S5.4 已实现并验证；S5.5–S5.6 均为计划项，尚未开始实现
+> 状态：S5.0 已确认（`451f9ea`）；S5.1（`6df5e3e`）、S5.2（`0bf063a`）、S5.3（`6973848`）、S5.4（`1784ef4`）、S5.5 已实现并验证；S5.6 为计划项，尚未开始实现
 > 前置：Stage 4 已收口（`4cbc205`，S4.1–S4.6 全部实现并验证，详见 [Stage 4 综合验收报告](../validation/stage-4-stdlib.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 5
 > 关联：[语言宪章](../../LANGUAGE.md)、[ADR 0004：Go 基础设施 Fork 维护边界](../decisions/0004-go-toolchain-fork-boundary.md)、[bridge 说明](../reference/bridge.md)、[Runtime ABI v1](../reference/runtime-abi.md)、[构建身份](../reference/build-identity.md)、[编译器发行目录](../reference/release.md)
@@ -127,6 +127,12 @@ S5.3 在 `toolchain/go/overlay/cmd/compile/internal/tynel/pos.go` 中实现纯�
 > 状态：已实现并验证（2026-11-24），详见 [S5.4 实施规格](../specs/s5-04-runtime-adapter/spec.md)、[任务清单](../specs/s5-04-runtime-adapter/tasks.md)、[Runtime 适配契约](../reference/runtime-adapter.md) 与 [S5.4 验收记录](../validation/s5-04-runtime-adapter.md)。
 
 S5.4 将 1,594 行单体 `bridge/go/support/support.go` 拆分为可直接 `go test` 的核心适配包 `runtime/tynelrt` 与 8 个按能力域划分的原生支持包 `runtime/{math,text,io,process,collections,path,fs,time}`，将 `bridge/go/support/support.go` 收敛为 211 行极薄 `package main` 转发入口（经 `type tynelString = tynelrt.String` 零拷贝复用 Runtime ABI v1 布局），同步联动 `internal/build`（`SupportSHA256` 覆盖 `bridge/go/support` 与 `runtime/` 非测试源码）、`internal/release`、`tools/release`、`tools/test`（33 个 Go 测试包）与 `internal/archtest`（守卫 Runtime 依赖隔离与零 `src/runtime` 补丁），并补齐 `GOGC=1`、深递归栈增长、退出 `6` 无 panic 栈泄漏、栈溢出非 `6` 隔离、Mach-O 动态库白名单与体积基线对比验证。
+
+### S5.5：`compiler/backend` 抽象、Go 工具包装器与 `tynel-toolchain/1`
+
+> 状态：已实现并验证（2026-11-26），详见 [S5.5 实施规格](../specs/s5-05-backend-toolexec-toolchain/spec.md)、[任务清单](../specs/s5-05-backend-toolexec-toolchain/tasks.md) 与 [S5.5 验收记录](../validation/s5-05-backend-toolexec-toolchain.md)。
+
+S5.5 引入零 `internal/` 依赖的中立后端接口包 `compiler/backend` 与 Go Fork 后端实现 `internal/backend/gofork`，将 `goBuildEnv`、`-toolexec` 引号编码、`checkStamp` 与显式 `go`/`compile`/`link`/`asm`/`toolexec` 路由全部移出 `internal/build`；新增编译型 Go 工具包装器 `cmd/tynel-toolexec`（与修改版编译器一同构筑至 `.work/bridge/toolexec` 并纳入 `.work/bridge/stamp.json`，替代并删除 `/bin/sh` `bridge/go/toolexec`，强制工具白名单与根内/符号链接边界）；落地 `tynel-toolchain/1` 确定性快照、`tynel dump toolchain` 与黄金快照 `internal/toolchain/testdata/toolchain.golden.json` 并统一 `version`/`toolchain` 输出；将 `build.Identity` 与 `release.json` 分别升级至 schema v3（篡改 `toolchain` 按 `release.toolchain-mismatch` 退出 `4`），并扩展 `internal/archtest` 守卫前后端单向依赖与 `internal/build` 零 `-toolexec` 耦合（8 项 Fork 单测、26 项 bridge 夹具、35 个 Go 测试包、搬移发行包与篡改/逃逸负向探针全绿）。
 
 ## 6. 明确不在本阶段
 

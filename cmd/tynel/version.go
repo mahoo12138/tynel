@@ -33,7 +33,18 @@ func (a *app) version(args []string) error {
 	if err != nil {
 		return err
 	}
+	buildMode := toolchain.BuildModeUnbuilt
+	if st, err := toolchain.LoadForkStamp(filepath.Join(a.root, filepath.FromSlash(toolchain.ForkStampPath))); err == nil &&
+		st.SchemaVersion == toolchain.ForkStampSchemaVersion && st.BuildMode != "" {
+		buildMode = st.BuildMode
+	}
+	runtimePart := ""
+	if runtimeSHA, err := toolchain.RuntimeHash(a.root); err == nil {
+		runtimePart = fmt.Sprintf("，运行时 %s", shortSHA(runtimeSHA))
+	}
 	fmt.Fprintf(a.stdout, "  目标平台    %s\n", lock.Targets.Host)
+	fmt.Fprintf(a.stdout, "  工具链版本  %s（模式 %s，补丁集 %s%s）\n",
+		lock.Fork.ToolchainVersion, buildMode, shortSHA(lock.Fork.PatchSetSHA256), runtimePart)
 	fmt.Fprintf(a.stdout, "  工具链      %s（提交 %s，%s）\n", lock.Go.Version, shortSHA(lock.Go.SourceCommit), lock.Go.License)
 	if lock.Frontend.Name != "" {
 		fmt.Fprintf(a.stdout, "  前端        %s %s（提交 %s，%s）\n", lock.Frontend.Name, lock.Frontend.Version, shortSHA(lock.Frontend.Commit), lock.Frontend.License)

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -15,8 +14,8 @@ import (
 )
 
 // IdentitySchemaVersion 是构建身份结构的版本。字段含义变化时递增，不把新旧
-// 记录当成同一种输入。
-const IdentitySchemaVersion = 2
+// 记录当成同一种输入。v3 纳入 toolchainVersion、buildMode、patchSetSha256 与 runtimeSha256。
+const IdentitySchemaVersion = 3
 
 // File 是一份参与构建的源码或依赖。Path 是项目内相对路径，SHA256 是建立依赖
 // 图时固定下来的内容哈希。类型边和值边的文件都列进来：检查需要前者，运行
@@ -35,14 +34,18 @@ type Config struct {
 	CGOEnabled string `json:"cgoEnabled"`
 }
 
-// Toolchain 是这次真正执行构建的工具身份。路径不进入哈希，内容会。
+// Toolchain 是这次真正执行构建的工具身份。路径不进入哈希，内容与版本会。
 type Toolchain struct {
-	GoVersion      string `json:"goVersion"`
-	GoSHA256       string `json:"goSha256"`
-	CompilerSHA256 string `json:"compilerSha256"`
-	ToolexecSHA256 string `json:"toolexecSha256"`
-	SupportSHA256  string `json:"supportSha256"`
-	StdlibSHA256   string `json:"stdlibSha256,omitempty"`
+	ToolchainVersion string `json:"toolchainVersion"`
+	BuildMode        string `json:"buildMode"`
+	GoVersion        string `json:"goVersion"`
+	PatchSetSHA256   string `json:"patchSetSha256"`
+	RuntimeSHA256    string `json:"runtimeSha256"`
+	GoSHA256         string `json:"goSha256"`
+	CompilerSHA256   string `json:"compilerSha256"`
+	ToolexecSHA256   string `json:"toolexecSha256"`
+	SupportSHA256    string `json:"supportSha256"`
+	StdlibSHA256     string `json:"stdlibSha256,omitempty"`
 }
 
 // Identity 是一次构建全部输入的内容身份。
@@ -50,8 +53,8 @@ type Toolchain struct {
 // Hash 覆盖入口与全部依赖路径和内容、NIR 字节、构建配置、工具链内容。它不
 // 包含输出路径、开始时间或耗时：同样的输入换个输出位置仍应得到同一个身份。
 //
-// ArtifactSHA256 只覆盖会改变生成代码的输入：NIR、配置与工具链。它用作 Go
-// build tag，让底层缓存按完整内容而不是短前缀或时间区分。它刻意不含源码文件
+// ArtifactSHA256 只覆盖会改变生成代码的输入：NIR、配置与工具链。它用作后端
+// 缓存键标签，让底层缓存按完整内容而不是短前缀或时间区分。它刻意不含源码文件
 // 列表：类型依赖变化需要重新检查并写进完整身份，但生成的 NIR 不变时，同一份
 // NIR 回放应得到逐字节相同的产物。
 type Identity struct {
@@ -187,77 +190,14 @@ func newIdentity(entry string, files []File, inputSHA string, config Config, too
 	return identity, nil
 }
 
-// verifyPostBuildInputs 在产物发布之前再核对一次关键输入。编译器读的是快照
-// 文件；如果快照在读取前后被别的程序替换，产物就不再对应记录里的 NIR。
-// go、编译器、工具包装和固定支持文件同样复核，避免「构建成功但用的是另一份
-// 工具」这种无法从记录解释的结果。
-func verifyPostBuildInputs(snapshot, inputSHA, goTool, goSHA, compiler, compilerSHA, toolexec, toolexecSHA, supportDir, runtimeDir, supportSHA string) error {
-	checks := []struct {
-		name string
-		path string
-		want string
-	}{
-		{"NIR 快照", snapshot, inputSHA},
-		{"Go 工具", goTool, goSHA},
-		{"修改版编译器", compiler, compilerSHA},
-		{"工具包装", toolexec, toolexecSHA},
-	}
-	for _, check := range checks {
-		got, err := hashFile(check.path)
-		if err != nil || got != check.want {
-			return diagnostic.New(diagnostic.Environment, "build.input-changed",
-				"构建期间%s被替换，产物不发布", check.name)
-		}
-	}
-	got, err := hashSupportAndRuntime(supportDir, runtimeDir)
-	if err != nil || got != supportSHA {
+// verifyPostBuildSnapshot 在产物发布前复核 NIR 快照未被替换。
+func verifyPostBuildSnapshot(snapshot, inputSHA string) error {
+	got, err := hashFile(snapshot)
+	if err != nil || got != inputSHA {
 		return diagnostic.New(diagnostic.Environment, "build.input-changed",
-			"构建期间固定支持或运行时目录被替换，产物不发布")
+			"构建期间NIR 快照被替换，产物不发布")
 	}
 	return nil
-}
-
-// hashSupportAndRuntime 汇总固定支持入口（bridge/go/support）与分层运行时
-// 源码目录（runtime，跳过 *_test.go）的稳定内容哈希。跳过测试文件确保开发树
-// 与不随包分发 *_test.go 的密封发行目录算得一致身份，且编辑单测不扰动产物标签。
-func hashSupportAndRuntime(supportDir, runtimeDir string) (string, error) {
-	var lines []string
-	walk := func(prefix, dir string, skipTests bool) error {
-		return filepath.WalkDir(dir, func(filePath string, entry os.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if entry.IsDir() {
-				return nil
-			}
-			if skipTests && strings.HasSuffix(entry.Name(), "_test.go") {
-				return nil
-			}
-			rel, err := filepath.Rel(dir, filePath)
-			if err != nil {
-				return err
-			}
-			sum, err := hashFile(filePath)
-			if err != nil {
-				return err
-			}
-			lines = append(lines, prefix+"/"+filepath.ToSlash(rel)+"\x00"+sum)
-			return nil
-		})
-	}
-	if err := walk(SupportDir, supportDir, false); err != nil {
-		return "", err
-	}
-	if err := walk(RuntimeDir, runtimeDir, true); err != nil {
-		return "", err
-	}
-	sort.Strings(lines)
-	h := sha256.New()
-	for _, line := range lines {
-		h.Write([]byte(line))
-		h.Write([]byte{'\n'})
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func short(hash string) string {

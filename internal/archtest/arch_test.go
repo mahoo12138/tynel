@@ -8,6 +8,7 @@ package archtest
 import (
 	"bytes"
 	"encoding/json"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io"
@@ -231,5 +232,104 @@ func TestNoUpstreamRuntimePatches(t *testing.T) {
 				t.Errorf("补丁 %s 修改了上游运行时文件 %s；按 ADR 0004 须先另立 ADR", p.ID, f)
 			}
 		}
+	}
+}
+
+// TestBackendInterfaceStaysNeutral 守住 compiler/backend 的中立契约：
+// 它不得反向依赖 internal/、cmd/、tools/、runtime/ 或任何前端/语义/NIR 包。
+func TestBackendInterfaceStaysNeutral(t *testing.T) {
+	seen := false
+	for _, p := range listPackages(t) {
+		if p.ImportPath != modulePath+"compiler/backend" {
+			continue
+		}
+		seen = true
+		for _, imp := range p.Imports {
+			if strings.HasPrefix(imp, modulePath+"internal/") ||
+				strings.HasPrefix(imp, modulePath+"cmd/") ||
+				strings.HasPrefix(imp, modulePath+"tools/") ||
+				strings.HasPrefix(imp, modulePath+"runtime/") ||
+				strings.HasPrefix(imp, modulePath+"tests/") ||
+				(strings.HasPrefix(imp, modulePath+"compiler/") && imp != modulePath+"compiler/diagnostic") {
+				t.Errorf("%s 不能导入 %s；compiler/backend 必须保持工具链中立接口", p.ImportPath, imp)
+			}
+		}
+	}
+	if !seen {
+		t.Fatal("未找到 compiler/backend 包")
+	}
+}
+
+// TestFrontendAndNIRDoNotImportBackend 守住前后端单向依赖：
+// 前端、语义层、模块系统、标准库契约与 NIR 不得反向导入 compiler/backend、
+// internal/backend/...、internal/build 或 internal/toolchain。
+func TestFrontendAndNIRDoNotImportBackend(t *testing.T) {
+	checked := 0
+	for _, p := range listPackages(t) {
+		if !strings.HasPrefix(p.ImportPath, modulePath+"compiler/") || p.ImportPath == modulePath+"compiler/backend" {
+			continue
+		}
+		checked++
+		for _, imp := range p.Imports {
+			if imp == modulePath+"compiler/backend" ||
+				strings.HasPrefix(imp, modulePath+"internal/backend") ||
+				imp == modulePath+"internal/build" ||
+				imp == modulePath+"internal/toolchain" {
+				t.Errorf("%s 不能导入 %s；前端、语义层与 NIR 必须与后端实现解耦", p.ImportPath, imp)
+			}
+		}
+	}
+	if checked < 10 {
+		t.Fatalf("只检查到 %d 个 compiler/* 非后端包，期望至少 10 个", checked)
+	}
+}
+
+// TestInternalBuildAvoidsGoToolexecDetails 守住 internal/build 与 Go Fork 后端的职责切分：
+// internal/build 的生产源码不得直接构造 -toolexec、GOROOT=、GOTOOLCHAIN=、TYNEL_COMPILE=
+// 或 TYNEL_NIR=，这些 Go 构建参数必须全部封装在 internal/backend/gofork 内。
+func TestInternalBuildAvoidsGoToolexecDetails(t *testing.T) {
+	dir := filepath.Join("..", "..", "internal", "build")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("读取 internal/build 目录失败：%v", err)
+	}
+	forbiddenTokens := []string{
+		"-toolexec",
+		"GOROOT=",
+		"GOTOOLCHAIN=",
+		"TYNEL_COMPILE=",
+		"TYNEL_NIR=",
+	}
+	fset := token.NewFileSet()
+	checked := 0
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		checked++
+		parsed, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, 0)
+		if err != nil {
+			t.Fatalf("解析 internal/build/%s 失败：%v", name, err)
+		}
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			val, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				return true
+			}
+			for _, tok := range forbiddenTokens {
+				if strings.Contains(val, tok) {
+					t.Errorf("internal/build/%s 不应直接包含 Go 后端细节 %q；请保留在 internal/backend/gofork", name, tok)
+				}
+			}
+			return true
+		})
+	}
+	if checked < 2 {
+		t.Fatalf("只检查到 %d 个 internal/build 生产文件，期望至少 2 个", checked)
 	}
 }

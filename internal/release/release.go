@@ -1,8 +1,9 @@
 // Package release 定义 Tynel 发行目录的清单与完整性检查。
 //
 // 发行目录不是仓库副本：它只带运行编译器所需的 CLI、前端宿主、修改版
-// 编译器、工具包装、固定支持、Go SDK、锁文件、示例和许可证。清单记录每个
-// 文件的内容哈希与权限；移动目录后，路径仍相对发行根解释。
+// 编译器、编译型工具包装、固定支持与分层运行时、Go SDK、锁文件、补丁清单、
+// 示例和许可证。清单记录工具链与标准库身份以及每个文件的内容哈希与权限；
+// 移动目录后，路径仍相对发行根解释。
 package release
 
 import (
@@ -22,14 +23,17 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/natives"
 	"github.com/Mahoo12138/tynel/compiler/stdlib"
+	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
 
 // ManifestName 是发行根下的清单文件名。
 const ManifestName = "release.json"
 
 // CurrentSchemaVersion 是当前发行清单结构版本。
-// v2 在 v1 基础上新增必填的 stdlib 身份节，把标准库版本、模块摘要与 ABI 纳入校验。
-const CurrentSchemaVersion = 2
+// v2 新增必填的 stdlib 身份节；v3 新增必填的 toolchain 身份节（tynel-toolchain/1、
+// buildMode、patchSetSha256、runtimeSha256、compilerSha256、toolexecSha256）并改用
+// 编译型工具包装 .work/bridge/toolexec。
+const CurrentSchemaVersion = 3
 
 // RequiredFiles 是发行目录必须带的文件。清单缺任何一项都不能启动构建。
 var RequiredFiles = []string{
@@ -38,10 +42,10 @@ var RequiredFiles = []string{
 	"tools/toolchain/go.lock.json",
 	".work/toolchain/toolchain.json",
 	".work/bridge/compile",
+	".work/bridge/toolexec",
 	".work/bridge/stamp.json",
 	".work/frontend/bin/consumer",
 	".work/frontend/bin/consumer.stamp.json",
-	"bridge/go/toolexec",
 	"bridge/go/support/support.go",
 	"runtime/tynelrt/string.go",
 	"runtime/tynelrt/format.go",
@@ -58,6 +62,18 @@ type Identity struct {
 	Version string `json:"version"`
 	Commit  string `json:"commit"`
 	License string `json:"license"`
+}
+
+// ToolchainIdentity 是发行包绑定的工具链版本、构筑模式、补丁集与运行时身份。
+type ToolchainIdentity struct {
+	Version        string `json:"version"`
+	BuildMode      string `json:"buildMode"`
+	UpstreamGo     string `json:"upstreamGo"`
+	UpstreamCommit string `json:"upstreamCommit"`
+	PatchSetSHA256 string `json:"patchSetSha256"`
+	RuntimeSHA256  string `json:"runtimeSha256"`
+	CompilerSHA256 string `json:"compilerSha256"`
+	ToolexecSHA256 string `json:"toolexecSha256"`
 }
 
 // StdlibModule 是发行清单中登记的单个内置标准库模块摘要。
@@ -96,21 +112,99 @@ func CurrentStdlib() StdlibIdentity {
 	}
 }
 
+// CollectToolchain 从发行目录内的锁文件、补丁清单、构筑戳记、修改版编译器、
+// 编译型工具包装与运行时目录计算工具链身份，并核对它们之间的一致性。
+func CollectToolchain(root string) (ToolchainIdentity, error) {
+	fail := func(format string, args ...any) (ToolchainIdentity, error) {
+		return ToolchainIdentity{}, diagnostic.New(diagnostic.Environment, "release.toolchain-mismatch", format, args...).
+			WithStage(diagnostic.StageToolchain)
+	}
+	lock, err := toolchain.LoadLock(filepath.Join(root, filepath.FromSlash(toolchain.LockPath)))
+	if err != nil {
+		return ToolchainIdentity{}, diagnostic.New(diagnostic.Environment, "release.toolchain-mismatch",
+			"发行目录工具链锁文件校验失败").WithStage(diagnostic.StageToolchain).WithDetail(err.Error())
+	}
+	forkManifest, err := toolchain.LoadForkManifest(root)
+	if err != nil {
+		return ToolchainIdentity{}, diagnostic.New(diagnostic.Environment, "release.toolchain-mismatch",
+			"发行目录 Go Fork 补丁清单校验失败").WithStage(diagnostic.StageToolchain).WithDetail(err.Error())
+	}
+	if err := toolchain.VerifyForkAgainstLock(lock, forkManifest); err != nil {
+		return ToolchainIdentity{}, diagnostic.New(diagnostic.Environment, "release.toolchain-mismatch",
+			"发行目录补丁清单与锁文件不一致").WithStage(diagnostic.StageToolchain).WithDetail(err.Error())
+	}
+	patchSetSHA, err := forkManifest.PatchSetDigest()
+	if err != nil {
+		return ToolchainIdentity{}, diagnostic.New(diagnostic.Environment, "release.toolchain-mismatch",
+			"无法计算发行目录补丁集摘要").WithStage(diagnostic.StageToolchain).WithDetail(err.Error())
+	}
+	stamp, err := toolchain.LoadForkStamp(filepath.Join(root, filepath.FromSlash(toolchain.ForkStampPath)))
+	if err != nil {
+		return ToolchainIdentity{}, diagnostic.New(diagnostic.Environment, "release.toolchain-mismatch",
+			"无法读取发行目录编译器戳记 %s", toolchain.ForkStampPath).WithStage(diagnostic.StageToolchain).WithDetail(err.Error())
+	}
+	if stamp.SchemaVersion != toolchain.ForkStampSchemaVersion {
+		return fail("发行目录戳记版本为 %d，期望 %d", stamp.SchemaVersion, toolchain.ForkStampSchemaVersion)
+	}
+	if stamp.BuildMode != toolchain.ForkBuildModeOverlay && stamp.BuildMode != "source-bootstrap" {
+		return fail("发行目录戳记 buildMode %q 非法", stamp.BuildMode)
+	}
+	if stamp.ToolchainVersion != lock.Fork.ToolchainVersion {
+		return fail("发行目录戳记 toolchainVersion 为 %s，与锁文件 %s 不符", stamp.ToolchainVersion, lock.Fork.ToolchainVersion)
+	}
+	if stamp.PatchSetSHA256 != patchSetSHA {
+		return fail("发行目录戳记 patchSetSha256 为 %s，与补丁清单 %s 不符", short(stamp.PatchSetSHA256), short(patchSetSHA))
+	}
+	compilerSHA, err := hashFile(filepath.Join(root, filepath.FromSlash(toolchain.ForkCompilerPath)))
+	if err != nil {
+		return ToolchainIdentity{}, diagnostic.New(diagnostic.Environment, "release.toolchain-mismatch",
+			"无法读取发行目录修改版编译器 %s", toolchain.ForkCompilerPath).WithStage(diagnostic.StageToolchain).WithDetail(err.Error())
+	}
+	if stamp.CompilerSHA256 != compilerSHA {
+		return fail("发行目录修改版编译器摘要 %s 与戳记 %s 不符", short(compilerSHA), short(stamp.CompilerSHA256))
+	}
+	toolexecSHA, err := hashFile(filepath.Join(root, filepath.FromSlash(toolchain.ForkToolexecPath)))
+	if err != nil {
+		return ToolchainIdentity{}, diagnostic.New(diagnostic.Environment, "release.toolchain-mismatch",
+			"无法读取发行目录工具包装 %s", toolchain.ForkToolexecPath).WithStage(diagnostic.StageToolchain).WithDetail(err.Error())
+	}
+	if stamp.ToolexecSHA256 != toolexecSHA {
+		return fail("发行目录工具包装摘要 %s 与戳记 %s 不符", short(toolexecSHA), short(stamp.ToolexecSHA256))
+	}
+	runtimeSHA, err := toolchain.RuntimeHash(root)
+	if err != nil {
+		return ToolchainIdentity{}, diagnostic.New(diagnostic.Environment, "release.toolchain-mismatch",
+			"无法计算发行目录运行时摘要").WithStage(diagnostic.StageToolchain).WithDetail(err.Error())
+	}
+
+	return ToolchainIdentity{
+		Version:        lock.Fork.ToolchainVersion,
+		BuildMode:      stamp.BuildMode,
+		UpstreamGo:     lock.Go.Version,
+		UpstreamCommit: lock.Go.SourceCommit,
+		PatchSetSHA256: patchSetSHA,
+		RuntimeSHA256:  runtimeSHA,
+		CompilerSHA256: compilerSHA,
+		ToolexecSHA256: toolexecSHA,
+	}, nil
+}
+
 // Manifest 是发行目录的完整文件清单。
 //
 // Files 不含 release.json 自身，避免清单记录自己的哈希。目录里的运行时
 // 状态（例如 .work/build/snapshots）不属于发行内容，可以额外存在。
 type Manifest struct {
-	SchemaVersion int            `json:"schemaVersion"`
-	Name          string         `json:"name"`
-	Version       string         `json:"version"`
-	Commit        string         `json:"commit"`
-	Target        string         `json:"target"`
-	GeneratedAt   string         `json:"generatedAt"`
-	Go            Identity       `json:"go"`
-	Frontend      Identity       `json:"frontend"`
-	Stdlib        StdlibIdentity `json:"stdlib"`
-	Files         []FileSpec     `json:"files"`
+	SchemaVersion int               `json:"schemaVersion"`
+	Name          string            `json:"name"`
+	Version       string            `json:"version"`
+	Commit        string            `json:"commit"`
+	Target        string            `json:"target"`
+	GeneratedAt   string            `json:"generatedAt"`
+	Go            Identity          `json:"go"`
+	Frontend      Identity          `json:"frontend"`
+	Toolchain     ToolchainIdentity `json:"toolchain"`
+	Stdlib        StdlibIdentity    `json:"stdlib"`
+	Files         []FileSpec        `json:"files"`
 }
 
 // FileSpec 是一个发行文件的内容和权限身份。
@@ -170,6 +264,9 @@ func validateManifest(m *Manifest) error {
 	if m.Name == "" || m.Version == "" || m.Commit == "" || m.Target == "" {
 		return bad("发行清单缺少 name、version、commit 或 target")
 	}
+	if err := validateToolchainIdentity(m.Toolchain); err != nil {
+		return err
+	}
 	if err := validateStdlibIdentity(m.Stdlib); err != nil {
 		return err
 	}
@@ -199,6 +296,73 @@ func validateManifest(m *Manifest) error {
 		if !seen[path] {
 			return bad("发行清单没有登记必需文件 %s", path)
 		}
+	}
+	return nil
+}
+
+func validateToolchainIdentity(tc ToolchainIdentity) error {
+	bad := func(format string, args ...any) error {
+		return diagnostic.New(diagnostic.Environment, "release.invalid", format, args...).
+			WithStage(diagnostic.StageToolchain)
+	}
+	if tc.Version == "" || tc.BuildMode == "" || tc.UpstreamGo == "" || tc.UpstreamCommit == "" {
+		return bad("发行清单缺少 toolchain.version、buildMode、upstreamGo 或 upstreamCommit")
+	}
+	if tc.BuildMode != toolchain.ForkBuildModeOverlay && tc.BuildMode != "source-bootstrap" {
+		return bad("发行清单的 toolchain.buildMode %q 不受支持", tc.BuildMode)
+	}
+	if len(tc.UpstreamCommit) != 40 || !isHex(tc.UpstreamCommit) {
+		return bad("发行清单的 toolchain.upstreamCommit %q 非法", tc.UpstreamCommit)
+	}
+	for name, val := range map[string]string{
+		"patchSetSha256": tc.PatchSetSHA256,
+		"runtimeSha256":  tc.RuntimeSHA256,
+		"compilerSha256": tc.CompilerSHA256,
+		"toolexecSha256": tc.ToolexecSHA256,
+	} {
+		if len(val) != 64 || !isHex(val) {
+			return bad("发行清单的 toolchain.%s 非法", name)
+		}
+	}
+	return nil
+}
+
+func verifyToolchainIdentity(root string, got ToolchainIdentity) error {
+	fail := func(reason string) error {
+		return diagnostic.New(diagnostic.Environment, "release.toolchain-mismatch",
+			"发行清单的工具链身份与当前目录或编译器不符：%s", reason).
+			WithStage(diagnostic.StageToolchain)
+	}
+	if got.Version != toolchain.ToolchainVersion {
+		return fail(fmt.Sprintf("toolchain.version 是 %s，编译器期望 %s", got.Version, toolchain.ToolchainVersion))
+	}
+	actual, err := CollectToolchain(root)
+	if err != nil {
+		return err
+	}
+	if got.Version != actual.Version {
+		return fail(fmt.Sprintf("toolchain.version 是 %s，目录内工具链是 %s", got.Version, actual.Version))
+	}
+	if got.BuildMode != actual.BuildMode {
+		return fail(fmt.Sprintf("toolchain.buildMode 是 %s，目录内戳记是 %s", got.BuildMode, actual.BuildMode))
+	}
+	if got.UpstreamGo != actual.UpstreamGo {
+		return fail(fmt.Sprintf("toolchain.upstreamGo 是 %s，锁文件是 %s", got.UpstreamGo, actual.UpstreamGo))
+	}
+	if got.UpstreamCommit != actual.UpstreamCommit {
+		return fail(fmt.Sprintf("toolchain.upstreamCommit 是 %s，锁文件是 %s", short(got.UpstreamCommit), short(actual.UpstreamCommit)))
+	}
+	if got.PatchSetSHA256 != actual.PatchSetSHA256 {
+		return fail(fmt.Sprintf("toolchain.patchSetSha256 是 %s，目录内补丁集是 %s", short(got.PatchSetSHA256), short(actual.PatchSetSHA256)))
+	}
+	if got.RuntimeSHA256 != actual.RuntimeSHA256 {
+		return fail(fmt.Sprintf("toolchain.runtimeSha256 是 %s，目录内运行时是 %s", short(got.RuntimeSHA256), short(actual.RuntimeSHA256)))
+	}
+	if got.CompilerSHA256 != actual.CompilerSHA256 {
+		return fail(fmt.Sprintf("toolchain.compilerSha256 是 %s，目录内编译器是 %s", short(got.CompilerSHA256), short(actual.CompilerSHA256)))
+	}
+	if got.ToolexecSHA256 != actual.ToolexecSHA256 {
+		return fail(fmt.Sprintf("toolchain.toolexecSha256 是 %s，目录内工具包装是 %s", short(got.ToolexecSHA256), short(actual.ToolexecSHA256)))
 	}
 	return nil
 }
@@ -319,6 +483,13 @@ func Collect(root string, m Manifest) (*Manifest, error) {
 				WithStage(diagnostic.StageToolchain)
 		}
 	}
+	if m.Toolchain.Version == "" {
+		tc, err := CollectToolchain(root)
+		if err != nil {
+			return nil, err
+		}
+		m.Toolchain = tc
+	}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -381,7 +552,7 @@ func Write(root string, m *Manifest) error {
 	return nil
 }
 
-// Verify 读取清单并复核标准库/ABI 身份及每个文件的大小、哈希和权限。
+// Verify 读取清单并复核标准库/ABI 身份、全部文件的大小/哈希/权限以及工具链身份。
 func Verify(root string) error {
 	m, err := Load(root)
 	if err != nil {
@@ -389,6 +560,11 @@ func Verify(root string) error {
 	}
 	if err := verifyStdlibIdentity(m.Stdlib); err != nil {
 		return err
+	}
+	if m.Toolchain.Version != toolchain.ToolchainVersion {
+		return diagnostic.New(diagnostic.Environment, "release.toolchain-mismatch",
+			"发行清单的工具链版本是 %s，编译器期望 %s", m.Toolchain.Version, toolchain.ToolchainVersion).
+			WithStage(diagnostic.StageToolchain)
 	}
 	for _, f := range m.Files {
 		path := filepath.Join(root, filepath.FromSlash(f.Path))
@@ -421,6 +597,9 @@ func Verify(root string) error {
 		if sum != f.SHA256 {
 			return mismatch(f.Path, fmt.Sprintf("sha256 是 %s，清单记录 %s", short(sum), short(f.SHA256)))
 		}
+	}
+	if err := verifyToolchainIdentity(root, m.Toolchain); err != nil {
+		return err
 	}
 	return nil
 }

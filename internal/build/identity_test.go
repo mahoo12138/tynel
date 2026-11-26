@@ -9,6 +9,7 @@ import (
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/graph"
+	"github.com/Mahoo12138/tynel/internal/backend/gofork"
 	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
 
@@ -177,8 +178,25 @@ func TestIdentityCoversToolchainContents(t *testing.T) {
 		t.Fatalf("首次构建失败：%v", err)
 	}
 
-	// 工具包装变化：内容直接进入身份。
-	writeFile(t, filepath.Join(root, filepath.FromSlash(ToolexecPath)), "#!/bin/sh\nexec \"$@\" # changed\n")
+	// 工具包装变化（同时更新戳记以隔离变化源）：内容直接进入身份。
+	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.ToolexecPath)), "toolexec-binary-v2")
+	stampPath := filepath.Join(root, filepath.FromSlash(gofork.StampPath))
+	updateStamp := func(mutate func(*toolchain.ForkStamp)) {
+		t.Helper()
+		raw, err := os.ReadFile(stampPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st toolchain.ForkStamp
+		if err := json.Unmarshal(raw, &st); err != nil {
+			t.Fatal(err)
+		}
+		mutate(&st)
+		writeJSON(t, stampPath, st)
+	}
+	updateStamp(func(st *toolchain.ForkStamp) {
+		st.ToolexecSHA256 = sha256Hex([]byte("toolexec-binary-v2"))
+	})
 	second, err := Run(options, runner)
 	if err != nil {
 		t.Fatalf("工具包装变化后构建失败：%v", err)
@@ -188,7 +206,7 @@ func TestIdentityCoversToolchainContents(t *testing.T) {
 	}
 
 	// 固定支持目录变化：即使编译器没变，也要换身份。
-	writeFile(t, filepath.Join(root, filepath.FromSlash(SupportDir), "support.go"), "package support\n// changed\n")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.SupportDir), "support.go"), "package support\n// changed\n")
 	third, err := Run(options, runner)
 	if err != nil {
 		t.Fatalf("支持目录变化后构建失败：%v", err)
@@ -197,17 +215,18 @@ func TestIdentityCoversToolchainContents(t *testing.T) {
 		t.Error("固定支持变化没有改变构建身份")
 	}
 
-	// 运行时生产源码变化：刷新 SupportSHA256 与 ArtifactSHA256；单测文件变化不扰动产物身份。
-	writeFile(t, filepath.Join(root, filepath.FromSlash(RuntimeDir), "tynelrt", "string.go"), "package tynelrt\n// changed\n")
+	// 运行时生产源码变化：刷新 RuntimeSHA256 / SupportSHA256 与 ArtifactSHA256；单测文件变化不扰动产物身份。
+	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.RuntimeDir), "tynelrt", "string.go"), "package tynelrt\n// changed\n")
 	rtChanged, err := Run(options, runner)
 	if err != nil {
 		t.Fatalf("运行时源码变化后构建失败：%v", err)
 	}
-	if rtChanged.Identity.Toolchain.SupportSHA256 == third.Identity.Toolchain.SupportSHA256 ||
+	if rtChanged.Identity.Toolchain.RuntimeSHA256 == third.Identity.Toolchain.RuntimeSHA256 ||
+		rtChanged.Identity.Toolchain.SupportSHA256 == third.Identity.Toolchain.SupportSHA256 ||
 		rtChanged.Identity.ArtifactSHA256 == third.Identity.ArtifactSHA256 {
-		t.Error("runtime/ 生产源码变化必须改变 SupportSHA256 与 ArtifactSHA256")
+		t.Error("runtime/ 生产源码变化必须改变 RuntimeSHA256 / SupportSHA256 与 ArtifactSHA256")
 	}
-	writeFile(t, filepath.Join(root, filepath.FromSlash(RuntimeDir), "tynelrt", "tynelrt_test.go"), "package tynelrt\n")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.RuntimeDir), "tynelrt", "tynelrt_test.go"), "package tynelrt\n")
 	rtTestAdded, err := Run(options, runner)
 	if err != nil {
 		t.Fatalf("运行时新增测试文件后构建失败：%v", err)
@@ -217,24 +236,24 @@ func TestIdentityCoversToolchainContents(t *testing.T) {
 	}
 
 	// 修改版编译器变化；戳记同步更新，确保失败原因只是身份不同。
-	writeFile(t, filepath.Join(root, filepath.FromSlash(CompilerPath)), "compiler-binary-v2")
-	stampPath := filepath.Join(root, filepath.FromSlash(StampPath))
-	data, err := os.ReadFile(stampPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var st toolchain.ForkStamp
-	if err := json.Unmarshal(data, &st); err != nil {
-		t.Fatal(err)
-	}
-	st.CompilerSHA256 = sha256Hex([]byte("compiler-binary-v2"))
-	writeJSON(t, stampPath, st)
+	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.CompilerPath)), "compiler-binary-v2")
+	updateStamp(func(st *toolchain.ForkStamp) {
+		st.CompilerSHA256 = sha256Hex([]byte("compiler-binary-v2"))
+	})
 	fourth, err := Run(options, runner)
 	if err != nil {
 		t.Fatalf("编译器变化后构建失败：%v", err)
 	}
 	if fourth.Identity.Hash == third.Identity.Hash {
 		t.Error("编译器内容变化没有改变构建身份")
+	}
+	if fourth.Identity.SchemaVersion != IdentitySchemaVersion {
+		t.Errorf("Identity.SchemaVersion=%d，期望 %d", fourth.Identity.SchemaVersion, IdentitySchemaVersion)
+	}
+	if fourth.Identity.Toolchain.ToolchainVersion != toolchain.ToolchainVersion ||
+		fourth.Identity.Toolchain.BuildMode != toolchain.ForkBuildModeOverlay ||
+		fourth.Identity.Toolchain.PatchSetSHA256 != strings.Repeat("a", 64) {
+		t.Errorf("Identity v3 工具链字段不符：%+v", fourth.Identity.Toolchain)
 	}
 }
 

@@ -1,0 +1,211 @@
+package gofork
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Mahoo12138/tynel/compiler/backend"
+	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/internal/toolchain"
+)
+
+type fakeRunner struct {
+	calls    int
+	lastEnv  []string
+	lastName string
+	lastArgs []string
+	exitCode int
+	stderr   string
+	err      error
+}
+
+func (f *fakeRunner) LookPath(name string) (string, error) { return name, nil }
+func (f *fakeRunner) Run(name string, args ...string) (toolchain.Output, error) {
+	return f.RunEnv(nil, name, args...)
+}
+func (f *fakeRunner) RunEnv(env []string, name string, args ...string) (toolchain.Output, error) {
+	f.calls++
+	f.lastEnv = env
+	f.lastName = name
+	f.lastArgs = args
+	if f.err != nil {
+		return toolchain.Output{}, f.err
+	}
+	return toolchain.Output{ExitCode: f.exitCode, Stderr: f.stderr}, nil
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func shaHex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+func newForkProject(t *testing.T, root string) string {
+	t.Helper()
+	sdk := filepath.Join(root, ".work", "toolchain", "go1.27.3-sdk-darwin-arm64")
+	src := filepath.Join(root, ".work", "toolchain", "go1.27.3-src")
+	writeFile(t, filepath.Join(sdk, "bin", "go"), "#!/bin/sh\n")
+	writeFile(t, filepath.Join(sdk, "src", "cmd", "compile", "internal", "gc", "main.go"), "package gc\n")
+	writeFile(t, filepath.Join(src, "src", "cmd", "compile", "internal", "gc", "main.go"), "package gc\n")
+
+	report := toolchain.Report{
+		SchemaVersion: 1,
+		LockedVersion: "go1.27.3",
+		Target:        "darwin/arm64",
+		Installs: []toolchain.Install{
+			{
+				Kind: "sdk",
+				Name: "go1.27.3-sdk-darwin-arm64",
+				Dir:  sdk,
+				Tools: map[string]string{
+					"go":      filepath.Join(sdk, "bin", "go"),
+					"compile": filepath.Join(sdk, "pkg", "tool", "darwin_arm64", "compile"),
+					"link":    filepath.Join(sdk, "pkg", "tool", "darwin_arm64", "link"),
+					"asm":     filepath.Join(sdk, "pkg", "tool", "darwin_arm64", "asm"),
+				},
+			},
+			{Kind: "src", Name: "go1.27.3-src", Dir: src},
+		},
+	}
+	repData, _ := json.MarshalIndent(report, "", "  ")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(toolchain.ReportPath)), string(repData))
+
+	writeFile(t, filepath.Join(root, filepath.FromSlash(toolchain.ForkManifestPath)), "{}\n")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(CompilerPath)), "compile-bin")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(ToolexecPath)), "toolexec-bin")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(SupportDir), "support.go"), "package main\n")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(RuntimeDir), "tynelrt", "string.go"), "package tynelrt\n")
+
+	st := toolchain.ForkStamp{
+		SchemaVersion:    toolchain.ForkStampSchemaVersion,
+		BuildMode:        toolchain.ForkBuildModeOverlay,
+		ToolchainVersion: toolchain.ToolchainVersion,
+		UpstreamVersion:  "go1.27.3",
+		UpstreamCommit:   "2aae1000ea1d4b28923b96db28acf4e3b99d6aff",
+		CompilerSHA256:   shaHex("compile-bin"),
+		ToolexecSHA256:   shaHex("toolexec-bin"),
+		PatchSetSHA256:   strings.Repeat("a", 64),
+		BuiltAt:          "2026-11-26T00:00:00+08:00",
+		Sources: map[string]string{
+			toolchain.ForkManifestPath:                     shaHex("{}\n"),
+			"upstream/src/cmd/compile/internal/gc/main.go": shaHex("package gc\n"),
+		},
+	}
+	stData, _ := json.MarshalIndent(st, "", "  ")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(StampPath)), string(stData))
+	return root
+}
+
+func TestPrepareBuildAndVerifyPostBuild(t *testing.T) {
+	root := newForkProject(t, t.TempDir())
+	runner := &fakeRunner{}
+	var b backend.Backend = New(runner)
+
+	prep, err := b.Prepare(root)
+	if err != nil {
+		t.Fatalf("Prepare 失败：%v", err)
+	}
+	if prep.Backend != Name || prep.Toolchain.ToolchainVersion != toolchain.ToolchainVersion || prep.Toolchain.BuildMode != toolchain.ForkBuildModeOverlay {
+		t.Fatalf("Prepare 身份异常：%+v", prep.Toolchain)
+	}
+	if prep.Routes.Go == "" || prep.Routes.Compile == "" || prep.Routes.Link == "" || prep.Routes.Asm == "" || prep.Routes.Toolexec == "" {
+		t.Fatalf("Prepare 路由不完整：%+v", prep.Routes)
+	}
+	if !strings.HasSuffix(prep.Routes.Link, "/link") || !strings.HasSuffix(prep.Routes.Asm, "/asm") {
+		t.Fatalf("link/asm 路由异常：%+v", prep.Routes)
+	}
+
+	res, err := b.Build(context.Background(), prep, backend.Request{
+		Root:           root,
+		SnapshotPath:   filepath.Join(root, "snap.nir.json"),
+		OutputPath:     filepath.Join(root, "out", "app"),
+		ArtifactSHA256: strings.Repeat("b", 64),
+	})
+	if err != nil {
+		t.Fatalf("Build 失败：%v", err)
+	}
+	if res.BuildTag != "tynel_"+strings.Repeat("b", 64) {
+		t.Fatalf("BuildTag=%q 不符", res.BuildTag)
+	}
+	env := map[string]string{}
+	for _, kv := range runner.lastEnv {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	if env["TYNEL_TOOL_ROOT"] != root {
+		t.Errorf("TYNEL_TOOL_ROOT=%q，期望 %q", env["TYNEL_TOOL_ROOT"], root)
+	}
+	if env["TYNEL_TOOL_SDK"] == "" || env["TYNEL_COMPILE"] != prep.Routes.Compile {
+		t.Errorf("缺少受控工具环境变量：%+v", env)
+	}
+	if err := b.VerifyPostBuild(prep); err != nil {
+		t.Fatalf("VerifyPostBuild 失败：%v", err)
+	}
+
+	// 构筑期间篡改 toolexec 必须在发布前被拦下。
+	writeFile(t, filepath.Join(root, filepath.FromSlash(ToolexecPath)), "tampered-toolexec")
+	err = b.VerifyPostBuild(prep)
+	var d *diagnostic.Diagnostic
+	if !errors.As(err, &d) || d.Code != "build.input-changed" {
+		t.Fatalf("期望 build.input-changed，实际：%v", err)
+	}
+}
+
+func TestPrepareRejectsEscapingLinkRouteAndStaleToolexec(t *testing.T) {
+	// 1. 篡改 toolexec 使其与 stamp 不符 -> build.stale-compiler
+	root := newForkProject(t, t.TempDir())
+	writeFile(t, filepath.Join(root, filepath.FromSlash(ToolexecPath)), "changed")
+	_, err := New(&fakeRunner{}).Prepare(root)
+	var d *diagnostic.Diagnostic
+	if !errors.As(err, &d) || d.Code != "build.stale-compiler" {
+		t.Fatalf("toolexec 与戳记不符应报 build.stale-compiler，实际：%v", err)
+	}
+
+	// 2. link 路由越出项目根 -> toolchain.path-escape
+	root2 := newForkProject(t, t.TempDir())
+	rep, err := toolchain.LoadReport(filepath.Join(root2, filepath.FromSlash(toolchain.ReportPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep.Installs[0].Tools["link"] = "../outside/link"
+	raw, _ := json.MarshalIndent(rep, "", "  ")
+	writeFile(t, filepath.Join(root2, filepath.FromSlash(toolchain.ReportPath)), string(raw))
+	_, err = New(&fakeRunner{}).Prepare(root2)
+	if !errors.As(err, &d) || d.Code != "toolchain.path-escape" {
+		t.Fatalf("越界 link 路由应报 toolchain.path-escape，实际：%v", err)
+	}
+}
+
+func TestToolexecArgument(t *testing.T) {
+	plain := filepath.Join("a", "b")
+	if got, err := toolexecArgument(plain); err != nil || got != plain {
+		t.Fatalf("普通路径：%q %v", got, err)
+	}
+	spaced := filepath.Join("a b", "toolexec")
+	if got, err := toolexecArgument(spaced); err != nil || got != "'"+spaced+"'" {
+		t.Fatalf("空格路径：%q %v", got, err)
+	}
+	quoted := "a'b c"
+	if got, err := toolexecArgument(quoted); err != nil || got != `"`+quoted+`"` {
+		t.Fatalf("单引号路径：%q %v", got, err)
+	}
+	if _, err := toolexecArgument(`a'b"c d`); err == nil {
+		t.Fatal("同时含两种引号的路径应被拒绝")
+	}
+}
