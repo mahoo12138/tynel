@@ -169,6 +169,10 @@ func buildRegistry() map[string]Binding {
 	}
 	num1 := []int{TypeNumber}
 	num2 := []int{TypeNumber, TypeNumber}
+	num3 := []int{TypeNumber, TypeNumber, TypeNumber}
+	bool1 := []int{TypeBool}
+	bool2 := []int{TypeBool, TypeBool}
+	boolStr := []int{TypeBool, TypeString}
 	str1 := []int{TypeString}
 	strNum := []int{TypeString, TypeNumber}
 	strNum2 := []int{TypeString, TypeNumber, TypeNumber}
@@ -240,6 +244,18 @@ func buildRegistry() map[string]Binding {
 		{"tynel.process.arg_count", []int{}, TypeNumber, "返回用户命令行参数个数（os.Args[1:] 长度）"},
 		{"tynel.process.arg_at", num1, TypeString, "返回指定下标的用户命令行参数（越界或非整数按数据错误退出 6）"},
 		{"tynel.process.exit", num1, TypeVoid, "以受控整数退出码 [0, 255] 结束当前进程（非法退出码按状态 6 退出）"},
+
+		// @tynel/test (10)
+		{"tynel.test.assert", boolStr, TypeVoid, "断言布尔条件为 true；为 false 时输出原因并以退出码 7 终止当前测试"},
+		{"tynel.test.assert_approx", num3, TypeVoid, "断言两数值之差绝对值不超过非负有限误差上限；否则以退出码 7 终止当前测试"},
+		{"tynel.test.assert_equal_bool", bool2, TypeVoid, "断言两个布尔值相等；不等时以退出码 7 终止当前测试"},
+		{"tynel.test.assert_equal_number", num2, TypeVoid, "按 IEEE 754 === 语义断言两个数值相等；不等时以退出码 7 终止当前测试"},
+		{"tynel.test.assert_equal_string", str2, TypeVoid, "按 UTF-16 code unit 序列严格断言两个字符串相等；不等时以退出码 7 终止当前测试"},
+		{"tynel.test.assert_false", bool1, TypeVoid, "断言布尔值为 false；否则以退出码 7 终止当前测试"},
+		{"tynel.test.assert_not_equal_number", num2, TypeVoid, "断言两个数值不相等；相等时以退出码 7 终止当前测试"},
+		{"tynel.test.assert_not_equal_string", str2, TypeVoid, "断言两个字符串不相等；相等时以退出码 7 终止当前测试"},
+		{"tynel.test.assert_true", bool1, TypeVoid, "断言布尔值为 true；否则以退出码 7 终止当前测试"},
+		{"tynel.test.fail", str1, TypeVoid, "无条件报告断言失败消息并以退出码 7 终止当前测试"},
 	}
 
 	ioSpecs := []bindingSpec{

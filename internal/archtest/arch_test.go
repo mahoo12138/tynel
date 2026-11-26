@@ -223,8 +223,8 @@ func TestRuntimePackagesStayIsolated(t *testing.T) {
 			}
 		}
 	}
-	if seen < 9 {
-		t.Fatalf("只检查到 %d 个 runtime/... 包，期望至少 9 个（tynelrt + 8 个标准库域包）", seen)
+	if seen < 10 {
+		t.Fatalf("只检查到 %d 个 runtime/... 包，期望至少 10 个（tynelrt + 9 个标准库域包）", seen)
 	}
 }
 
@@ -297,6 +297,7 @@ func TestFrontendAndNIRDoNotImportBackend(t *testing.T) {
 			if imp == modulePath+"compiler/backend" ||
 				strings.HasPrefix(imp, modulePath+"internal/backend") ||
 				imp == modulePath+"internal/build" ||
+				imp == modulePath+"internal/testrunner" ||
 				imp == modulePath+"internal/toolchain" {
 				t.Errorf("%s 不能导入 %s；前端、语义层与 NIR 必须与后端实现解耦", p.ImportPath, imp)
 			}

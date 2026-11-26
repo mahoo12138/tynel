@@ -923,6 +923,134 @@
       "doc": "以受控整数退出码 [0, 255] 结束当前进程（非法退出码按状态 6 退出）"
     },
     {
+      "id": "tynel.test.assert",
+      "params": [
+        2,
+        4
+      ],
+      "result": 3,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "断言布尔条件为 true；为 false 时输出原因并以退出码 7 终止当前测试"
+    },
+    {
+      "id": "tynel.test.assert_approx",
+      "params": [
+        1,
+        1,
+        1
+      ],
+      "result": 3,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "断言两数值之差绝对值不超过非负有限误差上限；否则以退出码 7 终止当前测试"
+    },
+    {
+      "id": "tynel.test.assert_equal_bool",
+      "params": [
+        2,
+        2
+      ],
+      "result": 3,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "断言两个布尔值相等；不等时以退出码 7 终止当前测试"
+    },
+    {
+      "id": "tynel.test.assert_equal_number",
+      "params": [
+        1,
+        1
+      ],
+      "result": 3,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 IEEE 754 === 语义断言两个数值相等；不等时以退出码 7 终止当前测试"
+    },
+    {
+      "id": "tynel.test.assert_equal_string",
+      "params": [
+        4,
+        4
+      ],
+      "result": 3,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "按 UTF-16 code unit 序列严格断言两个字符串相等；不等时以退出码 7 终止当前测试"
+    },
+    {
+      "id": "tynel.test.assert_false",
+      "params": [
+        2
+      ],
+      "result": 3,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "断言布尔值为 false；否则以退出码 7 终止当前测试"
+    },
+    {
+      "id": "tynel.test.assert_not_equal_number",
+      "params": [
+        1,
+        1
+      ],
+      "result": 3,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "断言两个数值不相等；相等时以退出码 7 终止当前测试"
+    },
+    {
+      "id": "tynel.test.assert_not_equal_string",
+      "params": [
+        4,
+        4
+      ],
+      "result": 3,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "断言两个字符串不相等；相等时以退出码 7 终止当前测试"
+    },
+    {
+      "id": "tynel.test.assert_true",
+      "params": [
+        2
+      ],
+      "result": 3,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "断言布尔值为 true；否则以退出码 7 终止当前测试"
+    },
+    {
+      "id": "tynel.test.fail",
+      "params": [
+        4
+      ],
+      "result": 3,
+      "effect": "process",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "doc": "无条件报告断言失败消息并以退出码 7 终止当前测试"
+    },
+    {
       "id": "tynel.text.char_at",
       "params": [
         4,

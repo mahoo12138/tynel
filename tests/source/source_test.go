@@ -679,6 +679,9 @@ func runNodeWithStdlib(t *testing.T, node, file string) string {
   if (specifier === "@tynel/time") {
     return { url: "tynel-stdlib:time", shortCircuit: true };
   }
+  if (specifier === "@tynel/test") {
+    return { url: "tynel-stdlib:test", shortCircuit: true };
+  }
   return nextResolve(specifier, context);
 }
 export async function load(url, context, nextLoad) {
@@ -841,6 +844,25 @@ export async function load(url, context, nextLoad) {
         "export const fromUtcDateTime = (dt) => { const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi; if (!isInt(dt.year, 0, 9999) || !isInt(dt.month, 1, 12) || !isInt(dt.day, 1, daysInMonth(dt.year, dt.month)) || !isInt(dt.hour, 0, 23) || !isInt(dt.minute, 0, 59) || !isInt(dt.second, 0, 59) || !isInt(dt.millisecond, 0, 999)) return { ok: false, value: 0, error: \"invalid datetime\" }; const d = new Date(0); d.setUTCFullYear(dt.year, dt.month - 1, dt.day); d.setUTCHours(dt.hour, dt.minute, dt.second, dt.millisecond); return { ok: true, value: d.getTime(), error: \"\" }; };",
         "export const formatUtcIso = (ms) => { const c = clip(ms); if (c === null) return { ok: false, value: \"\", error: \"out of range\" }; return { ok: true, value: new Date(c).toISOString(), error: \"\" }; };",
         "export const parseUtcIso = (s) => { const m = /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,9}))?(Z|([+-])(\\d{2}):(\\d{2}))$/.exec(s); if (!m) return { ok: false, value: 0, error: \"bad iso\" }; const y = +m[1], mo = +m[2], day = +m[3], h = +m[4], mi = +m[5], sec = +m[6]; if (mo < 1 || mo > 12 || day < 1 || day > daysInMonth(y, mo) || h > 23 || mi > 59 || sec > 59) return { ok: false, value: 0, error: \"bad date\" }; const ms = m[7] ? Number(m[7].slice(0, 3).padEnd(3, \"0\")) : 0; let off = 0; if (m[8] !== \"Z\") { const oh = +m[10], om = +m[11]; if (oh > 23 || om > 59) return { ok: false, value: 0, error: \"bad tz\" }; off = (oh * 3600 + om * 60) * 1000 * (m[9] === \"-\" ? -1 : 1); } const d = new Date(0); d.setUTCFullYear(y, mo - 1, day); d.setUTCHours(h, mi, sec, ms); const utcMs = d.getTime() - off; if (utcMs < MIN_MS || utcMs > MAX_MS) return { ok: false, value: 0, error: \"out of range\" }; return { ok: true, value: utcMs, error: \"\" }; };",
+      ].join("\n"),
+    };
+  }
+  if (url === "tynel-stdlib:test") {
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: [
+        "const failNow = (msg) => { process.stderr.write(\"tynel: 断言失败：\" + (msg || \"失败\") + \"\\n\"); process.exit(7); };",
+        "export const fail = (m) => failNow(m || \"调用了 fail()\");",
+        "export const assert = (c, m) => { if (!c) failNow(m || \"条件为 false\"); };",
+        "export const assertTrue = (v) => { if (v !== true) failNow(\"期望 true，实际为 false\"); };",
+        "export const assertFalse = (v) => { if (v !== false) failNow(\"期望 false，实际为 true\"); };",
+        "export const assertEqualNumber = (a, b) => { if (a !== b) failNow(\"数值不相等\"); };",
+        "export const assertNotEqualNumber = (a, b) => { if (a === b) failNow(\"数值不应相等\"); };",
+        "export const assertApprox = (a, b, tol) => { if (!Number.isFinite(tol) || tol < 0 || Number.isNaN(a) || Number.isNaN(b) || Math.abs(a - b) > tol) failNow(\"近似比较失败\"); };",
+        "export const assertEqualString = (a, b) => { if (a !== b) failNow(\"字符串不相等\"); };",
+        "export const assertNotEqualString = (a, b) => { if (a === b) failNow(\"字符串不应相等\"); };",
+        "export const assertEqualBool = (a, b) => { if (a !== b) failNow(\"布尔值不相等\"); };",
       ].join("\n"),
     };
   }

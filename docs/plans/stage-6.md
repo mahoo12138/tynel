@@ -1,6 +1,6 @@
 # Stage 6 实施计划：工具链与开发者体验
 
-> 状态：进行中（2026-11-26）—— S6.0（`a2c7ef9`）、S6.1（`30a1438`）与 S6.2 已实现并验证，下一工作包为 S6.3
+> 状态：进行中（2026-11-26）—— S6.0（`a2c7ef9`）、S6.1（`30a1438`）、S6.2（`3f1e64c`）与 S6.3 已实现并验证，下一工作包为 S6.4
 > 前置：Stage 5 已收口（`1274c89`，S5.0–S5.6 全部实现并验证，详见 [Stage 5 综合验收报告](../validation/stage-5-toolchain-fork.md) 与 [Go Fork 维护手册](../reference/toolchain-fork.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 6
 > 关联：[语言宪章](../../LANGUAGE.md)、[ADR 0001：首版目标平台](../decisions/0001-target-darwin-arm64.md)、[ADR 0004：Go 基础设施 Fork 边界](../decisions/0004-go-toolchain-fork-boundary.md)、[ADR 0005：开发者工具链、包管理与分层跨平台边界](../decisions/0005-developer-tooling-and-package-boundary.md)、[CLI 参考](../reference/cli.md)、[构建身份](../reference/build-identity.md)
@@ -104,6 +104,12 @@ S6.1 新增零后端依赖包 `compiler/manifest`（`tynel.json` / `tynel.lock` 
 > 状态：已实现并验证（2026-11-26），详见 [S6.2 实施规格](../specs/s6-02-formatter/spec.md)、[任务清单](../specs/s6-02-formatter/tasks.md) 与 [S6.2 验收记录](../validation/s6-02-formatter.md)。
 
 S6.2 在隔离适配层 `bridge/tsgo/_adapter/format.go` 封装基于 AST 增量空白编辑的规范 2 空格格式化与二次语法自检，通过 `consumer -format` 与 `internal/host.FormatBatch` 实现单次进程批量格式化；新增 `compiler/format`（行尾/BOM 归一化、纯 Go LCS 统一差异 `UnifiedDiff`、目录递归过滤与同目录原子替换）与 `cmd/tynel/fmt.go`（默认事务性写回、`--check`、`--diff`、`--stdin`、`--json` 与 `tynel.json` 自动发现）；全量 37 个 Go 测试包、12 份语法语料的幂等及 NIR 语义等价验证、`bridge/go/check` 与 `bridge/tsgo/check` 全绿。
+
+### S6.3：原生测试运行器（`tynel test` 与 `@tynel/test`）
+
+> 状态：已实现并验证（2026-11-26），详见 [S6.3 实施规格](../specs/s6-03-test-runner/spec.md)、[任务清单](../specs/s6-03-test-runner/tasks.md) 与 [S6.3 验收记录](../validation/s6-03-test-runner.md)。
+
+S6.3 新增独立分层运行时包 `runtime/testrt`（专用断言失败退出码 `7` 与 10 个类型安全断言实现），在保持 `tynel-stdlib/1` 与 `tynel-native-abi/1` 主版本及既有签名零破坏的前提下增补第 9 个标准库模块 `@tynel/test`（总计 111 项原生绑定）并刷新黄金快照；新增 `internal/testrunner`（`*.test.ts` 发现、无参 `void` `test*` 签名校验、单文件一次编译的受 `nir.Verify` 校验分派入口注入、`.work/test-cache/` 内容寻址缓存与逐用例独立子进程超时隔离）与 `cmd/tynel/test_cmd.go`（`--root`、`--filter`、`--timeout`、`--fail-fast`、`--json`）；全量 8 项 Fork 单测、39 个 Go 测试包、26 项 `bridge/go/check` 与 `bridge/tsgo/check` 全绿。
 
 ## 6. 明确不在本阶段
 

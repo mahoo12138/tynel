@@ -81,6 +81,17 @@ var nativeSupportMap = map[string]string{
 	"tynel.time.now_unix_ms":  "tynelTimeNowUnixMs",
 	"tynel.time.now_unix_sec": "tynelTimeNowUnixSec",
 	"tynel.time.sleep_ms":     "tynelTimeSleepMs",
+
+	"tynel.test.assert":                  "tynelTestAssert",
+	"tynel.test.assert_approx":           "tynelTestAssertApprox",
+	"tynel.test.assert_equal_bool":       "tynelTestAssertEqualBool",
+	"tynel.test.assert_equal_number":     "tynelTestAssertEqualNumber",
+	"tynel.test.assert_equal_string":     "tynelTestAssertEqualString",
+	"tynel.test.assert_false":            "tynelTestAssertFalse",
+	"tynel.test.assert_not_equal_number": "tynelTestAssertNotEqualNumber",
+	"tynel.test.assert_not_equal_string": "tynelTestAssertNotEqualString",
+	"tynel.test.assert_true":             "tynelTestAssertTrue",
+	"tynel.test.fail":                    "tynelTestFail",
 }
 
 // objectNativeSupportMap 记录由后端生成对象参数/结果包装器的支持函数。

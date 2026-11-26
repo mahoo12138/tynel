@@ -61,6 +61,9 @@ var fsDeclaration []byte
 //go:embed declarations/time.d.ts
 var timeDeclaration []byte
 
+//go:embed declarations/test.d.ts
+var testDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
@@ -329,6 +332,22 @@ func buildCatalog() map[string]*Module {
 	}
 	timeMod.SHA256 = hashModule(timeMod)
 
+	testMod := buildNativeModule("@tynel/test", "/__tynel__/stdlib/test.d.ts", testDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"fail", "tynel.test.fail"},
+		{"assert", "tynel.test.assert"},
+		{"assertTrue", "tynel.test.assert_true"},
+		{"assertFalse", "tynel.test.assert_false"},
+		{"assertEqualNumber", "tynel.test.assert_equal_number"},
+		{"assertNotEqualNumber", "tynel.test.assert_not_equal_number"},
+		{"assertApprox", "tynel.test.assert_approx"},
+		{"assertEqualString", "tynel.test.assert_equal_string"},
+		{"assertNotEqualString", "tynel.test.assert_not_equal_string"},
+		{"assertEqualBool", "tynel.test.assert_equal_bool"},
+	})
+
 	return map[string]*Module{
 		mathMod.Specifier:        mathMod,
 		textMod.Specifier:        textMod,
@@ -338,6 +357,7 @@ func buildCatalog() map[string]*Module {
 		pathMod.Specifier:        pathMod,
 		fsMod.Specifier:          fsMod,
 		timeMod.Specifier:        timeMod,
+		testMod.Specifier:        testMod,
 	}
 }
 

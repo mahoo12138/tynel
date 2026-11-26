@@ -5,8 +5,8 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "186024deebfed7dffe679f03c59fe69f23f69dcbcee8919e31a116b59f831ff9",
-  "digest": "86422ab9b387e0865439d1cc68af74f0b5311e7c4ff8d730d43b0a214678dc47",
+  "nativeDigest": "f9aa82da3301c8ab81307d6cc0eeab5cf71ee69cdf393284acd1104ed8859a66",
+  "digest": "9d036a8c44434fd8011afe30a6f4344435f5cf318591f7e3f6ee7a36d65d16aa",
   "modules": [
     {
       "specifier": "@tynel/collections",
@@ -566,6 +566,76 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.process.exit"
+        }
+      ]
+    },
+    {
+      "specifier": "@tynel/test",
+      "virtualPath": "/__tynel__/stdlib/test.d.ts",
+      "sha256": "2502861e9f774b7ad546b37aacb77554afa07d8b470a44f7db676e5d394aeaf9",
+      "targets": [
+        "darwin/arm64"
+      ],
+      "exports": [
+        {
+          "name": "assert",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.test.assert"
+        },
+        {
+          "name": "assertApprox",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.test.assert_approx"
+        },
+        {
+          "name": "assertEqualBool",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.test.assert_equal_bool"
+        },
+        {
+          "name": "assertEqualNumber",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.test.assert_equal_number"
+        },
+        {
+          "name": "assertEqualString",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.test.assert_equal_string"
+        },
+        {
+          "name": "assertFalse",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.test.assert_false"
+        },
+        {
+          "name": "assertNotEqualNumber",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.test.assert_not_equal_number"
+        },
+        {
+          "name": "assertNotEqualString",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.test.assert_not_equal_string"
+        },
+        {
+          "name": "assertTrue",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.test.assert_true"
+        },
+        {
+          "name": "fail",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.test.fail"
         }
       ]
     },

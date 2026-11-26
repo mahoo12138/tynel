@@ -19,6 +19,8 @@ const usageText = `tynel 是 TypeScript 到原生二进制的编译器，首版�
                                 管理本地与归档包依赖、锁文件（tynel.lock）与缓存
   fmt [<file.ts|目录>...] [--check] [--diff] [--stdin] [--json]
                                 按规范格式整理 TypeScript 源码，或校验格式一致性
+  test [<file.ts|目录>...] [--root <目录>] [--filter <模式>] [--timeout <时长>] [--fail-fast] [--json]
+                                编译并在独立子进程中运行 *.test.ts 原生测试用例
   check [<file.ts>] [--root <目录>] [--json]
                                 检查类型与原生能力，验证 NIR，不生成机器码
   build [<file.ts>] -o <路径> [--root <目录>] [--target <平台>]
@@ -92,6 +94,21 @@ tynel pkg cache [list|verify|prune] [--root <目录>] [--json]
 任一目标文件存在语法错误时整批拒绝改写磁盘并输出行列诊断。
 
 退出状态：语法错误或 --check 发现未规范文件 1，用法错误 2，环境错误 4，成功 0。
+`,
+	"test": `tynel test [<file.ts|目录>...] [--root <目录>] [--filter <模式>] [--timeout <时长>] [--fail-fast] [--json]
+
+发现并原生编译 *.test.ts 测试文件（支持内置 @tynel/test 断言模块与 tynel.json 包依赖），
+按内容身份缓存测试套件二进制，并在受控独立子进程中逐个运行导出的无参 void 测试函数
+（export function test*(): void）。
+
+参数：
+  --root <目录>     指定项目根；省略时自动向上定位 tynel.json。
+  --filter <模式>   按子串过滤 <文件>::<函数名>、<文件> 或 <函数名>。
+  --timeout <时长>  单用例超时上限（默认 30s，如 200ms、5s）。
+  --fail-fast       遇到首个编译错误或用例失败后立即停止。
+  --json            输出结构化 JSON 测试报告。
+
+退出状态：全部通过 0，编译错误或任一用例失败/超时 1，参数/空匹配错误 2，环境/锁错误 4。
 `,
 	"check": `tynel check [<file.ts>] [--root <目录>] [--json]
 
@@ -181,8 +198,8 @@ version 不接受参数。不在项目目录内运行时仍输出程序版本，
 	"help": `tynel help [命令]
 
 不带参数时输出总体用法。带命令名时输出该命令的参数、路径和退出说明；
-未知命令名按用法错误退出。可用主题为 version、init、pkg、fmt、check、build、
-run、dump、build-ir、toolchain 和 help。
+未知命令名按用法错误退出。可用主题为 version、init、pkg、fmt、test、check、
+build、run、dump、build-ir、toolchain 和 help。
 `,
 	"build-ir": `tynel build-ir <NIR> -o <路径> [--target <平台>]
 

@@ -15,6 +15,7 @@ import (
 	rtmath "github.com/Mahoo12138/tynel/runtime/math"
 	rtpath "github.com/Mahoo12138/tynel/runtime/path"
 	rtprocess "github.com/Mahoo12138/tynel/runtime/process"
+	rttest "github.com/Mahoo12138/tynel/runtime/testrt"
 	rttext "github.com/Mahoo12138/tynel/runtime/text"
 	rttime "github.com/Mahoo12138/tynel/runtime/time"
 	"github.com/Mahoo12138/tynel/runtime/tynelrt"
@@ -209,3 +210,21 @@ func tynelTimeFormatUtcIso(unixMs float64) (bool, tynelString, tynelString) {
 func tynelTimeParseUtcIso(text tynelString) (bool, float64, tynelString) {
 	return rttime.ParseUtcIso(text)
 }
+
+// Native ABI v1: @tynel/test（runtime/testrt）。
+func tynelTestFail(message tynelString)                      { rttest.Fail(message) }
+func tynelTestAssert(condition bool, message tynelString)    { rttest.Assert(condition, message) }
+func tynelTestAssertTrue(actual bool)                        { rttest.AssertTrue(actual) }
+func tynelTestAssertFalse(actual bool)                       { rttest.AssertFalse(actual) }
+func tynelTestAssertEqualNumber(actual, expected float64)    { rttest.AssertEqualNumber(actual, expected) }
+func tynelTestAssertNotEqualNumber(actual, expected float64) { rttest.AssertNotEqualNumber(actual, expected) }
+func tynelTestAssertApprox(actual, expected, tolerance float64) {
+	rttest.AssertApprox(actual, expected, tolerance)
+}
+func tynelTestAssertEqualString(actual, expected tynelString) {
+	rttest.AssertEqualString(actual, expected)
+}
+func tynelTestAssertNotEqualString(actual, expected tynelString) {
+	rttest.AssertNotEqualString(actual, expected)
+}
+func tynelTestAssertEqualBool(actual, expected bool) { rttest.AssertEqualBool(actual, expected) }
