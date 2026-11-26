@@ -117,7 +117,22 @@ type Import struct {
 
 // Imports 让宿主用 tsgo 的语法树列出一个文件的导入声明。
 func (h *Host) Imports(file string, runner toolchain.Runner) ([]Import, error) {
-	out, err := runner.Run(h.Path, "-imports", file)
+	return h.ImportsWithPaths(file, nil, runner)
+}
+
+// ImportsWithPaths 让宿主带着可选的包说明符映射列出一个文件的导入声明。
+func (h *Host) ImportsWithPaths(file string, paths map[string]string, runner toolchain.Runner) ([]Import, error) {
+	pathFile, cleanup, err := writeTempPaths(paths)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	args := []string{"-imports"}
+	if pathFile != "" {
+		args = append(args, "-paths", pathFile)
+	}
+	args = append(args, file)
+	out, err := runner.Run(h.Path, args...)
 	if err != nil {
 		return nil, diagnostic.New(diagnostic.Environment, "host.start-failed", "无法启动前端宿主 %s", h.Path).WithDetail(err.Error())
 	}
@@ -137,7 +152,21 @@ func (h *Host) Imports(file string, runner toolchain.Runner) ([]Import, error) {
 
 // Facts 让宿主输出一个文件的事实，依赖一起放进程序用于跨模块解析。
 func (h *Host) Facts(file string, deps []string, runner toolchain.Runner) (*frontend.Facts, error) {
-	args := []string{"-facts", file}
+	return h.FactsWithPaths(file, deps, nil, runner)
+}
+
+// FactsWithPaths 让宿主带着可选的包说明符映射输出一个文件的事实。
+func (h *Host) FactsWithPaths(file string, deps []string, paths map[string]string, runner toolchain.Runner) (*frontend.Facts, error) {
+	pathFile, cleanup, err := writeTempPaths(paths)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	args := []string{"-facts"}
+	if pathFile != "" {
+		args = append(args, "-paths", pathFile)
+	}
+	args = append(args, file)
 	args = append(args, deps...)
 	out, err := runner.Run(h.Path, args...)
 	if err != nil {
@@ -157,15 +186,29 @@ func (h *Host) Facts(file string, deps []string, runner toolchain.Runner) (*fron
 	return facts, nil
 }
 
-// Analyze 让宿主检查一个文件，返回协议结果。want 决定附带事实还是 NIR。// Analyze 让宿主检查一个文件，返回协议结果。want 决定附带事实还是 NIR。
+// Analyze 让宿主检查一个文件，返回协议结果。want 决定附带事实还是 NIR。
 func (h *Host) Analyze(file, want string, runner toolchain.Runner) (*pipeline.Result, error) {
-	return h.AnalyzeFiles(file, nil, want, runner)
+	return h.AnalyzeFilesWithPaths(file, nil, want, nil, runner)
 }
 
 // AnalyzeFiles 让宿主把入口和依赖一起放进程序。依赖只用于类型解析；
 // 诊断、事实和降低仍以入口为准。
 func (h *Host) AnalyzeFiles(file string, deps []string, want string, runner toolchain.Runner) (*pipeline.Result, error) {
-	args := []string{"-pipeline", "-want=" + want, file}
+	return h.AnalyzeFilesWithPaths(file, deps, want, nil, runner)
+}
+
+// AnalyzeFilesWithPaths 让宿主带着可选的包说明符映射检查入口与依赖。
+func (h *Host) AnalyzeFilesWithPaths(file string, deps []string, want string, paths map[string]string, runner toolchain.Runner) (*pipeline.Result, error) {
+	pathFile, cleanup, err := writeTempPaths(paths)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	args := []string{"-pipeline", "-want=" + want}
+	if pathFile != "" {
+		args = append(args, "-paths", pathFile)
+	}
+	args = append(args, file)
 	args = append(args, deps...)
 	out, err := runner.Run(h.Path, args...)
 	if err != nil {
@@ -183,6 +226,31 @@ func (h *Host) AnalyzeFiles(file string, deps []string, want string, runner tool
 		return nil, diagnostic.New(diagnostic.Internal, "host.bad-result", "前端宿主返回的结果无法解析").WithDetail(err.Error())
 	}
 	return result, nil
+}
+
+func writeTempPaths(paths map[string]string) (string, func(), error) {
+	if len(paths) == 0 {
+		return "", func() {}, nil
+	}
+	data, err := json.Marshal(paths)
+	if err != nil {
+		return "", func() {}, diagnostic.New(diagnostic.Internal, "host.encode-paths", "无法序列化包路径映射").WithDetail(err.Error())
+	}
+	f, err := os.CreateTemp("", "tynel-paths-*.json")
+	if err != nil {
+		return "", func() {}, diagnostic.New(diagnostic.Environment, "host.temp-paths", "无法创建临时包路径映射文件").WithDetail(err.Error())
+	}
+	name := f.Name()
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		_ = os.Remove(name)
+		return "", func() {}, diagnostic.New(diagnostic.Environment, "host.temp-paths", "无法写入临时包路径映射文件").WithDetail(err.Error())
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(name)
+		return "", func() {}, diagnostic.New(diagnostic.Environment, "host.temp-paths", "无法关闭临时包路径映射文件").WithDetail(err.Error())
+	}
+	return name, func() { _ = os.Remove(name) }, nil
 }
 
 // childCategory 保留子进程的退出类别。宿主在管道模式下成功产出结果时退出 0；

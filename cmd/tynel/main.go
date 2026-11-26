@@ -172,6 +172,10 @@ func (a *app) dispatch(command string, args []string) error {
 		return a.help(args)
 	case "toolchain":
 		return a.toolchainCommand(args)
+	case "init":
+		return a.initCommand(args)
+	case "pkg":
+		return a.pkgCommand(args)
 	case "check":
 		return a.check(args)
 	case "build":

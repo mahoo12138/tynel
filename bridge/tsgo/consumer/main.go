@@ -42,10 +42,16 @@ func main() {
 	importsOut := flag.Bool("imports", false, "输出入口文件的导入声明")
 	pipelineOut := flag.Bool("pipeline", false, "输出主命令行使用的一次性结果")
 	want := flag.String("want", "check", "pipeline 附带的内容：check、build、facts 或 nir")
+	pathsFile := flag.String("paths", "", "可选：包模块说明符到绝对文件路径的 JSON 映射文件")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "用法：consumer [-quiet] <file.ts>")
 	}
 	flag.Parse()
+
+	pathMap, err := loadPaths(*pathsFile)
+	if err != nil {
+		report(err)
+	}
 
 	if flag.NArg() < 1 {
 		flag.Usage()
@@ -77,12 +83,12 @@ func main() {
 	}
 
 	if *pipelineOut {
-		runPipeline(snapshot, deps, *want)
+		runPipeline(snapshot, deps, pathMap, *want)
 		return
 	}
 
 	if *facts {
-		out, err := dumpFacts(snapshot, deps)
+		out, err := dumpFacts(snapshot, deps, pathMap)
 		if err != nil {
 			report(err)
 		}
@@ -94,7 +100,7 @@ func main() {
 	}
 
 	if *importsOut {
-		runImports(snapshot)
+		runImports(snapshot, pathMap)
 		return
 	}
 
@@ -108,7 +114,7 @@ func main() {
 		return
 	}
 
-	diagnostics, err := checkFiles(snapshot, deps)
+	diagnostics, err := checkFiles(snapshot, deps, pathMap)
 	if err != nil {
 		report(err)
 	}
@@ -142,7 +148,7 @@ func main() {
 // 与 -capability、-nir 不同，它总是退出 0：结论写在结果里（诊断、能力项、
 // 是否通过验证），调用方按内容决定退出状态。这样一份结果只有一个来源，不会
 // 出现「JSON 说失败但退出 0」之类的分裂。只有真正取不到结果时才非零退出。
-func runPipeline(snapshot *source.Snapshot, deps []*source.Snapshot, want string) {
+func runPipeline(snapshot *source.Snapshot, deps []*source.Snapshot, pathMap map[string]string, want string) {
 	switch want {
 	case "check", "build", "facts", "nir":
 	default:
@@ -159,7 +165,7 @@ func runPipeline(snapshot *source.Snapshot, deps []*source.Snapshot, want string
 		Capability:    []pipeline.Finding{},
 	}
 
-	diagnostics, err := checkFiles(snapshot, deps)
+	diagnostics, err := checkFiles(snapshot, deps, pathMap)
 	if err != nil {
 		report(err)
 	}
@@ -171,7 +177,7 @@ func runPipeline(snapshot *source.Snapshot, deps []*source.Snapshot, want string
 		return
 	}
 
-	facts, err := factsOfFiles(snapshot, deps)
+	facts, err := factsOfFiles(snapshot, deps, pathMap)
 	if err != nil {
 		report(err)
 	}
@@ -305,13 +311,29 @@ func hasUserDependencies(facts *frontend.Facts) bool {
 	return false
 }
 
+func loadPaths(file string) (map[string]string, error) {
+	if file == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, diagnostic.New(diagnostic.Environment, "frontend.paths-unreadable", "无法读取路径映射 %s", file).WithDetail(err.Error())
+	}
+	var m map[string]string
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, diagnostic.New(diagnostic.Internal, "frontend.paths-invalid", "路径映射 %s 不是合法 JSON", file).WithDetail(err.Error())
+	}
+	return m, nil
+}
+
 // runImports 输出入口文件的导入声明，供依赖图构建器使用。它只读语法树，
 // 不执行检查，也不尝试解析文件系统。
-func runImports(snapshot *source.Snapshot) {
+func runImports(snapshot *source.Snapshot, pathMap map[string]string) {
 	session, err := tyneladapter.Open(tyneladapter.Options{
 		FileName: snapshot.Path(),
 		Source:   snapshot.Bytes(),
 		Stdlib:   stdlibModules(),
+		Paths:    pathMap,
 	})
 	if err != nil {
 		report(diagnostic.New(diagnostic.Environment, "frontend.session", "无法建立检查会话").WithDetail(err.Error()))
@@ -328,7 +350,7 @@ func runImports(snapshot *source.Snapshot) {
 }
 
 // openSession 把入口和依赖一起放进程序；依赖只用于类型解析，不单独输出。
-func openSession(entry *source.Snapshot, deps []*source.Snapshot) (*tyneladapter.Session, error) {
+func openSession(entry *source.Snapshot, deps []*source.Snapshot, pathMap map[string]string) (*tyneladapter.Session, error) {
 	inputs := make([]tyneladapter.Input, 0, len(deps)+1)
 	inputs = append(inputs, tyneladapter.Input{FileName: entry.Path(), Source: entry.Bytes()})
 	for _, dep := range deps {
@@ -339,16 +361,17 @@ func openSession(entry *source.Snapshot, deps []*source.Snapshot) (*tyneladapter
 		Source:   entry.Bytes(),
 		Files:    inputs,
 		Stdlib:   stdlibModules(),
+		Paths:    pathMap,
 	})
 }
 
 // factsOf 取事实并解码校验，供 -facts 与 -capability 共用。
 func factsOf(snapshot *source.Snapshot) (*frontend.Facts, error) {
-	return factsOfFiles(snapshot, nil)
+	return factsOfFiles(snapshot, nil, nil)
 }
 
-func factsOfFiles(snapshot *source.Snapshot, deps []*source.Snapshot) (*frontend.Facts, error) {
-	session, err := openSession(snapshot, deps)
+func factsOfFiles(snapshot *source.Snapshot, deps []*source.Snapshot, pathMap map[string]string) (*frontend.Facts, error) {
+	session, err := openSession(snapshot, deps, pathMap)
 	if err != nil {
 		return nil, diagnostic.New(diagnostic.Environment, "frontend.session", "无法建立检查会话").WithDetail(err.Error())
 	}
@@ -399,8 +422,8 @@ func writeJSON(v any) {
 //
 // 输出的是解码后的事实，不是适配层的原始字节：解码会拒绝未知字段，校验会
 // 检查 ID、引用和调用是否自洽，能通过这两关的数据才值得给别人看。
-func dumpFacts(snapshot *source.Snapshot, deps []*source.Snapshot) ([]byte, error) {
-	decoded, err := factsOfFiles(snapshot, deps)
+func dumpFacts(snapshot *source.Snapshot, deps []*source.Snapshot, pathMap map[string]string) ([]byte, error) {
+	decoded, err := factsOfFiles(snapshot, deps, pathMap)
 	if err != nil {
 		return nil, err
 	}
@@ -409,11 +432,11 @@ func dumpFacts(snapshot *source.Snapshot, deps []*source.Snapshot) ([]byte, erro
 
 // check 建立会话、取诊断、关闭会话，再把结果映射到快照位置。
 func check(snapshot *source.Snapshot) ([]source.Diagnostic, error) {
-	return checkFiles(snapshot, nil)
+	return checkFiles(snapshot, nil, nil)
 }
 
-func checkFiles(snapshot *source.Snapshot, deps []*source.Snapshot) ([]source.Diagnostic, error) {
-	session, err := openSession(snapshot, deps)
+func checkFiles(snapshot *source.Snapshot, deps []*source.Snapshot, pathMap map[string]string) ([]source.Diagnostic, error) {
+	session, err := openSession(snapshot, deps, pathMap)
 	if err != nil {
 		return nil, diagnostic.New(diagnostic.Environment, "frontend.session", "无法建立检查会话").WithDetail(err.Error())
 	}

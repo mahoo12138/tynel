@@ -406,3 +406,81 @@ func TestRunRejectsInputReplacedDuringBuild(t *testing.T) {
 		}
 	}
 }
+
+func TestIdentityV4CoversLockSHAAndExternalDiskPath(t *testing.T) {
+	root, runner := newProject(t)
+	runner.writeOutput = true
+
+	// 外部依赖位于 projectRoot 之外，通过规范逻辑路径与 DiskPath 接入构建身份 v4。
+	externalDir := t.TempDir()
+	extContent := "export function add(a: number, b: number): number { return a + b; }\n"
+	extDisk := filepath.Join(externalDir, "src", "index.ts")
+	writeFile(t, extDisk, extContent)
+
+	entryContent := "import { add } from \"@acme/math\";\nconsole.log(add(1, 2));\n"
+	writeFile(t, filepath.Join(root, "src", "entry.ts"), entryContent)
+	files := []File{
+		{Path: "src/entry.ts", SHA256: sha256Hex([]byte(entryContent))},
+		{Path: "pkg/@acme/math@1.0.0/src/index.ts", SHA256: sha256Hex([]byte(extContent)), DiskPath: extDisk},
+	}
+	src := &Source{Path: "src/entry.ts", SHA256: sha256Hex([]byte(entryContent)), Bytes: len(entryContent)}
+	output := filepath.Join(root, "out", "app")
+	opts := identityOptions(root, output, files, src, exampleNIR(t))
+	opts.LockSHA256 = strings.Repeat("1", 64)
+
+	first, err := Run(opts, runner)
+	if err != nil {
+		t.Fatalf("跨包构建失败：%v", err)
+	}
+	if first.Identity.SchemaVersion != 4 {
+		t.Fatalf("Identity.SchemaVersion=%d，期望 4", first.Identity.SchemaVersion)
+	}
+	if first.Identity.LockSHA256 != opts.LockSHA256 {
+		t.Fatalf("LockSHA256=%q，期望 %q", first.Identity.LockSHA256, opts.LockSHA256)
+	}
+	// DiskPath 不得泄漏到构建记录 JSON。
+	rawRec, err := os.ReadFile(RecordPath(output))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawRec), externalDir) {
+		t.Errorf("外部包绝对磁盘路径不应泄漏进构建记录：%s", externalDir)
+	}
+
+	// 将外部包搬移到另一个磁盘路径（内容与逻辑路径不变）：构建身份哈希必须完全一致。
+	externalDir2 := t.TempDir()
+	extDisk2 := filepath.Join(externalDir2, "src", "index.ts")
+	writeFile(t, extDisk2, extContent)
+	optsMoved := opts
+	optsMoved.Files = []File{
+		files[0],
+		{Path: files[1].Path, SHA256: files[1].SHA256, DiskPath: extDisk2},
+	}
+	moved, err := Run(optsMoved, runner)
+	if err != nil {
+		t.Fatalf("搬移外部包后构建失败：%v", err)
+	}
+	if moved.Identity.Hash != first.Identity.Hash {
+		t.Errorf("搬移外部包后身份哈希不应变化：%s != %s", moved.Identity.Hash, first.Identity.Hash)
+	}
+
+	// 锁文件摘要变化必须改变完整身份，但不改变 NIR 未变时的 ArtifactSHA256。
+	optsLockChanged := opts
+	optsLockChanged.LockSHA256 = strings.Repeat("2", 64)
+	lockChanged, err := Run(optsLockChanged, runner)
+	if err != nil {
+		t.Fatalf("锁摘要变化后构建失败：%v", err)
+	}
+	if lockChanged.Identity.Hash == first.Identity.Hash {
+		t.Error("LockSHA256 变化没有改变构建身份哈希")
+	}
+	if lockChanged.Identity.ArtifactSHA256 != first.Identity.ArtifactSHA256 {
+		t.Error("NIR 未变时 LockSHA256 变化不应改变 ArtifactSHA256")
+	}
+
+	// 外部包在构建前被磁盘篡改：verifyFiles 必须通过 DiskPath 拦截并按 build.file-changed 拒绝。
+	writeFile(t, extDisk, extContent+"// tampered\n")
+	if _, err := Run(opts, runner); err == nil || !strings.Contains(err.Error(), "build.file-changed") {
+		t.Fatalf("外部包在构建前被篡改时应按 build.file-changed 拒绝，实际：%v", err)
+	}
+}

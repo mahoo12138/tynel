@@ -14,11 +14,14 @@ const usageText = `tynel 是 TypeScript 到原生二进制的编译器，首版�
 
 用户命令：
   version                       显示程序、目标平台和配套工具身份
-  check <file.ts> [--root <目录>] [--json]
+  init [目录] [--name <包名>]   初始化新的 Tynel 项目（tynel.json 与 src/main.ts）
+  pkg lock|verify|list|cache [--root <目录>] [--json]
+                                管理本地与归档包依赖、锁文件（tynel.lock）与缓存
+  check [<file.ts>] [--root <目录>] [--json]
                                 检查类型与原生能力，验证 NIR，不生成机器码
-  build <file.ts> -o <路径> [--root <目录>] [--target <平台>]
+  build [<file.ts>] -o <路径> [--root <目录>] [--target <平台>]
                                 编译成原生程序，不运行
-  run <file.ts> [--root <目录>] [--target <平台>] [-- <程序参数...>]
+  run [<file.ts>] [--root <目录>] [--target <平台>] [-- <程序参数...>]
                                 编译并运行本次产物；-- 之后的参数透传给程序
 
 开发与调试命令（不属于用户构建流程）：
@@ -53,7 +56,26 @@ run 的退出状态是被运行程序的状态；编译失败时仍用 1–5。
 `
 
 var topicHelp = map[string]string{
-	"check": `tynel check <file.ts> [--root <目录>] [--json]
+	"init": `tynel init [目录] [--name <包名>]
+
+在指定目录初始化最小可运行的 Tynel 项目，写出 tynel.json（schemaVersion 1）与
+src/main.ts。省略目录时使用当前工作目录；省略 --name 时按目录名推导合法包名。
+若目标目录已存在 tynel.json，拒绝覆写并以环境错误退出 4。
+
+退出状态：用法错误 2，环境错误或已存在 4，成功 0。
+`,
+	"pkg": `tynel pkg lock [--root <目录>] [--json]
+tynel pkg verify [--root <目录>] [--json]
+tynel pkg list [--root <目录>] [--json]
+tynel pkg cache [list|verify|prune] [--root <目录>] [--json]
+
+管理 Tynel 原生项目清单（tynel.json）声明的本地路径（path）与归档（archive）依赖、
+供应链锁文件（tynel.lock）与内容寻址缓存（.work/pkg/）。不兼容 npm、package.json
+或 node_modules。
+
+退出状态：清单或依赖语义错误 1，用法错误 2，npm 不支持 3，锁/摘要/环境错误 4，成功 0。
+`,
+	"check": `tynel check [<file.ts>] [--root <目录>] [--json]
 
 读取一份 TypeScript 源文件，先做类型检查，再判断它是否落在原生子集内，
 最后降低并验证 NIR。它不生成机器码，也不检查后端工具是否可用：check 通过
@@ -141,8 +163,8 @@ version 不接受参数。不在项目目录内运行时仍输出程序版本，
 	"help": `tynel help [命令]
 
 不带参数时输出总体用法。带命令名时输出该命令的参数、路径和退出说明；
-未知命令名按用法错误退出。可用主题为 version、check、build、run、dump、
-build-ir、toolchain 和 help。
+未知命令名按用法错误退出。可用主题为 version、init、pkg、check、build、run、
+dump、build-ir、toolchain 和 help。
 `,
 	"build-ir": `tynel build-ir <NIR> -o <路径> [--target <平台>]
 

@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"sync"
 
 	"github.com/microsoft/typescript-go/internal/ast"
@@ -63,6 +64,8 @@ type Options struct {
 	Source   []byte
 	Files    []Input
 	Stdlib   []StdlibModule
+	// Paths 是工作区包解析器给出的模块说明符到绝对 .ts 文件路径映射（如 "@acme/math" → "/abs/.../index.ts"）。
+	Paths map[string]string
 }
 
 // Import 是一条导入声明。Resolved 是 tsgo 模块解析给出的绝对文件名；
@@ -162,8 +165,9 @@ func Open(opts Options) (*Session, error) {
 		AllowImportingTsExtensions: core.TSTrue,
 	}
 	stdlibByFile := make(map[string]string, len(opts.Stdlib))
-	if len(opts.Stdlib) > 0 {
-		paths := collections.NewOrderedMapWithSizeHint[string, []string](len(opts.Stdlib))
+	if len(opts.Stdlib) > 0 || len(opts.Paths) > 0 {
+		paths := collections.NewOrderedMapWithSizeHint[string, []string](len(opts.Stdlib) + len(opts.Paths))
+		stdlibSpecs := make(map[string]bool, len(opts.Stdlib))
 		for _, lib := range opts.Stdlib {
 			if lib.Specifier == "" || lib.FileName == "" {
 				return nil, errors.New("tyneladapter: Stdlib 模块缺少 Specifier 或 FileName")
@@ -177,7 +181,28 @@ func Open(opts Options) (*Session, error) {
 			}
 			files[vname] = string(lib.Source)
 			stdlibByFile[vname] = lib.Specifier
+			stdlibSpecs[lib.Specifier] = true
 			paths.Set(lib.Specifier, []string{vname})
+		}
+		if len(opts.Paths) > 0 {
+			specs := make([]string, 0, len(opts.Paths))
+			for spec := range opts.Paths {
+				specs = append(specs, spec)
+			}
+			sort.Strings(specs)
+			for _, spec := range specs {
+				if spec == "" {
+					return nil, errors.New("tyneladapter: Paths 说明符不能为空")
+				}
+				if stdlibSpecs[spec] {
+					return nil, fmt.Errorf("tyneladapter: Paths 说明符 %q 与内置标准库冲突", spec)
+				}
+				target := tspath.NormalizeSlashes(opts.Paths[spec])
+				if !tspath.IsRootedDiskPath(target) {
+					return nil, fmt.Errorf("tyneladapter: Paths[%q] 必须是绝对路径：%q", spec, opts.Paths[spec])
+				}
+				paths.Set(spec, []string{target})
+			}
 		}
 		options.Paths = paths
 		options.PathsBasePath = "/"

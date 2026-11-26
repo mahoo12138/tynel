@@ -41,6 +41,7 @@ type Options struct {
 	Output      string          // 产物路径
 	Source      *Source         // 可选：源码身份，写进构建记录
 	Entry       string          // 可选：入口在项目内的相对路径，写进构建身份
+	LockSHA256  string          // 可选：tynel.lock 内容哈希，写进构建身份 v4
 	GraphHash   string          // 可选：依赖图内容哈希；给 Files 时必须同时给出
 	Files       []File          // 可选：入口与全部类型/值依赖的身份；从 NIR 构建时没有
 	Context     context.Context // 可选：取消后停止后端，未发布的临时文件会被清理
@@ -198,7 +199,7 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 				"入口 %s 不在依赖文件列表里", entry)
 		}
 	}
-	identity, err := newIdentity(entry, files, inputSHA, Config{
+	identity, err := newIdentity(entry, opts.LockSHA256, files, inputSHA, Config{
 		Target:     prepared.Config.Target,
 		SupportDir: prepared.Config.SupportDir,
 		CGOEnabled: prepared.Config.CGOEnabled,

@@ -14,15 +14,16 @@ import (
 )
 
 // IdentitySchemaVersion 是构建身份结构的版本。字段含义变化时递增，不把新旧
-// 记录当成同一种输入。v3 纳入 toolchainVersion、buildMode、patchSetSha256 与 runtimeSha256。
-const IdentitySchemaVersion = 3
+// 记录当成同一种输入。v4 纳入可选的依赖锁文件摘要 lockSha256 与跨包逻辑路径。
+const IdentitySchemaVersion = 4
 
-// File 是一份参与构建的源码或依赖。Path 是项目内相对路径，SHA256 是建立依赖
-// 图时固定下来的内容哈希。类型边和值边的文件都列进来：检查需要前者，运行
-// 需要后者，两者变化都应让本次构建身份失效。
+// File 是一份参与构建的源码或依赖。Path 是项目内规范相对路径（外部包为
+// pkg/<name>@<version>/<rel>.ts），SHA256 是建立依赖图时固定下来的内容哈希。
+// DiskPath 仅用于构建启动前复核磁盘文件，不进入 JSON 或身份哈希。
 type File struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
+	Path     string `json:"path"`
+	SHA256   string `json:"sha256"`
+	DiskPath string `json:"-"`
 }
 
 // Config 是不由源码内容表达、但会影响产物的构建配置。
@@ -62,6 +63,7 @@ type Identity struct {
 	Hash           string    `json:"hash"`
 	ArtifactSHA256 string    `json:"artifactSha256"`
 	Entry          string    `json:"entry,omitempty"`
+	LockSHA256     string    `json:"lockSha256,omitempty"`
 	Files          []File    `json:"files"`
 	InputSHA256    string    `json:"inputSha256"`
 	Config         Config    `json:"config"`
@@ -100,7 +102,11 @@ func normalizeFiles(files []File) ([]File, error) {
 // 检查的内容」不一致；这时直接失败，不生成一个看似成功的新产物。
 func verifyFiles(root string, files []File) error {
 	for _, file := range files {
-		got, err := hashFile(filepath.Join(root, filepath.FromSlash(file.Path)))
+		diskPath := file.DiskPath
+		if diskPath == "" {
+			diskPath = filepath.Join(root, filepath.FromSlash(file.Path))
+		}
+		got, err := hashFile(diskPath)
 		if err != nil {
 			return diagnostic.New(diagnostic.Environment, "build.file-changed",
 				"构建开始前无法读取依赖 %s", file.Path).WithDetail(err.Error())
@@ -133,7 +139,7 @@ func checkGraphIdentity(files []File, graphHash string) error {
 
 // newIdentity 计算完整身份。files 必须已经规范化；这里不再读磁盘，哈希只由
 // 调用方固定的数据决定。
-func newIdentity(entry string, files []File, inputSHA string, config Config, toolchain Toolchain) (Identity, error) {
+func newIdentity(entry, lockSHA string, files []File, inputSHA string, config Config, toolchain Toolchain) (Identity, error) {
 	normalized, err := normalizeFiles(files)
 	if err != nil {
 		return Identity{}, err
@@ -141,6 +147,7 @@ func newIdentity(entry string, files []File, inputSHA string, config Config, too
 	identity := Identity{
 		SchemaVersion: IdentitySchemaVersion,
 		Entry:         entry,
+		LockSHA256:    lockSHA,
 		Files:         normalized,
 		InputSHA256:   inputSHA,
 		Config:        config,
@@ -149,6 +156,7 @@ func newIdentity(entry string, files []File, inputSHA string, config Config, too
 	document := struct {
 		SchemaVersion int       `json:"schemaVersion"`
 		Entry         string    `json:"entry,omitempty"`
+		LockSHA256    string    `json:"lockSha256,omitempty"`
 		Files         []File    `json:"files"`
 		InputSHA256   string    `json:"inputSha256"`
 		Config        Config    `json:"config"`
@@ -156,6 +164,7 @@ func newIdentity(entry string, files []File, inputSHA string, config Config, too
 	}{
 		SchemaVersion: identity.SchemaVersion,
 		Entry:         identity.Entry,
+		LockSHA256:    identity.LockSHA256,
 		Files:         identity.Files,
 		InputSHA256:   identity.InputSHA256,
 		Config:        identity.Config,

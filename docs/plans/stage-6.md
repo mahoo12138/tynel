@@ -1,6 +1,6 @@
 # Stage 6 实施计划：工具链与开发者体验
 
-> 状态：进行中（2026-11-26）—— S6.0 已确认，首个实施工作包为 S6.1
+> 状态：进行中（2026-11-26）—— S6.0（`a2c7ef9`）与 S6.1 已实现并验证，下一工作包为 S6.2
 > 前置：Stage 5 已收口（`1274c89`，S5.0–S5.6 全部实现并验证，详见 [Stage 5 综合验收报告](../validation/stage-5-toolchain-fork.md) 与 [Go Fork 维护手册](../reference/toolchain-fork.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 6
 > 关联：[语言宪章](../../LANGUAGE.md)、[ADR 0001：首版目标平台](../decisions/0001-target-darwin-arm64.md)、[ADR 0004：Go 基础设施 Fork 边界](../decisions/0004-go-toolchain-fork-boundary.md)、[ADR 0005：开发者工具链、包管理与分层跨平台边界](../decisions/0005-developer-tooling-and-package-boundary.md)、[CLI 参考](../reference/cli.md)、[构建身份](../reference/build-identity.md)
@@ -91,7 +91,15 @@ Stage 6 将 Tynel 从「具备自主工具链与标准库的原生编译器」�
 | S6.6 | 调试信息、符号检查与性能分析（`--debug`、`--profile`、`tynel debug`、`tynel profile`） | Stage 5（`S5.3`–`S5.5`） | `compiler/backend` 与 `internal/backend/gofork` 受控 `--debug`（`-gcflags=all=-N -l`，保留完整 DWARF 与局部符号）和 `--profile=cpu\|mem`（`-tags tynelprof` 链接隔离包 `runtime/prof`，默认构建零开销、零 `src/runtime` 补丁）；`cmd/compile/internal/tynel` 补充局部/参数源码位置细节；`tynel debug inspect\|lines\|stack`（基于 `debug/macho`、`debug/elf`、`debug/pe`、`debug/dwarf` 的源码行/符号/调用栈还原）与最小 `tynel debug dap` 协议适配；`tynel profile <file.pprof>`（解析标准 `pprof` 并归因至 Tynel 函数与 `.ts` 源码行） | 正向：`--debug` 产物经 `debug/dwarf` 验证包含真实 `.ts` 路径与行号，栈地址可还原为 `.ts` 文件与行号；`--profile=cpu\|mem` 对计算与分配样例采集非空样本并由 `tynel profile` 正确归因；默认构建不含 `runtime/pprof` 符号且 Mach-O 动态库白名单与零 `src/runtime` 补丁检查全绿；负向：损坏/非调试产物、`--debug` 与默认构建混淆、非法 `.pprof` 文件或宿主调试器缺失均给出清晰诊断 |
 | S6.7 | 分层跨平台交叉构建与 Stage 6 综合验收 | S6.1–S6.6 | `runtime/fs` 错误分类拆分为跨平台实现文件（消除 POSIX `syscall.Errno` 在 Windows 下的编译阻断）；核查并记录 `runtime/{path,process,io,time}` 跨平台边界；`compiler/natives`、`tools/toolchain/go.lock.json` 与 `tynel dump targets` 落地 Tier 1（`darwin/arm64`）与 Tier 2（`linux/arm64`、`linux/amd64`、`windows/amd64`）两级验证状态；`tynel build --target` / `build-ir --target` 解禁四目标交叉编译并校验 ELF / PE32+ / Mach-O 格式与零 cgo 依赖；新用户全流程端到端回归、`docs/reference/tooling.md`、`docs/reference/targets.md` 与 `docs/validation/stage-6-tooling.md` | 正向：同一程序成功构建 `darwin/arm64`（Mach-O arm64，本机实跑通过）、`linux/arm64`（ELF AArch64）、`linux/amd64`（ELF x86-64）与 `windows/amd64`（PE32+ AMD64），跨平台构建身份与记录完整；新用户端到端闭环（`init` → `pkg` → `fmt` → `check` → `test` → `doc` → `lsp` → `debug` → `profile` → `build`）与 `./tools/clean-build`、`./tools/independent-run` 全绿；负向：`tynel run --target=<非本机>` 明确按 `target.not-host-runnable` 拒绝，未登记目标按 `target.unsupported` 拒绝，任何 Tier 2 目标不得被误标为实机运行通过 |
 
-## 5. 明确不在本阶段
+## 5. 已落地的 Stage 6 切片
+
+### S6.1：项目清单、包管理与锁文件供应链校验
+
+> 状态：已实现并验证（2026-11-26），详见 [S6.1 实施规格](../specs/s6-01-manifest-pkg-lock/spec.md)、[任务清单](../specs/s6-01-manifest-pkg-lock/tasks.md) 与 [S6.1 验收记录](../validation/s6-01-manifest-pkg-lock.md)。
+
+S6.1 新增零后端依赖包 `compiler/manifest`（`tynel.json` / `tynel.lock` schema v1、语义化版本约束、安全 `.tar.gz` 归档解包、`.work/pkg/` 内容寻址缓存与实现 `compiler/project.Resolver` 的 `Workspace`），扩展 `bridge/tsgo/_adapter`、`bridge/tsgo/consumer` 与 `internal/host` 透传包导出路径映射，升级 `internal/build` 的 `build.Identity` 至 schema v4（纳入 `LockSHA256` 与不落盘的外部文件核验路径 `File.DiskPath`），并在 `cmd/tynel` 交付 `tynel init`、`tynel pkg lock|verify|list|cache` 以及 `tynel.json` 自动根发现与默认入口；全量 8 项 Fork 单测、36 个 Go 测试包、26 项 `bridge/go/check`、全部 `bridge/tsgo/check` 与中文/空格搬移逐字节一致回归全绿。
+
+## 6. 明确不在本阶段
 
 - 不实现 npm、`package.json`、`node_modules` 解析或 Node.js 兼容层（参见 [LANGUAGE.md](../../LANGUAGE.md) 第 9 节与 [ROADMAP.md](../../ROADMAP.md) 第 10.1 节）；
 - 不建设公网包注册表服务端、用户鉴权系统或在线发布平台（本阶段包管理聚焦本地路径、归档依赖、离线锁文件与供应链校验）；
@@ -101,7 +109,7 @@ Stage 6 将 Tynel 从「具备自主工具链与标准库的原生编译器」�
 - 不修改上游 Go `src/runtime`、`cmd/link` 或 `cmd/asm`；
 - 不进入 Stage 7（编译器核心自举）。
 
-## 6. 主要风险与缓解
+## 7. 主要风险与缓解
 
 - **跨包路径与 `build.Identity` 相对路径约束冲突**：当前 `internal/build/identity.go` 的 `normalizeFiles` 只接受项目内规范相对路径并拒绝 `../`。若本地 `path` 依赖位于项目根目录之外，直接传入磁盘路径会破坏构建身份确定性；缓解方式是在 S6.1 为外部包建立规范的逻辑包路径空间（例如 `pkg/<name>@<version>/<rel>.ts`）并在 `tynel.lock` 中锁定包树摘要，同时通过项目/包根目录句柄核验真实文件内容，杜绝磁盘绝对路径进入构建身份与 `src.PosBase`。
 - **`bridge/tsgo/consumer -serve` 常驻进程的稳定性与内存增长**：长期运行的 `typescript-go` 会话可能因频繁编辑产生旧 `compiler.Program` 内存滞留；缓解方式是在单文档更新时采用显式关闭旧 `Session` / 替换内存快照机制、限定并发请求队列深度，并由 `internal/host` 监控进程退出与超时重启。
@@ -109,7 +117,7 @@ Stage 6 将 Tynel 从「具备自主工具链与标准库的原生编译器」�
 - **格式化器引入非预期语义变化**：手写打印机容易在运算符优先级、模板字符串转义或自动分号插入边界出错；缓解方式是在 S6.2 对每条语料执行「格式化后重新经 `tynel check` 校验 + 对比格式化前后 NIR 语义 + 二次格式化逐字节幂等」三重验证。
 - **交叉编译目标隐藏的 OS 差异**：`runtime/fs/fs.go` 已暴露 POSIX `syscall.Errno` 依赖，`runtime/path` 与 `runtime/process` 也可能存在路径分隔符或环境变量边界差异；缓解方式是在 S6.7 对全部 9 个 `runtime/...` 包执行四目标 `GOOS`/`GOARCH` 编译测试与静态审计，并将各目标已知边界明确写入 `docs/reference/targets.md`。
 
-## 7. S6.0 决策确认记录
+## 8. S6.0 决策确认记录
 
 - Stage 5 收口提交（`1274c89`）已在本地分支就位；
 - [ADR 0005](../decisions/0005-developer-tooling-and-package-boundary.md) 的五项基线决策已于 2026-11-26 确认：

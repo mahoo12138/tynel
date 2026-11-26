@@ -16,6 +16,7 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 	"github.com/Mahoo12138/tynel/compiler/graph"
 	"github.com/Mahoo12138/tynel/compiler/lower"
+	"github.com/Mahoo12138/tynel/compiler/manifest"
 	"github.com/Mahoo12138/tynel/compiler/merge"
 	"github.com/Mahoo12138/tynel/compiler/modules"
 	"github.com/Mahoo12138/tynel/compiler/natives"
@@ -79,11 +80,12 @@ type sourceArgs struct {
 }
 
 type optionSet struct {
-	root     bool
-	output   bool
-	json     bool
-	target   bool
-	progArgs bool
+	root         bool
+	output       bool
+	json         bool
+	target       bool
+	progArgs     bool
+	optionalFile bool
 }
 
 func parseSourceArgs(command, inputLabel string, args []string, allow optionSet, requireOutput bool) (sourceArgs, error) {
@@ -157,7 +159,7 @@ func parseSourceArgs(command, inputLabel string, args []string, allow optionSet,
 			return parsed, diagnostic.New(diagnostic.Usage, "cli.unexpected-argument", "%s 只接受一份%s：%q", command, inputLabel, arg)
 		}
 	}
-	if parsed.file == "" {
+	if !allow.optionalFile && parsed.file == "" {
 		return parsed, diagnostic.New(diagnostic.Usage, "cli.missing-argument", "%s 需要一份%s", command, inputLabel)
 	}
 	if requireOutput && parsed.output == "" {
@@ -209,26 +211,100 @@ func optionNotAllowed(command, name string) error {
 	return diagnostic.New(diagnostic.Usage, "cli.bad-flag", "%s 不接受 %s；%s", command, name, reason)
 }
 
-// resolveSource 把入口固定到项目根下，并返回给前端宿主的绝对路径。
-// 没有 --root 时沿用仓库根，保持单文件示例的旧行为；显式 --root 时，入口
-// 按该项目根解释，而不是按当前工作目录解释。
-func (a *app) resolveSource(parsed sourceArgs) (string, error) {
+// projectContext 汇总一次源码命令解析出的项目根、模块解析器、包路径映射与锁文件身份。
+type projectContext struct {
+	rootDir    string
+	resolver   project.Resolver
+	workspace  *manifest.Workspace
+	entry      string
+	pathMap    map[string]string
+	lockSHA256 string
+}
+
+// openProjectContext 定位项目根并在存在 tynel.json 时启用包感知工作区。
+// 显式 --root 优先；省略 --root 时先在当前目录及上级查找 tynel.json，找不到则回退
+// 编译器仓库根以保持既有单文件与示例命令行为不变。
+func (a *app) openProjectContext(command, inputLabel string, parsed sourceArgs) (*projectContext, error) {
 	if a.frontend != nil {
-		// 测试用：假前端不读磁盘，路径原样传入。
-		return parsed.file, nil
+		if parsed.file == "" {
+			return nil, diagnostic.New(diagnostic.Usage, "cli.missing-argument", "%s 需要一份%s", command, inputLabel)
+		}
+		rootDir := a.root
+		if parsed.root != "" {
+			rootDir = parsed.root
+		}
+		if rootDir != "" {
+			if p, err := project.Open(rootDir); err == nil {
+				rootDir = p.Path()
+			}
+		}
+		return &projectContext{rootDir: rootDir, entry: parsed.file}, nil
 	}
-	root := a.root
+
+	var rootDir string
+	var useManifest bool
 	if parsed.root != "" {
-		root = parsed.root
+		rootDir = parsed.root
+		if info, err := os.Stat(filepath.Join(rootDir, manifest.ManifestFile)); err == nil && !info.IsDir() {
+			useManifest = true
+		}
+	} else if found, ok := manifest.FindProjectRoot("."); ok {
+		rootDir = found
+		useManifest = true
+	} else {
+		rootDir = a.root
 	}
-	if root == "" {
-		return "", diagnostic.New(diagnostic.Environment, "project.not-found", "找不到项目根；用 --root 指定目录")
+	if rootDir == "" {
+		return nil, diagnostic.New(diagnostic.Environment, "project.not-found", "找不到项目根；用 --root 指定目录")
 	}
-	p, err := project.Open(root)
+
+	var pctx projectContext
+	if useManifest {
+		ws, err := manifest.OpenWorkspace(rootDir)
+		if err != nil {
+			return nil, err
+		}
+		pctx.rootDir = ws.RootDir()
+		pctx.resolver = ws
+		pctx.workspace = ws
+		pctx.pathMap = ws.PathMap()
+		pctx.lockSHA256 = ws.LockSHA256()
+	} else {
+		p, err := project.Open(rootDir)
+		if err != nil {
+			return nil, err
+		}
+		pctx.rootDir = p.Path()
+		pctx.resolver = p
+	}
+
+	entry := parsed.file
+	if entry == "" {
+		if pctx.workspace != nil && pctx.workspace.Entry() != "" {
+			entry = pctx.workspace.Entry()
+		} else {
+			return nil, diagnostic.New(diagnostic.Usage, "cli.missing-argument", "%s 需要一份%s", command, inputLabel)
+		}
+	}
+	pctx.entry = entry
+	return &pctx, nil
+}
+
+// resolveSource 把入口固定到项目根下，并返回给前端宿主的绝对路径。
+func (a *app) resolveSource(parsed sourceArgs) (string, error) {
+	pctx, err := a.openProjectContext("check", "TypeScript 文件", parsed)
 	if err != nil {
 		return "", err
 	}
-	file, err := p.ResolveEntry(parsed.file)
+	return a.resolveSourceContext(pctx)
+}
+
+func (a *app) resolveSourceContext(pctx *projectContext) (string, error) {
+	if a.frontend != nil {
+		// 测试用：假前端不读磁盘，路径原样传入。
+		return pctx.entry, nil
+	}
+	file, err := pctx.resolver.ResolveEntry(pctx.entry)
 	if err != nil {
 		return "", err
 	}
@@ -239,10 +315,11 @@ func (a *app) resolveSource(parsed sourceArgs) (string, error) {
 type hostScanner struct {
 	host   *host.Host
 	runner toolchain.Runner
+	paths  map[string]string
 }
 
 func (s hostScanner) Imports(file project.File) ([]graph.Import, error) {
-	items, err := s.host.Imports(file.Abs, s.runner)
+	items, err := s.host.ImportsWithPaths(file.Abs, s.paths, s.runner)
 	if err != nil {
 		return nil, err
 	}
@@ -259,23 +336,12 @@ func (s hostScanner) Imports(file project.File) ([]graph.Import, error) {
 	return out, nil
 }
 
-// loadGraph 在检查或降低之前把入口和全部显式相对依赖固定成快照。
-func (a *app) loadGraph(parsed sourceArgs) (*graph.Graph, error) {
+// loadGraph 在检查或降低之前把入口和全部显式相对/包依赖固定成快照。
+func (a *app) loadGraph(pctx *projectContext) (*graph.Graph, error) {
 	if a.frontend != nil {
 		return nil, nil
 	}
-	root := a.root
-	if parsed.root != "" {
-		root = parsed.root
-	}
-	if root == "" {
-		return nil, diagnostic.New(diagnostic.Environment, "project.not-found", "找不到项目根；用 --root 指定目录")
-	}
-	p, err := project.Open(root)
-	if err != nil {
-		return nil, err
-	}
-	entry, err := p.ResolveEntry(parsed.file)
+	entry, err := pctx.resolver.ResolveEntry(pctx.entry)
 	if err != nil {
 		return nil, err
 	}
@@ -286,12 +352,12 @@ func (a *app) loadGraph(parsed sourceArgs) (*graph.Graph, error) {
 	if err != nil {
 		return nil, err
 	}
-	return graph.Load(p, entry, hostScanner{host: front, runner: a.runner})
+	return graph.Load(pctx.resolver, entry, hostScanner{host: front, runner: a.runner, paths: pctx.pathMap})
 }
 
 // loadModules 为图里的每个文件取事实，再合成模块符号表。
-func (a *app) loadModules(parsed sourceArgs) (*modules.Table, error) {
-	g, err := a.loadGraph(parsed)
+func (a *app) loadModules(pctx *projectContext) (*modules.Table, error) {
+	g, err := a.loadGraph(pctx)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +376,7 @@ func (a *app) loadModules(parsed sourceArgs) (*modules.Table, error) {
 				deps = append(deps, other.Abs)
 			}
 		}
-		item, err := front.Facts(file.Abs, deps, a.runner)
+		item, err := front.FactsWithPaths(file.Abs, deps, pctx.pathMap, a.runner)
 		if err != nil {
 			return nil, err
 		}
@@ -321,7 +387,7 @@ func (a *app) loadModules(parsed sourceArgs) (*modules.Table, error) {
 
 // loadMerged 把依赖图里的所有模块合并降低成一个 NIR。facts 与快照一一对应，
 // 初始化顺序来自 modules.Plan。
-func (a *app) loadMerged(g *graph.Graph) (*nir.Module, error) {
+func (a *app) loadMerged(g *graph.Graph, paths map[string]string, useLogicalPaths bool) (*nir.Module, error) {
 	if g == nil {
 		return nil, diagnostic.New(diagnostic.Internal, "merge.test-frontend", "假前端不能合并模块")
 	}
@@ -338,7 +404,7 @@ func (a *app) loadMerged(g *graph.Graph) (*nir.Module, error) {
 				deps = append(deps, other.Abs)
 			}
 		}
-		item, err := front.Facts(file.Abs, deps, a.runner)
+		item, err := front.FactsWithPaths(file.Abs, deps, paths, a.runner)
 		if err != nil {
 			return nil, err
 		}
@@ -356,8 +422,18 @@ func (a *app) loadMerged(g *graph.Graph) (*nir.Module, error) {
 		if len(findings) > 0 {
 			return nil, findings[0]
 		}
+		// 在 tynel.json 工作区中使用规范逻辑相对路径（项目内相对路径或 pkg/<name>@<version>/<rel>.ts），
+		// 使跨包项目的 NIR、构建身份与产物二进制在跨目录搬移后仍保持逐字节一致；
+		// 无清单单文件项目保持既有绝对路径输入，由后端 pos.go 按公共前缀归一化。
+		lowerSnapshot := snapshot
+		if useLogicalPaths {
+			lowerSnapshot, err = source.New(file.Path, file.Bytes, source.DefaultLimits())
+			if err != nil {
+				return nil, err
+			}
+		}
 		facts = append(facts, item)
-		units = append(units, merge.Unit{Snapshot: snapshot, Facts: item})
+		units = append(units, merge.Unit{Snapshot: lowerSnapshot, Facts: item})
 	}
 	table, err := modules.Build(facts[0], facts[1:])
 	if err != nil {
@@ -375,7 +451,7 @@ func (a *app) loadMerged(g *graph.Graph) (*nir.Module, error) {
 }
 
 // analyze 准备前端宿主并检查一个文件。want 决定结果里附带什么。
-func (a *app) analyze(file, want string, deps []string) (*pipeline.Result, error) {
+func (a *app) analyze(file, want string, deps []string, paths map[string]string) (*pipeline.Result, error) {
 	if a.frontend != nil {
 		// 测试用：直接给出前端结果，不启动宿主进程。
 		return a.frontend(file, want)
@@ -387,7 +463,7 @@ func (a *app) analyze(file, want string, deps []string) (*pipeline.Result, error
 	if err != nil {
 		return nil, err
 	}
-	return front.AnalyzeFiles(file, deps, want, a.runner)
+	return front.AnalyzeFilesWithPaths(file, deps, want, paths, a.runner)
 }
 
 // render 把诊断与能力结论写到诊断出口。stdout 只留给命令的结果；JSON
@@ -444,19 +520,23 @@ func exitFor(result *pipeline.Result) error {
 
 // check 只做源级检查与 NIR 验证，不生成机器码，也不要求后端工具可用。
 func (a *app) check(args []string) error {
-	parsed, err := parseSourceArgs("check", "TypeScript 文件", args, optionSet{root: true, json: true}, false)
+	parsed, err := parseSourceArgs("check", "TypeScript 文件", args, optionSet{root: true, json: true, optionalFile: true}, false)
 	if err != nil {
 		return err
 	}
-	file, err := a.resolveSource(parsed)
+	pctx, err := a.openProjectContext("check", "TypeScript 文件", parsed)
 	if err != nil {
 		return err
 	}
-	g, err := a.loadGraph(parsed)
+	file, err := a.resolveSourceContext(pctx)
 	if err != nil {
 		return err
 	}
-	result, err := a.analyze(file, "check", graphDeps(g))
+	g, err := a.loadGraph(pctx)
+	if err != nil {
+		return err
+	}
+	result, err := a.analyze(file, "check", graphDeps(g), pctx.pathMap)
 	if err != nil {
 		return err
 	}
@@ -468,11 +548,11 @@ func (a *app) check(args []string) error {
 			// 导出）比单文件诊断多带一个导出文件路径，仍值得优先报告。
 			// 只接受模块自身的源码诊断：语法错误可能让事实提取失败，那种
 			// 中间故障不能覆盖前端已经定位好的源码错误。
-			if _, err := a.loadModules(parsed); err != nil && moduleError(err) {
+			if _, err := a.loadModules(pctx); err != nil && moduleError(err) {
 				return err
 			}
 		} else {
-			merged, err := a.loadMerged(g)
+			merged, err := a.loadMerged(g, pctx.pathMap, pctx.workspace != nil)
 			if err != nil {
 				return err
 			}
@@ -505,26 +585,27 @@ func (a *app) check(args []string) error {
 
 // build 从一份 TypeScript 源文件生成原生程序。构建成功也不运行它。
 func (a *app) build(args []string) error {
-	parsed, err := parseSourceArgs("build", "TypeScript 文件", args, optionSet{root: true, output: true, target: true}, true)
+	parsed, err := parseSourceArgs("build", "TypeScript 文件", args, optionSet{root: true, output: true, target: true, optionalFile: true}, true)
 	if err != nil {
 		return err
 	}
 	if err := a.checkTarget(parsed.target); err != nil {
 		return err
 	}
-	file, err := a.resolveSource(parsed)
+	pctx, err := a.openProjectContext("build", "TypeScript 文件", parsed)
 	if err != nil {
 		return err
 	}
-	projectRoot, err := a.projectRoot(parsed)
+	file, err := a.resolveSourceContext(pctx)
 	if err != nil {
 		return err
 	}
-	g, err := a.loadGraph(parsed)
+	projectRoot := pctx.rootDir
+	g, err := a.loadGraph(pctx)
 	if err != nil {
 		return err
 	}
-	result, err := a.analyze(file, "check", graphDeps(g))
+	result, err := a.analyze(file, "check", graphDeps(g), pctx.pathMap)
 	if err != nil {
 		return err
 	}
@@ -541,7 +622,7 @@ func (a *app) build(args []string) error {
 		}
 		data, err = nir.EncodeBytes(result.NIR)
 	} else {
-		merged, err := a.loadMerged(g)
+		merged, err := a.loadMerged(g, pctx.pathMap, pctx.workspace != nil)
 		if err != nil {
 			return err
 		}
@@ -557,6 +638,7 @@ func (a *app) build(args []string) error {
 		Output:      parsed.output,
 		Source:      sourceOf(projectRoot, result),
 		Entry:       entryPath(g),
+		LockSHA256:  pctx.lockSHA256,
 		GraphHash:   graphHash(g),
 		Files:       graphFiles(g),
 		Context:     a.context(),
@@ -578,26 +660,27 @@ func (a *app) build(args []string) error {
 // run 编译并立即执行本次产物。它不执行任何先前存在的文件：构建失败就直接
 // 返回，目标位置即使留着上一次的产物也不会被运行。
 func (a *app) run(args []string) error {
-	parsed, err := parseSourceArgs("run", "TypeScript 文件", args, optionSet{root: true, target: true, progArgs: true}, false)
+	parsed, err := parseSourceArgs("run", "TypeScript 文件", args, optionSet{root: true, target: true, progArgs: true, optionalFile: true}, false)
 	if err != nil {
 		return err
 	}
 	if err := a.checkTarget(parsed.target); err != nil {
 		return err
 	}
-	file, err := a.resolveSource(parsed)
+	pctx, err := a.openProjectContext("run", "TypeScript 文件", parsed)
 	if err != nil {
 		return err
 	}
-	projectRoot, err := a.projectRoot(parsed)
+	file, err := a.resolveSourceContext(pctx)
 	if err != nil {
 		return err
 	}
-	g, err := a.loadGraph(parsed)
+	projectRoot := pctx.rootDir
+	g, err := a.loadGraph(pctx)
 	if err != nil {
 		return err
 	}
-	result, err := a.analyze(file, "check", graphDeps(g))
+	result, err := a.analyze(file, "check", graphDeps(g), pctx.pathMap)
 	if err != nil {
 		return err
 	}
@@ -614,7 +697,7 @@ func (a *app) run(args []string) error {
 		}
 		data, err = nir.EncodeBytes(result.NIR)
 	} else {
-		merged, err := a.loadMerged(g)
+		merged, err := a.loadMerged(g, pctx.pathMap, pctx.workspace != nil)
 		if err != nil {
 			return err
 		}
@@ -631,6 +714,7 @@ func (a *app) run(args []string) error {
 		Output:      output,
 		Source:      sourceOf(projectRoot, result),
 		Entry:       entryPath(g),
+		LockSHA256:  pctx.lockSHA256,
 		GraphHash:   graphHash(g),
 		Files:       graphFiles(g),
 		Context:     a.context(),
@@ -719,17 +803,21 @@ func (a *app) dump(args []string) error {
 	default:
 		return diagnostic.New(diagnostic.Usage, "cli.unknown-topic", "dump 只接受 abi、natives、stdlib、toolchain、facts、nir、graph、modules 或 init，收到 %q", what)
 	}
-	parsed, err := parseSourceArgs("dump", "TypeScript 文件", args[1:], optionSet{root: true}, false)
+	parsed, err := parseSourceArgs("dump", "TypeScript 文件", args[1:], optionSet{root: true, optionalFile: true}, false)
+	if err != nil {
+		return err
+	}
+	pctx, err := a.openProjectContext("dump", "TypeScript 文件", parsed)
 	if err != nil {
 		return err
 	}
 	if what == "nir" {
-		g, err := a.loadGraph(parsed)
+		g, err := a.loadGraph(pctx)
 		if err != nil {
 			return err
 		}
 		if g != nil && len(g.Files) > 1 {
-			merged, err := a.loadMerged(g)
+			merged, err := a.loadMerged(g, pctx.pathMap, pctx.workspace != nil)
 			if err != nil {
 				return err
 			}
@@ -744,7 +832,7 @@ func (a *app) dump(args []string) error {
 		}
 	}
 	if what == "init" {
-		table, err := a.loadModules(parsed)
+		table, err := a.loadModules(pctx)
 		if err != nil {
 			return err
 		}
@@ -762,7 +850,7 @@ func (a *app) dump(args []string) error {
 		return nil
 	}
 	if what == "modules" {
-		table, err := a.loadModules(parsed)
+		table, err := a.loadModules(pctx)
 		if err != nil {
 			return err
 		}
@@ -776,7 +864,7 @@ func (a *app) dump(args []string) error {
 		return nil
 	}
 	if what == "graph" {
-		g, err := a.loadGraph(parsed)
+		g, err := a.loadGraph(pctx)
 		if err != nil {
 			return err
 		}
@@ -789,15 +877,15 @@ func (a *app) dump(args []string) error {
 		}
 		return nil
 	}
-	file, err := a.resolveSource(parsed)
+	file, err := a.resolveSourceContext(pctx)
 	if err != nil {
 		return err
 	}
-	g, err := a.loadGraph(parsed)
+	g, err := a.loadGraph(pctx)
 	if err != nil {
 		return err
 	}
-	result, err := a.analyze(file, what, graphDeps(g))
+	result, err := a.analyze(file, what, graphDeps(g), pctx.pathMap)
 	if err != nil {
 		return err
 	}
@@ -856,7 +944,7 @@ func graphFiles(g *graph.Graph) []build.File {
 	}
 	files := make([]build.File, 0, len(g.Files))
 	for _, file := range g.Files {
-		files = append(files, build.File{Path: file.Path, SHA256: file.SHA256})
+		files = append(files, build.File{Path: file.Path, SHA256: file.SHA256, DiskPath: file.Abs})
 	}
 	return files
 }
@@ -867,23 +955,6 @@ func entryPath(g *graph.Graph) string {
 		return ""
 	}
 	return g.Entry.Path
-}
-
-// projectRoot 返回源码根。显式 --root 时按那个目录的规范化路径复核文件；
-// 省略时沿用仓库根。构建身份里的路径都相对它。
-func (a *app) projectRoot(parsed sourceArgs) (string, error) {
-	root := a.root
-	if parsed.root != "" {
-		root = parsed.root
-	}
-	if root == "" {
-		return "", diagnostic.New(diagnostic.Environment, "project.not-found", "找不到项目根；用 --root 指定目录")
-	}
-	p, err := project.Open(root)
-	if err != nil {
-		return "", err
-	}
-	return p.Path(), nil
 }
 
 // checkTarget 只接受锁文件的主目标。显式请求其他平台时直接失败，不尝试

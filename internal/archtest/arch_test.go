@@ -113,6 +113,17 @@ func TestCompilerLayerDirection(t *testing.T) {
 			modulePath + "compiler/merge",
 			modulePath + "compiler/lower",
 		},
+		// 清单与包管理只认项目路径与标准库保留域，不反向依赖依赖图、前端事实、能力检查、降低器或 NIR。
+		modulePath + "compiler/manifest": {
+			modulePath + "compiler/graph",
+			modulePath + "compiler/modules",
+			modulePath + "compiler/merge",
+			modulePath + "compiler/lower",
+			modulePath + "compiler/nir",
+			modulePath + "compiler/frontend",
+			modulePath + "compiler/capability",
+			modulePath + "compiler/pipeline",
+		},
 	}
 	for _, p := range listPackages(t) {
 		for _, imp := range p.Imports {
