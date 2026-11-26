@@ -384,18 +384,27 @@ func checkStamp(root, sdkDir, srcDir, compilerSHA, toolexecSHA string) (*toolcha
 	if _, ok := st.Sources[toolchain.ForkManifestPath]; !ok {
 		return nil, staleCompiler("戳记缺少补丁清单摘要")
 	}
+	hasPatched := false
 	for rel, want := range st.Sources {
 		var got string
 		var err error
-		if strings.HasPrefix(rel, "upstream/") {
+		switch {
+		case strings.HasPrefix(rel, "upstream/"):
 			sub := strings.TrimPrefix(rel, "upstream/")
-			baseDir := srcDir
-			if baseDir == "" {
-				// 密封发行包不随包分发完整的上游源码树，回退核对随包密封的 SDK 对应源码文件。
-				baseDir = sdkDir
+			if srcDir != "" {
+				got, err = hashFile(filepath.Join(srcDir, filepath.FromSlash(sub)))
+			} else if st.BuildMode == toolchain.ForkBuildModeOverlay {
+				// overlay 模式的密封发行包不随包分发上游源码树，回退核对随包密封的官方 SDK 对应文件。
+				got, err = hashFile(filepath.Join(sdkDir, filepath.FromSlash(sub)))
+			} else {
+				// source-bootstrap 模式的密封发行包含补丁后的自举树，由下方的 patched/ 条目核对。
+				continue
 			}
-			got, err = hashFile(filepath.Join(baseDir, filepath.FromSlash(sub)))
-		} else {
+		case strings.HasPrefix(rel, "patched/"):
+			hasPatched = true
+			sub := strings.TrimPrefix(rel, "patched/")
+			got, err = hashFile(filepath.Join(sdkDir, filepath.FromSlash(sub)))
+		default:
 			got, err = hashFile(filepath.Join(root, filepath.FromSlash(rel)))
 		}
 		if err != nil {
@@ -404,6 +413,9 @@ func checkStamp(root, sdkDir, srcDir, compilerSHA, toolexecSHA string) (*toolcha
 		if got != want {
 			return nil, staleCompiler(fmt.Sprintf("%s 已变化", rel))
 		}
+	}
+	if st.BuildMode == toolchain.ForkBuildModeBootstrap && !hasPatched {
+		return nil, staleCompiler("source-bootstrap 戳记缺少 patched/ 补丁后源码摘要")
 	}
 	return st, nil
 }

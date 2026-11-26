@@ -1,7 +1,8 @@
 #!/bin/zsh
 # 在独立的 Git worktree 中从锁文件重建工具和示例。
 #
-#   ./tools/clean-build                    # 输出到 out/clean/06-05
+#   ./tools/clean-build                    # 输出到 out/clean/06-05（overlay 模式）
+#   ./tools/clean-build --bootstrap        # 使用 source-bootstrap 全源码自举模式重建
 #   ./tools/clean-build --out DIR          # 指定新的输出目录
 #   ./tools/clean-build --tests            # 额外运行 clean tree 的全部 Go 测试
 #   ./tools/clean-build --check-remote     # 额外复核上游标签
@@ -15,6 +16,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=""
 RUN_TESTS=0
 CHECK_REMOTE=0
+BOOTSTRAP=0
 while (( $# )); do
   case "$1" in
     --out)
@@ -26,6 +28,10 @@ while (( $# )); do
       OUT=${1#--out=}
       shift
       ;;
+    --bootstrap)
+      BOOTSTRAP=1
+      shift
+      ;;
     --tests)
       RUN_TESTS=1
       shift
@@ -35,12 +41,12 @@ while (( $# )); do
       shift
       ;;
     -h|--help)
-      print -u2 -- "用法：./tools/clean-build [--out DIR] [--tests] [--check-remote]"
+      print -u2 -- "用法：./tools/clean-build [--bootstrap] [--out DIR] [--tests] [--check-remote]"
       exit 0
       ;;
     *)
       print -u2 -- "未知参数：$1"
-      print -u2 -- "用法：./tools/clean-build [--out DIR] [--tests] [--check-remote]"
+      print -u2 -- "用法：./tools/clean-build [--bootstrap] [--out DIR] [--tests] [--check-remote]"
       exit 2
       ;;
   esac
@@ -106,8 +112,12 @@ else
 fi
 
 step "bridge"
-"$TREE/tools/toolchain/build-fork" --verify-patches
-"$TREE/bridge/go/build"
+"$TREE/tools/toolchain/sync-check"
+if (( BOOTSTRAP )); then
+  "$TREE/tools/toolchain/bootstrap"
+else
+  "$TREE/bridge/go/build"
+fi
 "$TREE/tools/toolchain/build-fork" --test-fork
 
 step "cli"
@@ -198,18 +208,27 @@ if [[ "$SPACE_STDLIB_GOT" != "$WANT_STDLIB" ]]; then
   exit 1
 fi
 rmdir "$SPACE_STDLIB_WORK"
-python3 - "$SPACE_STDLIB_OUT.build.json" "$SPACED" "$SPACED/release.json" <<'PY'
+WANT_MODE="overlay"
+if (( BOOTSTRAP )); then
+  WANT_MODE="source-bootstrap"
+fi
+python3 - "$SPACE_STDLIB_OUT.build.json" "$SPACED" "$SPACED/release.json" "$WANT_MODE" <<'PY'
 import json
 import sys
 record = json.load(open(sys.argv[1], encoding="utf-8"))
 root = sys.argv[2] + "/"
 rel = json.load(open(sys.argv[3], encoding="utf-8"))
+want_mode = sys.argv[4]
 for field in ("go", "compiler", "link", "asm", "toolexec"):
     path = record["tools"][field]
     if not path.startswith(root):
         raise SystemExit("搬移标准库记录中的 %s 不在搬移目录：%s" % (field, path))
 if rel["schemaVersion"] != 3:
     raise SystemExit("release.json schemaVersion 应为 3，实际 %r" % (rel["schemaVersion"],))
+if rel["toolchain"]["buildMode"] != want_mode:
+    raise SystemExit("release.json toolchain.buildMode 应为 %s，实际 %r" % (want_mode, rel["toolchain"]["buildMode"]))
+if record["identity"]["toolchain"]["buildMode"] != want_mode:
+    raise SystemExit("构建记录 buildMode 应为 %s，实际 %r" % (want_mode, record["identity"]["toolchain"]["buildMode"]))
 if record["identity"]["toolchain"]["stdlibSha256"] != rel["stdlib"]["digest"]:
     raise SystemExit("搬移标准库构建记录的 stdlibSha256 与 release.json 不一致")
 if record["identity"]["toolchain"]["patchSetSha256"] != rel["toolchain"]["patchSetSha256"]:

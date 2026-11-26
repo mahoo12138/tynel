@@ -351,9 +351,12 @@ PY
 06.05 之后，`./tools/clean-build` 用当前 HEAD 建立 detached worktree，拒绝已有输出目录，使用新的 `.work`、Go 构建缓存和模块缓存重新准备锁文件。它需要宿主 Go、Git、网络和 Python 3（生成报告并核对构建记录）。
 
 ```zsh
-# 完整干净构建：下载并核验归档、重建 bridge 和 CLI、运行 18 个测试包、
-# 构建示例、打包，并在含空格和中文的目录再构建一次。
+# 完整干净构建：下载并核验归档、重建 bridge 和 CLI、运行全部 Go 测试、
+# 构建 5 个示例、打包，并在含空格和中文的目录再构建一次。
 ./tools/clean-build --tests
+
+# 使用 source-bootstrap 全源码自举模式执行干净重建。
+./tools/clean-build --bootstrap --out "out/clean/s5-06-bootstrap" --tests
 
 # 指定一个尚不存在的输出目录；--check-remote 会额外复核上游标签。
 ./tools/clean-build --out "out/clean/06-05-$(date +%s)" --tests
@@ -400,7 +403,18 @@ cd tynel
 # 在项目根目录执行。读取 tools/toolchain/go.lock.json，
 # 把 SDK 与源码下载到 .work/downloads/，校验后解压到 .work/toolchain/。
 ./tools/toolchain/prep
+
+# 校验 Go Fork 补丁清单并以日常 overlay 模式构筑修改版编译器与编译型 toolexec。
+./tools/toolchain/sync-check
+./tools/toolchain/build-fork
+./tools/toolchain/build-fork --test-fork
+
+# 如需全源码自举模式（基于锁定 go1.27.3-src 执行 src/make.bash）或一键回滚至 overlay：
+./tools/toolchain/bootstrap
+./tools/toolchain/build-fork
 ```
+
+Go Fork 双构建模式、候选上游漂移检查（`./tools/toolchain/sync-check --upstream-src <目录>`）与回滚步骤详见[Go Fork 维护手册](reference/toolchain-fork.md)。
 
 同一条命令还会准备前端源码（见下一节）。加 `--check-remote` 会复核 Go 标签 `go1.27.3` 与前端标签 `typescript/v7.0.2` 是否仍指向锁文件登记的提交；加 `--force` 会丢弃已缓存的下载和不可复用的目录重新来过。
 

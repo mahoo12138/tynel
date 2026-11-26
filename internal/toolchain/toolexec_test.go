@@ -18,6 +18,9 @@ func writeExec(t *testing.T, path string) {
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestResolveToolExecRoutesCompileLinkAsm(t *testing.T) {

@@ -209,3 +209,54 @@ func TestToolexecArgument(t *testing.T) {
 		t.Fatal("同时含两种引号的路径应被拒绝")
 	}
 }
+
+func TestPrepareChecksPatchedSourceInSourceBootstrapSealedRelease(t *testing.T) {
+	root := newForkProject(t, t.TempDir())
+	sdk := filepath.Join(root, ".work", "toolchain", "go1.27.3-sdk-darwin-arm64")
+	patchedContent := "package gc // patched-by-bootstrap\n"
+	writeFile(t, filepath.Join(sdk, "src", "cmd", "compile", "internal", "gc", "main.go"), patchedContent)
+
+	// 模拟密封 source-bootstrap 发行包：toolchain.json 仅保留 sdk（无 src）。
+	rep, err := toolchain.LoadReport(filepath.Join(root, filepath.FromSlash(toolchain.ReportPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep.Installs = rep.Installs[:1]
+	rawRep, _ := json.MarshalIndent(rep, "", "  ")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(toolchain.ReportPath)), string(rawRep))
+
+	st := toolchain.ForkStamp{
+		SchemaVersion:    toolchain.ForkStampSchemaVersion,
+		BuildMode:        toolchain.ForkBuildModeBootstrap,
+		ToolchainVersion: toolchain.ToolchainVersion,
+		UpstreamVersion:  "go1.27.3",
+		UpstreamCommit:   "2aae1000ea1d4b28923b96db28acf4e3b99d6aff",
+		CompilerSHA256:   shaHex("compile-bin"),
+		ToolexecSHA256:   shaHex("toolexec-bin"),
+		PatchSetSHA256:   strings.Repeat("a", 64),
+		BuiltAt:          "2026-11-26T00:00:00+08:00",
+		Sources: map[string]string{
+			toolchain.ForkManifestPath:                     shaHex("{}\n"),
+			"upstream/src/cmd/compile/internal/gc/main.go": shaHex("package gc\n"),
+			"patched/src/cmd/compile/internal/gc/main.go":  shaHex(patchedContent),
+		},
+	}
+	rawSt, _ := json.MarshalIndent(st, "", "  ")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(StampPath)), string(rawSt))
+
+	prep, err := New(&fakeRunner{}).Prepare(root)
+	if err != nil {
+		t.Fatalf("密封 source-bootstrap 包 Prepare 应通过：%v", err)
+	}
+	if prep.Toolchain.BuildMode != toolchain.ForkBuildModeBootstrap {
+		t.Fatalf("BuildMode=%q，期望 source-bootstrap", prep.Toolchain.BuildMode)
+	}
+
+	// 篡改自举树内补丁后源码必须报 build.stale-compiler。
+	writeFile(t, filepath.Join(sdk, "src", "cmd", "compile", "internal", "gc", "main.go"), "package gc // tampered\n")
+	_, err = New(&fakeRunner{}).Prepare(root)
+	var d *diagnostic.Diagnostic
+	if !errors.As(err, &d) || d.Code != "build.stale-compiler" {
+		t.Fatalf("篡改 patched/ 源码应报 build.stale-compiler，实际：%v", err)
+	}
+}

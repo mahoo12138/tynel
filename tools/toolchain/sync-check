@@ -1,0 +1,10 @@
+#!/bin/zsh
+# 上游 Go 同步干跑与补丁冲突检查入口。
+#
+#   ./tools/toolchain/sync-check                          # 校验锁文件、清单并对锁定 go1.27.3-src 严格 -F 0 干跑
+#   ./tools/toolchain/sync-check --upstream-src DIR       # 对候选或模拟漂移的上游源码目录执行严格干跑与冲突定位
+#   ./tools/toolchain/sync-check --json                   # 输出机器可读 JSON 同步报告
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+exec "$ROOT/tools/toolchain/build-fork" --sync-check "$@"

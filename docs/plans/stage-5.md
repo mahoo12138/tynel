@@ -1,6 +1,6 @@
 # Stage 5 实施计划：Go 基础设施 Fork 与原生工具链自主化
 
-> 状态：S5.0 已确认（`451f9ea`）；S5.1（`6df5e3e`）、S5.2（`0bf063a`）、S5.3（`6973848`）、S5.4（`1784ef4`）、S5.5 已实现并验证；S5.6 为计划项，尚未开始实现
+> 状态：已收口（2026-11-26）—— S5.0（`451f9ea`）、S5.1（`6df5e3e`）、S5.2（`0bf063a`）、S5.3（`6973848`）、S5.4（`1784ef4`）、S5.5（`9e47840`）与 S5.6 全部实现并验证，详见 [Stage 5 综合验收报告](../validation/stage-5-toolchain-fork.md) 与 [Go Fork 维护手册](../reference/toolchain-fork.md)
 > 前置：Stage 4 已收口（`4cbc205`，S4.1–S4.6 全部实现并验证，详见 [Stage 4 综合验收报告](../validation/stage-4-stdlib.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 5
 > 关联：[语言宪章](../../LANGUAGE.md)、[ADR 0004：Go 基础设施 Fork 维护边界](../decisions/0004-go-toolchain-fork-boundary.md)、[bridge 说明](../reference/bridge.md)、[Runtime ABI v1](../reference/runtime-abi.md)、[构建身份](../reference/build-identity.md)、[编译器发行目录](../reference/release.md)
@@ -133,6 +133,12 @@ S5.4 将 1,594 行单体 `bridge/go/support/support.go` 拆分为可直接 `go t
 > 状态：已实现并验证（2026-11-26），详见 [S5.5 实施规格](../specs/s5-05-backend-toolexec-toolchain/spec.md)、[任务清单](../specs/s5-05-backend-toolexec-toolchain/tasks.md) 与 [S5.5 验收记录](../validation/s5-05-backend-toolexec-toolchain.md)。
 
 S5.5 引入零 `internal/` 依赖的中立后端接口包 `compiler/backend` 与 Go Fork 后端实现 `internal/backend/gofork`，将 `goBuildEnv`、`-toolexec` 引号编码、`checkStamp` 与显式 `go`/`compile`/`link`/`asm`/`toolexec` 路由全部移出 `internal/build`；新增编译型 Go 工具包装器 `cmd/tynel-toolexec`（与修改版编译器一同构筑至 `.work/bridge/toolexec` 并纳入 `.work/bridge/stamp.json`，替代并删除 `/bin/sh` `bridge/go/toolexec`，强制工具白名单与根内/符号链接边界）；落地 `tynel-toolchain/1` 确定性快照、`tynel dump toolchain` 与黄金快照 `internal/toolchain/testdata/toolchain.golden.json` 并统一 `version`/`toolchain` 输出；将 `build.Identity` 与 `release.json` 分别升级至 schema v3（篡改 `toolchain` 按 `release.toolchain-mismatch` 退出 `4`），并扩展 `internal/archtest` 守卫前后端单向依赖与 `internal/build` 零 `-toolexec` 耦合（8 项 Fork 单测、26 项 bridge 夹具、35 个 Go 测试包、搬移发行包与篡改/逃逸负向探针全绿）。
+
+### S5.6：全源码自举（`source-bootstrap`）、上游同步演练与 Stage 5 综合验收
+
+> 状态：已实现并验证（2026-11-26），详见 [S5.6 实施规格](../specs/s5-06-source-bootstrap-sync/spec.md)、[任务清单](../specs/s5-06-source-bootstrap-sync/tasks.md)、[Go Fork 维护手册](../reference/toolchain-fork.md) 与 [Stage 5 综合验收报告](../validation/stage-5-toolchain-fork.md)。
+
+S5.6 新增 `internal/toolchain/bootstrap.go`（`./tools/toolchain/bootstrap`）与 `internal/toolchain/sync.go`（`./tools/toolchain/sync-check`），打通从锁定 `go1.27.3-src` 与补丁集经受控 `src/make.bash` 完整自举 `go`/`compile`/`link`/`asm`/`runtime`（耗时 66.1 秒，写入 `buildMode: "source-bootstrap"` 戳记并在 `toolchain.json` 中以 `seed-sdk` 保留原隔离 SDK 供无损回滚）以及候选上游漂移的严格 `-F 0` 冲突定位闭环；同步扩展 `tools/clean-build --bootstrap` 与 `tools/independent-run` 隔离 `go` 定位，完成 `overlay` 与 `source-bootstrap` 双模式全量对照验收（8 项 Fork 单测、26 项 bridge 夹具、前端检查、35 个 Go 测试包、5 个示例逐项输出一致、15,704 文件搬移发行包与 Seatbelt 独立运行全绿），并验证漂移冲突拒绝、版本过低引导拒绝及一键回滚至 `overlay` 黄金基线，宿主 Go 与锁定上游源码树全程未改。
 
 ## 6. 明确不在本阶段
 

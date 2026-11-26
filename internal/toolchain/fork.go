@@ -26,6 +26,7 @@ const (
 	ForkManifestSchemaVersion = 1
 	ForkStampSchemaVersion    = 2
 	ForkBuildModeOverlay      = "overlay"
+	ForkBuildModeBootstrap    = "source-bootstrap"
 	ForkCompilerPath          = ".work/bridge/compile"
 	ForkToolexecPath          = ".work/bridge/toolexec"
 	ForkStampPath             = ".work/bridge/stamp.json"
@@ -621,13 +622,20 @@ func BuildForkOverlay(opts ForkBuildOptions) (*ForkBuildResult, error) {
 		return nil, err
 	}
 
-	report, err := LoadReport(filepath.Join(root, filepath.FromSlash(ReportPath)))
+	reportPath := filepath.Join(root, filepath.FromSlash(ReportPath))
+	report, err := LoadReport(reportPath)
 	if err != nil {
 		return nil, err
 	}
-	sdkInst, ok := report.SDK()
-	if !ok {
-		return nil, forkDiag("fork.no-sdk", "准备报告里没有 SDK 记录；先运行 ./tools/toolchain/prep")
+	// 若当前处于 source-bootstrap 模式，toolchain.json 中保留了 seed-sdk（原官方隔离 SDK）；
+	// 执行 overlay 构筑（或从自举回滚）时使用 seed-sdk 并在成功后恢复 toolchain.json。
+	sdkInst, hasSeed := report.SeedSDK()
+	if !hasSeed {
+		var ok bool
+		sdkInst, ok = report.SDK()
+		if !ok {
+			return nil, forkDiag("fork.no-sdk", "准备报告里没有 SDK 记录；先运行 ./tools/toolchain/prep")
+		}
 	}
 	srcInst, ok := report.Source()
 	if !ok {
@@ -717,7 +725,7 @@ func BuildForkOverlay(opts ForkBuildOptions) (*ForkBuildResult, error) {
 	}
 
 	// 使用隔离 SDK 的 go，在受控环境中构建 cmd/compile 到临时文件。
-	goBin, err := ResolveGoBin(root)
+	goBin, err := resolveInstallGoBin(root, sdkInst, sdkDir)
 	if err != nil {
 		return nil, err
 	}
@@ -859,6 +867,23 @@ func BuildForkOverlay(opts ForkBuildOptions) (*ForkBuildResult, error) {
 	}
 	if err := writeJSONFile(stampPath, st); err != nil {
 		return nil, forkDiag("fork.stamp-write-failed", "无法写入编译器戳记 %s", stampPath).WithDetail(err.Error())
+	}
+	// 若此前处于 source-bootstrap 模式，恢复 toolchain.json 的 sdk 指向原官方隔离 SDK 并移除 seed-sdk。
+	if hasSeed {
+		restored := sdkInst
+		restored.Kind = "sdk"
+		nextInstalls := make([]Install, 0, len(report.Installs))
+		nextInstalls = append(nextInstalls, restored)
+		for _, inst := range report.Installs {
+			if inst.Kind == "sdk" || inst.Kind == "seed-sdk" {
+				continue
+			}
+			nextInstalls = append(nextInstalls, inst)
+		}
+		report.Installs = nextInstalls
+		if err := writeJSONFile(reportPath, report); err != nil {
+			return nil, forkDiag("fork.report-write-failed", "无法恢复准备报告 %s 至 overlay 模式", reportPath).WithDetail(err.Error())
+		}
 	}
 
 	return &ForkBuildResult{

@@ -57,6 +57,9 @@ type Lock struct {
 		Primary  string   `json:"primary"`
 		Deferred []string `json:"deferred"`
 	} `json:"targets"`
+	Bootstrap struct {
+		MinimumGoVersion string `json:"minimumGoVersion"`
+	} `json:"bootstrap"`
 	Fork     LockFork `json:"fork"`
 	Frontend struct {
 		Name    string `json:"name"`
@@ -165,10 +168,20 @@ func LoadReport(path string) (*Report, error) {
 	return &report, nil
 }
 
-// SDK 返回 SDK 安装记录。
+// SDK 返回当前激活的 SDK 安装记录（overlay 模式下为官方隔离 SDK，source-bootstrap 模式下为自举树）。
 func (r *Report) SDK() (Install, bool) {
 	for _, inst := range r.Installs {
 		if inst.Kind == "sdk" {
+			return inst, true
+		}
+	}
+	return Install{}, false
+}
+
+// SeedSDK 返回自举前保留的原始锁定 SDK 记录（仅在 source-bootstrap 激活期间存在）。
+func (r *Report) SeedSDK() (Install, bool) {
+	for _, inst := range r.Installs {
+		if inst.Kind == "seed-sdk" {
 			return inst, true
 		}
 	}
