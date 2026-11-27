@@ -19,6 +19,8 @@ const usageText = `tynel 是 TypeScript 到原生二进制的编译器，首版�
                                 管理本地与归档包依赖、锁文件（tynel.lock）与缓存
   fmt [<file.ts|目录>...] [--check] [--diff] [--stdin] [--json]
                                 按规范格式整理 TypeScript 源码，或校验格式一致性
+  doc [<file|dir>...|--stdlib|@tynel/<mod>] [--root <目录>] [--format=markdown|json] [-o <路径>]
+                                生成项目导出或内置标准库的 Markdown / JSON API 文档
   test [<file.ts|目录>...] [--root <目录>] [--filter <模式>] [--timeout <时长>] [--fail-fast] [--json]
                                 编译并在独立子进程中运行 *.test.ts 原生测试用例
   check [<file.ts>] [--root <目录>] [--json]
@@ -94,6 +96,24 @@ tynel pkg cache [list|verify|prune] [--root <目录>] [--json]
 任一目标文件存在语法错误时整批拒绝改写磁盘并输出行列诊断。
 
 退出状态：语法错误或 --check 发现未规范文件 1，用法错误 2，环境错误 4，成功 0。
+`,
+	"doc": `tynel doc [<file|dir>...|--stdlib|@tynel/<mod>] [--root <目录>] [--format=markdown|json] [-o <路径>]
+
+从源码 JSDoc（/** ... */）与前端导出事实、或内置标准库契约（compiler/stdlib +
+compiler/natives）生成确定性 Markdown 或 JSON API 参考文档。
+
+模式：
+  --stdlib         输出全部 9 个内置 @tynel/* 标准库模块文档（含 Native ABI 副作用与目标支持）。
+  @tynel/<mod>     输出单个内置标准库模块文档（如 @tynel/math、@tynel/test）。
+  <file|dir>...    解析指定的 .ts 文件或递归目录（自动跳过 .d.ts 与 *.test.ts）；
+                   在含 tynel.json 的项目目录内或配合 --root 可省略路径。
+
+参数：
+  --root <目录>    指定用户项目根；省略时自动向上定位 tynel.json。
+  --format <格式>  输出格式，取 markdown（默认）或 json。
+  -o <路径>        将生成结果原子写入指定文件；源码存在语法或类型错误时不写出任何文件。
+
+退出状态：源码/类型错误或未知标准库模块 1，用法错误 2，环境/锁错误 4，成功 0。
 `,
 	"test": `tynel test [<file.ts|目录>...] [--root <目录>] [--filter <模式>] [--timeout <时长>] [--fail-fast] [--json]
 
@@ -198,7 +218,7 @@ version 不接受参数。不在项目目录内运行时仍输出程序版本，
 	"help": `tynel help [命令]
 
 不带参数时输出总体用法。带命令名时输出该命令的参数、路径和退出说明；
-未知命令名按用法错误退出。可用主题为 version、init、pkg、fmt、test、check、
+未知命令名按用法错误退出。可用主题为 version、init、pkg、fmt、doc、test、check、
 build、run、dump、build-ir、toolchain 和 help。
 `,
 	"build-ir": `tynel build-ir <NIR> -o <路径> [--target <平台>]

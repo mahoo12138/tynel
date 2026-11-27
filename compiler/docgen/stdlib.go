@@ -1,0 +1,528 @@
+package docgen
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/compiler/natives"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
+)
+
+// BuildStdlib 从 compiler/stdlib 与 compiler/natives 构建全部内置标准库或单个 @tynel/* 模块文档。
+func BuildStdlib(specifier string) (Document, error) {
+	var targetMods []*stdlib.Module
+	title := "Tynel 标准库 API 参考"
+	if specifier == "" {
+		targetMods = stdlib.Modules()
+	} else {
+		mod, ok := stdlib.Lookup(specifier)
+		if !ok {
+			all := stdlib.Modules()
+			names := make([]string, 0, len(all))
+			for _, m := range all {
+				names = append(names, m.Specifier)
+			}
+			return Document{}, diagnostic.New(diagnostic.Source, "doc.unknown-stdlib",
+				"未知的内置标准库模块 %q；可用模块：%s", specifier, strings.Join(names, ", "))
+		}
+		targetMods = []*stdlib.Module{mod}
+		title = "Tynel 标准库模块 " + mod.Specifier
+	}
+
+	doc := Document{
+		SchemaVersion: SchemaVersion,
+		Kind:          "stdlib",
+		Title:         title,
+		StdlibVersion: stdlib.VersionString(),
+		NativeABI:     natives.VersionString(),
+		Digest:        stdlib.Digest(),
+		Modules:       make([]Module, 0, len(targetMods)),
+	}
+	for _, mod := range targetMods {
+		doc.Modules = append(doc.Modules, extractStdlibModule(mod))
+	}
+	Finalize(&doc)
+	return doc, nil
+}
+
+func extractStdlibModule(mod *stdlib.Module) Module {
+	decls := parseStdlibDecls(string(mod.Declaration))
+	exportNames := make([]string, 0, len(mod.Exports))
+	for name := range mod.Exports {
+		exportNames = append(exportNames, name)
+	}
+	sort.Strings(exportNames)
+
+	symbols := make([]Symbol, 0, len(exportNames))
+	for _, name := range exportNames {
+		exp := mod.Exports[name]
+		parsed := decls[name]
+
+		switch exp.Kind {
+		case stdlib.ExportNative:
+			binding, _ := natives.Lookup(exp.NativeID)
+			sig := parsed.signature
+			if sig == "" {
+				sig = fmt.Sprintf("export declare function %s(): unknown", name)
+			}
+			symbols = append(symbols, Symbol{
+				Name:       name,
+				Kind:       KindFunction,
+				Signature:  sig,
+				Summary:    binding.Doc,
+				TypeParams: parsed.typeParams,
+				Params:     parsed.params,
+				Returns:    parsed.returns,
+				NativeID:   binding.ID,
+				Effect:     string(binding.Effect),
+				Targets:    append([]string(nil), binding.Targets...),
+			})
+
+		case stdlib.ExportConstant:
+			constVal := formatStdlibConstValue(exp)
+			sig := parsed.signature
+			if sig == "" {
+				sig = fmt.Sprintf("export declare const %s: %s", name, exp.TypeKind)
+			}
+			symbols = append(symbols, Symbol{
+				Name:       name,
+				Kind:       KindConstant,
+				Signature:  sig,
+				Summary:    stdlibConstSummary(mod.Specifier, name, constVal),
+				ValueType:  parsed.valueType,
+				ConstValue: constVal,
+			})
+
+		case stdlib.ExportType:
+			var sig string
+			if mod.Specifier == "@tynel/collections" && name == "List" {
+				sig = "export interface List<T>"
+			} else {
+				sig = buildStdlibInterfaceSignature(name, parsed.typeParams, parsed.fields)
+			}
+			fields := append([]FieldDoc(nil), parsed.fields...)
+			if meta, ok := stdlibTypeFieldDocs[mod.Specifier+"#"+name]; ok {
+				for i := range fields {
+					if desc, has := meta[fields[i].Name]; has {
+						fields[i].Description = desc
+					}
+				}
+			}
+			symbols = append(symbols, Symbol{
+				Name:       name,
+				Kind:       KindInterface,
+				Signature:  sig,
+				Summary:    stdlibTypeSummary(mod.Specifier, name),
+				TypeParams: parsed.typeParams,
+				Fields:     fields,
+				TypeOnly:   true,
+			})
+		}
+	}
+
+	summary := stdlibModuleSummaries[mod.Specifier]
+	if summary == "" {
+		summary = firstLeadingCommentLine(string(mod.Declaration))
+	}
+	return Module{
+		Name:    mod.Specifier,
+		Kind:    "stdlib",
+		Summary: summary,
+		SHA256:  mod.SHA256,
+		Symbols: symbols,
+	}
+}
+
+type parsedStdlibDecl struct {
+	signature  string
+	typeParams []string
+	params     []ParamDoc
+	returns    string
+	valueType  string
+	fields     []FieldDoc
+}
+
+func parseStdlibDecls(src string) map[string]parsedStdlibDecl {
+	out := make(map[string]parsedStdlibDecl)
+	lines := strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n")
+
+	for i := 0; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(trimmed, "export declare const ") {
+			rest := strings.TrimPrefix(trimmed, "export declare const ")
+			rest = strings.TrimSuffix(rest, ";")
+			if colon := strings.IndexByte(rest, ':'); colon > 0 {
+				name := strings.TrimSpace(rest[:colon])
+				valType := strings.TrimSpace(rest[colon+1:])
+				out[name] = parsedStdlibDecl{
+					signature: fmt.Sprintf("export declare const %s: %s", name, valType),
+					valueType: valType,
+				}
+			}
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "export declare function ") {
+			rest := strings.TrimPrefix(trimmed, "export declare function ")
+			rest = strings.TrimSuffix(rest, ";")
+			openParen := strings.IndexByte(rest, '(')
+			closeParen := -1
+			if openParen >= 0 {
+				closeParen = matchParen(rest, openParen)
+			}
+			if openParen > 0 && closeParen > openParen {
+				namePart := strings.TrimSpace(rest[:openParen])
+				name := namePart
+				var typeParams []string
+				if lt := strings.IndexByte(namePart, '<'); lt >= 0 {
+					name = strings.TrimSpace(namePart[:lt])
+					typeParams = extractHeaderTypeParams(namePart)
+				}
+				rawParams := rest[openParen+1 : closeParen]
+				params := parseParamList(rawParams)
+				retType := "void"
+				afterParen := strings.TrimSpace(rest[closeParen+1:])
+				if strings.HasPrefix(afterParen, ":") {
+					retType = strings.TrimSpace(afterParen[1:])
+				}
+				out[name] = parsedStdlibDecl{
+					signature:  "export declare function " + rest,
+					typeParams: typeParams,
+					params:     params,
+					returns:    retType,
+				}
+			}
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "export interface ") {
+			rest := strings.TrimPrefix(trimmed, "export interface ")
+			openBrace := strings.IndexByte(rest, '{')
+			if openBrace < 0 {
+				continue
+			}
+			namePart := strings.TrimSpace(rest[:openBrace])
+			name := namePart
+			var typeParams []string
+			if lt := strings.IndexByte(namePart, '<'); lt >= 0 {
+				name = strings.TrimSpace(namePart[:lt])
+				typeParams = extractHeaderTypeParams(namePart)
+			}
+			var fields []FieldDoc
+			for j := i + 1; j < len(lines); j++ {
+				line := strings.TrimSpace(lines[j])
+				if strings.HasPrefix(line, "}") {
+					i = j
+					break
+				}
+				if line == "" || strings.HasPrefix(line, "//") {
+					continue
+				}
+				line = strings.TrimSuffix(line, ";")
+				readonly := false
+				if strings.HasPrefix(line, "readonly ") {
+					readonly = true
+					line = strings.TrimSpace(strings.TrimPrefix(line, "readonly "))
+				}
+				if strings.HasPrefix(line, "[") {
+					continue
+				}
+				colon := strings.IndexByte(line, ':')
+				if colon <= 0 {
+					continue
+				}
+				fName := strings.TrimSpace(line[:colon])
+				optional := strings.HasSuffix(fName, "?")
+				fName = strings.TrimSuffix(fName, "?")
+				fType := strings.TrimSpace(line[colon+1:])
+				fields = append(fields, FieldDoc{
+					Name:     fName,
+					Type:     fType,
+					Readonly: readonly,
+					Optional: optional,
+				})
+			}
+			out[name] = parsedStdlibDecl{
+				typeParams: typeParams,
+				fields:     fields,
+			}
+		}
+	}
+	return out
+}
+
+func parseParamList(raw string) []ParamDoc {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	items := splitTopLevel(raw, ',')
+	params := make([]ParamDoc, 0, len(items))
+	for _, item := range items {
+		part := strings.TrimSpace(item)
+		if part == "" {
+			continue
+		}
+		colon := indexTopLevel(part, ':')
+		if colon <= 0 {
+			params = append(params, ParamDoc{Name: part, Type: "unknown"})
+			continue
+		}
+		pName := strings.TrimSpace(part[:colon])
+		optional := strings.HasSuffix(pName, "?")
+		pName = strings.TrimSuffix(pName, "?")
+		pType := strings.TrimSpace(part[colon+1:])
+		params = append(params, ParamDoc{
+			Name:     pName,
+			Type:     pType,
+			Optional: optional,
+		})
+	}
+	return params
+}
+
+func matchParen(s string, openIdx int) int {
+	depth := 0
+	for i := openIdx; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// splitTopLevel 在括号与尖括号深度为 0 时按分隔符拆分字符串。
+func splitTopLevel(s string, sep byte) []string {
+	var parts []string
+	paren, angle, brace, bracket := 0, 0, 0, 0
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			paren++
+		case ')':
+			if paren > 0 {
+				paren--
+			}
+		case '<':
+			angle++
+		case '>':
+			if i > 0 && s[i-1] == '=' {
+				// 跳过箭头函数 `=>` 的 `>`
+			} else if angle > 0 {
+				angle--
+			}
+		case '{':
+			brace++
+		case '}':
+			if brace > 0 {
+				brace--
+			}
+		case '[':
+			bracket++
+		case ']':
+			if bracket > 0 {
+				bracket--
+			}
+		default:
+			if s[i] == sep && paren == 0 && angle == 0 && brace == 0 && bracket == 0 {
+				parts = append(parts, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	parts = append(parts, s[start:])
+	return parts
+}
+
+func indexTopLevel(s string, target byte) int {
+	paren, angle, brace, bracket := 0, 0, 0, 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			paren++
+		case ')':
+			if paren > 0 {
+				paren--
+			}
+		case '<':
+			angle++
+		case '>':
+			if i > 0 && s[i-1] == '=' {
+			} else if angle > 0 {
+				angle--
+			}
+		case '{':
+			brace++
+		case '}':
+			if brace > 0 {
+				brace--
+			}
+		case '[':
+			bracket++
+		case ']':
+			if bracket > 0 {
+				bracket--
+			}
+		}
+		if s[i] == target && paren == 0 && angle == 0 && brace == 0 && bracket == 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+func buildStdlibInterfaceSignature(name string, typeParams []string, fields []FieldDoc) string {
+	head := fmt.Sprintf("export interface %s%s", name, formatTypeParams(typeParams))
+	if len(fields) == 0 {
+		return head + " {}"
+	}
+	var sb strings.Builder
+	sb.WriteString(head)
+	sb.WriteString(" {\n")
+	for _, f := range fields {
+		sb.WriteString("  ")
+		if f.Readonly {
+			sb.WriteString("readonly ")
+		}
+		sb.WriteString(f.Name)
+		if f.Optional {
+			sb.WriteString("?")
+		}
+		sb.WriteString(": ")
+		sb.WriteString(f.Type)
+		sb.WriteString(";\n")
+	}
+	sb.WriteByte('}')
+	return sb.String()
+}
+
+func formatStdlibConstValue(exp stdlib.Export) string {
+	if exp.StringValue != "" {
+		return strconv.Quote(exp.StringValue)
+	}
+	if strings.HasPrefix(exp.Bits, "0x") {
+		if bits, err := strconv.ParseUint(strings.TrimPrefix(exp.Bits, "0x"), 16, 64); err == nil {
+			val := math.Float64frombits(bits)
+			return strconv.FormatFloat(val, 'g', -1, 64)
+		}
+	}
+	return exp.Bits
+}
+
+func firstLeadingCommentLine(src string) string {
+	for _, line := range strings.Split(src, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "//") {
+			return strings.TrimSpace(strings.TrimPrefix(t, "//"))
+		}
+		if t != "" {
+			break
+		}
+	}
+	return ""
+}
+
+func stdlibConstSummary(spec, name, val string) string {
+	if m, ok := stdlibConstSummaries[spec+"#"+name]; ok {
+		return m
+	}
+	return fmt.Sprintf("编译期常量，值为 %s", val)
+}
+
+func stdlibTypeSummary(spec, name string) string {
+	if m, ok := stdlibTypeSummaries[spec+"#"+name]; ok {
+		return m
+	}
+	return "标准库导出只读类型契约"
+}
+
+var stdlibModuleSummaries = map[string]string{
+	"@tynel/collections": "动态可变引用列表 List<T> 与不可变同质数组辅助操作集合。",
+	"@tynel/fs":          "显式结果编码的 UTF-8 文件与目录系统操作接口（失败通过 FsStatus / FsResult 返回而不抛异常）。",
+	"@tynel/io":          "UTF-8 标准输出与标准错误流写入原语。",
+	"@tynel/math":        "IEEE 754 binary64 数学常量与初等数学函数契约。",
+	"@tynel/path":        "纯词法 POSIX 路径规范化、拼接、拆解与相对路径计算。",
+	"@tynel/process":     "读取用户命令行参数与受控进程退出码原语。",
+	"@tynel/test":        "原生测试运行器使用的类型安全断言原语（失败以专用退出码 7 终止用例）。",
+	"@tynel/text":        "按 ECMA-262 UTF-16 code unit 语义实现的字符串切片、查找与修剪原语。",
+	"@tynel/time":        "单调时钟、Unix 时间戳及 [0000..9999] 公历 UTC 与 ISO-8601 解析/格式化原语。",
+}
+
+var stdlibConstSummaries = map[string]string{
+	"@tynel/math#PI":         "圆周率 π 的 IEEE 754 binary64 近似值。",
+	"@tynel/math#E":          "自然对数底数 e 的 IEEE 754 binary64 近似值。",
+	"@tynel/math#LN2":        "2 的自然对数 ln(2)。",
+	"@tynel/math#LN10":       "10 的自然对数 ln(10)。",
+	"@tynel/math#LOG2E":      "以 2 为底 e 的对数 log2(e)。",
+	"@tynel/math#LOG10E":     "以 10 为底 e 的对数 log10(e)。",
+	"@tynel/math#SQRT1_2":    "1/2 的平方根 sqrt(0.5)。",
+	"@tynel/math#SQRT2":      "2 的平方根 sqrt(2)。",
+	"@tynel/path#SEP":        "POSIX 路径段分隔符（\"/\"）。",
+	"@tynel/path#DELIMITER":  "POSIX PATH 环境变量列表分隔符（\":\"）。",
+	"@tynel/time#MILLISECOND": "1 毫秒对应的毫秒数常量（1）。",
+	"@tynel/time#SECOND":     "1 秒对应的毫秒数常量（1000）。",
+	"@tynel/time#MINUTE":     "1 分钟对应的毫秒数常量（60000）。",
+	"@tynel/time#HOUR":       "1 小时对应的毫秒数常量（3600000）。",
+	"@tynel/time#DAY":        "1 天（24 小时）对应的毫秒数常量（86400000）。",
+}
+
+var stdlibTypeSummaries = map[string]string{
+	"@tynel/collections#List":   "带独立引用身份的可变容量泛型动态列表（仅存在于编译器类型空间，通过列表原语操作）。",
+	"@tynel/path#ParsedPath":    "POSIX 路径拆解结果对象。",
+	"@tynel/fs#FsStatus":        "无返回值文件系统操作的显式成功/错误状态对象。",
+	"@tynel/fs#FsStat":          "文件或目录的基础元数据快照。",
+	"@tynel/fs#FsResult":        "带泛型返回值与显式错误码的文件系统操作结果对象。",
+	"@tynel/time#UtcDateTime":   "公历 UTC 日期时间分量分解结果。",
+	"@tynel/time#TimeResult":    "带泛型返回值与显式错误描述的时间解析/格式化结果对象。",
+}
+
+var stdlibTypeFieldDocs = map[string]map[string]string{
+	"@tynel/path#ParsedPath": {
+		"root": "根路径前缀（绝对路径为 \"/\"，相对路径为空串）",
+		"dir":  "不含末段文件名的所在目录路径",
+		"base": "含扩展名的末段文件名",
+		"ext":  "含前导点号的扩展名",
+		"name": "不含扩展名的文件名",
+	},
+	"@tynel/fs#FsStatus": {
+		"ok":    "操作是否成功",
+		"code":  "稳定错误分类码（成功时为空串）",
+		"error": "人类可读错误描述（成功时为空串）",
+	},
+	"@tynel/fs#FsStat": {
+		"isFile": "是否为普通文件",
+		"isDir":  "是否为目录",
+		"size":   "文件大小（字节）",
+	},
+	"@tynel/fs#FsResult": {
+		"ok":    "操作是否成功",
+		"value": "成功时的结果值（失败时为零值）",
+		"code":  "稳定错误分类码（成功时为空串）",
+		"error": "人类可读错误描述（成功时为空串）",
+	},
+	"@tynel/time#UtcDateTime": {
+		"year":        "公历年份（0..9999）",
+		"month":       "月份（1..12）",
+		"day":         "日期（1..31）",
+		"hour":        "小时（0..23）",
+		"minute":      "分钟（0..59）",
+		"second":      "秒（0..59）",
+		"millisecond": "毫秒（0..999）",
+		"weekday":     "星期（0 表示星期日，6 表示星期六）",
+	},
+	"@tynel/time#TimeResult": {
+		"ok":    "操作是否成功",
+		"value": "成功时的结果值",
+		"error": "失败时的错误原因（成功时为空串）",
+	},
+}

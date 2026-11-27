@@ -1,6 +1,6 @@
 # Stage 6 实施计划：工具链与开发者体验
 
-> 状态：进行中（2026-11-26）—— S6.0（`a2c7ef9`）、S6.1（`30a1438`）、S6.2（`3f1e64c`）与 S6.3 已实现并验证，下一工作包为 S6.4
+> 状态：进行中（2026-11-28）—— S6.0（`a2c7ef9`）、S6.1（`30a1438`）、S6.2（`3f1e64c`）、S6.3（`27ef109`）与 S6.4 已实现并验证，下一工作包为 S6.5
 > 前置：Stage 5 已收口（`1274c89`，S5.0–S5.6 全部实现并验证，详见 [Stage 5 综合验收报告](../validation/stage-5-toolchain-fork.md) 与 [Go Fork 维护手册](../reference/toolchain-fork.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 6
 > 关联：[语言宪章](../../LANGUAGE.md)、[ADR 0001：首版目标平台](../decisions/0001-target-darwin-arm64.md)、[ADR 0004：Go 基础设施 Fork 边界](../decisions/0004-go-toolchain-fork-boundary.md)、[ADR 0005：开发者工具链、包管理与分层跨平台边界](../decisions/0005-developer-tooling-and-package-boundary.md)、[CLI 参考](../reference/cli.md)、[构建身份](../reference/build-identity.md)
@@ -110,6 +110,12 @@ S6.2 在隔离适配层 `bridge/tsgo/_adapter/format.go` 封装基于 AST 增量
 > 状态：已实现并验证（2026-11-26），详见 [S6.3 实施规格](../specs/s6-03-test-runner/spec.md)、[任务清单](../specs/s6-03-test-runner/tasks.md) 与 [S6.3 验收记录](../validation/s6-03-test-runner.md)。
 
 S6.3 新增独立分层运行时包 `runtime/testrt`（专用断言失败退出码 `7` 与 10 个类型安全断言实现），在保持 `tynel-stdlib/1` 与 `tynel-native-abi/1` 主版本及既有签名零破坏的前提下增补第 9 个标准库模块 `@tynel/test`（总计 111 项原生绑定）并刷新黄金快照；新增 `internal/testrunner`（`*.test.ts` 发现、无参 `void` `test*` 签名校验、单文件一次编译的受 `nir.Verify` 校验分派入口注入、`.work/test-cache/` 内容寻址缓存与逐用例独立子进程超时隔离）与 `cmd/tynel/test_cmd.go`（`--root`、`--filter`、`--timeout`、`--fail-fast`、`--json`）；全量 8 项 Fork 单测、39 个 Go 测试包、26 项 `bridge/go/check` 与 `bridge/tsgo/check` 全绿。
+
+### S6.4：API 与标准库文档生成器（`tynel doc`）
+
+> 状态：已实现并验证（2026-11-28），详见 [S6.4 实施规格](../specs/s6-04-docgen/spec.md)、[任务清单](../specs/s6-04-docgen/tasks.md) 与 [S6.4 验收记录](../validation/s6-04-docgen.md)。
+
+S6.4 新增零后端与前端句柄隔离的编译器包 `compiler/docgen`（文档 IR schema v1、词法安全 JSDoc 提取与私有防泄漏规则、`frontend.Facts` 公开导出合成、9 个 `@tynel/*` 标准库与 111 项 `compiler/natives` 元数据聚合、`*.test.ts` 过滤目录发现、确定性 Markdown/JSON 渲染与原子写回），并在 `internal/archtest` 收紧分层边界；在 `cmd/tynel` 交付 `tynel doc [<file|dir>...|--stdlib|@tynel/<mod>] [--root] [--format=markdown|json] [-o <路径>]`；全量 8 项 Fork 单测、40 个 Go 测试包、26 项 `bridge/go/check`、`bridge/tsgo/check` 与跨目录搬移逐字节一致回归全绿。
 
 ## 6. 明确不在本阶段
 

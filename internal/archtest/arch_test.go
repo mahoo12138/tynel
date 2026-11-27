@@ -136,6 +136,19 @@ func TestCompilerLayerDirection(t *testing.T) {
 			modulePath + "compiler/project",
 			modulePath + "compiler/manifest",
 		},
+		// 文档生成器只消费前端事实、源码快照与标准库/原生契约，不反向依赖依赖图、降低器、清单、格式化器或测试运行器。
+		modulePath + "compiler/docgen": {
+			modulePath + "compiler/graph",
+			modulePath + "compiler/modules",
+			modulePath + "compiler/merge",
+			modulePath + "compiler/lower",
+			modulePath + "compiler/nir",
+			modulePath + "compiler/capability",
+			modulePath + "compiler/project",
+			modulePath + "compiler/manifest",
+			modulePath + "compiler/format",
+			modulePath + "compiler/backend",
+		},
 	}
 	for _, p := range listPackages(t) {
 		for _, imp := range p.Imports {

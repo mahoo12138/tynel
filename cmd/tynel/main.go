@@ -186,6 +186,8 @@ func (a *app) dispatch(command string, args []string) error {
 		return a.pkgCommand(args)
 	case "fmt":
 		return a.fmtCommand(args)
+	case "doc":
+		return a.docCommand(args)
 	case "test":
 		return a.testCommand(args)
 	case "check":
