@@ -188,6 +188,8 @@ func (a *app) dispatch(command string, args []string) error {
 		return a.fmtCommand(args)
 	case "doc":
 		return a.docCommand(args)
+	case "lsp":
+		return a.lspCommand(args)
 	case "test":
 		return a.testCommand(args)
 	case "check":

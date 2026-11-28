@@ -45,11 +45,16 @@ func main() {
 	want := flag.String("want", "check", "pipeline 附带的内容：check、build、facts 或 nir")
 	pathsFile := flag.String("paths", "", "可选：包模块说明符到绝对文件路径的 JSON 映射文件")
 	formatFile := flag.String("format", "", "批量格式化请求 JSON 文件")
+	serveMode := flag.Bool("serve", false, "启动常驻 stdio NDJSON 前端会话服务")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "用法：consumer [-quiet] <file.ts>")
 	}
 	flag.Parse()
 
+	if *serveMode {
+		runServe(os.Stdin, os.Stdout)
+		return
+	}
 	if *formatFile != "" {
 		runFormatBatch(*formatFile)
 		return

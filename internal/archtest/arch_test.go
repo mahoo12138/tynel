@@ -298,7 +298,7 @@ func TestBackendInterfaceStaysNeutral(t *testing.T) {
 
 // TestFrontendAndNIRDoNotImportBackend 守住前后端单向依赖：
 // 前端、语义层、模块系统、标准库契约与 NIR 不得反向导入 compiler/backend、
-// internal/backend/...、internal/build 或 internal/toolchain。
+// internal/backend/...、internal/build、internal/lsp、internal/testrunner 或 internal/toolchain。
 func TestFrontendAndNIRDoNotImportBackend(t *testing.T) {
 	checked := 0
 	for _, p := range listPackages(t) {
@@ -310,6 +310,7 @@ func TestFrontendAndNIRDoNotImportBackend(t *testing.T) {
 			if imp == modulePath+"compiler/backend" ||
 				strings.HasPrefix(imp, modulePath+"internal/backend") ||
 				imp == modulePath+"internal/build" ||
+				imp == modulePath+"internal/lsp" ||
 				imp == modulePath+"internal/testrunner" ||
 				imp == modulePath+"internal/toolchain" {
 				t.Errorf("%s 不能导入 %s；前端、语义层与 NIR 必须与后端实现解耦", p.ImportPath, imp)

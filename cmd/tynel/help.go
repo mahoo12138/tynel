@@ -21,6 +21,7 @@ const usageText = `tynel 是 TypeScript 到原生二进制的编译器，首版�
                                 按规范格式整理 TypeScript 源码，或校验格式一致性
   doc [<file|dir>...|--stdlib|@tynel/<mod>] [--root <目录>] [--format=markdown|json] [-o <路径>]
                                 生成项目导出或内置标准库的 Markdown / JSON API 文档
+  lsp [--root <目录>]           启动 stdio JSON-RPC 2.0（LSP 3.17）语言服务器
   test [<file.ts|目录>...] [--root <目录>] [--filter <模式>] [--timeout <时长>] [--fail-fast] [--json]
                                 编译并在独立子进程中运行 *.test.ts 原生测试用例
   check [<file.ts>] [--root <目录>] [--json]
@@ -114,6 +115,19 @@ compiler/natives）生成确定性 Markdown 或 JSON API 参考文档。
   -o <路径>        将生成结果原子写入指定文件；源码存在语法或类型错误时不写出任何文件。
 
 退出状态：源码/类型错误或未知标准库模块 1，用法错误 2，环境/锁错误 4，成功 0。
+`,
+	"lsp": `tynel lsp [--root <目录>]
+
+启动标准输入/输出（Content-Length 帧）LSP 3.17 语言服务器，提供未保存缓冲区实时
+诊断（合并 TypeScript、原生能力与跨模块检查）、悬停提示（hover）、跳转定义（definition）、
+引用查找（references）、文档符号（documentSymbol）、补全（completion）、安全重命名
+（prepareRename / rename）以及与 tynel fmt 一致的文档格式化（formatting）。
+
+参数：
+  --root <目录>  默认工作区目录；省略时按客户端 initialize 根目录或向上定位 tynel.json。
+
+退出状态：经 shutdown 后收到 exit 通知退出 0；未执行 shutdown 直接 exit 退出 1；
+参数错误 2，环境缺失 4。
 `,
 	"test": `tynel test [<file.ts|目录>...] [--root <目录>] [--filter <模式>] [--timeout <时长>] [--fail-fast] [--json]
 
@@ -218,7 +232,7 @@ version 不接受参数。不在项目目录内运行时仍输出程序版本，
 	"help": `tynel help [命令]
 
 不带参数时输出总体用法。带命令名时输出该命令的参数、路径和退出说明；
-未知命令名按用法错误退出。可用主题为 version、init、pkg、fmt、doc、test、check、
+未知命令名按用法错误退出。可用主题为 version、init、pkg、fmt、doc、lsp、test、check、
 build、run、dump、build-ir、toolchain 和 help。
 `,
 	"build-ir": `tynel build-ir <NIR> -o <路径> [--target <平台>]

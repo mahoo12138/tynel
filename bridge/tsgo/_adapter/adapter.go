@@ -66,6 +66,8 @@ type Options struct {
 	Stdlib   []StdlibModule
 	// Paths 是工作区包解析器给出的模块说明符到绝对 .ts 文件路径映射（如 "@acme/math" → "/abs/.../index.ts"）。
 	Paths map[string]string
+	// AllowEmptySource 允许在编辑器新建或清空未保存缓冲区时以 0 字节源码建立会话。
+	AllowEmptySource bool
 }
 
 // Import 是一条导入声明。Resolved 是 tsgo 模块解析给出的绝对文件名；
@@ -104,6 +106,8 @@ type Session struct {
 	program      *compiler.Program
 	file         *ast.SourceFile
 	stdlibByFile map[string]string // 虚拟 .d.ts 绝对路径 → 标准库说明符（如 @tynel/math）
+	userFiles    map[string]bool   // 调用方显式载入的用户与包 .ts 文件绝对路径
+	paths        map[string]string // 归一化后的工作区包说明符映射
 }
 
 // normalizeModulePath 将内置标准库虚拟路径归一化为其规范说明符，避免内部路径外泄。
@@ -133,6 +137,7 @@ func Open(opts Options) (*Session, error) {
 	}
 	files := make(map[string]any, len(inputs))
 	names := make([]string, 0, len(inputs))
+	userFiles := make(map[string]bool, len(inputs))
 	entryFound := false
 	for _, input := range inputs {
 		if input.FileName == "" {
@@ -142,7 +147,7 @@ func Open(opts Options) (*Session, error) {
 		if !tspath.IsRootedDiskPath(depName) {
 			return nil, fmt.Errorf("tyneladapter: 依赖文件名必须是绝对路径：%q", input.FileName)
 		}
-		if len(input.Source) == 0 {
+		if len(input.Source) == 0 && !opts.AllowEmptySource {
 			return nil, fmt.Errorf("tyneladapter: 源文件 %s 不能为空", depName)
 		}
 		if _, dup := files[depName]; dup {
@@ -150,6 +155,7 @@ func Open(opts Options) (*Session, error) {
 		}
 		files[depName] = string(input.Source)
 		names = append(names, depName)
+		userFiles[depName] = true
 		if depName == name {
 			entryFound = true
 		}
@@ -165,6 +171,7 @@ func Open(opts Options) (*Session, error) {
 		AllowImportingTsExtensions: core.TSTrue,
 	}
 	stdlibByFile := make(map[string]string, len(opts.Stdlib))
+	normPaths := make(map[string]string, len(opts.Paths))
 	if len(opts.Stdlib) > 0 || len(opts.Paths) > 0 {
 		paths := collections.NewOrderedMapWithSizeHint[string, []string](len(opts.Stdlib) + len(opts.Paths))
 		stdlibSpecs := make(map[string]bool, len(opts.Stdlib))
@@ -201,6 +208,7 @@ func Open(opts Options) (*Session, error) {
 				if !tspath.IsRootedDiskPath(target) {
 					return nil, fmt.Errorf("tyneladapter: Paths[%q] 必须是绝对路径：%q", spec, opts.Paths[spec])
 				}
+				normPaths[spec] = target
 				paths.Set(spec, []string{target})
 			}
 		}
@@ -227,7 +235,14 @@ func Open(opts Options) (*Session, error) {
 	if file == nil {
 		return nil, fmt.Errorf("tyneladapter: 程序没有载入 %s", name)
 	}
-	return &Session{id: newSessionID(), program: program, file: file, stdlibByFile: stdlibByFile}, nil
+	return &Session{
+		id:           newSessionID(),
+		program:      program,
+		file:         file,
+		stdlibByFile: stdlibByFile,
+		userFiles:    userFiles,
+		paths:        normPaths,
+	}, nil
 }
 
 // Diagnostics 返回程序级、语法和语义诊断，顺序是程序级在前、文件级在后。
@@ -381,5 +396,8 @@ func (s *Session) Close() error {
 	s.closed = true
 	s.program = nil
 	s.file = nil
+	s.stdlibByFile = nil
+	s.userFiles = nil
+	s.paths = nil
 	return nil
 }
