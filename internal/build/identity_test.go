@@ -484,3 +484,68 @@ func TestIdentityV4CoversLockSHAAndExternalDiskPath(t *testing.T) {
 		t.Fatalf("外部包在构建前被篡改时应按 build.file-changed 拒绝，实际：%v", err)
 	}
 }
+
+func TestIdentityIsolatesDebugAndProfileModes(t *testing.T) {
+	root, runner := newProject(t)
+	runner.writeOutput = true
+	files, source := identityFiles(t, root, map[string]string{
+		"src/entry.ts": "export function main(): void {}\n",
+	})
+	baseOpts := identityOptions(root, filepath.Join(root, "out", "app"), files, source, exampleNIR(t))
+
+	defRec, err := Run(baseOpts, runner)
+	if err != nil {
+		t.Fatalf("默认构建失败：%v", err)
+	}
+	rawDef, err := os.ReadFile(RecordPath(filepath.Join(root, "out", "app")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawDef), `"debug"`) || strings.Contains(string(rawDef), `"profile"`) {
+		t.Errorf("默认构建记录不应包含 debug/profile 冗余字段：%s", rawDef)
+	}
+
+	dbgOpts := baseOpts
+	dbgOpts.Debug = true
+	dbgOpts.Output = filepath.Join(root, "out", "app-debug")
+	dbgRec, err := Run(dbgOpts, runner)
+	if err != nil {
+		t.Fatalf("debug 构建失败：%v", err)
+	}
+
+	cpuOpts := baseOpts
+	cpuOpts.Profile = "cpu"
+	cpuOpts.Output = filepath.Join(root, "out", "app-cpu")
+	cpuRec, err := Run(cpuOpts, runner)
+	if err != nil {
+		t.Fatalf("cpu profile 构建失败：%v", err)
+	}
+
+	memOpts := baseOpts
+	memOpts.Profile = "mem"
+	memOpts.Output = filepath.Join(root, "out", "app-mem")
+	memRec, err := Run(memOpts, runner)
+	if err != nil {
+		t.Fatalf("mem profile 构建失败：%v", err)
+	}
+
+	records := []*Record{defRec, dbgRec, cpuRec, memRec}
+	seenHash := map[string]bool{}
+	seenArt := map[string]bool{}
+	for _, r := range records {
+		if seenHash[r.Identity.Hash] {
+			t.Errorf("不同构建模式产生了重复 Identity.Hash：%s", r.Identity.Hash)
+		}
+		if seenArt[r.Identity.ArtifactSHA256] {
+			t.Errorf("不同构建模式产生了重复 ArtifactSHA256：%s", r.Identity.ArtifactSHA256)
+		}
+		seenHash[r.Identity.Hash] = true
+		seenArt[r.Identity.ArtifactSHA256] = true
+	}
+
+	badOpts := baseOpts
+	badOpts.Profile = "gpu"
+	if _, err := Run(badOpts, runner); diagnostic.ExitCode(err) != diagnostic.ExitUsage {
+		t.Fatalf("非法 profile 应退出 2，实际：%v", err)
+	}
+}

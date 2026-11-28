@@ -16,7 +16,31 @@ const ExitData = 6
 var (
 	testHookMu    sync.Mutex
 	dataErrorHook func(message string)
+	exitHooksMu   sync.Mutex
+	exitHooks     []func()
 )
+
+// RegisterExitHook 注册在受控退出（process.exit、数据错误或断言失败）前执行一次的收尾钩子。
+// 默认构建从不注册钩子，保持零运行时开销；启用 --profile 时用于落盘采样缓冲。
+func RegisterExitHook(fn func()) {
+	if fn == nil {
+		return
+	}
+	exitHooksMu.Lock()
+	defer exitHooksMu.Unlock()
+	exitHooks = append(exitHooks, fn)
+}
+
+// RunExitHooks 按后进先出顺序执行并清空已注册的受控退出钩子。
+func RunExitHooks() {
+	exitHooksMu.Lock()
+	hooks := exitHooks
+	exitHooks = nil
+	exitHooksMu.Unlock()
+	for i := len(hooks) - 1; i >= 0; i-- {
+		hooks[i]()
+	}
+}
 
 type dataErrorTrap struct {
 	message string
@@ -30,6 +54,7 @@ func DataError(message string) {
 		return
 	}
 	fmt.Fprintf(stderrWriter, "tynel: 数据错误：%s\n", message)
+	RunExitHooks()
 	os.Exit(ExitData)
 }
 

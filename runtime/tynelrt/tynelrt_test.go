@@ -119,3 +119,20 @@ func TestDataErrorAndPanicIsolation(t *testing.T) {
 		t.Fatalf("普通 Go panic 必须原样透传，实际 %v", rePanicked)
 	}
 }
+
+func TestRegisterAndRunExitHooksLIFOAndOnce(t *testing.T) {
+	RunExitHooks() // 清理可能残留状态
+	var order []string
+	RegisterExitHook(nil)
+	RegisterExitHook(func() { order = append(order, "first") })
+	RegisterExitHook(func() { order = append(order, "second") })
+
+	RunExitHooks()
+	if len(order) != 2 || order[0] != "second" || order[1] != "first" {
+		t.Fatalf("退出钩子应按 LIFO 顺序执行，实际：%v", order)
+	}
+	RunExitHooks()
+	if len(order) != 2 {
+		t.Fatalf("退出钩子不应重复触发，实际：%v", order)
+	}
+}

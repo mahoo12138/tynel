@@ -477,6 +477,13 @@ func (s *supportSymbols) union(id typeID) (*unionInfo, error) {
 	return info, nil
 }
 
+func paramSymbol(name string) *irSym {
+	if name == "" || name == "_" {
+		return nil
+	}
+	return irNewLocalSym(name)
+}
+
 func signature(f function, fnPos irPos, pm *posMapper, support *supportSymbols) (*irType, error) {
 	params := make([]*irField, 0, len(f.Params))
 	for _, p := range f.Params {
@@ -488,7 +495,7 @@ func signature(f function, fnPos irPos, pm *posMapper, support *supportSymbols) 
 		if err != nil {
 			return nil, errAtf(paramPos, "函数 %q 的参数 %q：%w", f.Name, p.Name, err)
 		}
-		params = append(params, irNewField(paramPos, nil, t))
+		params = append(params, irNewField(paramPos, paramSymbol(p.Name), t))
 	}
 	var results []*irField
 	if f.Result != typeVoid {

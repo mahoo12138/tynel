@@ -694,4 +694,15 @@ func TestRuntimeBoundaries(t *testing.T) {
 			t.Errorf("原生产物链接了白名单之外的动态库：%s\n完整输出：\n%s", fields[0], otoolRes.Stdout)
 		}
 	}
+
+	// 6. 默认构建零性能分析开销：go tool nm 符号表不得包含 runtime/pprof 或 tynel/runtime/prof。
+	nmRes, err := (toolchain.Exec{}).Run(sdkGo(t, root), "tool", "nm", gcBin)
+	if err != nil || nmRes.ExitCode != 0 {
+		t.Fatalf("go tool nm 失败：%v code=%d stderr=%s", err, nmRes.ExitCode, nmRes.Stderr)
+	}
+	for _, forbiddenSym := range []string{"runtime/pprof.", "github.com/Mahoo12138/tynel/runtime/prof."} {
+		if strings.Contains(nmRes.Stdout, forbiddenSym) {
+			t.Errorf("默认原生产物符号表不应包含 %s", forbiddenSym)
+		}
+	}
 }

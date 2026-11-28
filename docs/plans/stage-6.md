@@ -1,6 +1,6 @@
 # Stage 6 实施计划：工具链与开发者体验
 
-> 状态：进行中（2026-11-28）—— S6.0（`a2c7ef9`）、S6.1（`30a1438`）、S6.2（`3f1e64c`）、S6.3（`27ef109`）、S6.4（`ba42069`）与 S6.5 已实现并验证，下一工作包为 S6.6
+> 状态：进行中（2026-11-28）—— S6.0（`a2c7ef9`）、S6.1（`30a1438`）、S6.2（`3f1e64c`）、S6.3（`27ef109`）、S6.4（`ba42069`）、S6.5（`22be862`）与 S6.6 已实现并验证，下一工作包为 S6.7
 > 前置：Stage 5 已收口（`1274c89`，S5.0–S5.6 全部实现并验证，详见 [Stage 5 综合验收报告](../validation/stage-5-toolchain-fork.md) 与 [Go Fork 维护手册](../reference/toolchain-fork.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 6
 > 关联：[语言宪章](../../LANGUAGE.md)、[ADR 0001：首版目标平台](../decisions/0001-target-darwin-arm64.md)、[ADR 0004：Go 基础设施 Fork 边界](../decisions/0004-go-toolchain-fork-boundary.md)、[ADR 0005：开发者工具链、包管理与分层跨平台边界](../decisions/0005-developer-tooling-and-package-boundary.md)、[CLI 参考](../reference/cli.md)、[构建身份](../reference/build-identity.md)
@@ -122,6 +122,12 @@ S6.4 新增零后端与前端句柄隔离的编译器包 `compiler/docgen`（文
 > 状态：已实现并验证（2026-11-28），详见 [S6.5 实施规格](../specs/s6-05-lsp/spec.md)、[任务清单](../specs/s6-05-lsp/tasks.md) 与 [S6.5 验收记录](../validation/s6-05-lsp.md)。
 
 S6.5 在隔离适配层 `bridge/tsgo/_adapter/lsp.go` 基于上游 `internal/ls` 封装纯数据 `Hover`、`Definition`、`References`、`DocumentSymbols`、`Completions`、`PrepareRename` 与 `Rename`（保护 `@tynel/*` 标准库与保留字），保持根模块零 `typescript-go` 导入；在 `bridge/tsgo/consumer -serve` 与 `internal/host.Session` 实现常驻 NDJSON 会话、三源诊断合并（TS + `capability` + `modules`）与崩溃自动重启重放；新增 `internal/lsp`（`Content-Length` 传输、双向 UTF-8 ↔ UTF-16 换算、LSP 3.17 生命周期与复用 `compiler/format` 的格式化）与 `cmd/tynel/lsp_cmd.go`；全量 8 项 Fork 单测、41 个 Go 测试包、26 项 `bridge/go/check`、`bridge/tsgo/check` 与实机 stdio 烟测全绿。
+
+### S6.6：调试信息、符号检查与性能分析（`--debug`、`--profile`、`tynel debug`、`tynel profile`）
+
+> 状态：已实现并验证（2026-11-28），详见 [S6.6 实施规格](../specs/s6-06-debug-profile/spec.md)、[任务清单](../specs/s6-06-debug-profile/tasks.md) 与 [S6.6 验收记录](../validation/s6-06-debug-profile.md)。
+
+S6.6 严守 ADR 0004 零 `src/runtime` 补丁与默认构建零开销原则，在 Go Fork `types.go` / `inject.go` 补充具名形参符号位置与条件采样入口包装，新增可独立测试包 `runtime/prof` 及条件编译文件 `bridge/go/support/prof_{cpu,mem}.go`，将 `Debug` / `Profile` 纳入 `build.Identity` v4，并在 `internal/backend/gofork` 受控启用 `-gcflags=all=-N -l` 与 `-tags tyneldebug|tynelprof`；新增纯 Go `internal/debuginfo` 与 `internal/profile` 交付 `tynel debug inspect|lines|stack|dap` 与 `tynel profile`，经全量 9 项 Fork 单测、44 个 Go 测试包、26 项 `bridge/go/check`、`bridge/tsgo/check`、`go tool nm` 零 `pprof` 检查及实机烟测全部通过。
 
 ## 6. 明确不在本阶段
 

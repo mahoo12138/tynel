@@ -32,6 +32,7 @@ func raiseFailure(message string) {
 		return
 	}
 	fmt.Fprintf(os.Stderr, "tynel: 断言失败：%s\n", message)
+	tynelrt.RunExitHooks()
 	os.Exit(ExitAssertionFailed)
 }
 

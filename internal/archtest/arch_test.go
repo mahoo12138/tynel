@@ -236,8 +236,28 @@ func TestRuntimePackagesStayIsolated(t *testing.T) {
 			}
 		}
 	}
-	if seen < 10 {
-		t.Fatalf("只检查到 %d 个 runtime/... 包，期望至少 10 个（tynelrt + 9 个标准库域包）", seen)
+	if seen < 11 {
+		t.Fatalf("只检查到 %d 个 runtime/... 包，期望至少 11 个（tynelrt + 10 个标准库/按需支撑域包）", seen)
+	}
+}
+
+// TestSupportEntryAvoidsProfileInDefaultBuild 守住默认构建零性能采样开销底线：
+// bridge/go/support/support.go（所有构建共同参与）不得直接导入 runtime/prof 或 runtime/pprof。
+func TestSupportEntryAvoidsProfileInDefaultBuild(t *testing.T) {
+	supportPath := filepath.Join("..", "..", "bridge", "go", "support", "support.go")
+	fset := token.NewFileSet()
+	parsed, err := parser.ParseFile(fset, supportPath, nil, parser.ImportsOnly)
+	if err != nil {
+		t.Fatalf("解析 support.go 导入失败：%v", err)
+	}
+	for _, spec := range parsed.Imports {
+		imp, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			t.Fatalf("解析导入路径 %s 失败：%v", spec.Path.Value, err)
+		}
+		if imp == modulePath+"runtime/prof" || imp == "runtime/pprof" {
+			t.Errorf("默认固定支持入口 support.go 不得直接导入 %s；请使用 -tags tynelprof 条件文件", imp)
+		}
 	}
 }
 
@@ -310,7 +330,9 @@ func TestFrontendAndNIRDoNotImportBackend(t *testing.T) {
 			if imp == modulePath+"compiler/backend" ||
 				strings.HasPrefix(imp, modulePath+"internal/backend") ||
 				imp == modulePath+"internal/build" ||
+				imp == modulePath+"internal/debuginfo" ||
 				imp == modulePath+"internal/lsp" ||
+				imp == modulePath+"internal/profile" ||
 				imp == modulePath+"internal/testrunner" ||
 				imp == modulePath+"internal/toolchain" {
 				t.Errorf("%s 不能导入 %s；前端、语义层与 NIR 必须与后端实现解耦", p.ImportPath, imp)

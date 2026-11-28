@@ -38,5 +38,6 @@ func ArgAt(index float64) tynelrt.String {
 
 func Exit(code float64) {
 	status := tynelrt.RequireIntInRange("退出状态码", code, 0, 255)
+	tynelrt.RunExitHooks()
 	exitFunc(status)
 }

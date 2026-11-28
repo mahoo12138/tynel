@@ -185,6 +185,9 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 	if err := checkContext(ctx); err != nil {
 		return nil, err
 	}
+	if err := backend.ValidateProfile(req.Profile); err != nil {
+		return nil, err
+	}
 
 	tag := "tynel_" + req.ArtifactSHA256
 	env, err := goBuildEnv(state.sdkDir, state.target)
@@ -201,14 +204,28 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 	if err != nil {
 		return nil, err
 	}
+	buildTags := []string{"tynelapp"}
+	if req.Debug {
+		buildTags = append(buildTags, "tyneldebug")
+	}
+	if req.Profile != "" {
+		buildTags = append(buildTags, "tynelprof", "tynelprof_"+req.Profile)
+	}
+	buildTags = append(buildTags, tag)
+
 	args := []string{
 		"-C", req.Root,
 		"build",
 		"-toolexec=" + toolexecValue,
-		"-tags", "tynelapp " + tag,
-		"-o", req.OutputPath,
-		"./" + SupportDir,
 	}
+	if req.Debug {
+		args = append(args, "-gcflags=all=-N -l")
+	}
+	args = append(args,
+		"-tags", strings.Join(buildTags, " "),
+		"-o", req.OutputPath,
+		"./"+SupportDir,
+	)
 	if err := checkContext(ctx); err != nil {
 		return nil, err
 	}

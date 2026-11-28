@@ -24,11 +24,15 @@ const usageText = `tynel 是 TypeScript 到原生二进制的编译器，首版�
   lsp [--root <目录>]           启动 stdio JSON-RPC 2.0（LSP 3.17）语言服务器
   test [<file.ts|目录>...] [--root <目录>] [--filter <模式>] [--timeout <时长>] [--fail-fast] [--json]
                                 编译并在独立子进程中运行 *.test.ts 原生测试用例
+  debug inspect|lines|stack|dap ...
+                                检查原生产物 DWARF/符号、还原调用栈或启动 DAP 调试服务
+  profile <file.pprof> [--sample <类型>] [--top <N>] [--binary <产物>] [--user-only] [--lines] [--json]
+                                解码 .pprof 性能分析文件并归因到 Tynel 函数与源码行
   check [<file.ts>] [--root <目录>] [--json]
                                 检查类型与原生能力，验证 NIR，不生成机器码
-  build [<file.ts>] -o <路径> [--root <目录>] [--target <平台>]
+  build [<file.ts>] -o <路径> [--root <目录>] [--target <平台>] [--debug] [--profile=cpu|mem]
                                 编译成原生程序，不运行
-  run [<file.ts>] [--root <目录>] [--target <平台>] [-- <程序参数...>]
+  run [<file.ts>] [--root <目录>] [--target <平台>] [--debug] [--profile=cpu|mem] [--profile-out <路径>] [-- <程序参数...>]
                                 编译并运行本次产物；-- 之后的参数透传给程序
 
 开发与调试命令（不属于用户构建流程）：
@@ -161,19 +165,21 @@ compiler/natives）生成确定性 Markdown 或 JSON API 参考文档。
 
 退出状态：源码错误 1，用法错误 2，能力限制 3，环境缺失 4，通过 0。
 `,
-	"build": `tynel build <file.ts> -o <路径> [--root <目录>] [--target <平台>]
+	"build": `tynel build <file.ts> -o <路径> [--root <目录>] [--target <平台>] [--debug] [--profile=cpu|mem]
 
 从 TypeScript 源文件生成原生程序。流程是检查、能力判断、降低、验证、调用
 修改版 Go 编译器，最后发布产物；构建成功也不运行程序。
 
 参数：
-  <file.ts>      入口源文件；相对 --root 解释。
-  -o <路径>      必填。相对当前工作目录解释，不会写到项目根下；也可以写成
-                 -o=<路径>。构建记录写在 <产物>.build.json。
-  --root <目录>  项目根。省略时使用编译器检出根。
-  --target <平台>
-                 默认使用锁文件的主目标。目前只支持 darwin/arm64；其他值
-                 以能力限制退出 3，不交叉编译，也不改用其他后端。
+  <file.ts>          入口源文件；相对 --root 解释。
+  -o <路径>          必填。相对当前工作目录解释，不会写到项目根下；也可以写成
+                     -o=<路径>。构建记录写在 <产物>.build.json。
+  --root <目录>      项目根。省略时使用编译器检出根。
+  --target <平台>    默认使用锁文件的主目标。目前只支持 darwin/arm64；其他值
+                     以能力限制退出 3，不交叉编译，也不改用其他后端。
+  --debug            启用受控调试构建（-gcflags=all=-N -l），禁用内联/优化并
+                     保留完整 DWARF、形参与局部变量信息。
+  --profile <模式>   按需链接隔离性能采样（cpu 或 mem）；默认构建零采样开销。
 
 产物和记录先写到目标目录的临时文件，再经待定标记、旧文件备份和哈希复核
 发布；失败会回滚。同一输出同时只允许一个构建，第二个构建退出 4。构建失败
@@ -182,24 +188,51 @@ compiler/natives）生成确定性 Markdown 或 JSON API 参考文档。
 
 退出状态：源码错误 1，用法错误 2，能力限制 3，环境缺失 4，内部故障 5。
 `,
-	"run": `tynel run <file.ts> [--root <目录>] [--target <平台>] [-- <程序参数...>]
+	"run": `tynel run <file.ts> [--root <目录>] [--target <平台>] [--debug] [--profile=cpu|mem] [--profile-out <路径>] [-- <程序参数...>]
 
 编译并立即运行本次产物，产物固定放在编译器检出目录的 .work/run/app。
 它不执行任何先前存在的文件：构建失败就直接返回，即使目标位置留着上一次
 的产物也不会被运行。
 
 参数：
-  <file.ts>      入口源文件；相对 --root 解释。
-  --root <目录>  项目根。省略时使用编译器检出根。
-  --target <平台>
-                 默认使用锁文件的主目标；目前只支持 darwin/arm64。
-                 run 不接受 -o，产物路径固定。
-  -- <参数...>   终止 tynel 自身选项解析，后续参数原样传给被运行程序（os.Args[1:]）。
+  <file.ts>               入口源文件；相对 --root 解释。
+  --root <目录>           项目根。省略时使用编译器检出根。
+  --target <平台>         默认使用锁文件的主目标；目前只支持 darwin/arm64。
+                          run 不接受 -o，产物路径固定。
+  --debug                 启用受控调试构建（-gcflags=all=-N -l）。
+  --profile <模式>        启用受控 CPU/内存采样（cpu 或 mem）。
+  --profile-out <路径>    指定采样落盘路径（注入 TYNEL_PROFILE_OUT）；必须配合 --profile。
+  -- <参数...>            终止 tynel 自身选项解析，后续参数原样传给被运行程序（os.Args[1:]）。
 
 程序的标准输出与标准错误直接连到当前终端。程序退出状态原样作为本命令的
 退出状态；编译失败时仍用 1–5 这几类。
 
 退出状态：编译失败时 1–5；程序启动后原样传出它的状态。
+`,
+	"debug": `tynel debug inspect <产物> [--all] [--require-debug] [--debugger <路径>] [--json]
+tynel debug lines <产物> [--file <路径>] [--all] [--json]
+tynel debug stack <产物> [<pc|symbol+off>...] [--input <文件>] [--base <hex>] [--json]
+tynel debug dap [--debugger <路径>]
+
+基于可执行文件（Mach-O / ELF / PE）与 DWARF 调试段检查 Tynel 编译产物、
+查看指令地址与 .ts 源码行映射、还原崩溃堆栈，或启动 Content-Length stdio DAP 服务。
+
+退出状态：损坏/无 DWARF/非调试构建 1，用法错误 2，文件/调试器缺失 4，成功 0。
+`,
+	"profile": `tynel profile <file.pprof> [--sample <类型>] [--top <N>] [--binary <产物>] [--user-only] [--lines] [--json]
+
+以纯 Go 解码 gzip/protobuf 标准 .pprof 性能分析文件，并将 CPU 与内存热点
+按 Flat / Cum 归因到 Tynel 函数及 .ts 源码行（区分 user / runtime / go-runtime）。
+
+参数：
+  --sample <类型>   选择样本度量（如 cpu、alloc_space、alloc_objects、inuse_space）。
+  --top <N>         最多输出前 N 条热点（默认 20）。
+  --binary <产物>   可选；补充使用对应产物 DWARF 解析缺少源码行号的样本地址。
+  --user-only       仅展示 Tynel 用户代码热点。
+  --lines           输出逐 .ts 源码行热点排行（默认输出函数榜与行热点摘要）。
+  --json            输出结构化 JSON 性能分析报告。
+
+退出状态：畸形 .pprof 或未知样本类型 1，用法错误 2，文件不可读 4，成功 0。
 `,
 	"dump": `tynel dump abi
        tynel dump natives
@@ -232,10 +265,10 @@ version 不接受参数。不在项目目录内运行时仍输出程序版本，
 	"help": `tynel help [命令]
 
 不带参数时输出总体用法。带命令名时输出该命令的参数、路径和退出说明；
-未知命令名按用法错误退出。可用主题为 version、init、pkg、fmt、doc、lsp、test、check、
-build、run、dump、build-ir、toolchain 和 help。
+未知命令名按用法错误退出。可用主题为 version、init、pkg、fmt、doc、lsp、test、
+debug、profile、check、build、run、dump、build-ir、toolchain 和 help。
 `,
-	"build-ir": `tynel build-ir <NIR> -o <路径> [--target <平台>]
+	"build-ir": `tynel build-ir <NIR> -o <路径> [--target <平台>] [--debug] [--profile=cpu|mem]
 
 读取一份 NIR 文件，用修改版 Go 编译器编成原生程序。构建前先解码并验证
 NIR；产物先写到目标目录的临时文件，成功后才改名发布，失败不会覆盖已有

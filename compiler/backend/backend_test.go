@@ -3,7 +3,10 @@ package backend
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
+
+	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 )
 
 type stubBackend struct {
@@ -82,5 +85,26 @@ func TestBackendContractRoundTrip(t *testing.T) {
 	}
 	if decoded != prep.Routes {
 		t.Fatalf("ToolRoutes 往返不符：%+v != %+v", decoded, prep.Routes)
+	}
+}
+
+func TestValidateProfileAndConfigJSON(t *testing.T) {
+	for _, valid := range []string{ProfileNone, ProfileCPU, ProfileMem} {
+		if err := ValidateProfile(valid); err != nil {
+			t.Errorf("ValidateProfile(%q) 应通过，实际 %v", valid, err)
+		}
+	}
+	err := ValidateProfile("gpu")
+	var d *diagnostic.Diagnostic
+	if !errors.As(err, &d) || d.Code != "build.bad-profile" || diagnostic.ExitCode(err) != diagnostic.ExitUsage {
+		t.Fatalf("ValidateProfile(\"gpu\") 应返回用法错误 build.bad-profile，实际 %v", err)
+	}
+
+	raw, err := json.Marshal(Config{Target: "darwin/arm64", SupportDir: "bridge/go/support", CGOEnabled: "0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != `{"target":"darwin/arm64","supportDir":"bridge/go/support","cgoEnabled":"0"}` {
+		t.Errorf("默认 Config 不应输出 debug/profile 字段：%s", raw)
 	}
 }

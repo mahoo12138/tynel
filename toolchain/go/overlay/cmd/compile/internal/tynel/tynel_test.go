@@ -194,6 +194,27 @@ func TestGoIRAdapterOperatorMaps(t *testing.T) {
 	}
 }
 
+func TestSignaturePreservesParamSymbolsAndBlankFallback(t *testing.T) {
+	table := irNewPosTable()
+	dummyType := new(irType)
+	posAlpha := (&posMapper{
+		table:     table,
+		fileNames: map[string]string{},
+		bases:     map[string]*irPosBase{},
+	}).resolve(&nirPos{File: "calc.ts", Line: 1, Column: 15}, irDefaultPos())
+
+	fAlpha := irNewField(posAlpha, paramSymbol("alpha"), dummyType)
+	if fAlpha.Sym == nil || fAlpha.Sym.Name != "alpha" {
+		t.Fatalf("具名参数符号应保留 alpha，实际 %+v", fAlpha.Sym)
+	}
+	if got := table.Pos(fAlpha.Pos); got.Filename() != "calc.ts" || got.Line() != 1 || got.Col() != 15 {
+		t.Fatalf("参数声明位置不符：%v", got)
+	}
+	if paramSymbol("_") != nil || paramSymbol("") != nil {
+		t.Fatalf("空名或 _ 占位参数应回退为 nil Sym，实际 %+v / %+v", paramSymbol("_"), paramSymbol(""))
+	}
+}
+
 func TestPosMapperNormalizationAndPosTableRoundTrip(t *testing.T) {
 	// 1. 多文件嵌套绝对路径剥离公共目录前缀，不把宿主绝对目录写入 FileTable。
 	m := &module{

@@ -49,6 +49,12 @@ func inject(target *irPkg, path string) error {
 		return err
 	}
 
+	profBegin, profEnd, err := lookupProfileHooks()
+	if err != nil {
+		return err
+	}
+	profEnabled := profBegin != nil && profEnd != nil
+
 	// 先建全部签名：函数体里的调用可能指向后面才声明的函数。
 	funcs := make(map[string]*irFunc, len(m.Functions))
 	fnPosMap := make(map[string]irPos, len(m.Functions))
@@ -57,9 +63,14 @@ func inject(target *irPkg, path string) error {
 		if _, dup := funcs[f.Name]; dup {
 			return errAtf(fnPos, "NIR 函数 %q 重复", f.Name)
 		}
-		sym := irLookupLocalSym(f.Name)
+		goName := f.Name
+		if profEnabled && f.Name == "main" && m.Entry == "main" {
+			// 开启 --profile 时保留 Go main 作为采样启停包装入口，NIR 原 main 迁至内部入口名。
+			goName = "_tynel_entry_main"
+		}
+		sym := irLookupLocalSym(goName)
 		if sym.Def != nil {
-			return errAtf(fnPos, "NIR 函数 %q 与包内已有声明冲突", f.Name)
+			return errAtf(fnPos, "NIR 函数 %q 与包内已有声明冲突", goName)
 		}
 		sig, err := signature(f, fnPos, pm, support)
 		if err != nil {
@@ -99,25 +110,46 @@ func inject(target *irPkg, path string) error {
 		irFinalizeFunc(target, fn)
 	}
 
-	// Go 可执行程序从 main.main 开始。NIR 入口不叫 main 时生成一个包装
-	// 函数转发调用，entry 字段因此真正决定程序从哪里开始。
-	if m.Entry != "main" {
-		if err := injectMain(target, entry, m.Entry, defaultPos); err != nil {
+	// Go 可执行程序从 main.main 开始。NIR 入口不叫 main 或启用采样包装时生成
+	// main 入口包装转发调用，entry 字段因此真正决定程序从哪里开始。
+	if m.Entry != "main" || profEnabled {
+		if err := injectMain(target, entry, m.Entry, defaultPos, profBegin, profEnd); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// injectMain 生成 main.main：没有参数、没有返回，函数体只有对 NIR 入口的
-// 一次调用。它和用户函数一样直接建成 ir.Func，不生成 Go 源码。
-func injectMain(target *irPkg, entry *irFunc, entryName string, pos irPos) error {
+func lookupProfileHooks() (begin, end *irName, err error) {
+	b, hasBegin := irLookupSupportName("tynelProfBegin")
+	e, hasEnd := irLookupSupportName("tynelProfEnd")
+	if hasBegin != hasEnd {
+		return nil, nil, fmt.Errorf("固定支持声明 tynelProfBegin 与 tynelProfEnd 必须成对存在")
+	}
+	if !hasBegin {
+		return nil, nil, nil
+	}
+	return b, e, nil
+}
+
+// injectMain 生成 main.main：没有参数、没有返回；默认只包含对 NIR 入口的
+// 一次调用，启用采样支持时在前后包裹 tynelProfBegin / tynelProfEnd。它和
+// 用户函数一样直接建成 ir.Func，不生成 Go 源码。
+func injectMain(target *irPkg, entry *irFunc, entryName string, pos irPos, profBegin, profEnd *irName) error {
 	sym := irLookupLocalSym("main")
 	if sym.Def != nil {
 		return fmt.Errorf("NIR 入口是 %q，但包内已有 main 声明，无法生成入口包装", entryName)
 	}
 	fn := irCreateFunc(pos, sym, irNewSignature(nil, nil))
-	fn.Body = []irNode{irNewCall(pos, entry.Nname, nil)}
+	var body []irNode
+	if profBegin != nil {
+		body = append(body, irNewCall(pos, profBegin, nil))
+	}
+	body = append(body, irNewCall(pos, entry.Nname, nil))
+	if profEnd != nil {
+		body = append(body, irNewCall(pos, profEnd, nil))
+	}
+	fn.Body = body
 	irFinalizeFunc(target, fn)
 	return nil
 }

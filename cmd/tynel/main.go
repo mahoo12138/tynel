@@ -190,6 +190,10 @@ func (a *app) dispatch(command string, args []string) error {
 		return a.docCommand(args)
 	case "lsp":
 		return a.lspCommand(args)
+	case "debug":
+		return a.debugCommand(args)
+	case "profile":
+		return a.profileCommand(args)
 	case "test":
 		return a.testCommand(args)
 	case "check":

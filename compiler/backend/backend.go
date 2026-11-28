@@ -5,13 +5,37 @@
 // Go Fork、-toolexec 与隔离环境变量细节全部留在 internal/backend/gofork。
 package backend
 
-import "context"
+import (
+	"context"
+
+	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+)
+
+// 支持的性能采样模式常量。
+const (
+	ProfileNone = ""
+	ProfileCPU  = "cpu"
+	ProfileMem  = "mem"
+)
+
+// ValidateProfile 校验性能采样模式是否受支持。
+func ValidateProfile(mode string) error {
+	switch mode {
+	case ProfileNone, ProfileCPU, ProfileMem:
+		return nil
+	default:
+		return diagnostic.New(diagnostic.Usage, "build.bad-profile",
+			"不支持的性能采样模式 %q；只支持 cpu 或 mem", mode)
+	}
+}
 
 // Config 描述后端固定下来的目标与环境配置，参与构建身份计算。
 type Config struct {
 	Target     string `json:"target"`
 	SupportDir string `json:"supportDir"`
 	CGOEnabled string `json:"cgoEnabled"`
+	Debug      bool   `json:"debug,omitempty"`
+	Profile    string `json:"profile,omitempty"`
 }
 
 // ToolRoutes 显式记录一次原生构建解析出的外部工具路由。
@@ -53,6 +77,8 @@ type Request struct {
 	SnapshotPath   string
 	OutputPath     string
 	ArtifactSHA256 string
+	Debug          bool
+	Profile        string
 }
 
 // Result 是后端成功产出原生可执行文件后的构建回执。

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/abi"
+	"github.com/Mahoo12138/tynel/compiler/backend"
 	"github.com/Mahoo12138/tynel/compiler/capability"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/frontend"
@@ -45,11 +46,22 @@ type programRunner interface {
 
 type execProgram struct{}
 
+type programEnvRunner interface {
+	RunWithEnv(path string, args, env []string, stdout, stderr io.Writer) (int, error)
+}
+
 func (execProgram) Run(path string, args []string, stdout, stderr io.Writer) (int, error) {
+	return (execProgram{}).RunWithEnv(path, args, nil, stdout, stderr)
+}
+
+func (execProgram) RunWithEnv(path string, args, env []string, stdout, stderr io.Writer) (int, error) {
 	cmd := exec.Command(path, args...)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.Stdin = os.Stdin
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	err := cmd.Run()
 	if err == nil {
 		return 0, nil
@@ -71,12 +83,15 @@ func (a *app) programRunner() programRunner {
 // sourceArgs 是 check、build、run、dump 和 build-ir 共用的参数形状。
 // 每个命令只打开自己接受的选项，解析与帮助使用同一份语义。
 type sourceArgs struct {
-	file     string
-	output   string
-	root     string
-	target   string
-	json     bool
-	progArgs []string
+	file       string
+	output     string
+	root       string
+	target     string
+	json       bool
+	debug      bool
+	profile    string
+	profileOut string
+	progArgs   []string
 }
 
 type optionSet struct {
@@ -84,13 +99,16 @@ type optionSet struct {
 	output       bool
 	json         bool
 	target       bool
+	debug        bool
+	profile      bool
+	profileOut   bool
 	progArgs     bool
 	optionalFile bool
 }
 
 func parseSourceArgs(command, inputLabel string, args []string, allow optionSet, requireOutput bool) (sourceArgs, error) {
 	var parsed sourceArgs
-	var seenRoot, seenOutput, seenJSON, seenTarget bool
+	var seenRoot, seenOutput, seenJSON, seenTarget, seenDebug, seenProfile, seenProfileOut bool
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
@@ -137,6 +155,46 @@ func parseSourceArgs(command, inputLabel string, args []string, allow optionSet,
 			}
 			seenJSON = true
 			parsed.json = true
+		case arg == "--debug":
+			if !allow.debug {
+				return parsed, optionNotAllowed(command, "--debug")
+			}
+			if seenDebug {
+				return parsed, duplicateOption(command, "--debug")
+			}
+			seenDebug = true
+			parsed.debug = true
+		case arg == "--profile" || strings.HasPrefix(arg, "--profile="):
+			if !allow.profile {
+				return parsed, optionNotAllowed(command, "--profile")
+			}
+			if seenProfile {
+				return parsed, duplicateOption(command, "--profile")
+			}
+			seenProfile = true
+			value, used, err := optionValue(command, "--profile", arg, args, i)
+			if err != nil {
+				return parsed, err
+			}
+			if err := backend.ValidateProfile(value); err != nil {
+				return parsed, err
+			}
+			parsed.profile = value
+			i += used
+		case arg == "--profile-out" || strings.HasPrefix(arg, "--profile-out="):
+			if !allow.profileOut {
+				return parsed, optionNotAllowed(command, "--profile-out")
+			}
+			if seenProfileOut {
+				return parsed, duplicateOption(command, "--profile-out")
+			}
+			seenProfileOut = true
+			value, used, err := optionValue(command, "--profile-out", arg, args, i)
+			if err != nil {
+				return parsed, err
+			}
+			parsed.profileOut = value
+			i += used
 		case arg == "--target" || strings.HasPrefix(arg, "--target="):
 			if !allow.target {
 				return parsed, optionNotAllowed(command, "--target")
@@ -164,6 +222,9 @@ func parseSourceArgs(command, inputLabel string, args []string, allow optionSet,
 	}
 	if requireOutput && parsed.output == "" {
 		return parsed, diagnostic.New(diagnostic.Usage, "cli.missing-argument", "%s 需要 -o 指定输出路径", command)
+	}
+	if parsed.profileOut != "" && parsed.profile == "" {
+		return parsed, diagnostic.New(diagnostic.Usage, "cli.missing-argument", "%s 的 --profile-out 需要同时指定 --profile=cpu|mem", command)
 	}
 	return parsed, nil
 }
@@ -205,6 +266,12 @@ func optionNotAllowed(command, name string) error {
 		reason = "机器可读结果只由 check --json 和 dump 提供"
 	case "--target":
 		reason = "目标只影响 build、run 和 build-ir"
+	case "--debug":
+		reason = "只有 build、run 和 build-ir 接受 --debug"
+	case "--profile":
+		reason = "只有 build、run 和 build-ir 接受 --profile"
+	case "--profile-out":
+		reason = "只有 run 接受 --profile-out"
 	case "--":
 		reason = "只有 run 接受通过 -- 向被运行程序透传参数"
 	}
@@ -585,7 +652,7 @@ func (a *app) check(args []string) error {
 
 // build 从一份 TypeScript 源文件生成原生程序。构建成功也不运行它。
 func (a *app) build(args []string) error {
-	parsed, err := parseSourceArgs("build", "TypeScript 文件", args, optionSet{root: true, output: true, target: true, optionalFile: true}, true)
+	parsed, err := parseSourceArgs("build", "TypeScript 文件", args, optionSet{root: true, output: true, target: true, debug: true, profile: true, optionalFile: true}, true)
 	if err != nil {
 		return err
 	}
@@ -641,12 +708,17 @@ func (a *app) build(args []string) error {
 		LockSHA256:  pctx.lockSHA256,
 		GraphHash:   graphHash(g),
 		Files:       graphFiles(g),
+		Debug:       parsed.debug,
+		Profile:     parsed.profile,
 		Context:     a.context(),
 	}, a.runner)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(a.stdout, "已生成 %s（%d 字节）\n", record.Output.Path, record.Output.Bytes)
+	if mode := formatBuildMode(parsed.debug, parsed.profile); mode != "" {
+		fmt.Fprintf(a.stdout, "  模式     %s\n", mode)
+	}
 	if record.Source != nil {
 		fmt.Fprintf(a.stdout, "  源码     %s（%s）\n", record.Source.Path, shortSHA(record.Source.SHA256))
 	}
@@ -657,10 +729,21 @@ func (a *app) build(args []string) error {
 	return nil
 }
 
+func formatBuildMode(debug bool, profile string) string {
+	var parts []string
+	if debug {
+		parts = append(parts, "debug")
+	}
+	if profile != "" {
+		parts = append(parts, "profile="+profile)
+	}
+	return strings.Join(parts, ", ")
+}
+
 // run 编译并立即执行本次产物。它不执行任何先前存在的文件：构建失败就直接
 // 返回，目标位置即使留着上一次的产物也不会被运行。
 func (a *app) run(args []string) error {
-	parsed, err := parseSourceArgs("run", "TypeScript 文件", args, optionSet{root: true, target: true, progArgs: true, optionalFile: true}, false)
+	parsed, err := parseSourceArgs("run", "TypeScript 文件", args, optionSet{root: true, target: true, debug: true, profile: true, profileOut: true, progArgs: true, optionalFile: true}, false)
 	if err != nil {
 		return err
 	}
@@ -706,6 +789,14 @@ func (a *app) run(args []string) error {
 	if err != nil {
 		return diagnostic.New(diagnostic.Internal, "cli.encode-failed", "无法序列化降低结果").WithDetail(err.Error())
 	}
+	var extraEnv []string
+	if parsed.profileOut != "" {
+		absOut, err := filepath.Abs(parsed.profileOut)
+		if err != nil {
+			return diagnostic.New(diagnostic.Environment, "profile.bad-out-path", "无法解析采样输出路径 %s", parsed.profileOut).WithDetail(err.Error())
+		}
+		extraEnv = append(extraEnv, "TYNEL_PROFILE_OUT="+absOut)
+	}
 	output := filepath.Join(a.root, ".work", "run", "app")
 	record, err := build.Run(build.Options{
 		Root:        a.root,
@@ -717,12 +808,20 @@ func (a *app) run(args []string) error {
 		LockSHA256:  pctx.lockSHA256,
 		GraphHash:   graphHash(g),
 		Files:       graphFiles(g),
+		Debug:       parsed.debug,
+		Profile:     parsed.profile,
 		Context:     a.context(),
 	}, a.runner)
 	if err != nil {
 		return err
 	}
-	code, err := a.programRunner().Run(record.Output.Path, parsed.progArgs, a.stdout, a.stderr)
+	var code int
+	runner := a.programRunner()
+	if envRunner, ok := runner.(programEnvRunner); ok && len(extraEnv) > 0 {
+		code, err = envRunner.RunWithEnv(record.Output.Path, parsed.progArgs, extraEnv, a.stdout, a.stderr)
+	} else {
+		code, err = runner.Run(record.Output.Path, parsed.progArgs, a.stdout, a.stderr)
+	}
 	if err != nil {
 		return diagnostic.New(diagnostic.Environment, "run.exec-failed", "无法执行 %s", record.Output.Path).WithDetail(err.Error())
 	}

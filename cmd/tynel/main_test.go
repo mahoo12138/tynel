@@ -291,6 +291,8 @@ func TestHelpTopicsMatchCommandContract(t *testing.T) {
 		{"dump", []string{"facts", "nir", "graph", "modules", "init", "--root", "不接受 -o"}},
 		{"build-ir", []string{"-o", "--target", "不接受 --root"}},
 		{"toolchain", []string{"which", "go", "compile", "link", "asm"}},
+		{"debug", []string{"inspect", "lines", "stack", "dap", "--require-debug"}},
+		{"profile", []string{"--sample", "--top", "--binary", "--user-only", "--lines", "--json"}},
 		{"help", []string{"命令"}},
 	}
 	for _, c := range cases {

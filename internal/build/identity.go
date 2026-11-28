@@ -33,6 +33,8 @@ type Config struct {
 	// CGOEnabled 是构建时强制使用的 CGO_ENABLED 值。它影响运行时与标准库
 	// 的编译结果，必须进入身份，不能让宿主环境悄悄改变它。
 	CGOEnabled string `json:"cgoEnabled"`
+	Debug      bool   `json:"debug,omitempty"`
+	Profile    string `json:"profile,omitempty"`
 }
 
 // Toolchain 是这次真正执行构建的工具身份。路径不进入哈希，内容与版本会。

@@ -44,6 +44,8 @@ type Options struct {
 	LockSHA256  string          // 可选：tynel.lock 内容哈希，写进构建身份 v4
 	GraphHash   string          // 可选：依赖图内容哈希；给 Files 时必须同时给出
 	Files       []File          // 可选：入口与全部类型/值依赖的身份；从 NIR 构建时没有
+	Debug       bool            // 是否启用受控调试构建（-gcflags=all=-N -l）
+	Profile     string          // 可选性能采样模式（"" | "cpu" | "mem"）
 	Context     context.Context // 可选：取消后停止后端，未发布的临时文件会被清理
 	Backend     backend.Backend // 可选：原生后端实现；为空时默认使用 internal/backend/gofork
 }
@@ -100,6 +102,9 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	started := time.Now()
 	if opts.Root == "" || opts.Output == "" || (len(opts.InputData) == 0 && opts.Input == "") {
 		return nil, diagnostic.New(diagnostic.Usage, "build.missing-argument", "构建需要项目根、NIR 输入和输出路径")
+	}
+	if err := backend.ValidateProfile(opts.Profile); err != nil {
+		return nil, err
 	}
 	if err := checkContext(opts.Context); err != nil {
 		return nil, err
@@ -203,6 +208,8 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 		Target:     prepared.Config.Target,
 		SupportDir: prepared.Config.SupportDir,
 		CGOEnabled: prepared.Config.CGOEnabled,
+		Debug:      opts.Debug,
+		Profile:    opts.Profile,
 	}, Toolchain{
 		ToolchainVersion: prepared.Toolchain.ToolchainVersion,
 		BuildMode:        prepared.Toolchain.BuildMode,
@@ -286,6 +293,8 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 		SnapshotPath:   snapshot,
 		OutputPath:     tmpPath,
 		ArtifactSHA256: identity.ArtifactSHA256,
+		Debug:          opts.Debug,
+		Profile:        opts.Profile,
 	})
 	if err != nil {
 		os.Remove(tmpPath)

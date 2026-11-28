@@ -260,3 +260,82 @@ func TestPrepareChecksPatchedSourceInSourceBootstrapSealedRelease(t *testing.T) 
 		t.Fatalf("篡改 patched/ 源码应报 build.stale-compiler，实际：%v", err)
 	}
 }
+
+func TestBuildArgsForDebugAndProfileModes(t *testing.T) {
+	root := newForkProject(t, t.TempDir())
+	runner := &fakeRunner{}
+	b := New(runner)
+	prep, err := b.Prepare(root)
+	if err != nil {
+		t.Fatalf("Prepare 失败：%v", err)
+	}
+
+	hasArg := func(args []string, want string) bool {
+		for _, a := range args {
+			if a == want {
+				return true
+			}
+		}
+		return false
+	}
+	tagsValue := func(args []string) string {
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == "-tags" {
+				return args[i+1]
+			}
+		}
+		return ""
+	}
+
+	// 默认构建：无 -gcflags，无 tyneldebug / tynelprof。
+	if _, err := b.Build(context.Background(), prep, backend.Request{
+		Root: root, SnapshotPath: filepath.Join(root, "snap.nir.json"),
+		OutputPath: filepath.Join(root, "out", "def"), ArtifactSHA256: strings.Repeat("1", 64),
+	}); err != nil {
+		t.Fatalf("默认构建失败：%v", err)
+	}
+	if hasArg(runner.lastArgs, "-gcflags=all=-N -l") {
+		t.Errorf("默认构建不应传递 -gcflags=all=-N -l：%v", runner.lastArgs)
+	}
+	if tv := tagsValue(runner.lastArgs); strings.Contains(tv, "tyneldebug") || strings.Contains(tv, "tynelprof") {
+		t.Errorf("默认构建不应包含 tyneldebug/tynelprof tag：%q", tv)
+	}
+
+	// Debug 构建：包含 -gcflags=all=-N -l 与 tyneldebug。
+	if _, err := b.Build(context.Background(), prep, backend.Request{
+		Root: root, SnapshotPath: filepath.Join(root, "snap.nir.json"),
+		OutputPath: filepath.Join(root, "out", "dbg"), ArtifactSHA256: strings.Repeat("2", 64), Debug: true,
+	}); err != nil {
+		t.Fatalf("Debug 构建失败：%v", err)
+	}
+	if !hasArg(runner.lastArgs, "-gcflags=all=-N -l") {
+		t.Errorf("Debug 构建缺少 -gcflags=all=-N -l：%v", runner.lastArgs)
+	}
+	if tv := tagsValue(runner.lastArgs); !strings.Contains(tv, "tyneldebug") || strings.Contains(tv, "tynelprof") {
+		t.Errorf("Debug 构建 tag 异常：%q", tv)
+	}
+
+	// Profile CPU / Mem 构建：包含 tynelprof 与对应模式 tag。
+	for _, mode := range []string{"cpu", "mem"} {
+		if _, err := b.Build(context.Background(), prep, backend.Request{
+			Root: root, SnapshotPath: filepath.Join(root, "snap.nir.json"),
+			OutputPath: filepath.Join(root, "out", mode), ArtifactSHA256: strings.Repeat("3", 64), Profile: mode,
+		}); err != nil {
+			t.Fatalf("Profile(%s) 构建失败：%v", mode, err)
+		}
+		tv := tagsValue(runner.lastArgs)
+		if !strings.Contains(tv, "tynelprof") || !strings.Contains(tv, "tynelprof_"+mode) {
+			t.Errorf("Profile(%s) 构建缺少预期 tag：%q", mode, tv)
+		}
+	}
+
+	// 非法 Profile 模式应报 build.bad-profile。
+	_, err = b.Build(context.Background(), prep, backend.Request{
+		Root: root, SnapshotPath: filepath.Join(root, "snap.nir.json"),
+		OutputPath: filepath.Join(root, "out", "bad"), ArtifactSHA256: strings.Repeat("4", 64), Profile: "gpu",
+	})
+	var bad *diagnostic.Diagnostic
+	if !errors.As(err, &bad) || bad.Code != "build.bad-profile" {
+		t.Fatalf("非法 profile 应报 build.bad-profile，实际：%v", err)
+	}
+}
