@@ -339,3 +339,45 @@ func TestBuildArgsForDebugAndProfileModes(t *testing.T) {
 		t.Fatalf("非法 profile 应报 build.bad-profile，实际：%v", err)
 	}
 }
+
+func TestBuildCrossTargetOverridesGOOSGOARCH(t *testing.T) {
+	root := newForkProject(t, t.TempDir())
+	runner := &fakeRunner{}
+	b := New(runner)
+	prep, err := b.Prepare(root)
+	if err != nil {
+		t.Fatalf("Prepare 失败：%v", err)
+	}
+
+	for _, tc := range []struct {
+		target string
+		goos   string
+		goarch string
+	}{
+		{"linux/arm64", "linux", "arm64"},
+		{"linux/amd64", "linux", "amd64"},
+		{"windows/amd64", "windows", "amd64"},
+	} {
+		_, err := b.Build(context.Background(), prep, backend.Request{
+			Root:           root,
+			Target:         tc.target,
+			SnapshotPath:   filepath.Join(root, "snap.nir.json"),
+			OutputPath:     filepath.Join(root, "out", tc.goos+"-"+tc.goarch),
+			ArtifactSHA256: strings.Repeat("5", 64),
+		})
+		if err != nil {
+			t.Fatalf("交叉构建 %s 失败：%v", tc.target, err)
+		}
+		env := map[string]string{}
+		for _, kv := range runner.lastEnv {
+			k, v, _ := strings.Cut(kv, "=")
+			env[k] = v
+		}
+		if env["GOOS"] != tc.goos || env["GOARCH"] != tc.goarch || env["CGO_ENABLED"] != "0" {
+			t.Errorf("目标 %s 环境不符：GOOS=%q GOARCH=%q CGO_ENABLED=%q", tc.target, env["GOOS"], env["GOARCH"], env["CGO_ENABLED"])
+		}
+		if env["TYNEL_COMPILE"] != prep.Routes.Compile {
+			t.Errorf("交叉构建应继续使用宿主编译器路由 %q，实际 %q", prep.Routes.Compile, env["TYNEL_COMPILE"])
+		}
+	}
+}

@@ -47,8 +47,28 @@ func TestAllBindingsWellFormed(t *testing.T) {
 		if !b.Effect.Valid() {
 			t.Errorf("%s 副作用标记不对：%q", b.ID, b.Effect)
 		}
-		if !SupportsTarget(b, DefaultTarget) {
-			t.Errorf("%s 应声明支持 %s", b.ID, DefaultTarget)
+		for _, targetName := range SupportedTargetNames() {
+			if !SupportsTarget(b, targetName) {
+				t.Errorf("%s 应声明支持分级目标 %s", b.ID, targetName)
+			}
+		}
+	}
+	specs := SupportedTargets()
+	if len(specs) != 4 {
+		t.Fatalf("SupportedTargets 数量应为 4，实际 %d", len(specs))
+	}
+	for _, spec := range specs {
+		if spec.CGOEnabled != "0" {
+			t.Errorf("目标 %s cgoEnabled 应为 0，实际 %q", spec.Name, spec.CGOEnabled)
+		}
+		if spec.Name == DefaultTarget {
+			if spec.Tier != TargetTier1 || spec.Status != StatusCompileAndRunVerified {
+				t.Errorf("主目标 %s 分级或状态不对：%+v", spec.Name, spec)
+			}
+		} else {
+			if spec.Tier != TargetTier2 || spec.Status != StatusCrossCompileVerified {
+				t.Errorf("二级目标 %s 分级或状态不对：%+v", spec.Name, spec)
+			}
 		}
 	}
 	for _, e := range []Effect{EffectPure, EffectIO, EffectProcess, EffectAlloc, EffectRead, EffectMutate, EffectClock} {

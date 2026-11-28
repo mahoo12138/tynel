@@ -3,6 +3,48 @@
   "name": "tynel-native-abi",
   "version": 1,
   "target": "darwin/arm64",
+  "supportedTargets": [
+    {
+      "name": "darwin/arm64",
+      "goos": "darwin",
+      "goarch": "arm64",
+      "tier": 1,
+      "status": "compile-and-run-verified",
+      "binaryFormat": "macho",
+      "cgoEnabled": "0",
+      "note": "主开发与实机运行验证平台（Tier 1）：支持 tynel build / build-ir 与 tynel run 实机执行，动态库白名单限于 libSystem 与 libresolv。"
+    },
+    {
+      "name": "linux/arm64",
+      "goos": "linux",
+      "goarch": "arm64",
+      "tier": 2,
+      "status": "cross-compile-verified",
+      "binaryFormat": "elf",
+      "cgoEnabled": "0",
+      "note": "二级交叉编译目标（Tier 2）：仅在 darwin/arm64 上完成 CGO_ENABLED=0 交叉编译、ELF AArch64 头部与零动态库依赖校验，尚未在 Linux ARM64 真机实测运行。"
+    },
+    {
+      "name": "linux/amd64",
+      "goos": "linux",
+      "goarch": "amd64",
+      "tier": 2,
+      "status": "cross-compile-verified",
+      "binaryFormat": "elf",
+      "cgoEnabled": "0",
+      "note": "二级交叉编译目标（Tier 2）：仅在 darwin/arm64 上完成 CGO_ENABLED=0 交叉编译、ELF x86_64 头部与零动态库依赖校验，尚未在 Linux x86_64 真机实测运行。"
+    },
+    {
+      "name": "windows/amd64",
+      "goos": "windows",
+      "goarch": "amd64",
+      "tier": 2,
+      "status": "cross-compile-verified",
+      "binaryFormat": "pe32+",
+      "cgoEnabled": "0",
+      "note": "二级交叉编译目标（Tier 2）：仅在 darwin/arm64 上完成 CGO_ENABLED=0 交叉编译与 PE32+ AMD64 头部校验，尚未在 Windows x86_64 真机实测运行；@tynel/path 继续保持纯词法 POSIX 语义，@tynel/fs 已按 Win32 errno 映射分类错误。"
+    }
+  ],
   "bindings": [
     {
       "id": "tynel.collections.array_append",
@@ -16,7 +58,10 @@
       "resultSpec": "array<T>",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "分配并复制新 T[] 在末尾追加元素（不共享原底层数组）"
     },
@@ -32,7 +77,10 @@
       "resultSpec": "array<T>",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "拼接两段同质数组为新分配的 T[]"
     },
@@ -48,7 +96,10 @@
       "resultSpec": "array<T>",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "分配长度为 count 并逐槽填入 value 的新 T[] 数组（非法长度退出 6）"
     },
@@ -61,7 +112,10 @@
       "resultSpec": "array<number>",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "构造 [start, end) 整数递增数组（非整数或跨度越限退出 6）"
     },
@@ -78,7 +132,10 @@
       "resultSpec": "array<T>",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 ECMA-262 slice 规则复制 T[] 子区间为独立数组（不共享底层存储）"
     },
@@ -94,7 +151,10 @@
       "resultSpec": "array<T>",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 ECMA-262 slice 规则从 start 复制到末尾为独立 T[]"
     },
@@ -109,7 +169,10 @@
       "resultSpec": "number",
       "effect": "read",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "返回 List<T> 当前底层容量"
     },
@@ -124,7 +187,10 @@
       "resultSpec": "void",
       "effect": "mutate",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "清空 List<T> 全部元素并置零槽位引用以释放 GC 持有（保留容量）"
     },
@@ -139,7 +205,10 @@
       "resultSpec": "list<T>",
       "effect": "alloc",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "复制同质数组元素构造独立存储的 List<T>"
     },
@@ -155,7 +224,10 @@
       "resultSpec": "T",
       "effect": "read",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "读取 List<T> 指定下标元素（越界或非整数退出 6）"
     },
@@ -170,7 +242,10 @@
       "resultSpec": "number",
       "effect": "read",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "返回 List<T> 当前元素个数"
     },
@@ -183,7 +258,10 @@
       "resultSpec": "list<T>",
       "effect": "alloc",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "新建空的动态引用列表 List<T>"
     },
@@ -198,7 +276,10 @@
       "resultSpec": "T",
       "effect": "mutate",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "弹出并返回 List<T> 末尾元素且清空空位指针（空列表退出 6）"
     },
@@ -214,7 +295,10 @@
       "resultSpec": "number",
       "effect": "mutate",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "向 List<T> 尾部追加元素（按需倍增扩容）并返回新长度"
     },
@@ -231,7 +315,10 @@
       "resultSpec": "void",
       "effect": "mutate",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "原地覆盖 List<T> 指定下标元素（越界或非整数退出 6）"
     },
@@ -246,7 +333,10 @@
       "resultSpec": "array<T>",
       "effect": "alloc",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "复制 List<T> 当前元素为独立 T[] 数组快照"
     },
@@ -261,7 +351,10 @@
       "resultSpec": "list<T>",
       "effect": "alloc",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按给定非负整数容量预分配空 List<T>（非法或越限退出 6）"
     },
@@ -274,7 +367,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool}",
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "向 UTF-8 文本文件末尾追加内容，返回显式 FsStatus（不抛异常）"
     },
@@ -287,7 +383,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool}",
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "在确认源文件可读后复制文件到目标路径，返回显式 FsStatus"
     },
@@ -297,7 +396,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool,value:string}",
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "读取进程当前工作目录，返回 FsResult<string>"
     },
@@ -309,7 +411,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool,value:bool}",
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "检查路径是否存在（区分不存在 false 与权限/路径错误 ok=false）"
     },
@@ -321,7 +426,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool}",
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "创建单层目录，返回显式 FsStatus"
     },
@@ -333,7 +441,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool}",
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "递归创建目录层级，返回显式 FsStatus"
     },
@@ -345,7 +456,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool,value:array<string>}",
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "读取目录直接子项名称（按字典序排序），返回 FsResult<string[]>"
     },
@@ -357,7 +471,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool,value:string}",
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "读取 UTF-8 文本文件（上限 64 MiB），返回 FsResult<string>"
     },
@@ -369,7 +486,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool}",
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "删除单个文件或空目录，返回显式 FsStatus"
     },
@@ -381,7 +501,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool}",
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "递归删除文件或目录，返回显式 FsStatus（空路径报 EINVAL）"
     },
@@ -394,7 +517,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool}",
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "移动或重命名文件/目录，返回显式 FsStatus"
     },
@@ -406,7 +532,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool,value:object{isDir:bool,isFile:bool,size:number}}",
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "读取文件或目录基础元数据，返回 FsResult<FsStat>"
     },
@@ -419,7 +548,10 @@
       "resultSpec": "object{code:string,error:string,ok:bool}",
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "以 UTF-8 覆写文本文件（按需创建），返回显式 FsStatus"
     },
@@ -431,7 +563,10 @@
       "result": 3,
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "将 UTF-16 文本转为 UTF-8 直接写入标准错误（不换行）"
     },
@@ -443,7 +578,10 @@
       "result": 3,
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "将 UTF-16 文本转为 UTF-8 并换行写入标准错误"
     },
@@ -455,7 +593,10 @@
       "result": 3,
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "将 UTF-16 文本转为 UTF-8 直接写入标准输出（不换行）"
     },
@@ -467,7 +608,10 @@
       "result": 3,
       "effect": "io",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "将 UTF-16 文本转为 UTF-8 并换行写入标准输出"
     },
@@ -479,7 +623,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "绝对值"
     },
@@ -491,7 +638,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "反余弦"
     },
@@ -503,7 +653,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "反正弦"
     },
@@ -515,7 +668,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "反正切"
     },
@@ -528,7 +684,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "二维反正切 atan2(y, x)"
     },
@@ -540,7 +699,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "向上取整"
     },
@@ -552,7 +714,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "余弦"
     },
@@ -564,7 +729,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "自然指数 e^x"
     },
@@ -576,7 +744,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "向下取整"
     },
@@ -589,7 +760,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "欧几里得范数 sqrt(a^2 + b^2)"
     },
@@ -601,7 +775,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "自然对数 ln(x)"
     },
@@ -613,7 +790,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "以 10 为底的对数"
     },
@@ -625,7 +805,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "以 2 为底的对数"
     },
@@ -638,7 +821,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "双参数较大值（处理 ±0 与 NaN）"
     },
@@ -651,7 +837,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "双参数较小值（处理 ±0 与 NaN）"
     },
@@ -664,7 +853,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "ECMA-262 幂运算（base^exponent）"
     },
@@ -676,7 +868,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "ECMA-262 向正无穷舍入并保留 -0"
     },
@@ -688,7 +883,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "符号函数（保留 ±0 与 NaN）"
     },
@@ -700,7 +898,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "正弦"
     },
@@ -712,7 +913,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "平方根（负数返回 NaN，-0 返回 -0）"
     },
@@ -724,7 +928,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "正切"
     },
@@ -736,7 +943,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "向零截断小数部分"
     },
@@ -748,7 +958,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 POSIX 规则返回路径末段文件名"
     },
@@ -761,7 +974,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "返回移除指定后缀后的路径末段文件名"
     },
@@ -773,7 +989,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 POSIX 规则返回父目录路径"
     },
@@ -785,7 +1004,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 POSIX 规则返回扩展名（保留点号，忽略孤立前缀点）"
     },
@@ -797,7 +1019,10 @@
       "resultSpec": "string",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 POSIX 规则把 ParsedPath 还原为路径字符串"
     },
@@ -809,7 +1034,10 @@
       "result": 2,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "判定路径是否以 '/' 开头"
     },
@@ -822,7 +1050,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 POSIX 规则拼接并规范化两段路径"
     },
@@ -834,7 +1065,10 @@
       "resultSpec": "string",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 POSIX 规则拼接并规范化多段路径数组"
     },
@@ -846,7 +1080,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 POSIX 规则规范化路径中的 '.'、'..' 与多余 '/'"
     },
@@ -858,7 +1095,10 @@
       "resultSpec": "object{base:string,dir:string,ext:string,name:string,root:string}",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 POSIX 规则拆解路径为 { root, dir, base, ext, name }"
     },
@@ -871,7 +1111,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按纯词法 POSIX 规则计算 from 到 to 的相对路径"
     },
@@ -884,7 +1127,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "以显式 base 为基准按 POSIX 规则解析目标路径"
     },
@@ -896,7 +1142,10 @@
       "result": 4,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "返回指定下标的用户命令行参数（越界或非整数按数据错误退出 6）"
     },
@@ -906,7 +1155,10 @@
       "result": 1,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "返回用户命令行参数个数（os.Args[1:] 长度）"
     },
@@ -918,7 +1170,10 @@
       "result": 3,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "以受控整数退出码 [0, 255] 结束当前进程（非法退出码按状态 6 退出）"
     },
@@ -931,7 +1186,10 @@
       "result": 3,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "断言布尔条件为 true；为 false 时输出原因并以退出码 7 终止当前测试"
     },
@@ -945,7 +1203,10 @@
       "result": 3,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "断言两数值之差绝对值不超过非负有限误差上限；否则以退出码 7 终止当前测试"
     },
@@ -958,7 +1219,10 @@
       "result": 3,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "断言两个布尔值相等；不等时以退出码 7 终止当前测试"
     },
@@ -971,7 +1235,10 @@
       "result": 3,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 IEEE 754 === 语义断言两个数值相等；不等时以退出码 7 终止当前测试"
     },
@@ -984,7 +1251,10 @@
       "result": 3,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 UTF-16 code unit 序列严格断言两个字符串相等；不等时以退出码 7 终止当前测试"
     },
@@ -996,7 +1266,10 @@
       "result": 3,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "断言布尔值为 false；否则以退出码 7 终止当前测试"
     },
@@ -1009,7 +1282,10 @@
       "result": 3,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "断言两个数值不相等；相等时以退出码 7 终止当前测试"
     },
@@ -1022,7 +1298,10 @@
       "result": 3,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "断言两个字符串不相等；相等时以退出码 7 终止当前测试"
     },
@@ -1034,7 +1313,10 @@
       "result": 3,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "断言布尔值为 true；否则以退出码 7 终止当前测试"
     },
@@ -1046,7 +1328,10 @@
       "result": 3,
       "effect": "process",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "无条件报告断言失败消息并以退出码 7 终止当前测试"
     },
@@ -1059,7 +1344,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "返回指定 UTF-16 code unit 下标的单码元字符串；越界返回空串"
     },
@@ -1072,7 +1360,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "返回指定 UTF-16 code unit 的 16 位编码；越界返回 NaN"
     },
@@ -1085,7 +1376,10 @@
       "result": 2,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "判定字符串是否以指定 UTF-16 子串结尾"
     },
@@ -1099,7 +1393,10 @@
       "result": 2,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "在指定终止 UTF-16 长度处判定前缀结尾匹配"
     },
@@ -1111,7 +1408,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 ECMA-262 ToUint16 构造单 UTF-16 code unit 字符串"
     },
@@ -1124,7 +1424,10 @@
       "result": 2,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "判定字符串是否包含指定 UTF-16 子串"
     },
@@ -1138,7 +1441,10 @@
       "result": 2,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "从指定 UTF-16 起始下标判定是否包含子串"
     },
@@ -1151,7 +1457,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "返回首次匹配的 UTF-16 code unit 下标，未命中返回 -1"
     },
@@ -1165,7 +1474,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "从指定 UTF-16 起始下标正向查找子串"
     },
@@ -1178,7 +1490,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "从末尾反向查找子串并按 UTF-16 下标返回"
     },
@@ -1192,7 +1507,10 @@
       "result": 1,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "从指定 UTF-16 下标反向查找子串（NaN 视为末尾）"
     },
@@ -1205,7 +1523,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按整数次数重复字符串；负数或 +Inf 按运行时数据错误退出 6"
     },
@@ -1219,7 +1540,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 ECMA-262 slice 规则复制 UTF-16 子串（支持负下标）"
     },
@@ -1232,7 +1556,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "从指定 UTF-16 下标起复制到末尾（支持负下标）"
     },
@@ -1245,7 +1572,10 @@
       "result": 2,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "判定字符串是否以指定 UTF-16 子串开头"
     },
@@ -1259,7 +1589,10 @@
       "result": 2,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "从指定 UTF-16 起始下标判定前缀匹配"
     },
@@ -1273,7 +1606,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 ECMA-262 substring 规则复制 UTF-16 子串（自动交换乱序端点）"
     },
@@ -1286,7 +1622,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "按 ECMA-262 substring 规则从起点复制到末尾"
     },
@@ -1298,7 +1637,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "移除首尾 ECMA-262 空白与行终结符"
     },
@@ -1310,7 +1652,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "移除尾部 ECMA-262 空白与行终结符"
     },
@@ -1322,7 +1667,10 @@
       "result": 4,
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "移除头部 ECMA-262 空白与行终结符"
     },
@@ -1334,7 +1682,10 @@
       "resultSpec": "object{error:string,ok:bool,value:string}",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "将 [0000..9999] 年范围内的 Unix 毫秒时间戳格式化为 RFC 3339 / ISO-8601 UTC 字符串"
     },
@@ -1346,7 +1697,10 @@
       "resultSpec": "object{error:string,ok:bool,value:number}",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "严格校验公历 UTC 日期时间分量（忽略 weekday）并转换为 Unix 毫秒时间戳"
     },
@@ -1356,7 +1710,10 @@
       "result": 1,
       "effect": "clock",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "返回自进程启动以来的单调非递减毫秒浮点（带亚毫秒精度）"
     },
@@ -1366,7 +1723,10 @@
       "result": 1,
       "effect": "clock",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "返回自进程启动以来的单调非递减纳秒数"
     },
@@ -1376,7 +1736,10 @@
       "result": 1,
       "effect": "clock",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "返回当前 UTC 墙上时钟自 Unix 纪元起的毫秒时间戳"
     },
@@ -1386,7 +1749,10 @@
       "result": 1,
       "effect": "clock",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "返回当前 UTC 墙上时钟自 Unix 纪元起的整秒时间戳"
     },
@@ -1398,7 +1764,10 @@
       "resultSpec": "object{error:string,ok:bool,value:number}",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "严格解析 RFC 3339 / ISO-8601 字符串（含 Z 或 ±HH:MM 偏移）为 Unix 毫秒时间戳"
     },
@@ -1410,7 +1779,10 @@
       "result": 3,
       "effect": "clock",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "同步休眠指定毫秒数（负数、NaN、无穷或越限按运行时数据错误退出 6）"
     },
@@ -1422,7 +1794,10 @@
       "resultSpec": "object{error:string,ok:bool,value:object{day:number,hour:number,millisecond:number,minute:number,month:number,second:number,weekday:number,year:number}}",
       "effect": "pure",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "doc": "将 [0000..9999] 年范围内的 Unix 毫秒时间戳分解为 UtcDateTime（越界返回 ok=false）"
     }

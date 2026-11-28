@@ -656,7 +656,8 @@ func (a *app) build(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := a.checkTarget(parsed.target); err != nil {
+	targetInfo, err := a.checkBuildTarget(parsed.target)
+	if err != nil {
 		return err
 	}
 	pctx, err := a.openProjectContext("build", "TypeScript 文件", parsed)
@@ -701,6 +702,7 @@ func (a *app) build(args []string) error {
 	record, err := build.Run(build.Options{
 		Root:        a.root,
 		ProjectRoot: projectRoot,
+		Target:      parsed.target,
 		InputData:   data,
 		Output:      parsed.output,
 		Source:      sourceOf(projectRoot, result),
@@ -716,6 +718,9 @@ func (a *app) build(args []string) error {
 		return err
 	}
 	fmt.Fprintf(a.stdout, "已生成 %s（%d 字节）\n", record.Output.Path, record.Output.Bytes)
+	if parsed.target != "" && targetInfo != nil {
+		fmt.Fprintf(a.stdout, "  目标     %s（Tier %d，%s）\n", targetInfo.Name, targetInfo.Tier, targetInfo.Status)
+	}
 	if mode := formatBuildMode(parsed.debug, parsed.profile); mode != "" {
 		fmt.Fprintf(a.stdout, "  模式     %s\n", mode)
 	}
@@ -747,8 +752,13 @@ func (a *app) run(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := a.checkTarget(parsed.target); err != nil {
+	targetInfo, err := a.checkRunTarget(parsed.target)
+	if err != nil {
 		return err
+	}
+	targetName := parsed.target
+	if targetInfo != nil {
+		targetName = targetInfo.Name
 	}
 	pctx, err := a.openProjectContext("run", "TypeScript 文件", parsed)
 	if err != nil {
@@ -801,6 +811,7 @@ func (a *app) run(args []string) error {
 	record, err := build.Run(build.Options{
 		Root:        a.root,
 		ProjectRoot: projectRoot,
+		Target:      targetName,
 		InputData:   data,
 		Output:      output,
 		Source:      sourceOf(projectRoot, result),
@@ -833,10 +844,10 @@ func (a *app) run(args []string) error {
 	return nil
 }
 
-// dump 输出前端事实、NIR、ABI、Native ABI、标准库或工具链快照，只写 JSON。
+// dump 输出前端事实、NIR、ABI、Native ABI、标准库、目标矩阵或工具链快照，只写 JSON。
 func (a *app) dump(args []string) error {
 	if len(args) < 1 {
-		return diagnostic.New(diagnostic.Usage, "cli.missing-argument", "dump 需要内容名：dump abi|natives|stdlib|toolchain 或 dump facts|nir|graph|modules|init <file.ts>")
+		return diagnostic.New(diagnostic.Usage, "cli.missing-argument", "dump 需要内容名：dump abi|natives|stdlib|targets|toolchain 或 dump facts|nir|graph|modules|init <file.ts>")
 	}
 	what := args[0]
 	if what == "abi" {
@@ -878,6 +889,22 @@ func (a *app) dump(args []string) error {
 		}
 		return nil
 	}
+	if what == "targets" {
+		if len(args) != 1 {
+			return diagnostic.New(diagnostic.Usage, "cli.unexpected-argument", "dump targets 不接受源文件或其他参数")
+		}
+		if !a.hasRoot {
+			return diagnostic.New(diagnostic.Environment, "project.not-found", "不在项目目录内：向上找不到 %s", toolchain.LockPath)
+		}
+		data, err := toolchain.EncodeTargetsSnapshot(a.root)
+		if err != nil {
+			return err
+		}
+		if _, err := a.stdout.Write(data); err != nil {
+			return diagnostic.New(diagnostic.Internal, "cli.write-failed", "写出目标矩阵快照失败").WithDetail(err.Error())
+		}
+		return nil
+	}
 	if what == "toolchain" {
 		if len(args) != 1 {
 			return diagnostic.New(diagnostic.Usage, "cli.unexpected-argument", "dump toolchain 不接受源文件或其他参数")
@@ -900,7 +927,7 @@ func (a *app) dump(args []string) error {
 	switch what {
 	case "facts", "nir", "graph", "modules", "init":
 	default:
-		return diagnostic.New(diagnostic.Usage, "cli.unknown-topic", "dump 只接受 abi、natives、stdlib、toolchain、facts、nir、graph、modules 或 init，收到 %q", what)
+		return diagnostic.New(diagnostic.Usage, "cli.unknown-topic", "dump 只接受 abi、natives、stdlib、targets、toolchain、facts、nir、graph、modules 或 init，收到 %q", what)
 	}
 	parsed, err := parseSourceArgs("dump", "TypeScript 文件", args[1:], optionSet{root: true, optionalFile: true}, false)
 	if err != nil {
@@ -1056,27 +1083,54 @@ func entryPath(g *graph.Graph) string {
 	return g.Entry.Path
 }
 
-// checkTarget 只接受锁文件的主目标。显式请求其他平台时直接失败，不尝试
-// 交叉编译，也不退回宿主默认后端或解释器；省略 --target 时使用锁定的目标。
-func (a *app) checkTarget(target string) error {
-	if target == "" {
-		return nil
-	}
+// checkBuildTarget 核对 --target 是否落在锁文件登记的 Tier 1 / Tier 2 目标清单中；
+// 省略 --target 时使用宿主默认主目标。未登记目标按能力限制退出 3。
+func (a *app) checkBuildTarget(target string) (*toolchain.TargetInfo, error) {
 	if !a.hasRoot {
-		return diagnostic.New(diagnostic.Environment, "project.not-found", "不在项目目录内：向上找不到 %s", toolchain.LockPath)
+		if target == "" {
+			return nil, nil
+		}
+		return nil, diagnostic.New(diagnostic.Environment, "project.not-found", "不在项目目录内：向上找不到 %s", toolchain.LockPath)
 	}
 	lock, err := toolchain.LoadLock(filepath.Join(a.root, filepath.FromSlash(toolchain.LockPath)))
 	if err != nil {
-		return err
+		if target == "" {
+			return nil, nil
+		}
+		return nil, err
 	}
-	supported := lock.Targets.Primary
-	if supported == "" {
-		supported = lock.Targets.Host
+	want := target
+	if want == "" {
+		want = lock.Targets.Primary
+		if want == "" {
+			want = lock.Targets.Host
+		}
 	}
-	if target != supported {
-		return diagnostic.New(diagnostic.Capability, "target.unsupported", "首版只支持 %s；请求的目标是 %q，不交叉编译，也不会改用其他后端或解释器", supported, target)
+	info, ok := lock.LookupTarget(want)
+	if !ok {
+		return nil, diagnostic.New(diagnostic.Capability, "target.unsupported",
+			"当前只支持目标 %s；请求的目标是 %q，不尝试未登记目标，也不会改用其他后端或解释器",
+			strings.Join(lock.TargetNames(), "、"), target)
 	}
-	return nil
+	return &info, nil
+}
+
+// checkRunTarget 核对 --target 是否可在当前宿主机实机执行：Tier 2 交叉目标明确按
+// target.not-host-runnable 拒绝，未登记目标按 target.unsupported 拒绝。
+func (a *app) checkRunTarget(target string) (*toolchain.TargetInfo, error) {
+	if target == "" {
+		return a.checkBuildTarget("")
+	}
+	info, err := a.checkBuildTarget(target)
+	if err != nil {
+		return nil, err
+	}
+	if !info.HostRunnable {
+		return nil, diagnostic.New(diagnostic.Capability, "target.not-host-runnable",
+			"目标 %s 属于 Tier %d（%s），不能在当前宿主直接执行；请改用 tynel build --target %s 生成产物后在对应平台运行",
+			info.Name, info.Tier, info.Status, info.Name)
+	}
+	return info, nil
 }
 
 // sourceOf 把结果里的源码身份转成构建记录的一项。路径尽量写成项目内相对

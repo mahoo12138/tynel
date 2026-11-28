@@ -55,7 +55,15 @@ func newFakeProject(t *testing.T) (string, map[string]string) {
 	lock.Go.License = "BSD-3-Clause"
 	lock.Targets.Host = "darwin/arm64"
 	lock.Targets.Primary = "darwin/arm64"
-	lock.Targets.Deferred = []string{"windows/amd64"}
+	lock.Targets.Tier1 = []toolchain.LockTarget{{
+		Name: "darwin/arm64", Status: "compile-and-run-verified", BinaryFormat: "macho", CGOEnabled: "0",
+	}}
+	lock.Targets.Tier2 = []toolchain.LockTarget{
+		{Name: "linux/arm64", Status: "cross-compile-verified", BinaryFormat: "elf", CGOEnabled: "0"},
+		{Name: "linux/amd64", Status: "cross-compile-verified", BinaryFormat: "elf", CGOEnabled: "0"},
+		{Name: "windows/amd64", Status: "cross-compile-verified", BinaryFormat: "pe32+", CGOEnabled: "0"},
+	}
+	lock.Targets.Deferred = []string{}
 	lock.Fork = toolchain.LockFork{
 		ToolchainVersion: toolchain.ToolchainVersion,
 		Manifest:         toolchain.ForkManifestPath,
@@ -331,37 +339,60 @@ func TestSourceOptionForms(t *testing.T) {
 	}
 }
 
-func TestCheckTargetOnlyAcceptsPrimary(t *testing.T) {
+func TestCheckTargetTieredContract(t *testing.T) {
 	a, _ := newTestApp(t, fakeRunner{})
-	if err := a.checkTarget("darwin/arm64"); err != nil {
-		t.Fatalf("主目标应被接受：%v", err)
+	if info, err := a.checkBuildTarget("darwin/arm64"); err != nil || info == nil || info.Tier != 1 || !info.HostRunnable {
+		t.Fatalf("Tier 1 主目标应被接受且可宿主运行：info=%+v err=%v", info, err)
 	}
-	err := a.checkTarget("windows/amd64")
+	for _, tier2 := range []string{"linux/arm64", "linux/amd64", "windows/amd64"} {
+		info, err := a.checkBuildTarget(tier2)
+		if err != nil || info == nil || info.Tier != 2 || info.HostRunnable {
+			t.Fatalf("Tier 2 目标 %s 应允许构建且不可宿主运行：info=%+v err=%v", tier2, info, err)
+		}
+		_, runErr := a.checkRunTarget(tier2)
+		if runErr == nil {
+			t.Fatalf("Tier 2 目标 %s 不应允许 run", tier2)
+		}
+		if got := diagnostic.ExitCode(runErr); got != diagnostic.ExitCapability {
+			t.Errorf("run %s 退出状态为 %d，期望 %d", tier2, got, diagnostic.ExitCapability)
+		}
+		if !strings.Contains(runErr.Error(), "target.not-host-runnable") || !strings.Contains(runErr.Error(), tier2) {
+			t.Errorf("run 拒绝应含 target.not-host-runnable 与目标名：%v", runErr)
+		}
+	}
+
+	_, err := a.checkBuildTarget("freebsd/amd64")
 	if err == nil {
-		t.Fatal("未实现的目标应被拒绝")
+		t.Fatal("未登记目标应被拒绝")
 	}
 	if got := diagnostic.ExitCode(err); got != diagnostic.ExitCapability {
 		t.Errorf("退出状态为 %d，期望 %d", got, diagnostic.ExitCapability)
 	}
-	if !strings.Contains(err.Error(), "darwin/arm64") || !strings.Contains(err.Error(), "windows/amd64") {
+	if !strings.Contains(err.Error(), "target.unsupported") || !strings.Contains(err.Error(), "darwin/arm64") || !strings.Contains(err.Error(), "freebsd/amd64") {
 		t.Errorf("错误应同时说明支持目标和请求目标：%v", err)
 	}
 }
 
-func TestUnsupportedTargetStopsBeforeBuild(t *testing.T) {
+func TestUnsupportedAndNonHostTargetStopBeforeBuild(t *testing.T) {
 	a, _ := newTestApp(t, fakeRunner{})
 	runner := &fileRunner{}
 	a.runner = runner
 	calls := []struct {
 		name string
+		code string
 		fn   func() error
 	}{
-		{"build", func() error {
-			return a.build([]string{"a.ts", "-o", filepath.Join(t.TempDir(), "app"), "--target", "windows/amd64"})
+		{"build-unsupported", "target.unsupported", func() error {
+			return a.build([]string{"a.ts", "-o", filepath.Join(t.TempDir(), "app"), "--target", "freebsd/amd64"})
 		}},
-		{"run", func() error { return a.run([]string{"a.ts", "--target", "windows/amd64"}) }},
-		{"build-ir", func() error {
-			return a.buildIR([]string{"x.nir.json", "-o", filepath.Join(t.TempDir(), "app"), "--target", "windows/amd64"})
+		{"run-unsupported", "target.unsupported", func() error {
+			return a.run([]string{"a.ts", "--target", "freebsd/amd64"})
+		}},
+		{"run-non-host-tier2", "target.not-host-runnable", func() error {
+			return a.run([]string{"a.ts", "--target", "windows/amd64"})
+		}},
+		{"build-ir-unsupported", "target.unsupported", func() error {
+			return a.buildIR([]string{"x.nir.json", "-o", filepath.Join(t.TempDir(), "app"), "--target", "freebsd/amd64"})
 		}},
 	}
 	for _, c := range calls {
@@ -370,9 +401,12 @@ func TestUnsupportedTargetStopsBeforeBuild(t *testing.T) {
 			if got := diagnostic.ExitCode(err); got != diagnostic.ExitCapability {
 				t.Fatalf("退出状态为 %d，期望 %d（%v）", got, diagnostic.ExitCapability, err)
 			}
+			if !strings.Contains(err.Error(), c.code) {
+				t.Fatalf("期望错误码 %s，实际：%v", c.code, err)
+			}
 		})
 	}
 	if runner.calls != 0 {
-		t.Fatalf("不支持的目标不应启动后端，实际调用 %d 次", runner.calls)
+		t.Fatalf("受拒目标不应启动后端，实际调用 %d 次", runner.calls)
 	}
 }

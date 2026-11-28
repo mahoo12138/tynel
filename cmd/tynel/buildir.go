@@ -16,7 +16,8 @@ func (a *app) buildIR(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := a.checkTarget(parsed.target); err != nil {
+	targetInfo, err := a.checkBuildTarget(parsed.target)
+	if err != nil {
 		return err
 	}
 	if !a.hasRoot {
@@ -25,6 +26,7 @@ func (a *app) buildIR(args []string) error {
 
 	record, err := build.Run(build.Options{
 		Root:    a.root,
+		Target:  parsed.target,
 		Input:   parsed.file,
 		Output:  parsed.output,
 		Debug:   parsed.debug,
@@ -35,6 +37,9 @@ func (a *app) buildIR(args []string) error {
 		return err
 	}
 	fmt.Fprintf(a.stdout, "已生成 %s（%d 字节）\n", record.Output.Path, record.Output.Bytes)
+	if parsed.target != "" && targetInfo != nil {
+		fmt.Fprintf(a.stdout, "  目标     %s（Tier %d，%s）\n", targetInfo.Name, targetInfo.Tier, targetInfo.Status)
+	}
 	if mode := formatBuildMode(parsed.debug, parsed.profile); mode != "" {
 		fmt.Fprintf(a.stdout, "  模式     %s\n", mode)
 	}

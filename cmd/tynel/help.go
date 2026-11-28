@@ -7,7 +7,7 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 )
 
-const usageText = `tynel 是 TypeScript 到原生二进制的编译器，首版目标为 darwin/arm64。
+const usageText = `tynel 是 TypeScript 到原生二进制的编译器：主目标 darwin/arm64（Tier 1），并支持 linux/arm64、linux/amd64 与 windows/amd64 交叉构建（Tier 2）。
 
 用法：
   tynel <命令> [参数]
@@ -39,6 +39,7 @@ const usageText = `tynel 是 TypeScript 到原生二进制的编译器，首版�
   dump abi                      输出 ABI 布局快照（JSON）
   dump natives                  输出 Native ABI 绑定契约（JSON）
   dump stdlib                   输出内置标准库版本与模块清单（JSON）
+  dump targets                  输出 Tier 1 / Tier 2 分级跨平台目标矩阵（JSON）
   dump toolchain                输出工具链版本、补丁集与运行时快照（JSON）
   dump facts|nir|graph|modules|init <file.ts> [--root <目录>]
                                 输出事实、NIR、依赖图、符号表或初始化计划（JSON）
@@ -51,7 +52,8 @@ const usageText = `tynel 是 TypeScript 到原生二进制的编译器，首版�
 路径与诊断：
   源文件相对 --root 解释；省略 --root 时使用编译器检出根。
   构建输出和 build-ir 的输入、输出相对当前工作目录解释。
-  --target 省略时使用锁文件的主目标，目前只支持 darwin/arm64。
+  --target 省略时使用锁文件的主目标；build / build-ir 支持 Tier 1（darwin/arm64）与 Tier 2
+  （linux/arm64、linux/amd64、windows/amd64），run 仅支持宿主可运行目标（darwin/arm64）。
   --diagnostics=json 把失败写成 JSON 信封到标准错误，并隐藏进度日志；
   默认为 human。选项可以放在命令前后；程序自己的标准输出和标准错误不变。
 
@@ -175,8 +177,8 @@ compiler/natives）生成确定性 Markdown 或 JSON API 参考文档。
   -o <路径>          必填。相对当前工作目录解释，不会写到项目根下；也可以写成
                      -o=<路径>。构建记录写在 <产物>.build.json。
   --root <目录>      项目根。省略时使用编译器检出根。
-  --target <平台>    默认使用锁文件的主目标。目前只支持 darwin/arm64；其他值
-                     以能力限制退出 3，不交叉编译，也不改用其他后端。
+  --target <平台>    默认使用锁文件的主目标。支持 Tier 1（darwin/arm64）与 Tier 2 交叉目标
+                     （linux/arm64、linux/amd64、windows/amd64）；未登记目标以能力限制退出 3。
   --debug            启用受控调试构建（-gcflags=all=-N -l），禁用内联/优化并
                      保留完整 DWARF、形参与局部变量信息。
   --profile <模式>   按需链接隔离性能采样（cpu 或 mem）；默认构建零采样开销。
@@ -197,8 +199,8 @@ compiler/natives）生成确定性 Markdown 或 JSON API 参考文档。
 参数：
   <file.ts>               入口源文件；相对 --root 解释。
   --root <目录>           项目根。省略时使用编译器检出根。
-  --target <平台>         默认使用锁文件的主目标；目前只支持 darwin/arm64。
-                          run 不接受 -o，产物路径固定。
+  --target <平台>         默认使用锁文件的主目标（darwin/arm64）；请求 Tier 2 非宿主目标
+                          以 target.not-host-runnable 退出 3。run 不接受 -o，产物路径固定。
   --debug                 启用受控调试构建（-gcflags=all=-N -l）。
   --profile <模式>        启用受控 CPU/内存采样（cpu 或 mem）。
   --profile-out <路径>    指定采样落盘路径（注入 TYNEL_PROFILE_OUT）；必须配合 --profile。
@@ -237,17 +239,18 @@ tynel debug dap [--debugger <路径>]
 	"dump": `tynel dump abi
        tynel dump natives
        tynel dump stdlib
+       tynel dump targets
        tynel dump toolchain
        tynel dump facts|nir|graph|modules|init <file.ts> [--root <目录>]
 
-输出 ABI 布局快照、Native ABI 绑定表、内置标准库清单、工具链身份快照（tynel-toolchain/1）、
+输出 ABI 布局快照、Native ABI 绑定表、内置标准库清单、分级目标矩阵、工具链身份快照（tynel-toolchain/1）、
 前端事实、降低后的 NIR、依赖图、模块符号表或初始化计划，只有 JSON，没有进度日志。
-dump abi、dump natives、dump stdlib 与 dump toolchain 不需要源文件；其他主题在源码有错时退出 1，
+dump abi、natives、stdlib、targets 与 toolchain 不需要源文件；其他主题在源码有错时退出 1，
 超出原生子集时退出 3，两种情况都不输出 JSON。dump 是调试接口，不生成机器码，也不接受 -o、--json 或 --target。
 
 参数：
-  <内容名>       abi、natives、stdlib、toolchain、facts、nir、graph、modules 或 init，必须写在源文件前面。
-  <file.ts>      入口源文件；相对 --root 解释。dump abi、natives、stdlib 与 toolchain 不使用它。
+  <内容名>       abi、natives、stdlib、targets、toolchain、facts、nir、graph、modules 或 init，必须写在源文件前面。
+  <file.ts>      入口源文件；相对 --root 解释。dump abi、natives、stdlib、targets 与 toolchain 不使用它。
   --root <目录>  项目根。省略时使用编译器检出根。
 
 退出状态：源码错误 1，用法错误 2，能力限制 3，环境缺失 4，内部故障 5。
@@ -282,7 +285,8 @@ build-ir 是开发调试接口，不读 TypeScript，也不接受 --root：输�
   <NIR>          一份 JSON 格式的 NIR 文件。
   -o <路径>      必填；也可以写成 -o=<路径>。
   --target <平台>
-                 默认使用锁文件的主目标；目前只支持 darwin/arm64。
+                 默认使用锁文件的主目标；支持 Tier 1（darwin/arm64）与 Tier 2 交叉目标
+                 （linux/arm64、linux/amd64、windows/amd64）。
 
 退出状态：坏 NIR 或源码类别错误 1，用法错误 2，能力限制 3，环境缺失 4，
 内部故障 5。

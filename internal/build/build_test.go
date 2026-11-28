@@ -705,3 +705,35 @@ func TestRunRejectsUpstreamSourceDriftAndChecksSealedSDKFallback(t *testing.T) {
 		t.Fatalf("密封 sdk 目标文件变化应报 build.stale-compiler，实际：%v", err)
 	}
 }
+
+func TestBuildTargetEntersIdentityAndRecord(t *testing.T) {
+	root, runner := newProject(t)
+	runner.writeOutput = true
+	nirBytes := exampleNIR(t)
+
+	recHost, err := Run(Options{
+		Root:      root,
+		InputData: nirBytes,
+		Output:    filepath.Join(root, "out", "host"),
+	}, runner)
+	if err != nil {
+		t.Fatalf("默认构建失败：%v", err)
+	}
+	recLinux, err := Run(Options{
+		Root:      root,
+		Target:    "linux/amd64",
+		InputData: nirBytes,
+		Output:    filepath.Join(root, "out", "linux"),
+	}, runner)
+	if err != nil {
+		t.Fatalf("linux/amd64 构建失败：%v", err)
+	}
+	if recLinux.Toolchain.Target != "linux/amd64" || recLinux.Identity.Config.Target != "linux/amd64" {
+		t.Fatalf("构建记录目标未更新：toolchain=%q config=%q", recLinux.Toolchain.Target, recLinux.Identity.Config.Target)
+	}
+	if recHost.Identity.Hash == recLinux.Identity.Hash ||
+		recHost.Identity.ArtifactSHA256 == recLinux.Identity.ArtifactSHA256 ||
+		recHost.Tools.BuildTag == recLinux.Tools.BuildTag {
+		t.Fatal("不同目标平台的 Identity.Hash、ArtifactSHA256 与 BuildTag 必须互不相同")
+	}
+}

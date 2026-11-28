@@ -2,9 +2,37 @@
   "schemaVersion": 1,
   "version": "tynel-toolchain/1",
   "target": "darwin/arm64",
-  "deferredTargets": [
-    "windows/amd64"
+  "supportedTargets": [
+    {
+      "name": "darwin/arm64",
+      "tier": 1,
+      "status": "compile-and-run-verified",
+      "binaryFormat": "macho",
+      "hostRunnable": true
+    },
+    {
+      "name": "linux/arm64",
+      "tier": 2,
+      "status": "cross-compile-verified",
+      "binaryFormat": "elf",
+      "hostRunnable": false
+    },
+    {
+      "name": "linux/amd64",
+      "tier": 2,
+      "status": "cross-compile-verified",
+      "binaryFormat": "elf",
+      "hostRunnable": false
+    },
+    {
+      "name": "windows/amd64",
+      "tier": 2,
+      "status": "cross-compile-verified",
+      "binaryFormat": "pe32+",
+      "hostRunnable": false
+    }
   ],
+  "deferredTargets": [],
   "backend": "gofork",
   "buildMode": "overlay",
   "upstreamGo": {
@@ -83,14 +111,14 @@
   "runtime": {
     "supportDir": "bridge/go/support",
     "runtimeDir": "runtime",
-    "sha256": "c2632c101b7f7bf76a02d77589146fd9a9db2f955f544f5484f69e47c32bf99e",
+    "sha256": "aada81f727cdf42ccd376f5c367ad1f7147524577caf199e03a5b836958eda49",
     "abi": "tynel-runtime-abi/1"
   },
   "stdlib": {
     "version": "tynel-stdlib/1",
-    "digest": "9d036a8c44434fd8011afe30a6f4344435f5cf318591f7e3f6ee7a36d65d16aa",
+    "digest": "917469c8e4850e555e3ca461084d60f1ffd896b255325881f239f95bab02cffa",
     "nativeABI": "tynel-native-abi/1",
-    "nativeDigest": "f9aa82da3301c8ab81307d6cc0eeab5cf71ee69cdf393284acd1104ed8859a66"
+    "nativeDigest": "11c7fe4c7d1d3154f0935ae4795b30dc9bb19abdb652a94fe97dd64dd2cbe47c"
   },
   "tools": {
     "go": "sdk/bin/go",

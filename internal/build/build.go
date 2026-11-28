@@ -36,6 +36,7 @@ const SnapshotDir = ".work/build/snapshots"
 type Options struct {
 	Root        string          // 构建根：工具链、支持目录和快照都在它下面
 	ProjectRoot string          // 源码根；Files 与 Source.Path 相对它，默认等于 Root
+	Target      string          // 可选：目标 GOOS/GOARCH；为空时使用后端准备的默认目标
 	Input       string          // NIR 文件
 	InputData   []byte          // 内存中的 NIR；非空时忽略 Input
 	Output      string          // 产物路径
@@ -152,6 +153,10 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	if err != nil {
 		return nil, err
 	}
+	target := opts.Target
+	if target == "" {
+		target = prepared.Config.Target
+	}
 
 	// 3. 构建身份：入口、全部依赖、NIR、配置和工具内容必须一起成立。
 	// Files 为空表示这是一次 NIR 回放；有 Files 时必须有同一张图的聚合哈希。
@@ -205,7 +210,7 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 		}
 	}
 	identity, err := newIdentity(entry, opts.LockSHA256, files, inputSHA, Config{
-		Target:     prepared.Config.Target,
+		Target:     target,
 		SupportDir: prepared.Config.SupportDir,
 		CGOEnabled: prepared.Config.CGOEnabled,
 		Debug:      opts.Debug,
@@ -290,6 +295,7 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	}
 	result, err := be.Build(opts.Context, prepared, backend.Request{
 		Root:           opts.Root,
+		Target:         target,
 		SnapshotPath:   snapshot,
 		OutputPath:     tmpPath,
 		ArtifactSHA256: identity.ArtifactSHA256,
@@ -355,7 +361,7 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	record.Toolchain.ToolchainVersion = prepared.Toolchain.ToolchainVersion
 	record.Toolchain.BuildMode = prepared.Toolchain.BuildMode
 	record.Toolchain.Version = prepared.Toolchain.UpstreamGo
-	record.Toolchain.Target = prepared.Config.Target
+	record.Toolchain.Target = target
 	record.Toolchain.PatchSetSHA256 = prepared.Toolchain.PatchSetSHA256
 	record.Toolchain.RuntimeSHA256 = prepared.Toolchain.RuntimeSHA256
 	record.RuntimeABI = abi.VersionString()

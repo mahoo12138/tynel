@@ -34,6 +34,15 @@ type LockPatch struct {
 	SHA256 string `json:"sha256"`
 }
 
+// LockTarget 描述锁文件中登记的单个分级目标平台契约。
+type LockTarget struct {
+	Name         string `json:"name"`
+	Status       string `json:"status"`
+	BinaryFormat string `json:"binaryFormat"`
+	CGOEnabled   string `json:"cgoEnabled"`
+	Note         string `json:"note,omitempty"`
+}
+
 // LockFork 是锁文件中固定的 Go Fork 补丁集身份。
 type LockFork struct {
 	ToolchainVersion string      `json:"toolchainVersion"`
@@ -53,9 +62,11 @@ type Lock struct {
 		License      string `json:"license"`
 	} `json:"go"`
 	Targets struct {
-		Host     string   `json:"host"`
-		Primary  string   `json:"primary"`
-		Deferred []string `json:"deferred"`
+		Host     string       `json:"host"`
+		Primary  string       `json:"primary"`
+		Tier1    []LockTarget `json:"tier1,omitempty"`
+		Tier2    []LockTarget `json:"tier2,omitempty"`
+		Deferred []string     `json:"deferred"`
 	} `json:"targets"`
 	Bootstrap struct {
 		MinimumGoVersion string `json:"minimumGoVersion"`

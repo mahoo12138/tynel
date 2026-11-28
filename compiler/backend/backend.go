@@ -74,6 +74,7 @@ type Prepared struct {
 // Request 是交给后端执行一次原生构建的输入参数。
 type Request struct {
 	Root           string
+	Target         string // 可选：目标 GOOS/GOARCH；为空时使用 Prepared.Config.Target
 	SnapshotPath   string
 	OutputPath     string
 	ArtifactSHA256 string

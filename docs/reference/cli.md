@@ -20,10 +20,20 @@
 
 | 命令 | 作用 | 成功输出 |
 | --- | --- | --- |
-| `tynel version` | 显示程序版本、目标平台和配套工具身份 | 多行身份摘要 |
-| `tynel check <file.ts> [--root <目录>] [--json]` | 类型检查、能力判断、降低并验证 NIR，不生成机器码 | 一行摘要；`--json` 时输出完整结果 |
-| `tynel build <file.ts> -o <路径> [--root <目录>] [--target <平台>]` | 编译成原生程序，不运行 | 产物路径、源码与 NIR 哈希、构建记录位置 |
-| `tynel run <file.ts> [--root <目录>] [--target <平台>] [-- <程序参数...>]` | 编译并运行本次产物；`--` 之后参数透传给被运行程序 | 程序自己的输出与退出状态 |
+| `tynel version` | 显示程序版本、目标平台与交叉支持目标摘要 | 多行身份摘要 |
+| `tynel init [目录] [--name <包名>]` | 初始化带 `tynel.json` 与 `src/main.ts` 的 Tynel 项目 | 创建文件清单 |
+| `tynel pkg lock\|verify\|list\|cache [--root <目录>] [--json]` | 管理本地 `path` / `archive` 依赖、`tynel.lock` 与 `.work/pkg/` 缓存 | 锁清单或校验摘要 |
+| `tynel fmt [<file.ts\|目录>...] [--check] [--diff] [--stdin] [--json]` | 确定性格式化源码或执行 CI 格式检查 | 格式后源码或差异摘要 |
+| `tynel doc [<file\|dir>...\|--stdlib\|@tynel/<mod>] [--format=markdown\|json]` | 生成用户导出或全部 9 个标准库模块的 API 文档 | Markdown 或 JSON 文档 |
+| `tynel lsp [--root <目录>]` | 启动 stdio JSON-RPC 2.0（LSP 3.17）语言服务器 | LSP 协议帧流 |
+| `tynel test [<file.ts\|目录>...] [--root <目录>] [--filter <模式>] [--json]` | 原生编译并以独立子进程运行 `*.test.ts` 用例 | 汇总测试报告 |
+| `tynel debug inspect\|lines\|stack\|dap ...` | 检查 DWARF/符号、反解 `.ts` 行号与栈地址或启动 stdio DAP 服务 | 调试报告或 DAP 帧流 |
+| `tynel profile <file.pprof> [--sample <类型>] [--top <N>] [--json]` | 纯 Go 解码 `.pprof` 并归因热点至 Tynel 函数与 `.ts` 源码行 | 性能分析榜单 |
+| `tynel check [<file.ts>] [--root <目录>] [--json]` | 类型检查、能力判断、降低并验证 NIR，不生成机器码 | 一行摘要；`--json` 时输出完整结果 |
+| `tynel build [<file.ts>] -o <路径> [--root <目录>] [--target <平台>] [--debug] [--profile=cpu\|mem]` | 编译成原生程序，不运行 | 产物路径、源码与 NIR 哈希、构建记录位置 |
+| `tynel run [<file.ts>] [--root <目录>] [--target <平台>] [--debug] [--profile=cpu\|mem] [--profile-out <路径>] [-- <程序参数...>]` | 编译并运行本次产物；`--` 之后参数透传给被运行程序 | 程序自己的输出与退出状态 |
+
+（完整开发者工具链参数契约见[开发者工具链参考](tooling.md)。）
 
 ```zsh
 # 检查、编译、运行；示例在 examples/add.ts。
@@ -44,8 +54,8 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `tynel dump abi\|natives\|stdlib\|toolchain\|facts\|nir\|graph\|modules\|init <file.ts> [--root <目录>]` | 输出 ABI 布局快照、Native ABI 契约快照、内置标准库清单、工具链身份快照（`tynel-toolchain/1`）、前端事实、NIR、依赖图、符号表或初始化计划（JSON）；`abi`、`natives`、`stdlib` 与 `toolchain` 不需要源文件 |
-| `tynel build-ir <NIR> -o <路径> [--target <平台>]` | 把一份 NIR 编成原生程序，不读 TypeScript |
+| `tynel dump abi\|natives\|stdlib\|targets\|toolchain\|facts\|nir\|graph\|modules\|init <file.ts> [--root <目录>]` | 输出 ABI 布局快照、Native ABI 契约快照、内置标准库清单、分级跨平台目标清单、工具链身份快照（`tynel-toolchain/1`）、前端事实、NIR、依赖图、符号表或初始化计划（JSON）；前五项不需要源文件 |
+| `tynel build-ir <NIR> -o <路径> [--target <平台>] [--debug] [--profile=cpu\|mem]` | 把一份 NIR 编成原生程序，不读 TypeScript |
 | `tynel toolchain` | 列出工具链版本（`tynel-toolchain/1`）、SDK 目录、`go`/`compile`/`link`/`asm` 与 Fork 路由（`fork-compile`/`toolexec`）的实际路径 |
 | `tynel toolchain which <名>` | 只解析一个工具，输出绝对路径 |
 | `tynel help [命令]` | 总体用法或单个命令说明 |
@@ -71,12 +81,21 @@
 
 ### 目标
 
-首版只支持 `darwin/arm64`。`--target darwin/arm64` 是显式确认；省略时使用 `tools/toolchain/go.lock.json` 的主目标。请求其他平台按能力限制退出 3，并在消息中同时写出支持目标和请求目标：
+`darwin/arm64` 为主开发与实机运行验证平台（Tier 1）；`linux/arm64`、`linux/amd64` 与 `windows/amd64` 为纯 Go `CGO_ENABLED=0` 交叉构建支持平台（Tier 2，未在对应真机实测运行）。详细契约与边界见[分层跨平台目标支持参考](targets.md)。
+
+- 省略 `--target` 时使用 `tools/toolchain/go.lock.json` 的主目标 `darwin/arm64`；
+- `build` 与 `build-ir` 接受全部 Tier 1 与 Tier 2 已登记目标；
+- `run` 只接受宿主可运行目标 `darwin/arm64`，请求 Tier 2 非宿主目标按 `target.not-host-runnable` 退出 `3`；请求未登记目标按 `target.unsupported` 退出 `3`。
 
 ```zsh
-# 不支持的平台不会悄悄改成本机后端，也不会调用解释器。
-./bin/tynel build examples/add.ts -o out/add --target windows/amd64
-# tynel: 能力限制 (target.unsupported): 首版只支持 darwin/arm64；请求的目标是 "windows/amd64"…
+# 允许交叉构建 Tier 2 目标。
+./bin/tynel build examples/add.ts -o out/add-linux-amd64 --target linux/amd64
+
+# Tier 2 目标不可在本机 direct run；未登记目标按 target.unsupported 拒绝。
+./bin/tynel run examples/add.ts --target windows/amd64
+# tynel: 能力限制 (target.not-host-runnable): 目标 windows/amd64 属于 Tier 2（cross-compile-verified）…
+./bin/tynel build examples/add.ts -o out/add-bad --target freebsd/amd64
+# tynel: 能力限制 (target.unsupported): 当前只支持目标 darwin/arm64、linux/arm64、linux/amd64、windows/amd64…
 ```
 
 ## 一次编译经过哪些步骤
@@ -235,11 +254,11 @@
 
 | 类别 | 已实现 |
 | --- | --- |
-| 值 | `number`、`boolean`、`string`、静态对象、数组、元组、可空联合、`void`；字符串支持字面量、拼接、`length`、严格相等和输出；对象支持必填属性、字面量、字段读取和引用身份；数组支持字面量、索引和 `length`，元组支持字面量与常量索引；可空联合支持空值比较与前端缩窄 |
-| 声明 | 顶层函数、参数、顶层 `const`、块内 `const` 与带初始值的 `let` |
-| 控制 | `if` / `else`、`while`、`break` / `continue`、直接与相互递归、短路、三元式 |
-| 模块 | 显式相对 `.ts` 的命名导出/导入、导入重命名、`import type`、顶层 const 导出 |
-| 构建 | `check`、`build`、`run`；一个入口加全部依赖合并成一个 NIR 和一个原生程序 |
-| 目标 | `darwin/arm64` 原生产物；不需要源码、Node 或编译器目录，仍需 macOS 系统动态库 |
+| 值 | `number`、`boolean`、`string`、静态对象、可变 `List<T>`、数组、元组、可空联合、`void`；字符串支持字面量、拼接、`length`、严格相等、输出与 `@tynel/text`；对象支持必选/可选属性、字面量、字段读取、可选链 `?.` 与引用身份 |
+| 声明与函数 | 顶层函数、箭头/匿名函数（无捕获）、泛型函数、尾部可选参数、块内 `const` / `let` |
+| 控制 | `if` / `else`、`while`、`do...while`、经典 `for`、`for...of`、循环标签 `break` / `continue`、复合赋值、自增/自减、递归、短路、三元式、空值合并 `??` |
+| 模块与标准库 | 显式相对 `.ts`、`tynel.json` / `tynel.lock` 本地 `path` 与 `archive` 包、内置 `@tynel/{math,text,process,io,collections,path,fs,time,test}`（共 9 模块） |
+| 工具链与构建 | `init`、`pkg`、`fmt`、`doc`、`test`、`lsp`、`debug`、`profile`、`check`、`build`、`run` |
+| 目标 | Tier 1（`darwin/arm64` 编译与实机运行）+ Tier 2（`linux/arm64`、`linux/amd64`、`windows/amd64` `CGO_ENABLED=0` 交叉构建） |
 
-不包含：字符串索引/切片/模板插值/方法、可选属性的显式 `undefined` 字段值、字段写入、对象输出、数组方法/展开/赋值/扩容/身份比较、数组和元组的输出、多成员联合、判别联合、联合输出、`any` 的装箱、闭包捕获、`void` 匿名函数、函数值身份比较、泛型接口与泛型别名、默认类型参数、约束驱动操作、类、异常、异步、`for...in` / `switch` / `try`、默认导入、命名空间导入、再导出、裸模块、CommonJS、动态导入、`tsconfig.json` 路径和跨平台交叉编译。`support.md` 中的「支持」表示有源码夹具和验证记录；「计划」不表示已经可用。
+不包含：npm / `package.json` / `node_modules`、闭包捕获、类、异常 `try/catch`、`async/await`、对象/数组方法与字面量展开、再导出、以及未经过真机验证的 Tier 2 实机运行承诺。`support.md` 中的「支持」表示有源码夹具和验证记录；「计划」不表示已经可用。

@@ -145,11 +145,12 @@ func (b Binding) ParamCount() int {
 
 // Snapshot 是 Native ABI 的机器可读契约快照，按 ID 排序输出。
 type Snapshot struct {
-	SchemaVersion int       `json:"schemaVersion"`
-	Name          string    `json:"name"`
-	Version       int       `json:"version"`
-	Target        string    `json:"target"`
-	Bindings      []Binding `json:"bindings"`
+	SchemaVersion    int          `json:"schemaVersion"`
+	Name             string       `json:"name"`
+	Version          int          `json:"version"`
+	Target           string       `json:"target"`
+	SupportedTargets []TargetSpec `json:"supportedTargets"`
+	Bindings         []Binding    `json:"bindings"`
 }
 
 // VersionString 返回写进构建记录与快照的版本标识。
@@ -160,7 +161,7 @@ func VersionString() string {
 var registry = buildRegistry()
 
 func buildRegistry() map[string]Binding {
-	targets := []string{DefaultTarget}
+	targets := SupportedTargetNames()
 	type bindingSpec struct {
 		id     string
 		params []int
@@ -420,11 +421,12 @@ func All() []Binding {
 // Current 返回当前 Native ABI 的结构化快照。
 func Current() Snapshot {
 	return Snapshot{
-		SchemaVersion: 1,
-		Name:          Name,
-		Version:       Version,
-		Target:        DefaultTarget,
-		Bindings:      All(),
+		SchemaVersion:    1,
+		Name:             Name,
+		Version:          Version,
+		Target:           DefaultTarget,
+		SupportedTargets: SupportedTargets(),
+		Bindings:         All(),
 	}
 }
 

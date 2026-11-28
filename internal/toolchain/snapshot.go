@@ -92,15 +92,25 @@ type SnapshotTools struct {
 	Toolexec string `json:"toolexec"`
 }
 
+// SnapshotTarget 描述工具链快照内登记的目标平台条目。
+type SnapshotTarget struct {
+	Name         string `json:"name"`
+	Tier         int    `json:"tier"`
+	Status       string `json:"status"`
+	BinaryFormat string `json:"binaryFormat"`
+	HostRunnable bool   `json:"hostRunnable"`
+}
+
 // Snapshot 是 tynel dump toolchain 输出的确定性工具链契约快照（tynel-toolchain/1）。
 // 它刻意不包含机器绝对路径和构建时间戳，以便跨目录与黄金快照逐字节复核。
 type Snapshot struct {
-	SchemaVersion   int                `json:"schemaVersion"`
-	Version         string             `json:"version"`
-	Target          string             `json:"target"`
-	DeferredTargets []string           `json:"deferredTargets"`
-	Backend         string             `json:"backend"`
-	BuildMode       string             `json:"buildMode"`
+	SchemaVersion    int                `json:"schemaVersion"`
+	Version          string             `json:"version"`
+	Target           string             `json:"target"`
+	SupportedTargets []SnapshotTarget   `json:"supportedTargets,omitempty"`
+	DeferredTargets  []string           `json:"deferredTargets"`
+	Backend          string             `json:"backend"`
+	BuildMode        string             `json:"buildMode"`
 	UpstreamGo      SnapshotUpstreamGo `json:"upstreamGo"`
 	Frontend        SnapshotFrontend   `json:"frontend"`
 	Fork            SnapshotFork       `json:"fork"`
@@ -209,14 +219,26 @@ func BuildSnapshot(root string) (*Snapshot, error) {
 	if deferred == nil {
 		deferred = []string{}
 	}
+	matrix := lock.TargetMatrix()
+	supportedTargets := make([]SnapshotTarget, 0, len(matrix))
+	for _, item := range matrix {
+		supportedTargets = append(supportedTargets, SnapshotTarget{
+			Name:         item.Name,
+			Tier:         item.Tier,
+			Status:       item.Status,
+			BinaryFormat: item.BinaryFormat,
+			HostRunnable: item.HostRunnable,
+		})
+	}
 
 	return &Snapshot{
-		SchemaVersion:   SnapshotSchemaVersion,
-		Version:         lock.Fork.ToolchainVersion,
-		Target:          lock.Targets.Host,
-		DeferredTargets: deferred,
-		Backend:         DefaultBackendName,
-		BuildMode:       buildMode,
+		SchemaVersion:    SnapshotSchemaVersion,
+		Version:          lock.Fork.ToolchainVersion,
+		Target:           lock.Targets.Host,
+		SupportedTargets: supportedTargets,
+		DeferredTargets:  deferred,
+		Backend:          DefaultBackendName,
+		BuildMode:        buildMode,
 		UpstreamGo: SnapshotUpstreamGo{
 			Version:      lock.Go.Version,
 			SourceTag:    lock.Go.SourceTag,

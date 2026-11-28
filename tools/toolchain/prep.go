@@ -75,9 +75,11 @@ type lockGo struct {
 }
 
 type lockTargets struct {
-	Host     string   `json:"host"`
-	Primary  string   `json:"primary"`
-	Deferred []string `json:"deferred"`
+	Host     string                 `json:"host"`
+	Primary  string                 `json:"primary"`
+	Tier1    []toolchain.LockTarget `json:"tier1,omitempty"`
+	Tier2    []toolchain.LockTarget `json:"tier2,omitempty"`
+	Deferred []string               `json:"deferred"`
 }
 
 type lockBootstrap struct {
@@ -457,6 +459,32 @@ func validateLock(lock *lockFile) error {
 	}
 	if lock.Targets.Host != lock.Targets.Primary {
 		return fmt.Errorf("targets.host %q 与 targets.primary %q 不一致", lock.Targets.Host, lock.Targets.Primary)
+	}
+	seenTargets := make(map[string]bool)
+	hasPrimaryTier1 := len(lock.Targets.Tier1) == 0
+	for _, t := range lock.Targets.Tier1 {
+		if t.Name == "" || !strings.Contains(t.Name, "/") || seenTargets[t.Name] {
+			return fmt.Errorf("targets.tier1 条目 %q 非法或重复", t.Name)
+		}
+		if t.Status != "compile-and-run-verified" {
+			return fmt.Errorf("targets.tier1[%s] 的 status %q 必须为 compile-and-run-verified", t.Name, t.Status)
+		}
+		seenTargets[t.Name] = true
+		if t.Name == lock.Targets.Primary {
+			hasPrimaryTier1 = true
+		}
+	}
+	if !hasPrimaryTier1 {
+		return fmt.Errorf("targets.tier1 未包含主目标 %s", lock.Targets.Primary)
+	}
+	for _, t := range lock.Targets.Tier2 {
+		if t.Name == "" || !strings.Contains(t.Name, "/") || seenTargets[t.Name] {
+			return fmt.Errorf("targets.tier2 条目 %q 非法或重复", t.Name)
+		}
+		if t.Status != "cross-compile-verified" {
+			return fmt.Errorf("targets.tier2[%s] 的 status %q 必须为 cross-compile-verified", t.Name, t.Status)
+		}
+		seenTargets[t.Name] = true
 	}
 	if lock.Fork.ToolchainVersion == "" || lock.Fork.Manifest == "" {
 		return fmt.Errorf("fork 缺少 toolchainVersion 或 manifest")

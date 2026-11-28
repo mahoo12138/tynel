@@ -5,15 +5,18 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "f9aa82da3301c8ab81307d6cc0eeab5cf71ee69cdf393284acd1104ed8859a66",
-  "digest": "9d036a8c44434fd8011afe30a6f4344435f5cf318591f7e3f6ee7a36d65d16aa",
+  "nativeDigest": "11c7fe4c7d1d3154f0935ae4795b30dc9bb19abdb652a94fe97dd64dd2cbe47c",
+  "digest": "917469c8e4850e555e3ca461084d60f1ffd896b255325881f239f95bab02cffa",
   "modules": [
     {
       "specifier": "@tynel/collections",
       "virtualPath": "/__tynel__/stdlib/collections.d.ts",
       "sha256": "ca33e03c0c3bb6fba0dec5fdb0c4a872590543a9872da370ea13dba59dc25dcb",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "exports": [
         {
@@ -130,7 +133,10 @@
       "virtualPath": "/__tynel__/stdlib/fs.d.ts",
       "sha256": "efbe840b10c83d32a35229151d3fd945ac7a959bf6ed026e5e0ae75542fe813b",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "exports": [
         {
@@ -233,7 +239,10 @@
       "virtualPath": "/__tynel__/stdlib/io.d.ts",
       "sha256": "faa1980a0a07d6d38232bd72e1c374b4a64cd721d6a43a033fe792931ac94f61",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "exports": [
         {
@@ -267,7 +276,10 @@
       "virtualPath": "/__tynel__/stdlib/math.d.ts",
       "sha256": "bc464a30b15c5da53e8d8675c10f58fbbf0cfcfe4e4f487466811de1f2380f0a",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "exports": [
         {
@@ -449,7 +461,10 @@
       "virtualPath": "/__tynel__/stdlib/path.d.ts",
       "sha256": "544e2d46d5f2a09da85965cd30d8bfec907c4b8d2a6c66bc90708e52dc8f169a",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "exports": [
         {
@@ -546,7 +561,10 @@
       "virtualPath": "/__tynel__/stdlib/process.d.ts",
       "sha256": "3cac6021bb10a27ef027e55dd0f8b1a3420e8bcae761ffd3af932148b8bd065e",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "exports": [
         {
@@ -574,7 +592,10 @@
       "virtualPath": "/__tynel__/stdlib/test.d.ts",
       "sha256": "2502861e9f774b7ad546b37aacb77554afa07d8b470a44f7db676e5d394aeaf9",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "exports": [
         {
@@ -644,7 +665,10 @@
       "virtualPath": "/__tynel__/stdlib/text.d.ts",
       "sha256": "c799a6aa3ecda93d5ce51de0176374696ac6852651794355e61fbd204c9b3908",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "exports": [
         {
@@ -780,7 +804,10 @@
       "virtualPath": "/__tynel__/stdlib/time.d.ts",
       "sha256": "8b99ac14ffeb2170d6e909f43b2875f9e0fc2c3217154f899e71769f8701dd6a",
       "targets": [
-        "darwin/arm64"
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
       ],
       "exports": [
         {

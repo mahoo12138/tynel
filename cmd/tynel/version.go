@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/abi"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
@@ -43,6 +44,13 @@ func (a *app) version(args []string) error {
 		runtimePart = fmt.Sprintf("，运行时 %s", shortSHA(runtimeSHA))
 	}
 	fmt.Fprintf(a.stdout, "  目标平台    %s\n", lock.Targets.Host)
+	if len(lock.Targets.Tier2) > 0 {
+		tier2Names := make([]string, 0, len(lock.Targets.Tier2))
+		for _, item := range lock.Targets.Tier2 {
+			tier2Names = append(tier2Names, item.Name)
+		}
+		fmt.Fprintf(a.stdout, "  交叉目标    %s（Tier 2，仅交叉编译验证）\n", strings.Join(tier2Names, "、"))
+	}
 	fmt.Fprintf(a.stdout, "  工具链版本  %s（模式 %s，补丁集 %s%s）\n",
 		lock.Fork.ToolchainVersion, buildMode, shortSHA(lock.Fork.PatchSetSHA256), runtimePart)
 	fmt.Fprintf(a.stdout, "  工具链      %s（提交 %s，%s）\n", lock.Go.Version, shortSHA(lock.Go.SourceCommit), lock.Go.License)

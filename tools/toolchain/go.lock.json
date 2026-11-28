@@ -23,9 +23,39 @@
   "targets": {
     "host": "darwin/arm64",
     "primary": "darwin/arm64",
-    "deferred": [
-      "windows/amd64"
-    ]
+    "tier1": [
+      {
+        "name": "darwin/arm64",
+        "status": "compile-and-run-verified",
+        "binaryFormat": "macho",
+        "cgoEnabled": "0",
+        "note": "主开发与实机运行验证平台：编译与本机实机运行均已验证。"
+      }
+    ],
+    "tier2": [
+      {
+        "name": "linux/arm64",
+        "status": "cross-compile-verified",
+        "binaryFormat": "elf",
+        "cgoEnabled": "0",
+        "note": "已验证 CGO_ENABLED=0 交叉编译、ELF AArch64 头部与零动态库依赖，未在 Linux ARM64 真机实测运行。"
+      },
+      {
+        "name": "linux/amd64",
+        "status": "cross-compile-verified",
+        "binaryFormat": "elf",
+        "cgoEnabled": "0",
+        "note": "已验证 CGO_ENABLED=0 交叉编译、ELF x86_64 头部与零动态库依赖，未在 Linux x86_64 真机实测运行。"
+      },
+      {
+        "name": "windows/amd64",
+        "status": "cross-compile-verified",
+        "binaryFormat": "pe32+",
+        "cgoEnabled": "0",
+        "note": "已验证 CGO_ENABLED=0 交叉编译与 PE32+ AMD64 头部校验，未在 Windows x86_64 真机实测运行。"
+      }
+    ],
+    "deferred": []
   },
   "bootstrap": {
     "minimumGoVersion": "go1.24",

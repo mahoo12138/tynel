@@ -189,8 +189,12 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 		return nil, err
 	}
 
+	target := req.Target
+	if target == "" {
+		target = state.target
+	}
 	tag := "tynel_" + req.ArtifactSHA256
-	env, err := goBuildEnv(state.sdkDir, state.target)
+	env, err := goBuildEnv(state.sdkDir, target)
 	if err != nil {
 		return nil, err
 	}

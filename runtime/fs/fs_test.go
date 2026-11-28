@@ -65,6 +65,12 @@ func TestFsExplicitResultOperations(t *testing.T) {
 	if ok, code, _ := Mkdir(str(sub)); ok || code.ToUTF8() != "EEXIST" {
 		t.Fatalf("重复 Mkdir 应返回 EEXIST，实际 ok=%v code=%q", ok, code.ToUTF8())
 	}
+	if ok, code, _ := Remove(str(sub)); ok || code.ToUTF8() != "ENOTEMPTY" {
+		t.Fatalf("删除非空目录应返回 ENOTEMPTY，实际 ok=%v code=%q", ok, code.ToUTF8())
+	}
+	if ok, _, code, _ := ReadDir(str(fileA)); ok || code.ToUTF8() != "ENOTDIR" {
+		t.Fatalf("对普通文件 ReadDir 应返回 ENOTDIR，实际 ok=%v code=%q", ok, code.ToUTF8())
+	}
 	if ok, wd, _, _ := Cwd(); !ok || wd.Len() == 0 {
 		t.Fatalf("Cwd 失败")
 	}
@@ -73,5 +79,30 @@ func TestFsExplicitResultOperations(t *testing.T) {
 	}
 	if ok, _, _ := RemoveAll(str(filepath.Join(dir, "nested"))); !ok {
 		t.Fatal("RemoveAll 失败")
+	}
+}
+
+func TestClassifyWindowsErrno(t *testing.T) {
+	cases := []struct {
+		code uintptr
+		want string
+	}{
+		{2, "ENOENT"},
+		{3, "ENOENT"},
+		{5, "EACCES"},
+		{32, "EACCES"},
+		{80, "EEXIST"},
+		{183, "EEXIST"},
+		{87, "EINVAL"},
+		{123, "EINVAL"},
+		{161, "EINVAL"},
+		{145, "ENOTEMPTY"},
+		{267, "ENOTDIR"},
+		{999999, ""},
+	}
+	for _, tc := range cases {
+		if got := classifyWindowsErrno(tc.code); got != tc.want {
+			t.Errorf("classifyWindowsErrno(%d) = %q，期望 %q", tc.code, got, tc.want)
+		}
 	}
 }

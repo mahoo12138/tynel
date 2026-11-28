@@ -516,7 +516,7 @@ func Current() Snapshot {
 			Specifier:   mod.Specifier,
 			VirtualPath: mod.VirtualPath,
 			SHA256:      mod.SHA256,
-			Targets:     []string{DefaultTarget},
+			Targets:     natives.SupportedTargetNames(),
 			Exports:     exports,
 		})
 	}

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"sort"
-	"syscall"
 
 	"github.com/Mahoo12138/tynel/runtime/tynelrt"
 )
@@ -29,26 +28,8 @@ func checkPath(label string, p tynelrt.String) (string, tynelrt.String, tynelrt.
 }
 
 func errorCode(err error) string {
-	var errno syscall.Errno
-	if errors.As(err, &errno) {
-		switch errno {
-		case syscall.ENOENT:
-			return "ENOENT"
-		case syscall.EEXIST:
-			return "EEXIST"
-		case syscall.EACCES:
-			return "EACCES"
-		case syscall.EPERM:
-			return "EPERM"
-		case syscall.EISDIR:
-			return "EISDIR"
-		case syscall.ENOTDIR:
-			return "ENOTDIR"
-		case syscall.ENOTEMPTY:
-			return "ENOTEMPTY"
-		case syscall.EINVAL:
-			return "EINVAL"
-		}
+	if code := errnoCode(err); code != "" {
+		return code
 	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

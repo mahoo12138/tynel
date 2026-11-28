@@ -61,7 +61,9 @@
 
 身份假设「相同 NIR、配置和工具链对应相同构建输入」。如果 `go build` 原样继承宿主环境，这个假设就不成立：`GOROOT` 可能指向另一套标准库，`GOOS`/`GOARCH` 可能交叉编译出别的平台，`GOFLAGS`/`GOEXPERIMENT`/`GCFLAGS` 可能注入额外参数，而这些都不进入身份。
 
-因此构建不继承这些变量：`internal/backend/gofork` 中的 `goBuildEnv` 先从环境里移除所有 `GO*`、`CGO*` 以及 `CC`/`CXX`/`GCFLAGS`，再按锁定输入显式设置 `GOROOT` 为隔离 SDK 目录、`GOOS`/`GOARCH` 为锁定目标、`CGO_ENABLED=0`、`GOFLAGS` 清空、`GOTOOLCHAIN=local`，并注入 `TYNEL_TOOL_ROOT` 与 `TYNEL_TOOL_SDK` 约束编译型 `.work/bridge/toolexec` 的根内路由边界。固定支持入口与分层运行时均为纯 Go，关闭 cgo 让产物不依赖宿主的 C 编译器；`cgoEnabled` 作为配置进入身份。`internal/build` 只通过 `compiler/backend.Backend` 接口调用后端，不直接构造 Go `-toolexec` 或环境变量参数。
+因此构建不继承这些变量：`internal/backend/gofork` 中的 `goBuildEnv` 先从环境里移除所有 `GO*`、`CGO*` 以及 `CC`/`CXX`/`GCFLAGS`，再按当前请求目标（默认或 `--target` 指定）与隔离 SDK 显式设置 `GOROOT`、`GOOS`/`GOARCH`、`CGO_ENABLED=0`、`GOFLAGS` 清空、`GOTOOLCHAIN=local`，并注入 `TYNEL_TOOL_ROOT` 与 `TYNEL_TOOL_SDK` 约束编译型 `.work/bridge/toolexec` 的根内路由边界；`--debug` 与 `--profile` 同样进入 `config` 与 `artifactSha256`（即 `tools.buildTag`），将调试、采样、默认构建与交叉构建缓存彻底隔离。固定支持入口与分层运行时均为纯 Go，关闭 cgo 让产物不依赖宿主的 C 编译器；`cgoEnabled` 作为配置进入身份。`internal/build` 只通过 `compiler/backend.Backend` 接口调用后端，不直接构造 Go `-toolexec` 或环境变量参数。
+
+（Stage 6 已将 `identity.schemaVersion` 升级为 `4`，在保留全部输入与配置身份的同时新增可选的 `lockSha256`、跨包逻辑路径 `pkg/<name>@<version>/<rel>.ts`、`config.debug`、`config.profile` 与显式 `config.target`。）
 
 ## 一次构建的检查顺序
 
@@ -83,8 +85,8 @@
 
 ## 边界
 
-- 身份覆盖入口、显式相对导入的全部类型和值依赖、目标平台、cgo 设置、固定支持目录和工具链；构建环境由这些锁定输入决定，会改变构建的宿主 `GO*`/`CGO*` 变量被移除或强制为受控值，不覆盖其余任意环境变量或网络状态。
-- 只支持 `darwin/arm64`，跨机器复用缓存不在验收范围。
+- 身份覆盖入口、显式相对及 `tynel.json` / `tynel.lock` 包依赖、目标平台、`debug` / `profile` 模式、cgo 设置、固定支持目录和工具链；构建环境由这些受控输入决定，会改变构建的宿主 `GO*`/`CGO*` 变量被移除或强制为受控值，不覆盖其余任意环境变量或网络状态。
+- 支持 Tier 1（`darwin/arm64`）与 Tier 2（`linux/arm64`、`linux/amd64`、`windows/amd64`）目标切换且跨目标哈希与 build tag 严格隔离；跨机器复用 Go 编译缓存不在验收范围。
 - 不读取 `tsconfig.json`，也不把输出路径、时间或工作目录放进身份。
 - `build-ir` 只编一份 NIR 时没有源码文件列表，身份仍覆盖 NIR、配置和工具链；它不能证明这份 NIR 来自哪份源码。
 - 最终复核之后到后端真正读取之间仍存在极小的替换窗口；这项检查降低风险，不把构建描述成密封沙箱。

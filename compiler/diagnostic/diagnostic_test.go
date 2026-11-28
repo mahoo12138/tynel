@@ -113,6 +113,7 @@ func TestStageFromCodeAndOverride(t *testing.T) {
 		{"tool.failed", StageToolchain},
 		{"run.exec-failed", StageRun},
 		{"target.unsupported", StageTarget},
+		{"target.not-host-runnable", StageTarget},
 		{"unknown.code", StageInternal},
 	}
 	for _, c := range cases {
