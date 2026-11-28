@@ -368,7 +368,34 @@ Runtime ABI 应同步规划：
 
 完成标准：新用户可以通过可复现的安装和包管理流程建立项目，完成检查、测试、构建、调试和发布；文档明确标记每个目标平台的真实验证状态。
 
+### 阶段 6B：自举前置——语言完备化与工程级标准库
+
+**目标：** 在阶段 6 工具链收口（`64d12a9`）之后、进入阶段 7 编译器核心自举之前，补齐编写可维护编译器核心与真实系统程序必需的 TypeScript 核心语言能力与工程级 `@tynel/*` 标准库，并用纯 Tynel 编写的真实编译器子系统作为进入自举的实证门禁。
+
+主要工作（详见 [ADR 0006](docs/decisions/0006-bootstrap-readiness-language-and-stdlib.md) 与 [Stage 6B 实施计划](docs/plans/stage-6b.md)）：
+
+- **Wave A — 语言核心语义与 NIR schema 4 完备化（`S6B.1`–`S6B.7`）**：
+  - 对象字段写入（`obj.x = v` / `+=` / `++`）与数组元素写入（`arr[i] = v`，含越界数据错误退出 `6`）；
+  - 一元变量取负 `-x`、取余 `%` 与 32 位位运算（`&` `|` `^` `~` `<<` `>>` `>>>` 及对应复合赋值）；
+  - 模块级只读 `const` 在函数内读取与跨模块引用（NIR `Globals` 表与 `__init$N` 初始化写回，继续拒绝模块级 `let`）；
+  - 递归对象/接口类型（`frontend.Facts` `TypeTable` 与 Go Fork 两阶段具名自引用指针结构体）以及用户泛型接口、泛型类型别名（如 `Result<T, E>`、`TreeNode<T>`）；
+  - 字面量类型、多成员联合与判别联合（按标签字段与 `typeof` 缩窄）以及 `switch` 语句；
+  - 模板字符串插值（`` `...${expr}...` ``）、默认参数、尾部剩余参数（`...args: T[]`）、基础对象/元组解构、模块再导出（`export ... from`）与命名空间导入（`import * as`）；
+  - `void` 匿名函数与词法闭包捕获（`OpClosure` 与可变捕获 `let` 堆单元装箱，保持 Go GC 指针可见）。
+- **Wave B — 工程级标准库（`S6B.8`–`S6B.12`，向后兼容增补 `tynel-stdlib/1`）**：
+  - `@tynel/collections`：不变品牌 `Map<K, V>`、`Set<T>`（`SameValueZero` 键相等与插入序）、回调排序 `listSort` / `arraySort` 与切片反转工具；
+  - `@tynel/text`：`format*` / `parseNumber` / `parseIntRadix`、`split` / `join` / `replace*` / 大小写、`StringBuilder` 与 UTF-8/UTF-16 偏移互转；
+  - `@tynel/bytes`、`@tynel/fs` 二进制/临时目录/`realpath` 扩展与 `@tynel/crypto`（`sha256Hex` / `sha256Bytes`）；
+  - `@tynel/json`：基于判别联合 `JsonValue` 与 `Map`/`List` 的零反射严格解析与确定性序列化；
+  - `@tynel/io` stdin 读取与 `@tynel/process` 完整化（`args()`、环境变量与受控子进程 `exec`）。
+- **Wave C — 自举试金石与综合验收（`S6B.13`）**：
+  - 用纯 Tynel 编写并原生编译运行真实编译器核心子系统（NIR schema 4 解码/校验与迷你前端分析器），对仓库真实夹具与 Go 参考实现逐条差分，并完成全量测试、四目标交叉编译、`./tools/clean-build` 与 `./tools/independent-run` 验收。
+
+完成标准：全部 14 个工作包（`S6B.0`–`S6B.13`）通过正向、负向、Node/Go 差分与四目标 `CGO_ENABLED=0` 编译验收；纯 Tynel 自举试金石在真实夹具上与 Go 参考实现输出完全一致；全仓继续保持零业务 `.go` 生成、零 JS 引擎嵌入、前端隔离与零 `src/runtime` 补丁红线。
+
 ### 阶段 7：编译器自举
+
+> 前置门禁：进入阶段 7 前须先完成阶段 6B 全部验收并满足 `S6B.13` 纯 Tynel 自举试金石门禁（详见 [Stage 6B 实施计划](docs/plans/stage-6b.md)）。
 
 **目标：** 让 Tynel 编译器的核心实现由 Tynel 自己编写，并能使用已经构建出的 Tynel 编译器编译自身。
 

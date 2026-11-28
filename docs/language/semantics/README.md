@@ -1,8 +1,8 @@
 # Tynel 语言语义索引
 
-> 文档版本：0.1  
-> 修订日期：2026-11-15  
-> 当前里程碑：Tynel Language Preview 0（`mvp/06-compiler-mvp`，2026-11-09）  
+> 文档版本：0.2
+> 修订日期：2026-11-28
+> 当前里程碑：Stage 6 工具链与开发者体验已完成（`64d12a9`，2026-11-28）；下一阶段为 Stage 6B（自举前置，见 [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md) 与 [Stage 6B 实施计划](../../plans/stage-6b.md)）
 > 关联文档：[语言宪章](../../../LANGUAGE.md)、[兼容性矩阵](../compatibility.md)、[长期路线图](../../../ROADMAP.md)
 
 ## 1. 作用
@@ -53,7 +53,8 @@
 | `@tynel/process` 与 `@tynel/io`（部分定义） | `@tynel/process` 提供 `argCount`、`argAt`（越界退出 `6`）与受控 `exit`；`@tynel/io` 提供按源码顺序的 UTF-8 `writeStdout*` 与 `writeStderr*`；`tynel run -- <args...>` 透传参数，stdin 与环境变量仍未定义 | [S4.3 规格](../../specs/s4-03-process-io-modules/spec.md)、[S4.3 验收](../../validation/s4-03-process-io-modules.md) |
 | `@tynel/collections`（部分定义） | 导出受控不变品牌类型 `List<T>`（纯类型导入、`*struct { items []T }` 引用身份 `===`/`!==`）与 `17` 个集合/数组函数（`alloc`/`read`/`mutate`/`pure` 副作用分类、ECMA-262 切片、非法下标/容量/空弹出退出 `6`）；`Map` / `Set`、`.push()` 与未确定泛型调用仍未定义 | [S4.4 规格](../../specs/s4-04-collections-module/spec.md)、[S4.4 验收](../../validation/s4-04-collections-module.md) |
 | `@tynel/path` 与 `@tynel/fs`（部分定义） | `@tynel/path` 提供 POSIX 纯词法路径常量/函数（UTF-16、`parse`/`format`、`ParsedPath`）；`@tynel/fs` 采用无异常扁平 `FsStatus` / `FsResult<T>` / `FsStat` 显式错误返回（UTF-8、`64 MiB` 读取上限、`EINVAL`/`ENOENT`/`EACCES`/`EISDIR`/`ENOTDIR`）；流句柄与二进制字节缓冲仍未定义 | [S4.5 规格](../../specs/s4-05-path-fs-modules/spec.md)、[S4.5 验收](../../validation/s4-05-path-fs-modules.md) |
-| `@tynel/time` 与标准库清单（部分定义） | `@tynel/time` 提供毫秒常量（`MILLISECOND`..`DAY`）、墙上/单调时钟与同步休眠（`clock` 副作用，非法休眠退出 `6`），以及无异常 `TimeResult<T>` / `UtcDateTime` 严格 UTC 历法与 RFC 3339 解析格式化（`[0000..9999]`）；`tynel-stdlib/1` 清单经 `dump stdlib` 与 `release.json` v2 校验；本地时区与异步定时器仍未定义 | [S4.6 规格](../../specs/s4-06-time-stdlib-release/spec.md)、[S4.6 验收](../../validation/s4-06-time-stdlib-release.md) |
+| `@tynel/time` 与标准库清单（部分定义） | `@tynel/time` 提供毫秒常量（`MILLISECOND`..`DAY`）、墙上/单调时钟与同步休眠（`clock` 副作用，非法休眠退出 `6`），以及无异常 `TimeResult<T>` / `UtcDateTime` 严格 UTC 历法与 RFC 3339 解析格式化（`[0000..9999]`）；`tynel-stdlib/1` 清单（9 模块、111 项 `tynel-native-abi/1` 绑定）经 `dump stdlib` 与 `release.json` v3 校验；本地时区与异步定时器仍未定义 | [S4.6 规格](../../specs/s4-06-time-stdlib-release/spec.md)、[S4.6 验收](../../validation/s4-06-time-stdlib-release.md)、[Stage 6 综合验收](../../validation/stage-6-tooling.md) |
+| `@tynel/test`（部分定义） | Stage 6 `S6.3` 新增第 9 个内置标准库模块，提供 10 项类型安全原生断言原语；`runtime/testrt` 在断言失败时以专用退出码 `7` 终止测试用例；与 `tynel test` 子进程隔离发现器配合工作 | [S6.3 规格](../../specs/s6-03-test-runner/spec.md)、[S6.3 验收](../../validation/s6-03-test-runner.md) |
 | 错误分类 | 源码错误、能力限制、数据错误和内部故障分开报告；没有语言级异常 | [诊断协议](../../reference/diagnostics.md)、[06.02 验收](../../validation/06-02-diagnostics.md) |
 | 内存与对象身份（部分定义） | 静态对象有用户可见的引用身份：`===` 比较指针，不比较字段；数组和元组暂时没有身份比较。ABI v1 预览固定了对象、数组、元组、联合和字符串的 GC 可见指针布局；长期独立 GC 契约仍未定义 | [Runtime ABI v1](../../reference/runtime-abi.md)、[S2.2 验收](../../validation/s2-02-objects.md)、[S2.3 验收](../../validation/s2-03-arrays.md) |
 
@@ -61,21 +62,23 @@
 
 ## 3. 未定义的语义
 
-以下领域尚未形成完整的 Tynel 规范。实现中出现的任何布局、指针或运行时行为都只是当前后端选择，不能作为语言语义引用。Stage 2 的五份 RFC 已经确认；字符串最小闭环、对象第一个切片、数组/元组第一个切片、可空联合第一个切片、函数值第一个切片和泛型函数第一个切片已经实现，其他领域仍是待实现设计，不改变兼容性矩阵里的 `rejected` 状态。
+以下领域尚未形成完整的 Tynel 规范，或仅处于 Stage 6B 规划状态。实现中出现的任何布局、指针或运行时行为都只是当前后端选择，不能作为语言语义引用。Stage 2 的五份 RFC 已经确认；Stage 3 与 Stage 4–6 已验收项已回填至第 2 节与[兼容性矩阵](../compatibility.md)；Stage 6B 的 14 个工作包边界见 [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md) 与 [Stage 6B 实施计划](../../plans/stage-6b.md)，在未实现并验收前仍维持当前拒绝或未定义状态。
 
 | 领域 | 状态 | 必须先决定的问题 | 决策入口 |
 | --- | --- | --- | --- |
-| 对象模型（扩展） | 已确认；S3.9 已实现可选属性 | 显式 `undefined` 字段值；字段写入；结构性放宽和对象复制规则 | [对象与数组 RFC](objects-arrays.md) |
-| 数组模型（扩展） | 已确认 | 数组方法、扩容、切片共享与身份比较；首版只做同质字面量、索引和长度 | [对象与数组 RFC](objects-arrays.md) |
-| 联合、`null` 与 `undefined`（扩展） | 已确认；S3.1 已实现 `??`，S3.5 已实现 `?.`，S3.6 已实现数组 `?.[]`，S3.7 已实现 `?.()`，S3.9 已实现可选属性 | 多成员与判别联合；嵌套链；显式 `undefined` 字段值；`in` / `typeof` 缩窄 | [联合与空值 RFC](unions-null.md) |
-| 函数值与闭包（扩展） | 已确认；S3.4 已实现无捕获块体匿名函数 | 闭包捕获与生命周期；`void` 匿名函数；函数值身份比较；跨模块函数值 ABI；函数类型兼容 | [函数与闭包 RFC](functions.md) |
-| 泛型表示（扩展） | 已确认 | 泛型接口/别名；显式类型实参与默认类型参数；约束驱动操作；实例缓存与代码体积 | [泛型 RFC](generics.md) |
-| 异常与错误模型 | 未定义 | 语言级异常、`Result` 类型或两者并存；栈展开；跨模块和跨 ABI 行为 | 阶段 3 / 4 RFC |
-| 异步与 Promise | 未定义 | Promise 语义；事件循环或调度器；`async` / `await` 的求值顺序；与原生 I/O 的关系 | 阶段 3 / 4 RFC |
-| 内存管理与 GC（预览） | 已确认 | ABI v1 已固定 GC 可见指针布局与退出状态；长期分配器、写屏障、独立 GC 和跨语言 ABI 仍待设计 | [Runtime ABI v1](../../reference/runtime-abi.md) |
-| 用户态并发 | 未定义 | 任务模型；共享内存与消息传递；是否暴露 goroutine 或 channel 类似概念 | 待定 |
-| FFI 与 Native ABI | 部分定义（S4.1 已实现 `tynel-native-abi/1` 基础） | 通用 C FFI、I/O / 回调签名与跨语言生命周期待后续切片 | [S4.1 规格](../../specs/s4-01-math-module/spec.md) |
-| 定宽整数、`bigint`、取余与位运算 | 未定义 | 是否引入、以什么语法和运行时表示引入 | 待定 |
+| 对象模型（扩展） | 已确认（S3.9 已实现可选属性；写入与递归规划于 `S6B.1`/`S6B.4`） | 字段写入求值顺序与局部变更（`S6B.1`）；递归对象/接口（`S6B.4`）；显式 `undefined` 字段值与结构性放宽 | [对象与数组 RFC](objects-arrays.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
+| 数组模型（扩展） | 已确认（下标写入规划于 `S6B.1`） | 数组下标原位写入与越界无部分写入不变量（`S6B.1`）；方法语法、扩容与身份比较；首版只做同质字面量、索引和长度 | [对象与数组 RFC](objects-arrays.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
+| 联合、`null` 与 `undefined`（扩展） | 已确认（多成员/判别联合与 `switch` 规划于 `S6B.5`） | 字面量类型、多成员/判别联合、`tag` 与 `typeof` 缩窄及 `switch` 语义（`S6B.5`）；嵌套链；显式 `undefined` 字段值与 `in` 缩窄 | [联合与空值 RFC](unions-null.md)、[ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md) |
+| 函数值、闭包与参数/模块装配（扩展） | 已确认（`S6B.3`/`S6B.6`/`S6B.7`） | 模块级 `const` 函数内读取与 `Globals`（`S6B.3`）；默认/剩余参数与解构/再导出（`S6B.6`）；`void` 匿名函数、闭包装箱捕获与循环变量作用域（`S6B.7`） | [函数与闭包 RFC](functions.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
+| 泛型表示（扩展） | 已确认（泛型接口与类型别名规划于 `S6B.4`） | 泛型接口与泛型别名单态化（`S6B.4`）；显式类型实参、默认类型参数与约束驱动操作 | [泛型 RFC](generics.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
+| 一元取负 `-x`、取余 `%` 与 32 位位运算 | 已计划（`S6B.2`） | `math.Mod` 与 `-0`/`NaN` 边界、ECMA-262 `ToInt32`/`ToUint32` 与移位掩码（`S6B.2`）；`bigint` 与定宽整数继续延后 | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
+| 模板插值与工程级 `@tynel/*` 标准库扩展 | 已计划（`S6B.6`、`S6B.8`–`S6B.12`） | 模板插值格式化边界（`S6B.6`）；`Map`/`Set` `SameValueZero`（`S6B.8`）；`StringBuilder`/UTF-8 换算（`S6B.9`）；`Bytes`/SHA-256/`fs` 二进制（`S6B.10`）；无反射 `JsonValue`（`S6B.11`）；stdin 与受控 `exec`（`S6B.12`） | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
+| 异常与错误模型 | 未定义（Stage 6B 维持 `*Result<T>`） | 语言级异常、`Result` 类型或两者并存；栈展开；跨模块和跨 ABI 行为；Stage 6B 明确继续使用无异常扁平 `*Result<T>` | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md) |
+| 异步与 Promise | 未定义（不在 Stage 6B 范围） | Promise 语义；事件循环或调度器；`async` / `await` 的求值顺序；与原生 I/O 的关系 | 后续独立 RFC |
+| 内存管理与 GC（预览） | 已确认 | ABI v1 已固定 GC 可见指针布局与退出状态；Stage 6B 增补自引用结构体、判别联合与闭包装箱 GC 测试；长期独立 GC 仍待设计 | [Runtime ABI v1](../../reference/runtime-abi.md) |
+| 用户态并发 | 未定义（不在 Stage 6B 范围） | 任务模型；共享内存与消息传递；是否暴露 goroutine 或 channel 类似概念 | 待定 |
+| FFI 与 Native ABI | 部分定义（S4/S6 已实现 111 项绑定） | Stage 6B 按包向后兼容增补 `tynel-native-abi/1` 绑定；通用 C FFI 与跨语言生命周期待后续切片 | [S4.1 规格](../../specs/s4-01-math-module/spec.md)、[Stage 6 综合验收](../../validation/stage-6-tooling.md) |
+| `class`、`bigint` 与高级类型演算 | 未定义 / 不适用（不在 Stage 6B 范围） | 是否引入 `class` / `bigint` / 条件与映射类型、以什么语义与运行时表示引入 | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md) |
 
 ## 4. 语义文档的最低内容
 

@@ -1,10 +1,10 @@
 # TypeScript 兼容性矩阵
 
-> 文档版本：0.1  
-> 修订日期：2026-11-15  
-> 当前里程碑：Tynel Language Preview 0（`mvp/06-compiler-mvp`，2026-11-09）  
+> 文档版本：0.2
+> 修订日期：2026-11-28
+> 当前里程碑：Stage 6 工具链与开发者体验已完成（`64d12a9`，2026-11-28）；下一阶段为 Stage 6B（自举前置，见 [Stage 6B 实施计划](../plans/stage-6b.md)）
 > 语法基线：`microsoft/typescript-go` 标签 `typescript/v7.0.2`，提交 `2bd066d8…`  
-> 关联文档：[语言宪章](../../LANGUAGE.md)、[长期路线图](../../ROADMAP.md)、[操作支持表](../reference/support.md)
+> 关联文档：[语言宪章](../../LANGUAGE.md)、[长期路线图](../../ROADMAP.md)、[ADR 0006](../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[操作支持表](../reference/support.md)
 
 ## 1. 读法
 
@@ -39,17 +39,17 @@
 
 一个能力可以同时「当前 `rejected`」和「长期 `planned`」。`planned` 和 `deferred` 行如果当前不在子集内，编译器仍会拒绝；这两个状态描述长期方向，不表示今天可以编译。`rejected` 行表示当前有明确拒绝路径，长期方向可能是 `planned`、`deferred` 或 `not-targeted`。本表不使用「部分支持」；必须说明卡在哪一层、哪些写法不支持。
 
-Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semantics/objects-arrays.md)、[联合与空值 RFC](semantics/unions-null.md)、[函数 RFC](semantics/functions.md)、[泛型 RFC](semantics/generics.md)以及 [NIR schema 3 类型表设计](../design/nir-schema-3-types.md)已经确认。字符串最小闭环（字面量、拼接、`length`、严格相等和输出）已实现并有原生回归；索引、`slice`、模板插值和字符串方法仍未实现。对象第一个切片（必填属性、字面量、字段读取和引用身份）也已实现；S3.9 补上可选属性读取与省略字段对象字面量，显式 `undefined` 字段值、字段写入和结构性放宽仍拒绝。数组与元组第一个切片（字面量、索引、`length`、常量元组索引）已实现，数组方法、展开、赋值和身份比较仍拒绝。可空联合第一个切片（`T | null` / `T | undefined`、空值比较和前端缩窄）已实现；S3.1 补上 `??`，支持可空联合与非空具体类型的左侧、右侧惰性和单次求值；多成员联合和显式 `undefined` 字段值仍未实现。函数值第一个切片（无捕获箭头、顶层函数值、函数类型和间接调用）已实现；闭包捕获、块体箭头、`void` 箭头、函数表达式和函数值身份比较仍拒绝。泛型函数第一个切片（调用点推断与单态化）已实现；泛型接口、泛型别名、默认类型参数和约束驱动操作仍拒绝。S3.2 补上经典 `for` 循环，循环变量作用域、`break` / `continue` 和 `return` 均可生成原生程序；省略条件的写法仍拒绝。S3.3 补上尾部可选参数：省略或显式传 `undefined` 都生成联合值，函数体用 `??` 或空值比较处理；默认参数仍拒绝。S3.4 补上无捕获的块体箭头与匿名函数表达式；闭包捕获和 `void` 匿名函数仍拒绝。S3.5 补上 `?.` 的对象字段与 string/数组 `length`；S3.6 补上数组 `?.[]` 与下标惰性求值；S3.7 补上可空函数值的 `?.()`，实参只在非空分支求值，结果 `R | undefined`；S3.8 补上同质数组的 `for...of`，可迭代对象只求值一次；S3.9 补上可选属性读取与省略字段的对象字面量；S3.10 补上 `do...while`，循环体至少执行一次且 `continue` 先检查条件；S3.11 补上循环标签，带标签的 `break` / `continue` 可以跨层跳转；S3.12 补上独立语句与经典 `for` 更新中的 `+=` / `-=` / `*=` / `/=` 与 `++` / `--`；嵌套链、元组索引、字符串/元组迭代、显式 `undefined` 字段值和字段写入仍拒绝。其他 RFC 不改变本表当前的 `rejected` 状态；只有实现并通过运行时验收后，状态才会变化。
+Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semantics/objects-arrays.md)、[联合与空值 RFC](semantics/unions-null.md)、[函数 RFC](semantics/functions.md)、[泛型 RFC](semantics/generics.md)以及 [NIR schema 3 类型表设计](../design/nir-schema-3-types.md)已经确认。字符串最小闭环（字面量、拼接、`length`、严格相等和输出）已实现并有原生回归；索引、`slice`、模板插值和字符串方法仍未实现。对象第一个切片（必填属性、字面量、字段读取和引用身份）也已实现；S3.9 补上可选属性读取与省略字段对象字面量，显式 `undefined` 字段值、字段写入和结构性放宽仍拒绝。数组与元组第一个切片（字面量、索引、`length`、常量元组索引）已实现，数组方法、展开、赋值和身份比较仍拒绝。可空联合第一个切片（`T | null` / `T | undefined`、空值比较和前端缩窄）已实现；S3.1 补上 `??`，支持可空联合与非空具体类型的左侧、右侧惰性和单次求值；多成员联合和显式 `undefined` 字段值仍未实现。函数值第一个切片（无捕获箭头、顶层函数值、函数类型和间接调用）已实现；闭包捕获、块体箭头、`void` 箭头、函数表达式和函数值身份比较仍拒绝。泛型函数第一个切片（调用点推断与单态化）已实现；泛型接口、泛型别名、默认类型参数和约束驱动操作仍拒绝。S3.2 补上经典 `for` 循环，循环变量作用域、`break` / `continue` 和 `return` 均可生成原生程序；省略条件的写法仍拒绝。S3.3 补上尾部可选参数：省略或显式传 `undefined` 都生成联合值，函数体用 `??` 或空值比较处理；默认参数仍拒绝。S3.4 补上无捕获的块体箭头与匿名函数表达式；闭包捕获和 `void` 匿名函数仍拒绝。S3.5 补上 `?.` 的对象字段与 string/数组 `length`；S3.6 补上数组 `?.[]` 与下标惰性求值；S3.7 补上可空函数值的 `?.()`，实参只在非空分支求值，结果 `R | undefined`；S3.8 补上同质数组的 `for...of`，可迭代对象只求值一次；S3.9 补上可选属性读取与省略字段的对象字面量；S3.10 补上 `do...while`，循环体至少执行一次且 `continue` 先检查条件；S3.11 补上循环标签，带标签的 `break` / `continue` 可以跨层跳转；S3.12 补上独立语句与经典 `for` 更新中的 `+=` / `-=` / `*=` / `/=` 与 `++` / `--`；嵌套链、元组索引、字符串/元组迭代、显式 `undefined` 字段值和字段写入仍拒绝。Stage 4 落地 8 个内置标准库模块（`tynel-stdlib/1`），Stage 5 建立自主 Go Fork 工具链（`tynel-toolchain/1`、`44` 个测试包与源码行号映射），Stage 6（`64d12a9`）交付 `init` / `pkg` / `fmt` / `test`（`@tynel/test`，共 `9` 模块 `111` 项原生绑定）/ `doc` / `lsp` / `debug` / `profile` 与四目标分层交叉构建。面向编译器自举前置的 [ADR 0006](../decisions/0006-bootstrap-readiness-language-and-stdlib.md) 与 [Stage 6B 实施计划](../plans/stage-6b.md)（`S6B.0`–`S6B.13`）已定稿规划项标注；在对应工作包完成实现与运行时验收前，下表中的 `rejected` 与 `planned` 状态不发生改变。
 
 ## 2. 基线
 
 | 项目 | 当前值 |
 | --- | --- |
 | 语法与诊断基线 | `typescript-go`，`typescript/v7.0.2`，提交 `2bd066d8…` |
-| Go 工具链 | `go1.27.3` |
-| 原生目标 | `darwin/arm64` |
-| 用户命令 | `version`、`check`、`build`、`run` |
-| 开发接口 | `dump`、`build-ir`、`toolchain` |
+| Go 工具链 | `tynel-toolchain/1`（锁定上游 `go1.27.3` + 受控 Fork 补丁集，零 `src/runtime` 补丁） |
+| 原生目标 | `darwin/arm64`（Tier 1 实机运行验证）；`linux/arm64`、`linux/amd64`、`windows/amd64`（Tier 2 纯 Go `CGO_ENABLED=0` 交叉编译与格式验证） |
+| 用户命令 | `version`、`init`、`pkg`、`fmt`、`check`、`test`、`doc`、`lsp`、`build`、`run`、`debug`、`profile` |
+| 开发接口 | `dump`（`targets` / `toolchain` / `abi` / `natives` / `stdlib` / `facts` / `nir` / `graph` / `modules` / `init`）、`build-ir`、`toolchain` |
 
 语法基线表示 Tynel 使用该版本的 TypeScript 语法和诊断，不等于承诺 TypeScript 7.0 的全部类型规则或 JavaScript 运行时行为。上游升级流程见[语言宪章](../../LANGUAGE.md)与[前端适配](../reference/frontend.md)。
 
@@ -62,20 +62,21 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | `void` | `tsgo` | `Tynel` | `已验证` | `supported` | 只用于函数返回类型和调用语句。见[输出格式](../reference/output.md) |
 | `type X = number` / `boolean` | `tsgo` | `Tynel` | `已验证` | `supported` | 非递归别名，只活在类型空间。见[类型别名](../reference/type-aliases.md) |
 | `string`：字面量、`+` 拼接、`length`、`===` / `!==`、输出 | `tsgo` | `Tynel` | `已验证` | `supported` | UTF-16 code unit 语义；ASCII、中文、emoji 与空字符串有原生输出。见[字符串 RFC](semantics/strings.md) |
-| `string`：索引、`slice`、模板插值、方法 | `tsgo` | `Tynel` | `拒绝` | `rejected` | 索引、`slice`、模板插值和字符串方法均未实现；`undefined` 表示已由 S2.4 可空联合落地 |
+| `string`：索引、`slice`、模板插值、方法 | `tsgo` | `Tynel` | `拒绝` | `rejected` | `slice` / 字符串查找与码元已由 S4.2 `@tynel/text`（`S6B.9` 计划补 `split`/`join`/`replace`/`StringBuilder`/UTF-8 换算）提供函数形式；模板插值规划于 `S6B.6`；属性方法语法与 `s[i]` 仍拒绝 |
 | 静态对象：必填属性、字面量、字段读取、引用相等 | `tsgo` | `Tynel` | `已验证` | `supported` | 静态形状布局；对象 `===` 比较引用身份；嵌套对象可用。见[对象与数组 RFC](semantics/objects-arrays.md) |
 | 对象：可选属性读取与省略字段 | `tsgo` | `Tynel` | `已验证` | `supported` | `y?: T` 存储为 `T \| undefined`；`o.y` / `o?.y` 得到 `T \| undefined`；字面量可省略字段。显式 `undefined` 字段值、多成员可选类型仍拒绝 |
-| 对象：字段写入、结构性放宽 | `tsgo` | `Tynel` | `拒绝` | `rejected` | 字段写入属于第二个对象切片；`cap.object-shape` |
-| `interface`（对象形状） | `tsgo` | `Tynel` | `已验证` | `supported` | 接口展开成静态对象形状；非对象接口仍按 `cap.interface` 拒绝 |
+| 对象：字段写入、结构性放宽 | `tsgo` | `Tynel` | `拒绝` | `rejected` | 字段写入当前按 `cap.assign-target` 拒绝（规划于 `S6B.1`）；结构性放宽仍按 `cap.object-shape` 拒绝 |
+| 递归对象与递归接口类型 | `tsgo` | `拒绝` | `拒绝` | `rejected` | 当前受 `depth > 16` 嵌套预算、内联 Facts 与后端 `s.building` 环检测拒绝；前端 `TypeTable` 与自引用具名结构体规划于 `S6B.4` |
+| `interface`（对象形状） | `tsgo` | `Tynel` | `已验证` | `supported` | 接口展开成静态对象形状；非对象接口与递归形状当前仍拒绝 |
 | 数组与元组：字面量、索引、`length`、常量索引 | `tsgo` | `Tynel` | `已验证` | `supported` | 同质数组与定长元组；索引越界按数据错误退出 6，元组越界在编译期拒绝。见[对象与数组 RFC](semantics/objects-arrays.md) |
-| 数组：方法、展开、赋值、扩容、身份比较 | `tsgo` | `Tynel` | `拒绝` | `rejected` | `xs.push(...)` 方法语法、`[...xs]`、`xs[i] = v` 与数组 `===` 仍拒绝；动态可变列表由 `@tynel/collections` 的 `List<T>`（支持 `===` / `!==` 引用身份）提供，`T[]` 复制工具见下 |
+| 数组：原位下标写入、方法、展开、身份比较 | `tsgo` | `Tynel` | `拒绝` | `rejected` | `xs[i] = v` 按 `cap.assign-target` 拒绝（规划于 `S6B.1`）；`xs.push(...)` 方法语法、`[...xs]` 与数组 `===` 仍拒绝；动态可变列表由 `@tynel/collections` 的 `List<T>` 提供 |
 | 可空联合：`T \| null`、`T \| undefined` | `tsgo` | `Tynel` | `已验证` | `supported` | 空值比较、前端缩窄、`??`、`?.` 的对象字段/`length`、数组 `?.[]`、`?.()` 和可选属性；多成员联合仍未实现 |
-| 多成员联合与判别联合 | `tsgo` | `Tynel` | `拒绝` | `rejected` | 需要比单成员可空联合更广的标签与缩窄规则；`cap.bad-type` |
-| 字面量类型 | `tsgo` | `未定义` | `未实现` | `planned` | 阶段 3；需要与类型收窄一起设计 |
-| `any` / `unknown` | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.any`；不作为原生表示目标，是否提供受控动态类型需另行 RFC |
-| `enum` | `tsgo` | `未定义` | `未实现` | `deferred` | 需要先决定编译期常量还是运行时对象，阶段 3B |
+| 多成员联合与判别联合 | `tsgo` | `Tynel` | `拒绝` | `rejected` | 当前限两成员可空联合（`cap.bad-type`）；多成员与按 tag / `typeof` 缩窄规划于 `S6B.5` |
+| 字面量类型 | `tsgo` | `未定义` | `未实现` | `planned` | 规划于 `S6B.5`，与多成员判别联合和类型收窄一起落地 |
+| `any` / `unknown` | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.any`；不作为原生表示目标，Stage 6B 亦明确不放开 |
+| `enum` | `tsgo` | `未定义` | `未实现` | `deferred` | 等待独立 RFC（先以字面量联合 `S6B.5` 满足状态/标签建模需求） |
 | 泛型函数（单态化） | `tsgo` | `Tynel` | `已验证` | `supported` | 调用点从实参推断类型实参，为每组具体类型生成一个 `identity$tN` 实例；NIR 不保留类型参数。见[泛型 RFC](semantics/generics.md) |
-| 泛型接口、泛型别名、默认类型参数 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unsupported-syntax`；第一个泛型切片只做函数 |
+| 泛型接口、泛型别名 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unsupported-syntax`；泛型接口与泛型别名扩展规划于 `S6B.4`；默认类型参数留待后续 |
 | 约束驱动操作、条件类型、映射类型 | `tsgo` | `未定义` | `拒绝` | `rejected` | 约束由 TypeScript 检查，函数体仍受当前能力子集限制；条件/映射类型留到后续 |
 | `class` | `tsgo` | `未定义` | `拒绝` | `rejected` | `cap.unsupported-syntax`；需要对象模型和构造语义，阶段 3C |
 | 类型断言、`as`、`satisfies`、非空断言 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.type-escape`；保留诊断，不作为绕过检查的通道 |
@@ -91,16 +92,16 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | 顶层 `const` | `tsgo` | `Tynel` | `已验证` | `supported` | 初始化表达式按源码顺序求值 |
 | 块内 `const` / 带初值 `let` | `tsgo` | `Tynel` | `已验证` | `supported` | 块级作用域，同名遮蔽。见[声明与可变存储](../reference/mutability.md) |
 | 模块级 `let` | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.module-let`；模块变量捕获需单独设计 |
-| 函数读取模块级 `const` | `tsgo` | `拒绝` | `拒绝` | `rejected` | `module.captured-variable`；当前函数只能读取参数和局部值 |
+| 函数读取模块级 `const` | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.module-const-in-function`（跨模块边界 `module.captured-variable`）；模块 `Globals` 表与函数内读取规划于 `S6B.3` |
 | 尾部可选参数 | `tsgo` | `Tynel` | `已验证` | `supported` | 类型为 `T \| undefined`；省略或显式传 `undefined` 均可用，函数体按可空联合处理；泛型函数的可选参数仍拒绝 |
-| 默认参数 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unsupported-parameter`；事实里还没有保留初始化表达式，留到后续切片 |
-| 剩余参数 | `tsgo` | `未定义` | `未实现` | `planned` | 阶段 3A；依赖数组与调用约定 |
+| 默认参数 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unsupported-parameter`；规划于 `S6B.6` |
+| 剩余参数 | `tsgo` | `未定义` | `未实现` | `planned` | `...args: T[]` 尾部剩余参数规划于 `S6B.6` |
 | 箭头函数：无捕获、表达式体或块体、非 `void` | `tsgo` | `Tynel` | `已验证` | `supported` | 提升成合成具名函数，再作为函数值使用；块体按普通函数体降低。见[函数与闭包 RFC](semantics/functions.md) |
 | 匿名函数表达式：无捕获、块体、非 `void` | `tsgo` | `Tynel` | `已验证` | `supported` | `function (x: number): number { ... }` 与块体箭头共用提升路径 |
-| `void` 箭头、`void` 函数表达式 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unsupported-syntax`；后续切片 |
+| `void` 箭头、`void` 函数表达式 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unsupported-syntax`；规划于 `S6B.7` |
 | 函数类型与回调 | `tsgo` | `Tynel` | `已验证` | `supported` | 函数类型作为参数、返回值、局部值和三元式结果；间接调用按参数表核对实参 |
 | 函数值 | `tsgo` | `Tynel` | `已验证` | `supported` | 顶层函数值、无捕获箭头和匿名函数表达式；函数值不能输出，也还没有身份比较 |
-| 闭包、嵌套函数 | `tsgo` | `未定义` | `拒绝` | `rejected` | `cap.closure` / `cap.unsupported-syntax`；阶段 3B 计划 |
+| 闭包、嵌套函数 | `tsgo` | `未定义` | `拒绝` | `rejected` | `cap.closure` / `cap.unsupported-syntax`；词法闭包捕获与装箱单元规划于 `S6B.7` |
 | 函数重载 | `tsgo` | `未定义` | `未实现` | `planned` | 阶段 3B；需要声明与实现的匹配规则 |
 | 匿名函数声明与默认导出函数 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unsupported-syntax`；匿名函数表达式已支持 |
 | `declare` / ambient 声明 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unsupported-declaration` |
@@ -114,9 +115,9 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | --- | --- | --- | --- | --- | --- |
 | 数字、布尔字面量 | `tsgo` | `Tynel` | `已验证` | `supported` | 数字不做十进制重解析，NIR 保存位模式 |
 | `+` `-` `*` `/` | `tsgo` | `Tynel` | `已验证` | `supported` | 两侧 `number`，保持求值顺序与 binary64 规则 |
-| 一元 `-` / `+` | `tsgo` | `Tynel` | `已验证` | `supported` | 只接受数字字面量并折成位模式；变量取负见[操作支持表](../reference/support.md) |
-| 变量取负 `-x` | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.bad-unary`；需要新增取负操作，后续节点处理 |
-| 取余 `%`、位运算 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.bad-operator`；未纳入 Preview 0 |
+| 一元 `-` / `+` | `tsgo` | `Tynel` | `已验证` | `supported` | 只接受数字字面量并折成位模式；变量取负见下表 |
+| 变量取负 `-x` | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.bad-unary`；一元变量取负与 `OpUnary` 规划于 `S6B.2` |
+| 取余 `%`、位运算 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.bad-operator`；`%`、32 位位运算（`& \| ^ ~ << >> >>>`）及复合赋值规划于 `S6B.2` |
 | `!` | `tsgo` | `Tynel` | `已验证` | `supported` | 操作数必须是 `boolean`；`!1` 拒绝 |
 | `<` `<=` `>` `>=` | `tsgo` | `Tynel` | `已验证` | `supported` | 只接受两个 `number`；布尔没有原生顺序 |
 | `===` `!==` | `tsgo` | `Tynel` | `已验证` | `supported` | 两侧同为 `number`、`boolean`、`string` 或同一对象形状；对象比较引用身份；可空联合可与 `null` / `undefined` 比较；数组和元组暂不支持 |
@@ -128,18 +129,18 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | 可选调用 `?.()`：可空函数值 | `tsgo` | `Tynel` | `已验证` | `supported` | `fn?.(args)`；被调用者需可空联合，实参只在非空分支求值，结果 `R \| undefined`；`void` 函数值仍拒绝 |
 | 嵌套可选链、元组与字符串索引 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unsupported-syntax` / `cap.bad-type`；多成员结果同样拒绝 |
 | 三元式 `? :` | `tsgo` | `Tynel` | `已验证` | `supported` | 条件 `boolean`，两臂同为标量、同一对象形状、同一数组或同一元组；联合两臂仍未支持。见[三元式](../reference/ternary.md) |
-| 字符串字面量与无插值模板 | `tsgo` | `Tynel` | `已验证` | `supported` | UTF-16 code unit 存储；插值、索引、切片和方法仍拒绝 |
-| 对象字面量（静态形状） | `tsgo` | `Tynel` | `已验证` | `supported` | 必填属性、可选属性、字段读取与引用身份；显式 `undefined` 字段值、字段写入和结构性放宽拒绝 |
-| 数组与元组字面量 | `tsgo` | `Tynel` | `已验证` | `supported` | 同质数组、定长元组；数组展开与空槽拒绝 |
+| 字符串字面量与无插值模板 | `tsgo` | `Tynel` | `已验证` | `supported` | UTF-16 code unit 存储；模板字符串插值规划于 `S6B.6`；索引、切片和方法仍拒绝 |
+| 对象字面量（静态形状） | `tsgo` | `Tynel` | `已验证` | `supported` | 必填属性、可选属性、字段读取与引用身份；显式 `undefined` 字段值与结构性放宽拒绝；字段写入规划于 `S6B.1` |
+| 数组与元组字面量 | `tsgo` | `Tynel` | `已验证` | `supported` | 同质数组、定长元组；下标写入规划于 `S6B.1`；数组展开与空槽拒绝 |
 | 属性访问与索引访问 | `tsgo` | `Tynel` | `已验证` | `supported` | 对象字段、`string.length`、数组 `length` 与数组/元组索引可用；字符串索引和其他属性仍拒绝 |
 | 直接函数调用 | `tsgo` | `Tynel` | `已验证` | `supported` | 实参个数与类型必须匹配 |
 | `new` 表达式 | `tsgo` | `未定义` | `拒绝` | `rejected` | `cap.unsupported-syntax`；与类一起设计 |
 | JSX / TSX | `未验证` | `未定义` | `未实现` | `deferred` | 视未来应用方向决定，不作为语法兼容的默认优先项 |
 | 赋值表达式 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.assignment-value`；赋值与复合赋值只作为独立语句或 `for` 更新 |
-| 复合赋值（`+=` `-=` `*=` `/=`）与 `++` / `--`（独立语句 / `for` 更新） | `tsgo` | `Tynel` | `已验证` | `supported` | 目标限可变的局部 `let`；`+=` 支持两 `number` 或两 `string`，其余支持 `number`；表达式值位置、字段/元素目标和 `%=` 等其他复合赋值仍拒绝 |
-| 解构赋值 | `tsgo` | `未定义` | `未实现` | `planned` | 阶段 3B |
-| rest / spread | `tsgo` | `未定义` | `未实现` | `planned` | 阶段 3B；依赖数组与对象模型 |
-| `typeof` / `in` / `instanceof` | `tsgo` | `未定义` | `未实现` | `planned` | 阶段 3B；需要类型守卫与运行时类型信息 |
+| 复合赋值（`+=` `-=` `*=` `/=`）与 `++` / `--`（独立语句 / `for` 更新） | `tsgo` | `Tynel` | `已验证` | `supported` | 目标限可变的局部 `let`；`+=` 支持两 `number` 或两 `string`，其余支持 `number`；字段/元素目标规划于 `S6B.1`，`%=` 与位运算复合赋值规划于 `S6B.2` |
+| 解构赋值与解构绑定 | `tsgo` | `未定义` | `未实现` | `planned` | 基础对象/元组解构绑定与参数解构规划于 `S6B.6` |
+| rest / spread | `tsgo` | `未定义` | `未实现` | `planned` | 尾部剩余参数（`...args: T[]`）规划于 `S6B.6`；数组/对象 spread 延后 |
+| `typeof` / `in` / `instanceof` | `tsgo` | `未定义` | `未实现` | `planned` | `typeof` 标量类型缩窄规划于 `S6B.5`；`in` / `instanceof` 留待后续 |
 | `eval` 与动态 `Function` | `tsgo` | `拒绝` | `拒绝` | `not-targeted` | `cap.forbidden-global`；不提供绕过检查的通道 |
 
 ## 6. 语句与控制流
@@ -157,7 +158,7 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | `for...of`：同质数组 | `tsgo` | `Tynel` | `已验证` | `supported` | `for (const x of xs)`；可迭代对象只求值一次，`const` / `let` 单变量、`break` / `continue` 和嵌套循环可用；字符串、元组、`var` 与解构仍拒绝 |
 | `for...in` | `tsgo` | `未定义` | `未实现` | `deferred` | 依赖对象属性枚举语义 |
 | `do...while` | `tsgo` | `Tynel` | `已验证` | `supported` | 循环体至少执行一次，条件每轮末尾重新求值；`continue` 先检查条件，`break` / `return` 跳过条件；模块级写法仍拒绝 |
-| `switch` | `tsgo` | `未定义` | `拒绝` | `rejected` | `cap.unsupported-syntax`；需要与类型收窄一起设计 |
+| `switch` | `tsgo` | `未定义` | `拒绝` | `rejected` | `cap.unsupported-syntax`；与字面量/判别联合及类型收窄一起规划于 `S6B.5` |
 | `try` / `catch` / `finally` / `throw` | `tsgo` | `未定义` | `拒绝` | `rejected` | 异常或统一错误模型未定，见[语义索引](semantics/README.md) |
 | `async` / `await` | `tsgo` | `未定义` | `未实现` | `planned` | 阶段 3A 之后；依赖 Promise 与调度模型 |
 | 生成器与 `yield` | `tsgo` | `未定义` | `未实现` | `deferred` | 需要协程或状态机语义 |
@@ -177,10 +178,11 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | 无环依赖图 | `tsgo` | `Tynel` | `已验证` | `supported` | 环按 `graph.cycle` 拒绝 |
 | 模块初始化顺序 | `tsgo` | `Tynel` | `已验证` | `supported` | 按源码导入顺序深度优先，共享依赖只执行一次。见[初始化顺序](../reference/init-order.md) |
 | 默认导入与默认导出 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unsupported-syntax` |
-| 命名空间导入 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unsupported-syntax` |
-| 再导出 `export ... from` | `tsgo` | `拒绝` | `拒绝` | `rejected` | 当前不在子集内 |
+| 命名空间导入 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unsupported-syntax`；`import * as ns from` 规划于 `S6B.6` |
+| 再导出 `export ... from` | `tsgo` | `拒绝` | `拒绝` | `rejected` | 具名值与类型再导出规划于 `S6B.6` |
 | 动态 `import()` | `tsgo` | `未定义` | `未实现` | `deferred` | 涉及代码分割与运行时模块加载，长期再评估 |
-| 裸模块说明符 | `tsgo` | `拒绝` | `拒绝` | `rejected` | 当前解析器只接受根内显式相对路径 |
+| 本地包与归档包（`tynel.json` / `tynel.lock`） | `tsgo` | `Tynel` | `已验证` | `supported` | Stage 6 `S6.1` 已实现本地 `path` / `archive` 依赖解析、semver 约束与 SHA-256 锁文件校验，见 [S6.1 验收](../validation/s6-01-manifest-pkg-lock.md) |
+| 未声明裸模块说明符 | `tsgo` | `拒绝` | `拒绝` | `rejected` | 未在 `tynel.json` 声明或 `@tynel/*` 之外的裸说明符按 `project.bare-module` 拒绝 |
 | npm 包解析 | `—` | `未定义` | `未实现` | `not-targeted` | 见[路线图](../../ROADMAP.md)第 10 节，不作为近期目标 |
 | JSON 模块 | `tsgo` | `未定义` | `未实现` | `not-targeted` | 不在当前语言目标内 |
 | `import.meta` | `tsgo` | `未定义` | `未实现` | `deferred` | 需要模块运行时元数据 |
@@ -195,34 +197,39 @@ Stage 2 的[字符串 RFC](semantics/strings.md)、[对象与数组 RFC](semanti
 | 全局 `Math` 与内置对象 | `tsgo` | `拒绝` | `拒绝` | `rejected` | `cap.unknown-callee`；数学能力改由 `@tynel/math` 命名导入提供 |
 | Node.js API | `—` | `未定义` | `未实现` | `not-targeted` | 不承诺 Node 兼容 |
 | `@tynel/math` 标准库 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.1 已实现 `8` 个 binary64 常量与 `22` 个数学函数（命名与重命名导入，ECMA-262 `round`/`pow` 边界）；原生函数暂不直接作函数值，见 [S4.1 验收](../validation/s4-01-math-module.md) |
-| `@tynel/text` 标准库 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.2 已实现 `21` 个定长 UTF-16 纯文本函数（`slice` / `substring` / `indexOf` / `lastIndexOf` / 前后缀 / `trim` / 码元 / `repeat`），保留孤立代理项、`NaN` 与空白边界；字符串方法与 `s[i]` 保持拒绝，见 [S4.2 验收](../validation/s4-02-text-module.md) |
-| `@tynel/process` 与 `@tynel/io` | `tsgo` | `Tynel` | `已验证` | `supported` | S4.3 已实现 `argCount` / `argAt` / `exit` 与 `writeStdout*` / `writeStderr*`（`process` / `io` 副作用、退出码 `6` 校验与 `tynel run -- <args...>` 透传）；stdin 与环境变量仍 `planned`，见 [S4.3 验收](../validation/s4-03-process-io-modules.md) |
-| `@tynel/collections` 基础切片 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.4 已实现受控不变品牌 `List<T>`（`TypeOnly` 类型导入，支持 `===` / `!==` 引用身份）与 `17` 个多态集合/数组函数（`alloc`/`read`/`mutate`/`pure` 副作用分类、`NoInfer<T>` 上下文推断、均摊扩容与 `clear` 清理槽位、`T[]` 独立复制与 ECMA-262 切片边界、越界/非法长度/空 `listPop` 退出 `6`）；`Map` / `Set` 仍 `planned`，方法语法与未确定泛型 `listNew()` 保持 `rejected`，见 [S4.4 验收](../validation/s4-04-collections-module.md) |
-| `@tynel/path` 与 `@tynel/fs` | `tsgo` | `Tynel` | `已验证` | `supported` | S4.5 已实现 POSIX 纯词法 `@tynel/path`（`SEP` / `DELIMITER` 字符串常量、`TypeOnly` 接口 `ParsedPath` 与 `12` 个路径函数）和无异常同步 `@tynel/fs`（`TypeOnly` 接口 `FsStatus` / `FsStat` / `FsResult<T>` 与 `13` 个文件/目录函数，失败返回扁平 `ok: false` + `ENOENT`/`EACCES`/`EISDIR`/`ENOTDIR`/`EINVAL`/`EFBIG` 不触发退出 `6`）；流式句柄与二进制 `bytes` 仍 `planned`，见 [S4.5 验收](../validation/s4-05-path-fs-modules.md) |
-| `@tynel/time` 基础切片 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.6 已实现毫秒单位常量（`MILLISECOND`..`DAY`）、`TypeOnly` 接口 `UtcDateTime` / `TimeResult<T>`、`5` 个 `clock` 原语（`nowUnixMs` / `nowUnixSec` / `monotonicMs` / `monotonicNs` / `sleepMs`，非法休眠退出 `6`）与 `4` 个纯 UTC 历法/RFC 3339 解析格式化函数（越界与非法日期返回 `ok: false`）；本地时区与异步定时器仍 `planned`，全局 `Date.now()` 保持 `rejected`，见 [S4.6 验收](../validation/s4-06-time-stdlib-release.md) |
-| 其余 `@tynel/*` 标准库 | `—` | `未定义` | `未实现` | `planned` | 后续切片（如 `@tynel/crypto`、`@tynel/net`）；未知 `@tynel/*` 按源码错误拒绝 |
-| 语言级异常 | `tsgo` | `未定义` | `未定义` | `deferred` | 需要决定异常、`Result` 或两者并存 |
-| Promise 与异步调度 | `tsgo` | `未定义` | `未定义` | `deferred` | 需要事件循环或调度器契约 |
-| 用户态并发 | `—` | `未定义` | `未定义` | `deferred` | Go 调度器只是实现基座，公共语义待 RFC |
-| GC 与内存管理 | `—` | `未定义` | `已验证` | `supported` | ABI v1 预览借用 Go GC；对象/字符串/数组指针保持 GC 可见，隐藏指针被禁止。长期独立 GC 与生产级 ABI 仍是 `deferred`。见[Runtime ABI v1](../reference/runtime-abi.md) |
-| Runtime ABI | `—` | `未定义` | `已验证` | `supported` | `tynel dump abi` 与构建记录 `runtimeABI` 固定 `tynel-runtime-abi/1`；只验证 `darwin/arm64` |
-| Native ABI v1（基础）与 FFI | `—` | `Tynel` | `已验证` | `supported` | 固定 `tynel-native-abi/1`（共 `101` 项绑定：`math 22` + `text 21` + `process 3` + `io 4` + `collections 17` + `path 12` + `fs 13` + `time 9`，区分 `pure` / `io` / `process` / `alloc` / `read` / `mutate` / `clock` 副作用与 `PatternObject` 结构契约，见 `tynel dump natives`）；通用 C FFI / 跨语言生命周期仍 `deferred` |
-| 标准库版本与发行校验 | `—` | `Tynel` | `已验证` | `supported` | 固定 `tynel-stdlib/1`（`8` 个内置模块，`tynel dump stdlib` 输出黄金清单快照），`release.json` v2 强制登记并校验 `stdlib` / `nativeABI` / `runtimeABI` 摘要，不符按 `release.stdlib-mismatch` 退出 `4` |
+| `@tynel/text` 标准库 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.2 已实现 `21` 个定长 UTF-16 纯文本函数（`slice` / `substring` / `indexOf` / `lastIndexOf` / 前后缀 / `trim` / 码元 / `repeat`），保留孤立代理项、`NaN` 与空白边界；数字解析格式化、`split`/`join`/`replace`、`StringBuilder` 与 UTF-8/UTF-16 换算规划于 `S6B.9`；方法与 `s[i]` 保持拒绝，见 [S4.2 验收](../validation/s4-02-text-module.md) |
+| `@tynel/process` 与 `@tynel/io` | `tsgo` | `Tynel` | `已验证` | `supported` | S4.3 已实现 `argCount` / `argAt` / `exit` 与 `writeStdout*` / `writeStderr*`（`process` / `io` 副作用、退出码 `6` 校验与 `tynel run -- <args...>` 透传）；stdin 读取、`args()`、环境变量与受控子进程 `exec` 规划于 `S6B.12`，见 [S4.3 验收](../validation/s4-03-process-io-modules.md) |
+| `@tynel/collections` 基础切片 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.4 已实现受控不变品牌 `List<T>`（`TypeOnly` 类型导入，支持 `===` / `!==` 引用身份）与 `17` 个多态集合/数组函数；`Map<K, V>`、`Set<T>`、回调排序 `listSort`/`arraySort` 与 `listReverse`/`listSlice` 规划于 `S6B.8`，方法语法与未确定泛型 `listNew()` 保持 `rejected`，见 [S4.4 验收](../validation/s4-04-collections-module.md) |
+| `@tynel/path` 与 `@tynel/fs` | `tsgo` | `Tynel` | `已验证` | `supported` | S4.5 已实现 POSIX 纯词法 `@tynel/path`（`12` 个路径函数）和无异常同步 `@tynel/fs`（`13` 个文件/目录函数，失败返回扁平 `ok: false` 不触发退出 `6`），S6.7 完成四目标错误分类拆分；二进制 `readBytesFile`/`writeBytesFile`、`realpath`、`symlinkTarget` 与 `makeTempDir` 规划于 `S6B.10`，见 [S4.5 验收](../validation/s4-05-path-fs-modules.md) |
+| `@tynel/time` 基础切片 | `tsgo` | `Tynel` | `已验证` | `supported` | S4.6 已实现毫秒单位常量（`MILLISECOND`..`DAY`）、`TypeOnly` 接口 `UtcDateTime` / `TimeResult<T>`、`5` 个 `clock` 原语与 `4` 个纯 UTC 历法/RFC 3339 解析格式化函数（越界与非法日期返回 `ok: false`）；本地时区与异步定时器仍 `planned`，全局 `Date.now()` 保持 `rejected`，见 [S4.6 验收](../validation/s4-06-time-stdlib-release.md) |
+| `@tynel/test` 原生断言模块 | `tsgo` | `Tynel` | `已验证` | `supported` | S6.3 已实现第 `9` 个内置标准库模块（`assert`、`assertEqual`、`assertNotEqual`、`assertApprox`、`fail` 等 `10` 项绑定，`runtime/testrt` 失败退出码 `7`），见 [S6.3 验收](../validation/s6-03-test-runner.md) |
+| `@tynel/bytes` 与 `@tynel/crypto` | `—` | `未定义` | `未实现` | `planned` | 规划于 `S6B.10`（不变品牌 `Bytes` 字节缓冲与 `sha256Hex` / `sha256Bytes`） |
+| `@tynel/json` | `—` | `未定义` | `未实现` | `planned` | 规划于 `S6B.11`（基于判别联合 `JsonValue` 与 `Map`/`List` 的零反射严格 JSON 解析与确定性序列化） |
+| 其余 `@tynel/*` 标准库 | `—` | `未定义` | `未实现` | `planned` | 后续切片（如 `@tynel/net`）；未知 `@tynel/*` 按源码错误拒绝 |
+| 语言级异常 | `tsgo` | `未定义` | `未定义` | `deferred` | Stage 6B 继续采用无异常扁平 `*Result<T>`；语言级异常待后续独立评估 |
+| Promise 与异步调度 | `tsgo` | `未定义` | `未定义` | `deferred` | 不在 Stage 6B 范围，需要事件循环或调度器契约 |
+| 用户态并发 | `—` | `未定义` | `未定义` | `deferred` | 不在 Stage 6B 范围，公共语义待 RFC |
+| GC 与内存管理 | `—` | `未定义` | `已验证` | `supported` | ABI v1 预览借用 Go GC；对象/字符串/数组指针保持 GC 可见，隐藏指针被禁止；S6.7 验证全部 `runtime/...` 四目标零 cgo 编译。长期独立 GC 仍是 `deferred`。见[Runtime ABI v1](../reference/runtime-abi.md) |
+| Runtime ABI | `—` | `未定义` | `已验证` | `supported` | `tynel dump abi` 与构建记录 `runtimeABI` 固定 `tynel-runtime-abi/1`；`darwin/arm64` 为 Tier 1，其余三目标为 Tier 2 交叉编译验证 |
+| Native ABI v1（基础）与 FFI | `—` | `Tynel` | `已验证` | `supported` | 固定 `tynel-native-abi/1`（S6.3 后累计 `111` 项绑定：Stage 4 `101` 项 + `test 10` 项，见 `tynel dump natives`）；Stage 6B 将向后兼容纯增补新绑定；通用 C FFI / 跨语言生命周期仍 `deferred` |
+| 标准库版本与发行校验 | `—` | `Tynel` | `已验证` | `supported` | 固定 `tynel-stdlib/1`（`9` 个内置模块，`tynel dump stdlib` 输出黄金清单快照），`release.json` v3 与 `build.Identity` v4 强制校验 `stdlib` / `nativeABI` / `runtimeABI` 摘要 |
 
 ## 9. 工具与平台
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
 | `version` / `check` / `build` / `run` | `supported` | 命令契约见[命令行参考](../reference/cli.md) |
-| `dump abi` / `natives` / `stdlib` / `facts` / `nir` / `graph` / `modules` / `init` | `supported` | 开发调试接口；`dump abi` / `natives` / `stdlib` 分别输出 Runtime ABI v1、Native ABI v1 与标准库 v1 快照 |
+| `init` / `pkg lock\|verify\|list\|cache` | `supported` | `tynel.json` 与 `tynel.lock` schema v1，内容寻址缓存 `.work/pkg/`，见 [S6.1 验收](../validation/s6-01-manifest-pkg-lock.md) |
+| `fmt` | `supported` | 确定性 2 空格格式化、`--check` / `--diff` / `--stdin` 与原子替换，见 [S6.2 验收](../validation/s6-02-formatter.md) |
+| `test` | `supported` | `*.test.ts` 发现、子进程隔离与 `@tynel/test` 断言，见 [S6.3 验收](../validation/s6-03-test-runner.md) |
+| `doc` | `supported` | 从 `frontend.Facts` + JSDoc + 标准库契约生成确定性 Markdown/JSON 文档，见 [S6.4 验收](../validation/s6-04-docgen.md) |
+| `lsp` | `supported` | 常驻前端会话与 LSP 3.17（Hover / 跳转 / 引用 / 补全 / 重命名 / 格式化），见 [S6.5 验收](../validation/s6-05-lsp.md) |
+| `--debug` / `--profile`、`debug` / `profile` | `supported` | 零 `src/runtime` 补丁的 DWARF 符号还原（含 `dap`）与 `.pprof` 热点归因，见 [S6.6 验收](../validation/s6-06-debug-profile.md) |
+| `dump targets` / `toolchain` / `abi` / `natives` / `stdlib` / `facts` / `nir` / `graph` / `modules` / `init` | `supported` | 开发调试与单一真相源检查接口，见[开发者工具链参考](../reference/tooling.md)与[分层目标参考](../reference/targets.md) |
 | `build-ir` 与 NIR 回放 | `supported` | 见[NIR 到机器码](../reference/bridge.md) |
-| 构建身份与构建事务 | `supported` | 见[构建身份](../reference/build-identity.md)、[构建事务](../reference/build-transactions.md) |
-| `darwin/arm64` | `supported` | 唯一已验证目标 |
-| `windows/amd64` | `planned` | 保留在延迟目标列表，`--target` 当前拒绝 |
-| `linux/amd64`、`linux/arm64` | `deferred` | 尚未排期 |
-| LSP、Formatter、Test Runner | `planned` | 阶段 6 |
-| Debugger、Profiler | `planned` | 阶段 6 |
-| Package Manager | `planned` | 阶段 6；npm 兼容不是前置条件 |
+| 构建身份（v4）与构建事务 | `supported` | 见[构建身份](../reference/build-identity.md)、[构建事务](../reference/build-transactions.md) |
+| `darwin/arm64` | `supported` | Tier 1（`compile-and-run-verified`）：编译与实机运行双验证 |
+| `linux/arm64`、`linux/amd64`、`windows/amd64` | `planned` | S6.7 已达到 Tier 2（`cross-compile-verified`）：支持 `tynel build --target` 纯 Go `CGO_ENABLED=0` 交叉编译与 ELF / PE32+ / 零 cgo 校验；因未在目标机实机运行，按宪章规则仍标为 `planned`，`tynel run --target` 按 `target.not-host-runnable` 拒绝，见[分层目标参考](../reference/targets.md) |
 
 ## 10. 维护规则
 
