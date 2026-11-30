@@ -1,0 +1,320 @@
+package capability
+
+import (
+	"fmt"
+
+	"github.com/Mahoo12138/tynel/compiler/frontend"
+	"github.com/Mahoo12138/tynel/compiler/stdlib"
+)
+
+func namespaceImports(facts *frontend.Facts) map[string]string {
+	out := make(map[string]string)
+	for _, imp := range facts.Imports {
+		if imp.TypeOnly || !imp.Namespace {
+			continue
+		}
+		out[imp.Local] = imp.Module
+	}
+	return out
+}
+
+// templateExpression 检查带插值的模板字符串：每个插值表达式必须是 string、number 或 boolean。
+func (c *checker) templateExpression(n *frontend.Node) {
+	for i := range n.Children {
+		child := &n.Children[i]
+		switch child.Kind {
+		case "TemplateHead", "TemplateMiddle", "TemplateTail":
+			continue
+		}
+		if child.Type != nil && child.Type.Kind == frontend.KindVoid {
+			c.report(child.Start, "cap.void-value", "模板字符串插值需要一个值，但这里是 void 调用")
+			continue
+		}
+		if child.Type == nil {
+			c.report(child.Start, "cap.bad-type", "模板字符串插值缺少类型摘要")
+			continue
+		}
+		resolved := c.facts.ResolveType(child.Type)
+		if !isValueKind(resolved.Kind) {
+			c.report(child.Start, "cap.bad-type", "模板字符串插值只支持 string、number 或 boolean，实际为 %s", describeType(resolved))
+			continue
+		}
+		c.node(child)
+	}
+}
+
+// checkNoSpreadArgs 拒绝调用点展开参数（fn(...xs)）。
+func (c *checker) checkNoSpreadArgs(args []frontend.Node) bool {
+	ok := true
+	for i := range args {
+		if args[i].Kind == "SpreadElement" {
+			c.report(args[i].Start, "cap.unsupported-syntax", "调用点展开参数 (...xs) 不在本阶段子集内")
+			ok = false
+		}
+	}
+	return ok
+}
+
+// destructuringDecl 检查局部变量解构声明：const/let { ... } = expr 或 const/let [ ... ] = expr。
+func (c *checker) destructuringDecl(n *frontend.Node) {
+	if len(n.Children) != 2 {
+		c.report(n.Start, "cap.unsupported-syntax", "解构声明缺少模式或初始值")
+		return
+	}
+	pat, init := &n.Children[0], &n.Children[1]
+	c.valueNode(init, "解构初始化值")
+	if init.Type == nil {
+		c.report(init.Start, "cap.bad-type", "解构初始化值缺少类型摘要")
+		return
+	}
+	c.bindingPattern(pat, init.Type, "解构")
+}
+
+// bindingPattern 递归检查对象解构与定长元组解构模式。
+func (c *checker) bindingPattern(pat *frontend.Node, srcType *frontend.Type, what string) {
+	if pat == nil || srcType == nil {
+		return
+	}
+	resolved := c.facts.ResolveType(srcType)
+	switch pat.Kind {
+	case "ObjectBindingPattern":
+		if resolved.Kind != frontend.KindObject {
+			c.report(pat.Start, "cap.bad-type", "%s目标类型是 %s，需要对象类型", what, describeType(resolved))
+			return
+		}
+		if reason := c.objectProblem(resolved, 0); reason != "" {
+			c.report(pat.Start, "cap.bad-type", "%s对象类型的%s", what, reason)
+			return
+		}
+		for i := range pat.Children {
+			elem := &pat.Children[i]
+			if elem.Kind != "BindingElement" {
+				c.report(elem.Start, "cap.unsupported-syntax", "对象解构包含不支持的子节点 %s", elem.Kind)
+				continue
+			}
+			if elem.Op == "..." {
+				c.report(elem.Start, "cap.unsupported-syntax", "对象解构中的剩余属性 (...rest) 不在本阶段子集内")
+				continue
+			}
+			if elem.Name == "" {
+				c.report(elem.Start, "cap.unsupported-syntax", "对象解构不支持计算属性名")
+				continue
+			}
+			prop := propertyNamed(resolved, elem.Name)
+			if prop == nil {
+				c.report(elem.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(resolved), elem.Name)
+				continue
+			}
+			c.bindingElement(elem, c.facts.ResolveType(&prop.Type), what+"属性 "+elem.Name)
+		}
+	case "ArrayBindingPattern":
+		if resolved.Kind == frontend.KindArray {
+			c.report(pat.Start, "cap.unsupported-syntax", "动态数组 T[] 解构不在本阶段子集内；只支持定长元组解构")
+			return
+		}
+		if resolved.Kind != frontend.KindTuple {
+			c.report(pat.Start, "cap.bad-type", "%s目标类型是 %s，需要定长元组类型", what, describeType(resolved))
+			return
+		}
+		if reason := c.tupleProblem(resolved, 0); reason != "" {
+			c.report(pat.Start, "cap.bad-type", "%s元组类型的%s", what, reason)
+			return
+		}
+		idx := 0
+		for i := range pat.Children {
+			elem := &pat.Children[i]
+			if elem.Kind == "OmittedExpression" {
+				idx++
+				continue
+			}
+			if elem.Kind != "BindingElement" {
+				c.report(elem.Start, "cap.unsupported-syntax", "元组解构包含不支持的子节点 %s", elem.Kind)
+				idx++
+				continue
+			}
+			if elem.Op == "..." {
+				c.report(elem.Start, "cap.unsupported-syntax", "元组解构中的剩余元素 (...rest) 不在本阶段子集内")
+				continue
+			}
+			if idx >= len(resolved.Elements) {
+				c.report(elem.Start, "cap.index-bounds", "元组解构索引 %d 越界；长度是 %d", idx, len(resolved.Elements))
+				idx++
+				continue
+			}
+			elemType := c.facts.ResolveType(&resolved.Elements[idx])
+			c.bindingElement(elem, elemType, fmt.Sprintf("%s第 %d 个元素", what, idx+1))
+			idx++
+		}
+	default:
+		c.report(pat.Start, "cap.unsupported-syntax", "不支持的解构模式 %s", pat.Kind)
+	}
+}
+
+func (c *checker) bindingElement(elem *frontend.Node, srcType *frontend.Type, what string) {
+	var nested *frontend.Node
+	var init *frontend.Node
+	for i := range elem.Children {
+		ch := &elem.Children[i]
+		if ch.Kind == "ObjectBindingPattern" || ch.Kind == "ArrayBindingPattern" {
+			nested = ch
+		} else {
+			init = ch
+		}
+	}
+	targetType := srcType
+	if init != nil {
+		if payload, nullish, ok := nullableUnion(srcType); ok && nullish == frontend.KindUndefined {
+			targetType = c.facts.ResolveType(payload)
+		}
+		c.typedValue(init, targetType, what+"的默认值")
+	}
+	if nested != nil {
+		c.bindingPattern(nested, targetType, what)
+		return
+	}
+	if elem.Decl == 0 {
+		c.report(elem.Start, "cap.unsupported-syntax", "解构绑定缺少声明；var 解构不在本阶段子集内")
+		return
+	}
+	decl, ok := c.facts.Declaration(elem.Decl)
+	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
+		c.report(elem.Start, "cap.unknown-name", "解构绑定没有对应的局部声明")
+	}
+}
+
+// namespaceCall 检查通过命名空间发起的调用：mod.fn(...) 或 stdMod.fn(...)。
+func (c *checker) namespaceCall(n, callee *frontend.Node, args []frontend.Node) bool {
+	if callee.Target != 0 {
+		decl, ok := c.facts.Declaration(callee.Target)
+		if !ok {
+			return false
+		}
+		if !c.checkNoSpreadArgs(args) {
+			return true
+		}
+		if decl.Kind == frontend.DeclFunction {
+			c.directFunctionCall(n, decl, args)
+			return true
+		}
+		if decl.Kind == frontend.DeclStdlib {
+			if mod, exp, ok := stdlib.LookupExport(decl.Module, decl.Name); ok {
+				c.stdlibCall(n, mod, exp, args)
+				return true
+			}
+		}
+		return false
+	}
+	if len(callee.Children) != 1 || callee.Children[0].Kind != "Identifier" || callee.Children[0].Target != 0 {
+		return false
+	}
+	modPath, ok := c.namespaces[callee.Children[0].Name]
+	if !ok {
+		return false
+	}
+	if !c.checkNoSpreadArgs(args) {
+		return true
+	}
+	if mod, ok := stdlib.Lookup(modPath); ok {
+		exp, found := mod.Export(callee.Name)
+		if !found {
+			c.report(n.Start, "cap.unknown-callee", "标准库模块 %s 没有导出 %q", mod.Specifier, callee.Name)
+			return true
+		}
+		c.stdlibCall(n, mod, exp, args)
+		return true
+	}
+	for i := range args {
+		c.valueNode(&args[i], "调用 "+callee.Children[0].Name+"."+callee.Name+" 的实参")
+	}
+	return true
+}
+
+// namespaceField 检查通过命名空间读取成员值（如 mod.CONST 或 stdMod.PI）。
+func (c *checker) namespaceField(n *frontend.Node) bool {
+	if n.Target != 0 {
+		decl, ok := c.facts.Declaration(n.Target)
+		if !ok {
+			return false
+		}
+		if decl.Kind == frontend.DeclStdlib {
+			if mod, exp, ok := stdlib.LookupExport(decl.Module, decl.Name); ok {
+				if exp.Kind == stdlib.ExportConstant {
+					return true
+				}
+				c.report(n.Start, "cap.unsupported-syntax",
+					"标准库原生函数 %s.%s 不能直接作为函数值使用，请直接调用或包一层箭头函数", mod.Specifier, exp.Name)
+				return true
+			}
+		}
+		return true
+	}
+	if len(n.Children) != 1 || n.Children[0].Kind != "Identifier" || n.Children[0].Target != 0 {
+		return false
+	}
+	modPath, ok := c.namespaces[n.Children[0].Name]
+	if !ok {
+		return false
+	}
+	if mod, ok := stdlib.Lookup(modPath); ok {
+		exp, found := mod.Export(n.Name)
+		if !found {
+			c.report(n.Start, "cap.unknown-field", "标准库模块 %s 没有导出 %q", mod.Specifier, n.Name)
+			return true
+		}
+		if exp.Kind == stdlib.ExportConstant {
+			return true
+		}
+		c.report(n.Start, "cap.unsupported-syntax",
+			"标准库原生函数 %s.%s 不能直接作为函数值使用，请直接调用或包一层箭头函数", mod.Specifier, exp.Name)
+		return true
+	}
+	return true
+}
+
+// directFunctionCall 核对直接函数调用的参数个数、默认参数与剩余参数形状。
+func (c *checker) directFunctionCall(n *frontend.Node, decl *frontend.Declaration, args []frontend.Node) {
+	if !c.checkNoSpreadArgs(args) {
+		return
+	}
+	arity := c.facts.ArityOf(decl)
+	if !arity.Allows(len(args)) {
+		if arity.Variadic {
+			c.report(n.Start, "cap.arg-count", "调用 %q 给了 %d 个实参，函数声明至少需要 %d 个", decl.Name, len(args), arity.Required)
+		} else {
+			c.report(n.Start, "cap.arg-count", "调用 %q 给了 %d 个实参，函数声明需要 %d 到 %d 个", decl.Name, len(args), arity.Required, arity.Total)
+		}
+		return
+	}
+	if len(c.facts.TypeParametersOf(decl)) > 0 {
+		c.genericCall(n, decl, args)
+		return
+	}
+	var restElem *frontend.Type
+	restIdx := -1
+	if len(decl.Parameters) > 0 {
+		if last, ok := c.facts.Declaration(decl.Parameters[len(decl.Parameters)-1]); ok && last.Rest && last.Type != nil {
+			resolved := c.facts.ResolveType(last.Type)
+			if resolved.Kind == frontend.KindArray && resolved.Element != nil {
+				restIdx = len(decl.Parameters) - 1
+				restElem = resolved.Element
+			}
+		}
+	}
+	for i := range args {
+		c.valueNode(&args[i], "调用 "+decl.Name+" 的实参")
+		if restIdx >= 0 && i >= restIdx {
+			c.checkSameShape(&args[i], restElem, "调用 "+decl.Name+" 的剩余实参")
+			continue
+		}
+		if i < len(decl.Parameters) {
+			if param, ok := c.facts.Declaration(decl.Parameters[i]); ok {
+				if param.HasDefault {
+					if kind, ok := nullishKind(&args[i]); ok && kind == frontend.KindUndefined {
+						continue
+					}
+				}
+				c.checkSameShape(&args[i], param.Type, "调用 "+decl.Name+" 的实参")
+			}
+		}
+	}
+}

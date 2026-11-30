@@ -837,6 +837,18 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.operand-type", e.Operand.Pos, "strlen 的操作数必须是 string，实际为 %s", typeName(got))
 		}
 		return TypeNumber, nil
+	case OpToString:
+		if e.Operand == nil {
+			return 0, failAt("nir.missing", e.Pos, "toString 缺少操作数")
+		}
+		got, err := c.exprType(e.Operand, sc)
+		if err != nil {
+			return 0, err
+		}
+		if got != TypeNumber {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "toString 的操作数必须是 number，实际为 %s", typeName(got))
+		}
+		return TypeString, nil
 	case OpLen:
 		if e.Operand == nil {
 			return 0, failAt("nir.missing", e.Pos, "len 缺少操作数")

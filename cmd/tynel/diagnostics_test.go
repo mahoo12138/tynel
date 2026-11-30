@@ -375,10 +375,9 @@ func TestCrossModuleObjectLayout(t *testing.T) {
 	}
 }
 
-// TestDefaultParameterIsCapabilityError 确认默认参数不管出现在入口还是依赖
-// 模块，都按能力限制拒绝。少一个实参的 add(5) 是合法 TypeScript，不能落到
-// facts.arg-count 或 lower.bad-arity 这种内部故障上。
-func TestDefaultParameterIsCapabilityError(t *testing.T) {
+// TestDefaultParameterWorksAcrossModules 确认默认参数不管出现在入口还是依赖
+// 模块，都能通过 check 与 build 并正确执行缺省求值。
+func TestDefaultParameterWorksAcrossModules(t *testing.T) {
 	root := realRepoRoot(t)
 	cases := []struct {
 		name string
@@ -404,18 +403,14 @@ func TestDefaultParameterIsCapabilityError(t *testing.T) {
 					"function add(a: number, b: number = 10): number { return a + b; }\nconsole.log(add(5));\n")
 			}
 
+			output := filepath.Join(dir, "app")
 			var stdout, stderr bytes.Buffer
-			code := run([]string{"check", "--root", dir, "main.ts"}, &stdout, &stderr)
-			if code != diagnostic.ExitCapability {
-				t.Fatalf("退出状态为 %d，期望 %d；stderr=%s", code, diagnostic.ExitCapability, stderr.String())
+			code := run([]string{"build", "main.ts", "--root", dir, "-o", output}, &stdout, &stderr)
+			if code != diagnostic.ExitOK {
+				t.Fatalf("退出状态为 %d，期望 0；stderr=%s", code, stderr.String())
 			}
-			if !strings.Contains(stderr.String(), "cap.unsupported-parameter") {
-				t.Errorf("应报 cap.unsupported-parameter：%s", stderr.String())
-			}
-			for _, unwanted := range []string{"facts.arg-count", "lower.bad-arity", "host.failed"} {
-				if strings.Contains(stderr.String(), unwanted) {
-					t.Errorf("不应出现 %s：%s", unwanted, stderr.String())
-				}
+			if got := runBuilt(t, output); got != "15\n" {
+				t.Fatalf("产物输出 %q，期望 %q", got, "15\n")
 			}
 		})
 	}

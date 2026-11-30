@@ -81,6 +81,28 @@ func TestFormatNumberAndPrints(t *testing.T) {
 	}
 }
 
+func TestNumberToString(t *testing.T) {
+	a, b := 0.1, 0.2
+	cases := []struct {
+		v    float64
+		want string
+	}{
+		{0, "0"},
+		{math.Copysign(0, -1), "0"},
+		{42, "42"},
+		{-3.5, "-3.5"},
+		{a + b, "0.30000000000000004"},
+		{math.Inf(1), "Infinity"},
+		{math.Inf(-1), "-Infinity"},
+		{math.NaN(), "NaN"},
+	}
+	for _, tc := range cases {
+		if got := NumberToString(tc.v).ToUTF8(); got != tc.want {
+			t.Errorf("NumberToString(%v)=%q，期望 %q", tc.v, got, tc.want)
+		}
+	}
+}
+
 func TestDataErrorAndPanicIsolation(t *testing.T) {
 	if IndexToInt(3) != 3 {
 		t.Fatal("IndexToInt(3) 应返回 3")

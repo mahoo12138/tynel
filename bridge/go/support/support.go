@@ -29,6 +29,7 @@ func tynelStringFromUTF8(v string) tynelString       { return tynelrt.StringFrom
 func tynelStringConcat(a, b tynelString) tynelString { return tynelrt.StringConcat(a, b) }
 func tynelStringLen(s tynelString) float64           { return tynelrt.StringLen(s) }
 func tynelStringEqual(a, b tynelString) bool         { return tynelrt.StringEqual(a, b) }
+func tynelNumberToString(v float64) tynelString      { return tynelrt.NumberToString(v) }
 func tynelNumberFromBits(bits uint64) float64        { return tynelrt.NumberFromBits(bits) }
 func tynelPrintFloat64(v float64)                    { tynelrt.PrintFloat64(v) }
 func tynelPrintBool(v bool)                          { tynelrt.PrintBool(v) }

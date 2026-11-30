@@ -84,14 +84,61 @@ func Build(units []Unit, order []string) (*Merged, error) {
 		}
 	}
 
-	// 导出名到全局声明 ID，用于把跨模块调用指到真实函数。
-	exports := map[string]map[string]int{}
+	// 导出名到全局声明 ID（或标准库再导出），支持 export { ... } from 再导出链。
+	type resolvedExport struct {
+		id     int
+		stdMod string
+		stdExp string
+	}
+	rawExports := map[string]map[string]frontend.Export{}
 	for _, unit := range units {
 		path := unit.Facts.ModulePath
-		exports[path] = map[string]int{}
+		rawExports[path] = map[string]frontend.Export{}
 		for _, exp := range unit.Facts.Exports {
-			if id, ok := ids[path][exp.ID]; ok {
-				exports[path][exp.Name] = id
+			rawExports[path][exp.Name] = exp
+		}
+	}
+	var resolveExport func(modPath, name string, visiting map[string]bool) (resolvedExport, bool, error)
+	resolveExport = func(modPath, name string, visiting map[string]bool) (resolvedExport, bool, error) {
+		key := modPath + "#" + name
+		if visiting[key] {
+			return resolvedExport{}, false, diagnostic.New(diagnostic.Source, "module.reexport-cycle", "模块 %s 的导出 %q 存在循环再导出", modPath, name)
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
+		if _, _, ok := stdlib.LookupExport(modPath, name); ok {
+			return resolvedExport{stdMod: modPath, stdExp: name}, true, nil
+		}
+		exp, ok := rawExports[modPath][name]
+		if !ok || exp.TypeOnly {
+			return resolvedExport{}, false, nil
+		}
+		if exp.FromModule != "" {
+			fromName := exp.FromName
+			if fromName == "" {
+				fromName = exp.Name
+			}
+			return resolveExport(exp.FromModule, fromName, visiting)
+		}
+		if id, ok := ids[modPath][exp.ID]; ok {
+			return resolvedExport{id: id}, true, nil
+		}
+		return resolvedExport{}, false, nil
+	}
+	exports := map[string]map[string]resolvedExport{}
+	for _, unit := range units {
+		path := unit.Facts.ModulePath
+		exports[path] = map[string]resolvedExport{}
+		for _, exp := range unit.Facts.Exports {
+			if exp.TypeOnly {
+				continue
+			}
+			res, ok, err := resolveExport(path, exp.Name, map[string]bool{})
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				exports[path][exp.Name] = res
 			}
 		}
 	}
@@ -146,6 +193,21 @@ func Build(units []Unit, order []string) (*Merged, error) {
 		return decl.ID, true
 	}
 
+	resolveMember := func(modPath, name string) (int, bool) {
+		if res, ok := exports[modPath][name]; ok {
+			if res.id != 0 {
+				return res.id, true
+			}
+			if res.stdMod != "" {
+				return ensureStdlib(res.stdMod, res.stdExp)
+			}
+		}
+		if _, _, ok := stdlib.LookupExport(modPath, name); ok {
+			return ensureStdlib(modPath, name)
+		}
+		return 0, false
+	}
+
 	typeTableOffset := 0
 	for _, unit := range units {
 		path := unit.Facts.ModulePath
@@ -160,9 +222,18 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			})
 		}
 		unitStdlib := map[stdlibKey]map[string]bool{}
+		nsImports := map[string]string{} // 本地命名空间名 → 目标模块路径
+		namedImports := map[string]int{} // 本地具名导入名 → 目标全局声明 ID
 		for _, imp := range unit.Facts.Imports {
 			if imp.TypeOnly {
 				continue
+			}
+			if imp.Namespace {
+				nsImports[imp.Local] = imp.Module
+				continue
+			}
+			if id, ok := resolveMember(imp.Module, imp.Imported); ok && id != 0 {
+				namedImports[imp.Local] = id
 			}
 			if _, _, ok := stdlib.LookupExport(imp.Module, imp.Imported); ok {
 				key := stdlibKey{module: imp.Module, name: imp.Imported}
@@ -175,7 +246,9 @@ func Build(units []Unit, order []string) (*Merged, error) {
 		refTargets := map[int]int{}
 		for _, ref := range unit.Facts.References {
 			if ref.TargetModule != "" && ref.TargetModule != path {
-				if id, ok := exports[ref.TargetModule][ref.TargetName]; ok {
+				if id, ok := namedImports[ref.Name]; ok && id != 0 {
+					refTargets[ref.Start] = id
+				} else if id, ok := resolveMember(ref.TargetModule, ref.TargetName); ok {
 					refTargets[ref.Start] = id
 				} else if locals := unitStdlib[stdlibKey{module: ref.TargetModule, name: ref.TargetName}]; locals[ref.Name] {
 					if id, ok := ensureStdlib(ref.TargetModule, ref.TargetName); ok {
@@ -189,7 +262,7 @@ func Build(units []Unit, order []string) (*Merged, error) {
 		callTargets := map[int]int{}
 		for _, call := range unit.Facts.Calls {
 			if call.CalleeModule != "" && call.CalleeModule != path {
-				if id, ok := exports[call.CalleeModule][call.CalleeName]; ok {
+				if id, ok := resolveMember(call.CalleeModule, call.CalleeName); ok {
 					callTargets[call.Start] = id
 				} else if len(unitStdlib[stdlibKey{module: call.CalleeModule, name: call.CalleeName}]) > 0 {
 					if id, ok := ensureStdlib(call.CalleeModule, call.CalleeName); ok {
@@ -200,7 +273,7 @@ func Build(units []Unit, order []string) (*Merged, error) {
 				callTargets[call.Start] = remapID(call.Callee, ids[path])
 			}
 		}
-		m.Bodies[path] = remapNode(unit.Facts.Module, ids[path], callTargets, refTargets, typeTableOffset)
+		m.Bodies[path] = remapNode(unit.Facts.Module, ids[path], callTargets, refTargets, nsImports, resolveMember, typeTableOffset)
 		for _, decl := range unit.Facts.Declarations {
 			copy := decl
 			copy.ID = ids[path][decl.ID]
@@ -211,7 +284,8 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			copy.Type = frontend.RemapTypePtrRefs(decl.Type, typeTableOffset)
 			copy.Result = frontend.RemapTypePtrRefs(decl.Result, typeTableOffset)
 			copy.Parameters = remapIDs(decl.Parameters, ids[path])
-			copy.Body = remapNode(decl.Body, ids[path], callTargets, refTargets, typeTableOffset)
+			copy.Body = remapNode(decl.Body, ids[path], callTargets, refTargets, nsImports, resolveMember, typeTableOffset)
+			copy.Pattern = remapNode(decl.Pattern, ids[path], callTargets, refTargets, nsImports, resolveMember, typeTableOffset)
 			merged.Declarations = append(merged.Declarations, copy)
 		}
 		for _, ref := range unit.Facts.References {
@@ -229,9 +303,9 @@ func Build(units []Unit, order []string) (*Merged, error) {
 				}
 			}
 			if call.CalleeModule != "" && call.CalleeModule != path {
-				if id, ok := exports[call.CalleeModule][call.CalleeName]; ok {
+				if id, ok := callTargets[call.Start]; ok {
 					copy.Callee = id
-				} else if id, ok := callTargets[call.Start]; ok {
+				} else if id, ok := resolveMember(call.CalleeModule, call.CalleeName); ok {
 					copy.Callee = id
 				}
 			} else {
@@ -323,7 +397,7 @@ func remapIDs(in []int, ids map[int]int) []int {
 	return out
 }
 
-func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[int]int, typeOffset int) *frontend.Node {
+func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[int]int, nsImports map[string]string, resolveMember func(string, string) (int, bool), typeOffset int) *frontend.Node {
 	if n == nil {
 		return nil
 	}
@@ -338,9 +412,16 @@ func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[in
 	}
 	out.Children = make([]frontend.Node, len(n.Children))
 	for i := range n.Children {
-		child := remapNode(&n.Children[i], ids, callTargets, refTargets, typeOffset)
+		child := remapNode(&n.Children[i], ids, callTargets, refTargets, nsImports, resolveMember, typeOffset)
 		if child != nil {
 			out.Children[i] = *child
+		}
+	}
+	if n.Kind == "PropertyAccessExpression" && len(out.Children) == 1 && out.Children[0].Kind == "Identifier" && out.Children[0].Target == 0 {
+		if targetMod, ok := nsImports[out.Children[0].Name]; ok {
+			if target, ok := resolveMember(targetMod, out.Name); ok && target != 0 {
+				out.Target = target
+			}
 		}
 	}
 	if n.Kind == "CallExpression" && len(out.Children) > 0 && out.Children[0].Kind == "Identifier" {

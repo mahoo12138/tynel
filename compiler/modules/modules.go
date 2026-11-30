@@ -66,6 +66,18 @@ func Build(entry *frontend.Facts, deps []*frontend.Facts) (*Table, error) {
 		t.Exports[path] = exports
 	}
 
+	// 校验所有再导出链（含循环检测与缺失目标）。
+	for path, exports := range t.Exports {
+		for name, exp := range exports {
+			if exp.FromModule == "" || exp.TypeOnly {
+				continue
+			}
+			if _, err := t.resolveExport(path, name, map[string]bool{}); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	for path, facts := range t.Modules {
 		bindings := map[string]Ref{}
 		for _, imp := range facts.Imports {
@@ -73,6 +85,10 @@ func Build(entry *frontend.Facts, deps []*frontend.Facts) (*Table, error) {
 				continue
 			}
 			if mod, ok := stdlib.Lookup(imp.Module); ok {
+				if imp.Namespace {
+					bindings[imp.Local] = Ref{Module: mod.Specifier, ID: 0, Name: "*"}
+					continue
+				}
 				exp, found := mod.Export(imp.Imported)
 				if !found {
 					return nil, diagnostic.New(diagnostic.Source, "module.missing-export", "标准库模块 %s 没有导出 %q（被 %s 导入）", imp.Module, imp.Imported, path)
@@ -87,19 +103,63 @@ func Build(entry *frontend.Facts, deps []*frontend.Facts) (*Table, error) {
 			if !ok {
 				return nil, diagnostic.New(diagnostic.Source, "module.missing-module", "模块 %s 导入了不存在的模块 %s", path, imp.Module)
 			}
-			export, ok := t.Exports[imp.Module][imp.Imported]
-			if !ok {
-				return nil, diagnostic.New(diagnostic.Source, "module.missing-export", "模块 %s 没有导出 %q（被 %s 导入）", imp.Module, imp.Imported, path)
+			if imp.Namespace {
+				bindings[imp.Local] = Ref{Module: target.ModulePath, ID: 0, Name: "*"}
+				continue
 			}
-			if export.TypeOnly {
-				return nil, diagnostic.New(diagnostic.Source, "module.type-import", "模块 %s 的值导入 %q 指向类型导出", path, imp.Imported)
+			ref, err := t.resolveExport(imp.Module, imp.Imported, map[string]bool{})
+			if err != nil {
+				if d, ok := err.(*diagnostic.Diagnostic); ok && d.Code == "module.missing-export" {
+					return nil, diagnostic.New(diagnostic.Source, "module.missing-export", "模块 %s 没有导出 %q（被 %s 导入）", imp.Module, imp.Imported, path)
+				}
+				return nil, err
 			}
-			bindings[imp.Local] = Ref{Module: target.ModulePath, ID: export.ID, Name: export.Name}
+			bindings[imp.Local] = ref
 		}
 		t.Imports[path] = bindings
 	}
 
 	return t, nil
+}
+
+// resolveExport 沿 export { ... } from 再导出链解析最终导出声明，并检测循环再导出。
+func (t *Table) resolveExport(modPath, name string, visiting map[string]bool) (Ref, error) {
+	key := modPath + "#" + name
+	if visiting[key] {
+		return Ref{}, diagnostic.New(diagnostic.Source, "module.reexport-cycle", "模块 %s 的导出 %q 存在循环再导出", modPath, name)
+	}
+	visiting[key] = true
+	defer delete(visiting, key)
+
+	if mod, ok := stdlib.Lookup(modPath); ok {
+		exp, found := mod.Export(name)
+		if !found {
+			return Ref{}, diagnostic.New(diagnostic.Source, "module.missing-export", "标准库模块 %s 没有导出 %q", modPath, name)
+		}
+		if exp.TypeOnly {
+			return Ref{}, diagnostic.New(diagnostic.Source, "module.type-import", "标准库模块 %s 的值导出 %q 指向类型导出", modPath, name)
+		}
+		return Ref{Module: mod.Specifier, ID: 0, Name: exp.Name}, nil
+	}
+	target, ok := t.Modules[modPath]
+	if !ok {
+		return Ref{}, diagnostic.New(diagnostic.Source, "module.missing-module", "模块 %s 不存在", modPath)
+	}
+	exp, ok := t.Exports[modPath][name]
+	if !ok {
+		return Ref{}, diagnostic.New(diagnostic.Source, "module.missing-export", "模块 %s 没有导出 %q", modPath, name)
+	}
+	if exp.TypeOnly {
+		return Ref{}, diagnostic.New(diagnostic.Source, "module.type-import", "模块 %s 的值导入 %q 指向类型导出", modPath, name)
+	}
+	if exp.FromModule != "" {
+		fromName := exp.FromName
+		if fromName == "" {
+			fromName = exp.Name
+		}
+		return t.resolveExport(exp.FromModule, fromName, visiting)
+	}
+	return Ref{Module: target.ModulePath, ID: exp.ID, Name: exp.Name}, nil
 }
 
 // Resolve 返回入口模块里某个本地名字绑定的跨模块目标。

@@ -16,6 +16,7 @@ const (
 	supportStringConcat   = "tynelStringConcat"
 	supportStringLen      = "tynelStringLen"
 	supportStringEqual    = "tynelStringEqual"
+	supportNumberToString = "tynelNumberToString"
 
 	supportIndexToInt = "tynelIndexToInt"
 	supportBounds     = "tynelCheckBounds"
@@ -48,8 +49,9 @@ type supportSymbols struct {
 	bits          *irName
 	fromUTF8      *irName
 	concat        *irName
-	length        *irName
-	equal         *irName
+	length         *irName
+	equal          *irName
+	numberToString *irName
 	indexToInt    *irName
 	bounds        *irName
 	checkTag      *irName
@@ -170,6 +172,7 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportStringConcat, &s.concat},
 		{supportStringLen, &s.length},
 		{supportStringEqual, &s.equal},
+		{supportNumberToString, &s.numberToString},
 		{supportIndexToInt, &s.indexToInt},
 		{supportBounds, &s.bounds},
 		{supportCheckTag, &s.checkTag},

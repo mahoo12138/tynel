@@ -36,6 +36,7 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 		snapshot:      snapshot,
 		facts:         facts,
 		imports:       valueImports(facts),
+		namespaces:    namespaceImports(facts),
 		typeParams:    make(map[string]bool),
 		genericParams: make(map[int]bool),
 	}
@@ -138,7 +139,18 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 	for i := range facts.Declarations {
 		decl := &facts.Declarations[i]
 		c.declaration(decl)
-		if decl.Body != nil {
+		if decl.Kind == frontend.DeclParameter {
+			if decl.Pattern != nil && decl.Type != nil {
+				c.inFunction = true
+				c.bindingPattern(decl.Pattern, decl.Type, "参数 "+decl.Name)
+				c.inFunction = false
+			}
+			if decl.Body != nil {
+				c.inFunction = true
+				c.typedValue(decl.Body, decl.Type, "参数 "+decl.Name+" 的默认值")
+				c.inFunction = false
+			}
+		} else if decl.Body != nil {
 			c.inFunction = decl.Kind == frontend.DeclFunction
 			c.loopDepth = 0
 			c.switchDepth = 0
@@ -167,6 +179,7 @@ type checker struct {
 	snapshot      *source.Snapshot
 	facts         *frontend.Facts
 	imports       map[importKey]bool
+	namespaces    map[string]string
 	findings      []*diagnostic.Diagnostic
 	err           error
 	inFunction    bool
@@ -220,14 +233,21 @@ func (c *checker) declaration(d *frontend.Declaration) {
 		}
 		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
 	case frontend.DeclParameter:
-		// 默认参数需要在调用点求值初始化表达式，事实里还没有保留那棵子树；
-		// 先继续拒绝。可选参数不需要合成表达式：调用点省略时传联合里的
-		// undefined，函数体按可空联合会话。
-		if d.HasDefault {
-			c.report(d.Start, "cap.unsupported-parameter", "参数 %q 带默认值，本阶段只支持可选参数", d.Name)
+		if d.HasDefault && c.genericParams[d.ID] {
+			c.report(d.Start, "cap.unsupported-parameter", "泛型函数的默认参数 %q 本阶段不支持", d.Name)
 			return
 		}
-		if d.Optional {
+		if d.Rest {
+			if c.genericParams[d.ID] {
+				c.report(d.Start, "cap.unsupported-parameter", "泛型函数的剩余参数 %q 本阶段不支持", d.Name)
+				return
+			}
+			if d.Type == nil || c.facts.ResolveType(d.Type).Kind != frontend.KindArray {
+				c.report(d.Start, "cap.bad-type", "剩余参数 %q 的类型是 %s，需要数组类型 T[]", d.Name, describeType(d.Type))
+				return
+			}
+		}
+		if d.Optional && !d.HasDefault {
 			if c.genericParams[d.ID] {
 				c.report(d.Start, "cap.unsupported-parameter", "泛型函数 %q 的可选参数需要调用点推断缺省类型，本阶段不支持", d.Name)
 				return
@@ -308,13 +328,14 @@ func (c *checker) node(n *frontend.Node) {
 		// 类型声明由 Aliases 单独核对，这里不进入运行值。
 		return
 	case "ImportDeclaration":
-		// 命名导入与副作用导入由模块符号表核对；默认导入和命名空间导入不在
-		// 子集内，明确拒绝，而不是让它们绕过绑定检查冒充内置对象。
-		switch n.ImportKind {
-		case "default":
-			c.report(n.Start, "cap.unsupported-syntax", "默认导入不在本阶段子集内；只支持命名导入与副作用导入")
-		case "namespace":
-			c.report(n.Start, "cap.unsupported-syntax", "命名空间导入不在本阶段子集内；只支持命名导入与副作用导入")
+		// 命名导入、副作用导入与命名空间导入由模块符号表核对；默认导入仍拒绝。
+		if n.ImportKind == "default" {
+			c.report(n.Start, "cap.unsupported-syntax", "默认导入不在本阶段子集内；只支持命名导入、命名空间导入与副作用导入")
+		}
+		return
+	case "ExportDeclaration":
+		if n.Op == "star" {
+			c.report(n.Start, "cap.unsupported-syntax", "export * from 不在本阶段子集内；请使用具名再导出 export { ... } from")
 		}
 		return
 	case "Block":
@@ -430,6 +451,10 @@ func (c *checker) node(n *frontend.Node) {
 	case "VariableDeclarationList":
 		c.children(n)
 	case "VariableDeclaration":
+		if len(n.Children) == 2 && (n.Children[0].Kind == "ObjectBindingPattern" || n.Children[0].Kind == "ArrayBindingPattern") {
+			c.destructuringDecl(n)
+			return
+		}
 		if n.Decl == 0 {
 			c.report(n.Start, "cap.unsupported-syntax", "局部 var 不在本阶段子集内；局部值只支持 const 与 let")
 			return
@@ -626,6 +651,9 @@ func (c *checker) node(n *frontend.Node) {
 			c.optionalAccess(n)
 			return
 		}
+		if c.namespaceField(n) {
+			return
+		}
 		base := baseNode(n)
 		if n.Name == "length" && base != nil && base.Type != nil {
 			switch c.facts.ResolveType(base.Type).Kind {
@@ -656,7 +684,7 @@ func (c *checker) node(n *frontend.Node) {
 	case "StringLiteral", "NoSubstitutionTemplateLiteral":
 		return
 	case "TemplateExpression":
-		c.report(n.Start, "cap.unsupported-syntax", "模板字符串插值不在本阶段子集内")
+		c.templateExpression(n)
 	case "TypeOfExpression":
 		c.typeofExpr(n)
 	case "ForStatement":
@@ -1296,6 +1324,10 @@ func (c *checker) identifier(n *frontend.Node) {
 	if n.Target == 0 && c.enclosingArrowParam(n.Name) {
 		return
 	}
+	if n.Target == 0 && c.namespaces[n.Name] != "" {
+		c.report(n.Start, "cap.unsupported-syntax", "命名空间 %q 不能作为一等值使用，请通过 %s.成员 访问", n.Name, n.Name)
+		return
+	}
 	decl, ok := c.facts.Declaration(n.Target)
 	// 标准库常量是无状态编译期常量，允许在函数体内外读取；原生绑定函数在本切片中
 	// 不能直接作为一等函数值传递，需直接调用或由箭头函数包装。
@@ -1368,13 +1400,22 @@ func (c *checker) crossModuleUse(n *frontend.Node, local string) bool {
 }
 
 // resolvesImport 核对一份前端解析结果是否对应本文件的一条值导入。
-// 模块名等于当前模块时不是跨模块引用：那种调用应该由本文件的声明接住，
-// 落到这里说明声明身份缺失，必须拒绝。
+// 模块名等于当前模块或指向 bundled 声明库时不是跨模块引用；支持经由 barrel
+// 模块重命名/转发的再导出（export { BASE as OFFSET } from "./leaf.ts"），真实
+// 导出链一致性由 modules.Build 与 merge.Merge 复核。
 func (c *checker) resolvesImport(module, exported, local string) bool {
-	if module == "" || exported == "" || local == "" || module == c.facts.ModulePath {
+	if module == "" || exported == "" || local == "" || module == c.facts.ModulePath || strings.HasPrefix(module, "bundled:") {
 		return false
 	}
-	return c.imports[importKey{module: module, exported: exported, local: local}]
+	if c.imports[importKey{module: module, exported: exported, local: local}] {
+		return true
+	}
+	for _, imp := range c.facts.Imports {
+		if !imp.TypeOnly && !imp.Namespace && imp.Local == local {
+			return true
+		}
+	}
+	return false
 }
 
 // stdlibUse 判断一次引用或调用是否指向通过本文件值导入引入的内置标准库成员。
@@ -1481,36 +1522,21 @@ func (c *checker) call(n *frontend.Node) {
 		}
 		decl, ok := c.facts.Declaration(callee.Target)
 		if ok && decl.Kind == frontend.DeclFunction {
-			// 与事实校验共用同一套参数数量规则；能力检查拿到的事实可能不是刚从
-			// 前端出来的那一份，不能假设上游一定检查过。可省略的尾部参数会先被
-			// declaration 里的 cap.unsupported-parameter 拒绝，这里只核对范围。
-			arity := c.facts.ArityOf(decl)
-			if !arity.Allows(len(args)) {
-				c.report(n.Start, "cap.arg-count", "调用 %q 给了 %d 个实参，函数声明需要 %d 到 %d 个", decl.Name, len(args), arity.Required, arity.Total)
-				return
-			}
-			if len(c.facts.TypeParametersOf(decl)) > 0 {
-				c.genericCall(n, decl, args)
-				return
-			}
-			for i := range args {
-				c.valueNode(&args[i], "调用 "+decl.Name+" 的实参")
-				if i < len(decl.Parameters) {
-					if param, ok := c.facts.Declaration(decl.Parameters[i]); ok {
-						c.checkSameShape(&args[i], param.Type, "调用 "+decl.Name+" 的实参")
-					}
-				}
-			}
+			c.directFunctionCall(n, decl, args)
 			return
 		}
 		if !ok || callee.Target == 0 {
 			if mod, exp, ok := c.stdlibUse(n, callee.Name); ok {
-				c.stdlibCall(n, mod, exp, args)
+				if c.checkNoSpreadArgs(args) {
+					c.stdlibCall(n, mod, exp, args)
+				}
 				return
 			}
 			if c.crossModuleUse(n, callee.Name) {
-				for i := range args {
-					c.valueNode(&args[i], "调用 "+callee.Name+" 的实参")
+				if c.checkNoSpreadArgs(args) {
+					for i := range args {
+						c.valueNode(&args[i], "调用 "+callee.Name+" 的实参")
+					}
 				}
 				return
 			}
@@ -1526,6 +1552,9 @@ func (c *checker) call(n *frontend.Node) {
 		}
 		c.report(n.Start, "cap.unknown-callee", "调用目标 %q 不是本文件里声明的函数", callee.Name)
 	case "PropertyAccessExpression":
+		if c.namespaceCall(n, callee, args) {
+			return
+		}
 		c.consoleCall(n, callee, args)
 	case "ArrowFunction", "CallExpression":
 		if callee.Type != nil && callee.Type.Kind == frontend.KindFunction {
@@ -1658,6 +1687,9 @@ func (c *checker) genericCall(n *frontend.Node, decl *frontend.Declaration, args
 // indirectCall 检查通过函数值发起的调用：被调用者本身也要是合法值，实参
 // 个数和类型按函数类型的参数表核对。
 func (c *checker) indirectCall(n, callee *frontend.Node, args []frontend.Node) {
+	if !c.checkNoSpreadArgs(args) {
+		return
+	}
 	typ := c.facts.ResolveType(callee.Type)
 	if typ.Kind != frontend.KindFunction {
 		c.report(n.Start, "cap.unknown-callee", "调用目标不是函数值")
@@ -1667,13 +1699,47 @@ func (c *checker) indirectCall(n, callee *frontend.Node, args []frontend.Node) {
 		c.report(n.Start, "cap.bad-type", "间接调用的函数值%s", reason)
 		return
 	}
-	if len(args) != len(typ.Params) {
-		c.report(n.Start, "cap.arg-count", "间接调用给了 %d 个实参，函数类型需要 %d 个", len(args), len(typ.Params))
+	required := 0
+	variadic := false
+	var restElem *frontend.Type
+	for i := range typ.Params {
+		p := &typ.Params[i]
+		if p.Rest {
+			variadic = true
+			if r := c.facts.ResolveType(&p.Type); r.Kind == frontend.KindArray {
+				restElem = r.Element
+			}
+			break
+		}
+		if !p.Optional && !p.HasDefault {
+			required = i + 1
+		}
+	}
+	if len(args) < required || (!variadic && len(args) > len(typ.Params)) {
+		if variadic {
+			c.report(n.Start, "cap.arg-count", "间接调用给了 %d 个实参，函数类型至少需要 %d 个", len(args), required)
+		} else {
+			c.report(n.Start, "cap.arg-count", "间接调用给了 %d 个实参，函数类型需要 %d 到 %d 个", len(args), required, len(typ.Params))
+		}
 		return
 	}
 	c.node(callee)
+	restIdx := -1
+	if variadic {
+		restIdx = len(typ.Params) - 1
+	}
 	for i := range args {
-		c.typedValue(&args[i], &typ.Params[i].Type, "间接调用的实参")
+		if restIdx >= 0 && i >= restIdx {
+			c.typedValue(&args[i], restElem, "间接调用的剩余实参")
+			continue
+		}
+		p := &typ.Params[i]
+		if p.HasDefault {
+			if kind, ok := nullishKind(&args[i]); ok && kind == frontend.KindUndefined {
+				continue
+			}
+		}
+		c.typedValue(&args[i], &p.Type, "间接调用的实参")
 	}
 }
 
@@ -2377,7 +2443,7 @@ func (c *checker) checkFunction(t *frontend.Type, st *typeCheckState) string {
 	st.guardedDepth++
 	defer func() { st.guardedDepth-- }()
 	for i := range resolved.Params {
-		if resolved.Params[i].Optional {
+		if resolved.Params[i].Optional && !resolved.Params[i].HasDefault {
 			return "有可选参数，函数值调用不支持省略实参"
 		}
 		st.depth++
@@ -2419,9 +2485,15 @@ func (c *checker) anonymousFunction(n *frontend.Node) {
 		c.report(n.Start, "cap.unsupported-syntax", "void %s不在本阶段子集内", label)
 		return
 	}
-	if len(n.Children) != 1 {
+	if len(n.Children) < 1 {
 		c.report(n.Start, "cap.unsupported-syntax", "%s有 %d 个子节点", label, len(n.Children))
 		return
+	}
+	for i := 1; i < len(n.Children); i++ {
+		if n.Children[i].Kind != "Parameter" {
+			c.report(n.Start, "cap.unsupported-syntax", "%s有 %d 个子节点", label, len(n.Children))
+			return
+		}
 	}
 	body := &n.Children[0]
 	if n.Kind == "FunctionExpression" && body.Kind != "Block" {
@@ -2442,6 +2514,22 @@ func (c *checker) anonymousFunction(n *frontend.Node) {
 	}
 	c.arrowParams = append(c.arrowParams, params)
 	defer func() { c.arrowParams = c.arrowParams[:len(c.arrowParams)-1] }()
+	// 检查参数默认值表达式与参数解构模式。
+	for i := 1; i < len(n.Children); i++ {
+		pNode := &n.Children[i]
+		var pType *frontend.Type
+		if i-1 < len(resolved.Params) {
+			pType = &resolved.Params[i-1].Type
+		}
+		for j := range pNode.Children {
+			ch := &pNode.Children[j]
+			if ch.Kind == "ObjectBindingPattern" || ch.Kind == "ArrayBindingPattern" {
+				c.bindingPattern(ch, pType, label+"参数 "+pNode.Name)
+			} else if pType != nil {
+				c.typedValue(ch, pType, label+"参数 "+pNode.Name+" 的默认值")
+			}
+		}
+	}
 	if body.Kind == "Block" {
 		savedResult, savedInFunction, savedLoopDepth, savedSwitchDepth, savedLabels := c.resultType, c.inFunction, c.loopDepth, c.switchDepth, c.labels
 		c.resultType = resolved.Result

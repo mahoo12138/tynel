@@ -297,6 +297,28 @@ func (t *typeTable) isSubUnion(sub, super int) bool {
 	return true
 }
 
+// unionWithUndefined 返回 id | undefined 的 NIR 类型 ID；若 id 已包含 undefined 则直接返回 id。
+func (t *typeTable) unionWithUndefined(id int) int {
+	if id == nir.TypeUndefined || t.isUnionMember(id, nir.TypeUndefined) {
+		return id
+	}
+	var members []int
+	if def := t.unionDef(id); def != nil {
+		members = append(members, def.Members...)
+	} else {
+		members = append(members, id)
+	}
+	members = append(members, nir.TypeUndefined)
+	members = dedupSortedInts(members)
+	var key strings.Builder
+	key.WriteString("union{")
+	for _, m := range members {
+		fmt.Fprintf(&key, "%d;", m)
+	}
+	key.WriteString("}")
+	return t.intern(nir.TypeDef{Kind: nir.TypeKindUnion, Members: members}, key.String())
+}
+
 // collapseRef 在递归联合去重后坍缩为单一成员时，把已生成的占位 ID 统一重写为
 // 目标类型 ID，并移除空占位定义，避免 NIR 出现单成员或空 TypeDef。
 func (t *typeTable) collapseRef(oldID, newID int) {
@@ -600,6 +622,9 @@ func (t *typeTable) buildFunction(typ *frontend.Type, depth int) (nir.TypeDef, s
 		}
 		if id == nir.TypeVoid {
 			return nir.TypeDef{}, "", fmt.Errorf("函数类型第 %d 个参数不能是 void", i+1)
+		}
+		if typ.Params[i].HasDefault {
+			id = t.unionWithUndefined(id)
 		}
 		params = append(params, id)
 	}

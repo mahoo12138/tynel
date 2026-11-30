@@ -757,6 +757,12 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 			return nil, errAt(epos, err)
 		}
 		return irNewCall(epos, b.support.length, []irNode{x}), nil
+	case "toString":
+		x, err := b.expr(e.Operand, sc, epos)
+		if err != nil {
+			return nil, errAt(epos, err)
+		}
+		return irNewCall(epos, b.support.numberToString, []irNode{x}), nil
 	case "len":
 		x, err := b.expr(e.Operand, sc, epos)
 		if err != nil {
@@ -1025,7 +1031,7 @@ func (b *bodyBuilder) exprType(e *expr, sc *localScope) (*irType, error) {
 		return irTypeFloat64(), nil
 	case "bool", "not", "compare":
 		return irTypeBool(), nil
-	case "string", "concat":
+	case "string", "concat", "toString":
 		return b.support.stringType, nil
 	case "len":
 		return irTypeFloat64(), nil

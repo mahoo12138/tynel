@@ -712,6 +712,14 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 				return badf("nir.missing", "%s 的 strlen 缺少 operand", it.path)
 			}
 			stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
+		case OpToString:
+			if err := onlyFields(e, it.path, "operand"); err != nil {
+				return err
+			}
+			if e.Operand == nil {
+				return badf("nir.missing", "%s 的 toString 缺少 operand", it.path)
+			}
+			stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
 		case OpField:
 			if err := onlyFields(e, it.path, "name,operand"); err != nil {
 				return err

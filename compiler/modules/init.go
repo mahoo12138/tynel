@@ -156,6 +156,10 @@ func checkUninitialized(t *Table, plan *InitPlan) error {
 				// 内置声明库不属于项目模块，不参与初始化顺序。
 				continue
 			}
+			// 接口属性或纯类型成员（如 t.kind）的符号声明落在类型模块里，不是运行时值导出。
+			if exp, hasExport := t.Exports[ref.TargetModule][ref.TargetName]; !hasExport || exp.TypeOnly {
+				continue
+			}
 			target, ok := index[ref.TargetModule]
 			if !ok {
 				return diagnostic.New(diagnostic.Source, "init.uninitialized",

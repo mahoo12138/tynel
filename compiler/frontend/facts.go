@@ -73,30 +73,32 @@ type Dependency struct {
 // Import 是一条导入绑定。Module 是解析后的绝对文件名；Imported 是目标
 // 模块里的导出名，Local 是本文件里的绑定名。
 type Import struct {
-	Local    string `json:"local"`
-	Imported string `json:"imported"`
-	Module   string `json:"module"`
-	TypeOnly bool   `json:"typeOnly,omitempty"`
-	Start    int    `json:"start"`
-	Length   int    `json:"length"`
+	Local     string `json:"local"`
+	Imported  string `json:"imported"`
+	Module    string `json:"module"`
+	TypeOnly  bool   `json:"typeOnly,omitempty"`
+	Namespace bool   `json:"namespace,omitempty"`
+	Start     int    `json:"start"`
+	Length    int    `json:"length"`
 }
 
-// Export 是一条命名导出。ID 是模块内声明的 ID；TypeOnly 表示只导出类型。
+// Export 是一条命名导出或再导出。ID 是模块内声明的 ID；再导出时 FromModule 与
+// FromName 指向来源模块与原始导出名；TypeOnly 表示只导出类型。
 type Export struct {
-	Name     string `json:"name"`
-	ID       int    `json:"id"`
-	TypeOnly bool   `json:"typeOnly,omitempty"`
-	Start    int    `json:"start"`
-	Length   int    `json:"length"`
+	Name       string `json:"name"`
+	ID         int    `json:"id,omitempty"`
+	FromModule string `json:"fromModule,omitempty"`
+	FromName   string `json:"fromName,omitempty"`
+	TypeOnly   bool   `json:"typeOnly,omitempty"`
+	Start      int    `json:"start"`
+	Length     int    `json:"length"`
 }
 
 // Declaration 是一个声明。ID 在模块内唯一；跨模块身份是 Module 加 ID。
 //
-// Optional 与 HasDefault 只属于 DeclParameter：Optional 是语法上的 `?`，
-// HasDefault 是参数带初始化表达式。两者都让这个位置在调用时可以省略，但
-// 本阶段都不支持，由能力检查按 cap.unsupported-parameter 拒绝。事实层照实
-// 记录，是为了让 add(5) 这种合法调用先通过事实自洽校验，而不是被当成
-// 内部故障。
+// Optional、HasDefault、Rest 与 Pattern 只属于 DeclParameter：Optional 是 `?`，
+// HasDefault 表示参数带默认值初始化表达式（挂在 Body 上），Rest 表示尾部
+// 剩余参数（...args: T[]），Pattern 表示对象/元组参数解构模式。
 type Declaration struct {
 	ID         int      `json:"id"`
 	Module     string   `json:"module,omitempty"`
@@ -109,9 +111,11 @@ type Declaration struct {
 	Result     *Type    `json:"result,omitempty"`
 	Parameters []int    `json:"parameters,omitempty"`
 	Body       *Node    `json:"body,omitempty"`
+	Pattern    *Node    `json:"pattern,omitempty"`
 	Mutable    bool     `json:"mutable,omitempty"`
 	Optional   bool     `json:"optional,omitempty"`
 	HasDefault bool     `json:"hasDefault,omitempty"`
+	Rest       bool     `json:"rest,omitempty"`
 }
 
 // Alias 是一个类型别名或接口声明。Kind 是类型空间的归类：number、boolean、
@@ -256,6 +260,7 @@ func Combine(a, b *Facts) (*Facts, error) {
 			cp.Type = RemapTypePtrRefs(d.Type, offset)
 			cp.Result = RemapTypePtrRefs(d.Result, offset)
 			cp.Body = remapNodeTypeRefs(d.Body, offset)
+			cp.Pattern = remapNodeTypeRefs(d.Pattern, offset)
 		}
 		decls = append(decls, cp)
 	}

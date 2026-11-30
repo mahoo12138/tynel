@@ -79,9 +79,11 @@ type Property struct {
 
 // Field 是函数类型的一个参数。Name 可能为空，例如 `(number) => string`。
 type Field struct {
-	Name     string `json:"name,omitempty"`
-	Optional bool   `json:"optional,omitempty"`
-	Type     Type   `json:"type"`
+	Name       string `json:"name,omitempty"`
+	Optional   bool   `json:"optional,omitempty"`
+	HasDefault bool   `json:"hasDefault,omitempty"`
+	Rest       bool   `json:"rest,omitempty"`
+	Type       Type   `json:"type"`
 }
 
 // String 返回用于诊断的紧凑类型描述。它只用于人类可读输出，不参与类型判定。
@@ -343,7 +345,7 @@ func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB m
 			return false
 		}
 		for i := range ua.Params {
-			if ua.Params[i].Optional != ub.Params[i].Optional || !f.sameTypeSubst(&ua.Params[i].Type, sa, &ub.Params[i].Type, sb, seen, depth+1) {
+			if ua.Params[i].Optional != ub.Params[i].Optional || ua.Params[i].Rest != ub.Params[i].Rest || !f.sameTypeSubst(&ua.Params[i].Type, sa, &ub.Params[i].Type, sb, seen, depth+1) {
 				return false
 			}
 		}

@@ -50,9 +50,11 @@ type factProperty struct {
 
 // factField 是函数类型的一个参数。
 type factField struct {
-	Name     string   `json:"name,omitempty"`
-	Optional bool     `json:"optional,omitempty"`
-	Type     factType `json:"type"`
+	Name       string   `json:"name,omitempty"`
+	Optional   bool     `json:"optional,omitempty"`
+	HasDefault bool     `json:"hasDefault,omitempty"`
+	Rest       bool     `json:"rest,omitempty"`
+	Type       factType `json:"type"`
 }
 
 type factDependency struct {
@@ -63,20 +65,23 @@ type factDependency struct {
 }
 
 type factImport struct {
-	Local    string `json:"local"`
-	Imported string `json:"imported"`
-	Module   string `json:"module"`
-	TypeOnly bool   `json:"typeOnly,omitempty"`
-	Start    int    `json:"start"`
-	Length   int    `json:"length"`
+	Local     string `json:"local"`
+	Imported  string `json:"imported"`
+	Module    string `json:"module"`
+	TypeOnly  bool   `json:"typeOnly,omitempty"`
+	Namespace bool   `json:"namespace,omitempty"`
+	Start     int    `json:"start"`
+	Length    int    `json:"length"`
 }
 
 type factExport struct {
-	Name     string `json:"name"`
-	ID       int    `json:"id,omitempty"`
-	TypeOnly bool   `json:"typeOnly,omitempty"`
-	Start    int    `json:"start"`
-	Length   int    `json:"length"`
+	Name       string `json:"name"`
+	ID         int    `json:"id,omitempty"`
+	FromModule string `json:"fromModule,omitempty"`
+	FromName   string `json:"fromName,omitempty"`
+	TypeOnly   bool   `json:"typeOnly,omitempty"`
+	Start      int    `json:"start"`
+	Length     int    `json:"length"`
 }
 
 type factDeclaration struct {
@@ -91,9 +96,11 @@ type factDeclaration struct {
 	Result     *factType `json:"result,omitempty"`
 	Parameters []int     `json:"parameters,omitempty"`
 	Body       *factNode `json:"body,omitempty"`
+	Pattern    *factNode `json:"pattern,omitempty"`
 	Mutable    bool      `json:"mutable,omitempty"`
 	Optional   bool      `json:"optional,omitempty"`
 	HasDefault bool      `json:"hasDefault,omitempty"`
+	Rest       bool      `json:"rest,omitempty"`
 }
 
 // factNode 是函数体或初始化表达式的语法骨架。
@@ -336,6 +343,20 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 			if node := b.bodyNode(stmt); node != nil {
 				module.Children = append(module.Children, *node)
 			}
+		case ast.IsExportDeclaration(stmt):
+			index := len(module.Children)
+			op := "named"
+			if stmt.AsExportDeclaration().ExportClause == nil {
+				op = "star"
+			}
+			module.Children = append(module.Children, factNode{
+				Kind:     "ExportDeclaration",
+				Start:    b.startOf(stmt),
+				Length:   stmt.End() - b.startOf(stmt),
+				Op:       op,
+				TypeOnly: exportIsTypeOnly(stmt.AsExportDeclaration()),
+			})
+			deferred = append(deferred, deferredNode{index: index, node: stmt})
 		case ast.IsTypeAliasDeclaration(stmt), ast.IsInterfaceDeclaration(stmt):
 			b.declareAlias(stmt)
 			module.Children = append(module.Children, factNode{
@@ -352,6 +373,10 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 		}
 	}
 	for _, item := range deferred {
+		if ast.IsExportDeclaration(item.node) {
+			b.declareExport(item.node)
+			continue
+		}
 		if node := b.bodyNode(item.node); node != nil {
 			module.Children[item.index] = *node
 		}
@@ -367,11 +392,74 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 	}
 }
 
-// declareImport 记录一条模块依赖边，以及命名导入产生的本地绑定。
-//
-// 每条导入声明都会执行目标模块，所以依赖边与绑定分开记：副作用导入没有
-// ImportClause，默认导入和命名空间导入没有命名绑定，但它们同样产生依赖边；
-// 只有命名导入额外记录本地名、目标导出名和解析后的模块。
+// declareExport 记录 export { a, b as c } from "./sub.ts"、export type { T } from ...
+// 以及本文件 export { a, b as c }。export * from 在骨架节点标记 op="star"，由能力检查拒绝。
+func (b *factBuilder) declareExport(node *ast.Node) {
+	decl := node.AsExportDeclaration()
+	module := ""
+	if decl.ModuleSpecifier != nil {
+		if resolved := b.program.GetResolvedModuleFromModuleSpecifier(b.file, decl.ModuleSpecifier); resolved != nil {
+			module = b.normalizeModule(resolved.ResolvedFileName)
+		}
+		if module == "" && ast.IsStringLiteralLike(decl.ModuleSpecifier) {
+			module = decl.ModuleSpecifier.AsStringLiteral().Text
+		}
+		if module != "" {
+			b.payload.Dependencies = append(b.payload.Dependencies, factDependency{
+				Module:   module,
+				TypeOnly: exportIsTypeOnly(decl),
+				Start:    b.startOf(node),
+				Length:   node.End() - b.startOf(node),
+			})
+		}
+	}
+	clause := decl.ExportClause
+	if clause == nil || clause.Kind != ast.KindNamedExports {
+		return
+	}
+	for _, element := range clause.AsNamedExports().Elements.Nodes {
+		if !ast.IsExportSpecifier(element) {
+			continue
+		}
+		exportedName := element.Name().Text()
+		origName := exportedName
+		if prop := element.PropertyName(); prop != nil {
+			origName = prop.Text()
+		}
+		typeOnly := decl.IsTypeOnly || element.IsTypeOnly()
+		if module != "" {
+			b.payload.Exports = append(b.payload.Exports, factExport{
+				Name:       exportedName,
+				FromModule: module,
+				FromName:   origName,
+				TypeOnly:   typeOnly,
+				Start:      b.startOf(element),
+				Length:     element.End() - b.startOf(element),
+			})
+			continue
+		}
+		// 本文件命名导出：export { a, b as c }
+		var sym *ast.Symbol
+		if prop := element.PropertyName(); prop != nil {
+			sym = b.checker.GetSymbolAtLocation(prop)
+		} else {
+			sym = b.checker.GetSymbolAtLocation(element.Name())
+		}
+		id := b.lookup(sym)
+		if id == 0 && sym != nil && sym.Flags&ast.SymbolFlagsType != 0 && sym.Flags&ast.SymbolFlagsValue == 0 {
+			typeOnly = true
+		}
+		b.payload.Exports = append(b.payload.Exports, factExport{
+			Name:     exportedName,
+			ID:       id,
+			TypeOnly: typeOnly,
+			Start:    b.startOf(element),
+			Length:   element.End() - b.startOf(element),
+		})
+	}
+}
+
+// declareImport 记录一条模块依赖边，以及命名导入与命名空间导入产生的本地绑定。
 func (b *factBuilder) declareImport(node *ast.Node) {
 	decl := node.AsImportDeclaration()
 	clause := decl.ImportClause
@@ -399,6 +487,20 @@ func (b *factBuilder) declareImport(node *ast.Node) {
 		return
 	}
 	named := clause.AsImportClause().NamedBindings
+	if named.Kind == ast.KindNamespaceImport {
+		if nsName := named.Name(); nsName != nil && nsName.Text() != "" {
+			b.payload.Imports = append(b.payload.Imports, factImport{
+				Local:     nsName.Text(),
+				Imported:  "*",
+				Module:    module,
+				TypeOnly:  clause.IsTypeOnly(),
+				Namespace: true,
+				Start:     b.startOf(named),
+				Length:    named.End() - b.startOf(named),
+			})
+		}
+		return
+	}
 	if named.Kind != ast.KindNamedImports {
 		return
 	}
@@ -495,29 +597,36 @@ func (b *factBuilder) declareFunction(node *ast.Node, exported bool) pending {
 	}
 
 	// 先把参数的 ID 算出来，再按「函数在前、参数在后」的顺序写入，读起来的
-	// 顺序与源码一致。
+	// 顺序与源码一致。解构参数使用合成名 $pN 并在 fillFunction 里登记叶绑定。
 	var params []factDeclaration
-	for _, param := range node.Parameters() {
+	for idx, param := range node.Parameters() {
 		paramName := param.Name()
-		id := b.declare(b.checker.GetSymbolAtLocation(paramName))
+		signature := param.AsParameterDeclaration()
+		var id int
+		var pName string
+		if ast.IsBindingPattern(paramName) {
+			b.nextID++
+			id = b.nextID
+			pName = fmt.Sprintf("$p%d", idx)
+		} else {
+			id = b.declare(b.checker.GetSymbolAtLocation(paramName))
+			pName = paramName.Text()
+			b.declNameNodes[paramName] = true
+		}
 		decl.Parameters = append(decl.Parameters, id)
 		typ := b.typeOf(b.checker.GetTypeAtLocation(paramName))
-		// `?` 与初始化表达式分开记：两者都让参数在调用时可省略，但当前后端
-		// 都不支持，能力检查要按不同写法给诊断。事实里照实保留，add(5) 才
-		// 不会在事实校验阶段被误判成内部不一致。
-		signature := param.AsParameterDeclaration()
 		params = append(params, factDeclaration{
 			ID:         id,
 			Module:     b.file.FileName(),
 			Kind:       "parameter",
-			Name:       paramName.Text(),
+			Name:       pName,
 			Start:      b.startOf(param),
 			Length:     param.End() - b.startOf(param),
 			Type:       &typ,
 			Optional:   signature.QuestionToken != nil,
 			HasDefault: signature.Initializer != nil,
+			Rest:       signature.DotDotDotToken != nil,
 		})
-		b.declNameNodes[paramName] = true
 	}
 
 	b.payload.Declarations = append(b.payload.Declarations, decl)
@@ -533,12 +642,27 @@ func (b *factBuilder) declareFunction(node *ast.Node, exported bool) pending {
 	return pending{index: len(b.payload.Declarations) - len(params) - 1, node: node, isFunc: true}
 }
 
-// fillFunction 在全部声明登记完之后再处理函数体。
+// fillFunction 在全部声明登记完之后再处理参数默认值、参数解构与函数体。
 func (b *factBuilder) fillFunction(item pending) {
+	// 先登记参数解构里的叶绑定，使函数体能按 ID 解析这些局部值。
+	for i, param := range item.node.Parameters() {
+		pIdx := item.index + 1 + i
+		paramName := param.Name()
+		if ast.IsBindingPattern(paramName) {
+			b.declarePatternBindings(paramName, false)
+			b.payload.Declarations[pIdx].Pattern = b.bodyNode(paramName)
+			b.walk(paramName)
+		}
+		if init := param.AsParameterDeclaration().Initializer; init != nil {
+			b.declareLocals(init)
+			b.payload.Declarations[pIdx].Body = b.bodyNode(init)
+			b.walk(init)
+		}
+	}
 	body := item.node.Body()
 	if body != nil {
-		// 先登记局部 const，再转骨架：VariableDeclaration 节点要靠这些 ID
-		// 指回声明，引用也要能查到同一个 ID。
+		// 先登记局部 const/let 及解构叶绑定，再转骨架：VariableDeclaration 与
+		// BindingElement 节点要靠这些 ID 指回声明，引用也要能查到同一个 ID。
 		b.declareLocals(body)
 	}
 	b.payload.Declarations[item.index].Body = b.bodyNode(body)
@@ -547,33 +671,96 @@ func (b *factBuilder) fillFunction(item pending) {
 	}
 }
 
-// declareLocals 登记函数体里的局部 const。let/var 不登记，骨架里它们的
-// Decl 保持 0，能力检查据此拒绝。
-func (b *factBuilder) declareLocals(node *ast.Node) {
-	if node == nil {
+// declarePatternBindings 递归登记对象/元组解构模式中的所有叶标识符声明。
+func (b *factBuilder) declarePatternBindings(pattern *ast.Node, mutable bool) {
+	if pattern == nil {
 		return
 	}
-	if ast.IsVariableDeclaration(node) && (ast.IsVarConst(node) || ast.IsVarLet(node)) {
-		if name := node.Name(); name != nil && ast.IsIdentifier(name) {
+	var elements []*ast.Node
+	switch pattern.Kind {
+	case ast.KindObjectBindingPattern:
+		if list := pattern.AsBindingPattern().Elements; list != nil {
+			elements = list.Nodes
+		}
+	case ast.KindArrayBindingPattern:
+		if list := pattern.AsBindingPattern().Elements; list != nil {
+			elements = list.Nodes
+		}
+	default:
+		return
+	}
+	kind := "local"
+	if mutable {
+		kind = "let"
+	}
+	for _, elem := range elements {
+		if elem.Kind != ast.KindBindingElement {
+			continue
+		}
+		name := elem.Name()
+		if name == nil {
+			continue
+		}
+		if ast.IsBindingPattern(name) {
+			b.declarePatternBindings(name, mutable)
+			continue
+		}
+		if ast.IsIdentifier(name) {
 			typ := b.typeOf(b.checker.GetTypeAtLocation(name))
 			id := b.declare(b.checker.GetSymbolAtLocation(name))
-			kind := "local"
-			mutable := false
-			if ast.IsVarLet(node) {
-				kind = "let"
-				mutable = true
-			}
 			b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
 				ID:      id,
 				Module:  b.file.FileName(),
 				Kind:    kind,
 				Name:    name.Text(),
-				Start:   b.startOf(node),
-				Length:  node.End() - b.startOf(node),
+				Start:   b.startOf(elem),
+				Length:  elem.End() - b.startOf(elem),
 				Type:    &typ,
 				Mutable: mutable,
 			})
 			b.declNameNodes[name] = true
+		}
+	}
+}
+
+// declareLocals 登记函数体里的局部 const/let（含解构叶绑定与匿名函数参数解构）。
+// var 不登记，骨架里它的 Decl 保持 0，能力检查据此拒绝。
+func (b *factBuilder) declareLocals(node *ast.Node) {
+	if node == nil {
+		return
+	}
+	if ast.IsArrowFunction(node) || ast.IsFunctionExpression(node) {
+		for _, p := range node.Parameters() {
+			if ast.IsBindingPattern(p.Name()) {
+				b.declarePatternBindings(p.Name(), false)
+			}
+		}
+	}
+	if ast.IsVariableDeclaration(node) && (ast.IsVarConst(node) || ast.IsVarLet(node)) {
+		if name := node.Name(); name != nil {
+			if ast.IsBindingPattern(name) {
+				b.declarePatternBindings(name, ast.IsVarLet(node))
+			} else if ast.IsIdentifier(name) {
+				typ := b.typeOf(b.checker.GetTypeAtLocation(name))
+				id := b.declare(b.checker.GetSymbolAtLocation(name))
+				kind := "local"
+				mutable := false
+				if ast.IsVarLet(node) {
+					kind = "let"
+					mutable = true
+				}
+				b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
+					ID:      id,
+					Module:  b.file.FileName(),
+					Kind:    kind,
+					Name:    name.Text(),
+					Start:   b.startOf(node),
+					Length:  node.End() - b.startOf(node),
+					Type:    &typ,
+					Mutable: mutable,
+				})
+				b.declNameNodes[name] = true
+			}
 		}
 	}
 	node.ForEachChild(func(child *ast.Node) bool {
@@ -712,6 +899,13 @@ func (b *factBuilder) call(node *ast.Node) {
 		sym := b.checker.GetSymbolAtLocation(call.Expression)
 		callee = b.lookup(sym)
 		module, name = b.target(sym)
+	} else if ast.IsPropertyAccessExpression(call.Expression) {
+		access := call.Expression.AsPropertyAccessExpression()
+		if access.Name() != nil {
+			sym := b.checker.GetSymbolAtLocation(access.Name())
+			callee = b.lookup(sym)
+			module, name = b.target(sym)
+		}
 	}
 	item := factCall{
 		Start:        b.startOf(node),
@@ -969,10 +1163,19 @@ func (b *factTypeBuilder) stdlibListElement(t *checker.Type, depth int) (factTyp
 func (b *factTypeBuilder) signature(sig *checker.Signature, depth int) ([]factField, *factType) {
 	var params []factField
 	for _, param := range sig.Parameters() {
+		hasDefault := false
+		rest := false
+		if param.ValueDeclaration != nil && param.ValueDeclaration.Kind == ast.KindParameter {
+			p := param.ValueDeclaration.AsParameterDeclaration()
+			hasDefault = p.Initializer != nil
+			rest = p.DotDotDotToken != nil
+		}
 		params = append(params, factField{
-			Name:     param.Name,
-			Optional: param.Flags&ast.SymbolFlagsOptional != 0,
-			Type:     b.build(b.checker.GetTypeOfSymbol(param), depth+1),
+			Name:       param.Name,
+			Optional:   param.Flags&ast.SymbolFlagsOptional != 0,
+			HasDefault: hasDefault,
+			Rest:       rest,
+			Type:       b.build(b.checker.GetTypeOfSymbol(param), depth+1),
 		})
 	}
 	result := b.build(b.checker.GetReturnTypeOfSignature(sig), depth+1)
@@ -1059,10 +1262,46 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		return b.bodyNode(node.AsParenthesizedExpression().Expression)
 	case ast.IsArrowFunction(node), ast.IsFunctionExpression(node):
 		// 函数体的 Block 被 ast.IsStatement 当成「函数体」排除，不会出现在通用
-		// 子节点遍历里；这里显式收一次。表达式体箭头也走同一条路径，避免重复。
+		// 子节点遍历里；这里显式收一次。若参数带默认值或解构模式，紧随函数体
+		// 之后附带 Parameter 骨架节点，不破坏既有单子节点约定。
 		if body := node.Body(); body != nil {
 			if child := b.bodyNode(body); child != nil {
 				out.Children = append(out.Children, *child)
+			}
+		}
+		hasExtraParam := false
+		for _, p := range node.Parameters() {
+			pd := p.AsParameterDeclaration()
+			if pd.Initializer != nil || ast.IsBindingPattern(p.Name()) {
+				hasExtraParam = true
+				break
+			}
+		}
+		if hasExtraParam {
+			for idx, p := range node.Parameters() {
+				pd := p.AsParameterDeclaration()
+				pNode := factNode{
+					Kind:   "Parameter",
+					Start:  b.startOf(p),
+					Length: p.End() - b.startOf(p),
+				}
+				if pd.DotDotDotToken != nil {
+					pNode.Op = "..."
+				}
+				if ast.IsBindingPattern(p.Name()) {
+					pNode.Name = fmt.Sprintf("$p%d", idx)
+					if pat := b.bodyNode(p.Name()); pat != nil {
+						pNode.Children = append(pNode.Children, *pat)
+					}
+				} else if p.Name() != nil {
+					pNode.Name = p.Name().Text()
+				}
+				if pd.Initializer != nil {
+					if init := b.bodyNode(pd.Initializer); init != nil {
+						pNode.Children = append(pNode.Children, *init)
+					}
+				}
+				out.Children = append(out.Children, pNode)
 			}
 		}
 		return out
@@ -1118,8 +1357,97 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		// 字符串字面量和无插值模板都只保留文本内容；引号与反引号属于语法，
 		// 不进入 NIR。
 		out.Name = node.Text()
+	case ast.IsTemplateExpression(node):
+		tpl := node.AsTemplateExpression()
+		if tpl.Head != nil {
+			headStart := b.startOf(tpl.Head)
+			headLen := tpl.Head.End() - headStart
+			if headLen <= 0 {
+				headLen = 1
+			}
+			out.Children = append(out.Children, factNode{
+				Kind:   "TemplateHead",
+				Start:  headStart,
+				Length: headLen,
+				Name:   tpl.Head.Text(),
+			})
+		}
+		if tpl.TemplateSpans != nil {
+			for _, spanNode := range tpl.TemplateSpans.Nodes {
+				span := spanNode.AsTemplateSpan()
+				if span.Expression != nil {
+					if exprNode := b.bodyNode(span.Expression); exprNode != nil {
+						out.Children = append(out.Children, *exprNode)
+					}
+				}
+				if span.Literal != nil {
+					litStart := b.startOf(span.Literal)
+					litLen := span.Literal.End() - litStart
+					if litLen <= 0 {
+						litLen = 1
+					}
+					out.Children = append(out.Children, factNode{
+						Kind:   kindName(span.Literal.Kind),
+						Start:  litStart,
+						Length: litLen,
+						Name:   span.Literal.Text(),
+					})
+				}
+			}
+		}
+		return out
+	case node.Kind == ast.KindOmittedExpression:
+		if out.Length <= 0 {
+			out.Length = 1
+		}
+		return out
+	case ast.IsBindingElement(node):
+		elem := node.AsBindingElement()
+		if elem.Name() == nil && elem.PropertyName == nil && elem.DotDotDotToken == nil && elem.Initializer == nil {
+			out.Kind = "OmittedExpression"
+			if out.Length <= 0 {
+				out.Length = 1
+			}
+			return out
+		}
+		if elem.DotDotDotToken != nil {
+			out.Op = "..."
+		}
+		if elem.PropertyName != nil {
+			out.Name = propertyName(elem.PropertyName)
+		} else if elem.Name() != nil && ast.IsIdentifier(elem.Name()) {
+			out.Name = elem.Name().Text()
+		}
+		if name := elem.Name(); name != nil {
+			if ast.IsBindingPattern(name) {
+				if pat := b.bodyNode(name); pat != nil {
+					out.Children = append(out.Children, *pat)
+				}
+			} else if ast.IsIdentifier(name) {
+				b.declNameNodes[name] = true
+				out.Decl = b.lookup(b.checker.GetSymbolAtLocation(name))
+			}
+		}
+		if elem.Initializer != nil {
+			if init := b.bodyNode(elem.Initializer); init != nil {
+				out.Children = append(out.Children, *init)
+			}
+		}
+		return out
 	case ast.IsVariableDeclaration(node):
-		if name := node.Name(); name != nil {
+		name := node.Name()
+		if name != nil && ast.IsBindingPattern(name) {
+			if pat := b.bodyNode(name); pat != nil {
+				out.Children = append(out.Children, *pat)
+			}
+			if init := node.AsVariableDeclaration().Initializer; init != nil {
+				if child := b.bodyNode(init); child != nil {
+					out.Children = append(out.Children, *child)
+				}
+			}
+			return out
+		}
+		if name != nil {
 			b.declNameNodes[name] = true
 			out.Decl = b.lookup(b.checker.GetSymbolAtLocation(name))
 		}
@@ -1152,7 +1480,9 @@ func isStructure(node *ast.Node) bool {
 	switch node.Kind {
 	case ast.KindVariableDeclaration, ast.KindVariableDeclarationList,
 		ast.KindPropertyAssignment, ast.KindShorthandPropertyAssignment,
-		ast.KindCaseBlock, ast.KindCaseClause, ast.KindDefaultClause:
+		ast.KindCaseBlock, ast.KindCaseClause, ast.KindDefaultClause,
+		ast.KindObjectBindingPattern, ast.KindArrayBindingPattern,
+		ast.KindBindingElement, ast.KindOmittedExpression, ast.KindSpreadElement:
 		return true
 	}
 	return false

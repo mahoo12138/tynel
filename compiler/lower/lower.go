@@ -239,6 +239,7 @@ type lowerer struct {
 	lifted             []nir.Function              // 由箭头函数提升出的合成函数
 	nextArrow          int                         // 下一个箭头函数名序号
 	arrowParams        []map[string]bool           // 正在降低的箭头函数的参数名栈
+	arrowParamLocals   []map[string]string         // 箭头函数默认参数名 → 局部值名
 	genericInstances   map[string]*genericInstance // 单态化实例缓存
 }
 
@@ -441,6 +442,13 @@ func (l *lowerer) function(decl *frontend.Declaration) (*nir.Function, error) {
 	l.beginDebugFunction(decl.Name)
 	sc := l.rootScope(decl.Start, decl.Length)
 	sc.params = make(map[int]string, len(decl.Parameters))
+	type paramEntry struct {
+		decl     *frontend.Declaration
+		rawName  string
+		rawType  int
+		valType  int
+	}
+	entries := make([]paramEntry, 0, len(decl.Parameters))
 	for _, id := range decl.Parameters {
 		param, ok := l.facts.Declaration(id)
 		if !ok || param.Kind != frontend.DeclParameter {
@@ -453,20 +461,58 @@ func (l *lowerer) function(decl *frontend.Declaration) (*nir.Function, error) {
 		if paramID == nir.TypeVoid {
 			return nil, l.fail(param.Start, "lower.bad-type", "参数 %q 不能是 void", param.Name)
 		}
-		fn.Params = append(fn.Params, nir.Param{Name: param.Name, Type: paramID, Pos: l.pos(param.Start)})
-		sc.params[id] = param.Name
-		l.addDebugLocal(sc, param.Name, param.Name, nir.DebugLocalParameter, paramID, l.pos(param.Start), false)
+		rawName := param.Name
+		rawType := paramID
+		if param.HasDefault {
+			rawName = l.uniqueRawParamName(param.Name)
+			rawType = l.types.unionWithUndefined(paramID)
+		}
+		fn.Params = append(fn.Params, nir.Param{Name: rawName, Type: rawType, Pos: l.pos(param.Start)})
+		if !param.HasDefault && param.Pattern == nil {
+			sc.params[id] = rawName
+		}
+		l.addDebugLocal(sc, rawName, param.Name, nir.DebugLocalParameter, rawType, l.pos(param.Start), false)
+		entries = append(entries, paramEntry{decl: param, rawName: rawName, rawType: rawType, valType: paramID})
 	}
 	if decl.Body == nil {
 		return nil, l.fail(decl.Start, "lower.missing-body", "函数 %q 没有函数体", decl.Name)
 	}
 	l.result = fn.Result
 	defer func() { l.result = 0 }()
+	var prologue []nir.Stmt
+	for _, pe := range entries {
+		param := pe.decl
+		var valExpr *nir.Expr
+		if param.HasDefault {
+			targetName := param.Name
+			if param.Pattern != nil {
+				targetName = l.tempName()
+			}
+			stmts, err := l.lowerDefaultParamPrologue(pe.rawName, pe.rawType, pe.valType, param.Body, targetName, param.Name, sc, param.Start)
+			if err != nil {
+				return nil, err
+			}
+			prologue = append(prologue, stmts...)
+			if param.Pattern == nil {
+				sc.define(param.ID, targetName, false)
+			}
+			valExpr = localExpr(targetName, l.pos(param.Start))
+		} else {
+			valExpr = &nir.Expr{Op: nir.OpParam, Name: pe.rawName, Pos: l.pos(param.Start)}
+		}
+		if param.Pattern != nil {
+			bindStmts, err := l.lowerBindingPattern(param.Pattern, valExpr, pe.valType, sc)
+			if err != nil {
+				return nil, err
+			}
+			prologue = append(prologue, bindStmts...)
+		}
+	}
 	body, err := l.block(decl.Body, sc, fn.Result)
 	if err != nil {
 		return nil, err
 	}
-	fn.Body = body
+	fn.Body = append(prologue, body...)
 	l.finishDebugFunction()
 	return fn, nil
 }
@@ -555,8 +601,8 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 		case "TypeAliasDeclaration", "InterfaceDeclaration":
 			// 类型声明不产生运行时值；能力检查已经核对过类别。
 			continue
-		case "ImportDeclaration":
-			// 导入绑定由模块符号表核对；初始化体本身不产生运行时语句。
+		case "ImportDeclaration", "ExportDeclaration":
+			// 导入与再导出绑定由模块符号表核对；初始化体本身不产生运行时语句。
 			continue
 		case "Const":
 			decl, ok := l.facts.Declaration(stmt.Decl)
@@ -1545,6 +1591,9 @@ func (l *lowerer) localDeclaration(stmt *frontend.Node, sc *scope) ([]nir.Stmt, 
 		return nil, l.fail(stmt.Start, "lower.bad-declaration", "本阶段只支持一次声明一个局部值")
 	}
 	declNode := &list.Children[0]
+	if len(declNode.Children) == 2 && (declNode.Children[0].Kind == "ObjectBindingPattern" || declNode.Children[0].Kind == "ArrayBindingPattern") {
+		return l.lowerDestructuringDecl(declNode, sc)
+	}
 	if declNode.Decl == 0 {
 		return nil, l.fail(declNode.Start, "lower.bad-declaration", "局部变量缺少声明身份；只支持 const")
 	}
@@ -1641,6 +1690,8 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		literal := nir.String(n.Name)
 		literal.Pos = l.pos(n.Start)
 		return &literal, nil, nil
+	case "TemplateExpression":
+		return l.templateExpression(n, sc, depth)
 	case "TrueKeyword", "FalseKeyword":
 		literal := nir.Bool(n.Kind == "TrueKeyword")
 		literal.Pos = l.pos(n.Start)
@@ -1704,6 +1755,14 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		if n.Op == "?." {
 			return l.optionalAccess(n, sc, depth)
 		}
+		if n.Target != 0 {
+			return l.namespaceMemberExpr(n, sc, depth)
+		}
+		if len(n.Children) == 1 && n.Children[0].Kind == "Identifier" && n.Children[0].Target == 0 {
+			if exp, ok := l.namespaceStdlibExport(n.Children[0].Name, n.Name); ok {
+				return l.lowerStdlibConst(n, exp)
+			}
+		}
 		if n.Name == "length" && baseNode(n) != nil && baseNode(n).Type != nil {
 			switch l.facts.ResolveType(baseNode(n).Type).Kind {
 			case frontend.KindString:
@@ -1720,6 +1779,11 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 
 func (l *lowerer) identifier(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	if n.Target == 0 {
+		if len(l.arrowParamLocals) > 0 {
+			if localName, ok := l.arrowParamLocals[len(l.arrowParamLocals)-1][n.Name]; ok {
+				return localExpr(localName, l.pos(n.Start)), nil, nil
+			}
+		}
 		if len(l.arrowParams) > 0 && l.arrowParams[len(l.arrowParams)-1][n.Name] {
 			return &nir.Expr{Op: nir.OpParam, Name: n.Name, Pos: l.pos(n.Start)}, nil, nil
 		}
@@ -1751,6 +1815,9 @@ func (l *lowerer) identifier(n *frontend.Node, sc *scope, depth int) (*nir.Expr,
 		}
 		return l.lowerStdlibConst(n, exp)
 	case frontend.DeclParameter:
+		if name, ok := sc.lookup(decl.ID); ok {
+			return l.narrowedRead(n, decl, localExpr(name, l.pos(n.Start)), sc)
+		}
 		name, ok := sc.lookupParam(decl.ID)
 		if !ok {
 			return nil, nil, l.fail(n.Start, "lower.unknown-name", "参数 %q 不属于当前函数", n.Name)
@@ -2670,6 +2737,9 @@ func (l *lowerer) storageValue(n *frontend.Node, sc *scope, depth int) (*nir.Exp
 	}
 	switch decl.Kind {
 	case frontend.DeclParameter:
+		if name, ok := sc.lookup(decl.ID); ok {
+			return localExpr(name, l.pos(n.Start)), nil, nil
+		}
 		name, ok := sc.lookupParam(decl.ID)
 		if !ok {
 			return nil, nil, l.fail(n.Start, "lower.unknown-name", "参数 %q 不属于当前函数", n.Name)
@@ -2803,6 +2873,28 @@ func (l *lowerer) call(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 			}
 		} else if callee.Target == 0 {
 			if exp, ok := l.stdlibCall(n, callee.Name); ok {
+				if exp.Kind != stdlib.ExportNative {
+					return nil, nil, l.fail(n.Start, "lower.unknown-callee", "标准库成员 %q 不是可调用原生函数", exp.Name)
+				}
+				return l.nativeCall(n, exp.NativeID, sc, depth)
+			}
+		}
+	} else if callee.Kind == "PropertyAccessExpression" {
+		if callee.Target != 0 {
+			if decl, ok := l.facts.Declaration(callee.Target); ok {
+				switch decl.Kind {
+				case frontend.DeclFunction:
+					return l.directCall(n, callee, decl, sc, depth)
+				case frontend.DeclStdlib:
+					exp, ok := l.stdlibDeclExport(decl)
+					if !ok || exp.Kind != stdlib.ExportNative {
+						return nil, nil, l.fail(n.Start, "lower.unknown-callee", "标准库成员 %s.%s 不是可调用原生函数", decl.Module, decl.Name)
+					}
+					return l.nativeCall(n, exp.NativeID, sc, depth)
+				}
+			}
+		} else if len(callee.Children) == 1 && callee.Children[0].Kind == "Identifier" && callee.Children[0].Target == 0 {
+			if exp, ok := l.namespaceStdlibExport(callee.Children[0].Name, callee.Name); ok {
 				if exp.Kind != stdlib.ExportNative {
 					return nil, nil, l.fail(n.Start, "lower.unknown-callee", "标准库成员 %q 不是可调用原生函数", exp.Name)
 				}
@@ -2968,6 +3060,9 @@ func (l *lowerer) directCall(n, callee *frontend.Node, decl *frontend.Declaratio
 		return nil, nil, l.fail(n.Start, "lower.bad-arity", "调用 %q 给了 %d 个实参，声明需要 %d 到 %d 个", decl.Name, len(args), arity.Required, arity.Total)
 	}
 	paramIDs := make([]int, 0, len(decl.Parameters))
+	hasDefault := make([]bool, len(decl.Parameters))
+	optional := make([]bool, len(decl.Parameters))
+	restIdx := -1
 	for i := range decl.Parameters {
 		param, ok := l.facts.Declaration(decl.Parameters[i])
 		if !ok || param.Type == nil {
@@ -2977,13 +3072,17 @@ func (l *lowerer) directCall(n, callee *frontend.Node, decl *frontend.Declaratio
 		if err != nil {
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "函数 %q 的参数：%v", decl.Name, err)
 		}
+		if param.HasDefault {
+			paramID = l.types.unionWithUndefined(paramID)
+			hasDefault[i] = true
+		}
+		optional[i] = param.Optional
+		if param.Rest {
+			restIdx = i
+		}
 		paramIDs = append(paramIDs, paramID)
 	}
-	exprs, pre, err := l.callArguments(args, paramIDs, sc, depth)
-	if err != nil {
-		return nil, nil, err
-	}
-	exprs, pre, err = l.fillOptionalArgs(decl, len(args), paramIDs, exprs, pre, sc, n.Start)
+	exprs, pre, err := l.lowerCallWithDefaultsAndRest(args, paramIDs, hasDefault, optional, restIdx, sc, depth, n.Start)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -3226,15 +3325,25 @@ func (l *lowerer) indirectCall(n, callee *frontend.Node, sc *scope, depth int) (
 	if def == nil {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "间接调用的目标不是函数类型")
 	}
-	args := n.Children[1:]
-	if len(args) != len(def.Params) {
-		return nil, nil, l.fail(n.Start, "lower.bad-arity", "间接调用给了 %d 个实参，函数类型需要 %d 个", len(args), len(def.Params))
+	resolved := l.facts.ResolveType(callee.Type)
+	hasDefault := make([]bool, len(def.Params))
+	optional := make([]bool, len(def.Params))
+	restIdx := -1
+	for i := range resolved.Params {
+		if i < len(def.Params) {
+			hasDefault[i] = resolved.Params[i].HasDefault
+			optional[i] = resolved.Params[i].Optional
+			if resolved.Params[i].Rest {
+				restIdx = i
+			}
+		}
 	}
+	args := n.Children[1:]
 	base, basePre, err := l.expr(callee, sc, depth+1)
 	if err != nil {
 		return nil, nil, err
 	}
-	exprs, argPre, err := l.callArguments(args, def.Params, sc, depth)
+	exprs, argPre, err := l.lowerCallWithDefaultsAndRest(args, def.Params, hasDefault, optional, restIdx, sc, depth, n.Start)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -3413,13 +3522,14 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "%s的类型不是 function 类型", label)
 	}
 	resolved := l.facts.ResolveType(n.Type)
-	if len(n.Children) != 1 {
+	if len(n.Children) < 1 {
 		return nil, nil, l.fail(n.Start, "lower.unsupported-arrow", "%s缺少函数体", label)
 	}
 	bodyNode := &n.Children[0]
 	if n.Kind == "FunctionExpression" && bodyNode.Kind != "Block" {
 		return nil, nil, l.fail(n.Start, "lower.unsupported-arrow", "函数表达式必须有块体")
 	}
+	extraParams := n.Children[1:]
 
 	name := l.arrowName()
 	savedResult, savedDebug, savedScope, savedLoops, savedLabels := l.result, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels
@@ -3430,6 +3540,17 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 	sc := l.rootScope(n.Start, n.Length)
 	sc.params = map[int]string{}
 	params := make(map[string]bool, len(resolved.Params))
+	paramLocals := make(map[string]string)
+	type arrowParamEntry struct {
+		name    string
+		rawName string
+		rawType int
+		valType int
+		init    *frontend.Node
+		pattern *frontend.Node
+		offset  int
+	}
+	entries := make([]arrowParamEntry, 0, len(resolved.Params))
 	for i := range resolved.Params {
 		paramName := resolved.Params[i].Name
 		if paramName == "" {
@@ -3440,41 +3561,108 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, l.fail(n.Start, "lower.duplicate-name", "%s参数 %q 重复", label, paramName)
 		}
-		paramID, err := l.types.id(&resolved.Params[i].Type)
+		valTypeID, err := l.types.id(&resolved.Params[i].Type)
 		if err != nil {
 			l.finishDebugFunction()
 			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "%s参数：%v", label, err)
 		}
-		if paramID == nir.TypeVoid {
+		if valTypeID == nir.TypeVoid {
 			l.finishDebugFunction()
 			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "%s参数不能是 void", label)
 		}
+		var initNode, patNode *frontend.Node
+		offset := n.Start
+		if i < len(extraParams) && extraParams[i].Kind == "Parameter" {
+			offset = extraParams[i].Start
+			for j := range extraParams[i].Children {
+				ch := &extraParams[i].Children[j]
+				if ch.Kind == "ObjectBindingPattern" || ch.Kind == "ArrayBindingPattern" {
+					patNode = ch
+				} else {
+					initNode = ch
+				}
+			}
+		}
+		rawName := paramName
+		rawTypeID := valTypeID
+		if resolved.Params[i].HasDefault {
+			rawName = l.uniqueRawParamName(paramName)
+			rawTypeID = l.types.unionWithUndefined(valTypeID)
+		}
 		params[paramName] = true
-		fn.Params = append(fn.Params, nir.Param{Name: paramName, Type: paramID, Pos: l.pos(n.Start)})
-		l.addDebugLocal(sc, paramName, paramName, nir.DebugLocalParameter, paramID, l.pos(n.Start), false)
+		fn.Params = append(fn.Params, nir.Param{Name: rawName, Type: rawTypeID, Pos: l.pos(offset)})
+		l.addDebugLocal(sc, rawName, paramName, nir.DebugLocalParameter, rawTypeID, l.pos(offset), false)
+		entries = append(entries, arrowParamEntry{
+			name:    paramName,
+			rawName: rawName,
+			rawType: rawTypeID,
+			valType: valTypeID,
+			init:    initNode,
+			pattern: patNode,
+			offset:  offset,
+		})
 	}
 	l.arrowParams = append(l.arrowParams, params)
+	l.arrowParamLocals = append(l.arrowParamLocals, paramLocals)
 	l.result = def.Result
+	var prologue []nir.Stmt
+	for _, pe := range entries {
+		var valExpr *nir.Expr
+		if pe.init != nil {
+			targetName := pe.name
+			if pe.pattern != nil {
+				targetName = l.tempName()
+			}
+			stmts, err := l.lowerDefaultParamPrologue(pe.rawName, pe.rawType, pe.valType, pe.init, targetName, pe.name, sc, pe.offset)
+			if err != nil {
+				l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
+				l.arrowParamLocals = l.arrowParamLocals[:len(l.arrowParamLocals)-1]
+				l.finishDebugFunction()
+				l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+				return nil, nil, err
+			}
+			prologue = append(prologue, stmts...)
+			if pe.pattern == nil {
+				paramLocals[pe.name] = targetName
+			}
+			valExpr = localExpr(targetName, l.pos(pe.offset))
+		} else {
+			valExpr = &nir.Expr{Op: nir.OpParam, Name: pe.rawName, Pos: l.pos(pe.offset)}
+		}
+		if pe.pattern != nil {
+			bindStmts, err := l.lowerBindingPattern(pe.pattern, valExpr, pe.valType, sc)
+			if err != nil {
+				l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
+				l.arrowParamLocals = l.arrowParamLocals[:len(l.arrowParamLocals)-1]
+				l.finishDebugFunction()
+				l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+				return nil, nil, err
+			}
+			prologue = append(prologue, bindStmts...)
+		}
+	}
 	if bodyNode.Kind == "Block" {
 		body, err := l.block(bodyNode, sc, def.Result)
 		l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
+		l.arrowParamLocals = l.arrowParamLocals[:len(l.arrowParamLocals)-1]
 		if err != nil {
 			l.finishDebugFunction()
 			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, err
 		}
-		fn.Body = body
+		fn.Body = append(prologue, body...)
 	} else {
 		value, pre, err := l.valueAs(bodyNode, def.Result, label+"返回值", sc, depth+1)
 		l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
+		l.arrowParamLocals = l.arrowParamLocals[:len(l.arrowParamLocals)-1]
 		if err != nil {
 			l.finishDebugFunction()
 			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, err
 		}
-		fn.Body = pre
+		fn.Body = append(prologue, pre...)
 		if def.Result == nir.TypeVoid {
 			fn.Body = append(fn.Body,
 				nir.Stmt{Op: nir.OpDiscard, Value: value, Pos: l.pos(bodyNode.Start)},

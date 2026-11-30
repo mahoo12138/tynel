@@ -593,11 +593,11 @@ INITSIDE
     fail "同名常量应输出 30，实际退出 $code：$out"
   fi
 
-  out=$("$CLI" check --root "$ROOT/compiler/graph/testdata/namespace-console" main.ts 2>&1); code=$?
-  if [[ $code -eq 3 ]] && print -- "$out" | grep -q "cap.unsupported-syntax"; then
-    pass "命名空间导入被拒绝，不冒充内置 console"
+  out=$("$CLI" run --root "$ROOT/compiler/graph/testdata/namespace-console" main.ts 2>&1); code=$?
+  if [[ $code -eq 0 && "$out" == "101" ]]; then
+    pass "命名空间导入 console 调用 logger.log 而不冒充内置 console"
   else
-    fail "命名空间导入应按能力限制退出 3，实际退出 $code：$out"
+    fail "命名空间导入 console 应输出 101，实际退出 $code：$out"
   fi
 
   out=$("$CLI" run --root "$ROOT/compiler/graph/testdata/type-annotation" main.ts 2>&1); code=$?

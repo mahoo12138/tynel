@@ -103,7 +103,7 @@ func (f *Facts) Validate() error {
 		if d.Mutable != mutable {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-mutable", "声明 %q 的 mutable 为 %t，与种类 %s 不符", d.Name, d.Mutable, d.Kind)
 		}
-		if d.Kind != DeclParameter && (d.Optional || d.HasDefault) {
+		if d.Kind != DeclParameter && (d.Optional || d.HasDefault || d.Rest || d.Pattern != nil) {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "声明 %q 不是参数，却带了参数语义", d.Name)
 		}
 		byID[d.ID] = d
@@ -122,6 +122,12 @@ func (f *Facts) Validate() error {
 	for _, exp := range f.Exports {
 		if exp.Name == "" || exp.Start < 0 || exp.Length <= 0 {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-export", "导出 %q 的名字或位置不合法", exp.Name)
+		}
+		if exp.FromModule != "" {
+			if exp.FromName == "" {
+				return diagnostic.New(diagnostic.Internal, "facts.bad-export", "再导出 %q 缺少来源导出名", exp.Name)
+			}
+			continue
 		}
 		if !exp.TypeOnly && exp.ID <= 0 {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-export", "导出 %q 没有声明 ID", exp.Name)
@@ -239,6 +245,19 @@ func (f *Facts) Validate() error {
 			if !ok || param.Type == nil {
 				return diagnostic.New(diagnostic.Internal, "facts.unknown-target", "函数 %q 的第 %d 个参数没有类型摘要", callee.Name, i+1)
 			}
+			if param.Rest {
+				restType := f.ResolveType(param.Type)
+				if restType.Kind == KindArray && restType.Element != nil {
+					elem := f.ResolveType(restType.Element)
+					for j := i; j < len(call.Arguments); j++ {
+						got := f.ResolveType(&call.Arguments[j]).Kind
+						if got != elem.Kind && !f.memberOfUnion(&call.Arguments[j], elem) {
+							return diagnostic.New(diagnostic.Internal, "facts.arg-type", "调用 %q 的第 %d 个实参是 %s，剩余参数元素是 %s", callee.Name, j+1, got, elem.Kind)
+						}
+					}
+				}
+				break
+			}
 			if i >= len(call.Arguments) {
 				continue // 省略的尾部参数没有实参可比。
 			}
@@ -275,10 +294,16 @@ func (f *Facts) Validate() error {
 
 	for i := range f.Declarations {
 		d := &f.Declarations[i]
+		if d.Pattern != nil {
+			nodes := 0
+			if err := f.validateNode(d.Pattern, 1, &nodes, typeTableIDs); err != nil {
+				return err
+			}
+		}
 		if d.Body == nil {
 			continue
 		}
-		if d.Kind == DeclParameter {
+		if d.Kind == DeclParameter && !d.HasDefault {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-body", "参数 %q 不应带语法骨架", d.Name)
 		}
 		nodes := 0
@@ -299,19 +324,42 @@ func (f *Facts) Validate() error {
 	return nil
 }
 
-// validateIndirectCall 校验通过函数值发起的调用：实参个数必须与函数类型的
-// 参数表一致，类型按摘要核对，返回值摘要必须与函数类型一致。
+// validateIndirectCall 校验通过函数值发起的调用：支持可选、默认与尾部剩余参数。
 func (f *Facts) validateIndirectCall(call Call, callee *Declaration) error {
 	fn := f.ResolveType(callee.Type)
-	if len(call.Arguments) != len(fn.Params) {
-		return diagnostic.New(diagnostic.Internal, "facts.arg-count", "间接调用 %q 给了 %d 个实参，函数类型需要 %d 个", callee.Name, len(call.Arguments), len(fn.Params))
+	required := 0
+	variadic := false
+	for i, p := range fn.Params {
+		if p.Rest {
+			variadic = true
+			continue
+		}
+		if p.Optional || p.HasDefault {
+			continue
+		}
+		required = i + 1
+	}
+	arity := Arity{Required: required, Total: len(fn.Params), Variadic: variadic}
+	if !arity.Allows(len(call.Arguments)) {
+		return diagnostic.New(diagnostic.Internal, "facts.arg-count", "间接调用 %q 给了 %d 个实参，函数类型需要 %d 到 %d 个", callee.Name, len(call.Arguments), arity.Required, arity.Total)
 	}
 	for i := range call.Arguments {
+		paramIdx := i
+		if paramIdx >= len(fn.Params) && variadic {
+			paramIdx = len(fn.Params) - 1
+		}
+		p := fn.Params[paramIdx]
+		want := f.ResolveType(&p.Type)
+		if p.Rest && want.Kind == KindArray && want.Element != nil {
+			want = f.ResolveType(want.Element)
+		}
 		got := f.ResolveType(&call.Arguments[i]).Kind
-		want := f.ResolveType(&fn.Params[i].Type)
 		// 函数值类型里可能还带未实例化的类型参数；具体类型留给能力检查和
 		// 单态化，事实层只保证形状和个数。
 		if f.ContainsTypeParameter(want) {
+			continue
+		}
+		if (got == KindUndefined || got == KindOther) && (p.Optional || p.HasDefault) {
 			continue
 		}
 		if got == want.Kind || f.memberOfUnion(&call.Arguments[i], want) {

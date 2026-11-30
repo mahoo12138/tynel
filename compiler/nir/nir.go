@@ -58,6 +58,7 @@ const (
 	OpBinary    = "binary"
 	OpConcat    = "concat"
 	OpStrlen    = "strlen"
+	OpToString  = "toString"
 	OpLen       = "len"
 	OpField     = "field"
 	OpIs        = "is"

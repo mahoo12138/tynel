@@ -317,6 +317,22 @@ func (s *Session) Imports() ([]Import, error) {
 					Resolved:  resolved,
 				})
 			}
+		} else if node.Kind == ast.KindExportDeclaration {
+			decl := node.AsExportDeclaration()
+			if decl.ModuleSpecifier != nil && ast.IsStringLiteralLike(decl.ModuleSpecifier) {
+				literal := decl.ModuleSpecifier.AsStringLiteral()
+				resolved := ""
+				if m := s.program.GetResolvedModuleFromModuleSpecifier(s.file, decl.ModuleSpecifier); m != nil {
+					resolved = s.normalizeModulePath(m.ResolvedFileName)
+				}
+				out = append(out, Import{
+					Specifier: literal.Text,
+					Start:     decl.ModuleSpecifier.Pos(),
+					Length:    decl.ModuleSpecifier.End() - decl.ModuleSpecifier.Pos(),
+					TypeOnly:  exportIsTypeOnly(decl),
+					Resolved:  resolved,
+				})
+			}
 		}
 		node.ForEachChild(func(child *ast.Node) bool {
 			walk(child)
@@ -325,6 +341,30 @@ func (s *Session) Imports() ([]Import, error) {
 	}
 	walk(s.file.AsNode())
 	return out, nil
+}
+
+// exportIsTypeOnly 判断整条再导出声明是否只用于类型空间。
+func exportIsTypeOnly(decl *ast.ExportDeclaration) bool {
+	if decl == nil {
+		return false
+	}
+	if decl.IsTypeOnly {
+		return true
+	}
+	clause := decl.ExportClause
+	if clause == nil || clause.Kind != ast.KindNamedExports {
+		return false
+	}
+	elements := clause.AsNamedExports().Elements
+	if elements == nil || len(elements.Nodes) == 0 {
+		return false
+	}
+	for _, element := range elements.Nodes {
+		if !element.IsTypeOnly() {
+			return false
+		}
+	}
+	return true
 }
 
 // importIsTypeOnly 判断整条导入是否只用于类型空间。默认导入和命名空间导入

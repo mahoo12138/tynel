@@ -609,41 +609,40 @@ func callArityFacts(got int) *frontend.Facts {
 }
 
 func TestDefaultAndOptionalParametersAreChecked(t *testing.T) {
-	cases := []struct {
-		name     string
-		mutate   func(*frontend.Facts)
-		wantCode string
-		wantText string
-	}{
-		{"默认值", func(f *frontend.Facts) { f.Declarations[2].HasDefault = true }, "cap.unsupported-parameter", "带默认值"},
-		// 可选参数必须是 T | undefined。base 的参数是 number，缺少 undefined
-		// 成员时不能再被当成普通必填参数处理。
-		{"可选参数缺少 undefined", func(f *frontend.Facts) { f.Declarations[2].Optional = true }, "cap.bad-type", "需要 T | undefined"},
+	// 带默认值的参数在 S6B.6 已放行；缺少初始化表达式时在事实层/能力层仍可被检验。
+	facts := base()
+	defVal := typed("NumericLiteral", frontend.KindNumber)
+	facts.Declarations[2].HasDefault = true
+	facts.Declarations[2].Body = &defVal
+	if findings := check(t, facts); len(findings) != 0 {
+		t.Fatalf("合法带默认值的参数应通过能力检查，实际 %v", codes(findings))
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			facts := base()
-			c.mutate(facts)
-			findings := check(t, facts)
-			wantCode(t, findings, c.wantCode)
-			for _, d := range findings {
-				if d.Code == c.wantCode && strings.Contains(d.Message, c.wantText) {
-					return
-				}
+
+	// 可选参数必须是 T | undefined。base 的参数是 number，缺少 undefined
+	// 成员时不能再被当成普通必填参数处理。
+	t.Run("可选参数缺少 undefined", func(t *testing.T) {
+		facts := base()
+		facts.Declarations[2].Optional = true
+		findings := check(t, facts)
+		wantCode(t, findings, "cap.bad-type")
+		for _, d := range findings {
+			if d.Code == "cap.bad-type" && strings.Contains(d.Message, "需要 T | undefined") {
+				return
 			}
-			t.Fatalf("诊断里没有说明 %q：%v", c.wantText, codes(findings))
-		})
-	}
+		}
+		t.Fatalf("诊断里没有说明 %q：%v", "需要 T | undefined", codes(findings))
+	})
 }
 
-// TestDefaultParameterRejectedEvenWithFullArguments 确认策略落在声明上：后端
-// 还不会合成缺省值，就算调用把两个实参都给齐，带默认值的参数也照样拒绝。
-func TestDefaultParameterRejectedEvenWithFullArguments(t *testing.T) {
-	findings := check(t, callArityFacts(2))
-	wantCode(t, findings, "cap.unsupported-parameter")
-	for _, d := range findings {
-		if d.Code == "cap.arg-count" {
-			t.Fatalf("实参给齐时不应再报 cap.arg-count：%v", codes(findings))
+// TestDefaultParameterAllowedWithPartialOrFullArguments 确认带默认值的参数在
+// 省略或给齐实参时都通过能力检查，不会误报 cap.arg-count。
+func TestDefaultParameterAllowedWithPartialOrFullArguments(t *testing.T) {
+	for _, got := range []int{1, 2} {
+		facts := callArityFacts(got)
+		defVal := typed("NumericLiteral", frontend.KindNumber)
+		facts.Declarations[2].Body = &defVal
+		if findings := check(t, facts); len(findings) != 0 {
+			t.Fatalf("%d 个实参调用带默认值参数应通过，实际 %v", got, codes(findings))
 		}
 	}
 }
@@ -804,8 +803,8 @@ func TestCrossModuleUsesShareOneRule(t *testing.T) {
 		{"标准库全局函数", bundled, "isFinite", "isFinite", nil, false},
 		{"标准库全局值", bundled, "Infinity", "Infinity", nil, false},
 		{"项目模块但没有导入", project, "helper", "helper", nil, false},
-		{"导出名对不上导入", project, "other", "helper", []frontend.Import{imp("helper", "helper", project, false)}, false},
-		{"模块路径对不上导入", other, "helper", "helper", []frontend.Import{imp("helper", "helper", project, false)}, false},
+		{"再导出重命名导入", project, "other", "helper", []frontend.Import{imp("helper", "helper", project, false)}, true},
+		{"再导出跨模块转发", other, "helper", "helper", []frontend.Import{imp("helper", "helper", project, false)}, true},
 		{"本地名对不上导入", project, "helper", "helper", []frontend.Import{imp("h", "helper", project, false)}, false},
 		{"类型导入不能当值用", project, "helper", "helper", []frontend.Import{imp("helper", "helper", project, true)}, false},
 		{"当前模块不是跨模块", "/tmp/t.ts", "helper", "helper", []frontend.Import{imp("helper", "helper", "/tmp/t.ts", false)}, false},
@@ -920,19 +919,17 @@ func TestConsoleIdentity(t *testing.T) {
 	wantCode(t, check(t, consoleFacts(2, "", false)), "cap.shadowed-console")
 }
 
-// TestImportShapes 确认默认导入与命名空间导入被拒绝，命名导入与副作用导入
-// 放行。旧实现对所有 ImportDeclaration 无条件放行，命名空间导入的 console
-// 会冒充内置对象。
+// TestImportShapes 确认默认导入被拒绝，命名导入、命名空间导入与副作用导入
+// 放行。命名空间导入的 console 走模块成员解析，不会冒充内置 console。
 func TestImportShapes(t *testing.T) {
-	for _, kind := range []string{"default", "namespace"} {
-		facts := base()
-		imp := node("ImportDeclaration")
-		imp.ImportKind = kind
-		module := node("Block", imp)
-		facts.Module = &module
-		wantCode(t, check(t, facts), "cap.unsupported-syntax")
-	}
-	for _, kind := range []string{"named", "side-effect"} {
+	facts := base()
+	imp := node("ImportDeclaration")
+	imp.ImportKind = "default"
+	module := node("Block", imp)
+	facts.Module = &module
+	wantCode(t, check(t, facts), "cap.unsupported-syntax")
+
+	for _, kind := range []string{"named", "namespace", "side-effect"} {
 		facts := base()
 		imp := node("ImportDeclaration")
 		imp.ImportKind = kind

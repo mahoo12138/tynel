@@ -51,6 +51,23 @@ func FormatNumber(v float64) string {
 	return strconv.FormatFloat(v, 'g', -1, 64)
 }
 
+// NumberToString 按模板插值 / ECMA-262 ToString(number) 语义将 binary64 转为 UTF-16 String：
+// -0 归一化为 "0"，正负无穷为 "Infinity" / "-Infinity"，NaN 为 "NaN"，
+// 有限值采用最短可回读十进制表示。
+func NumberToString(v float64) String {
+	switch {
+	case math.IsNaN(v):
+		return StringFromUTF8("NaN")
+	case math.IsInf(v, 1):
+		return StringFromUTF8("Infinity")
+	case math.IsInf(v, -1):
+		return StringFromUTF8("-Infinity")
+	case v == 0:
+		return StringFromUTF8("0")
+	}
+	return StringFromUTF8(strconv.FormatFloat(v, 'g', -1, 64))
+}
+
 // PrintFloat64 是 NIR print(number) 语句的目标。
 func PrintFloat64(v float64) {
 	fmt.Fprintln(stdoutWriter, FormatNumber(v))
