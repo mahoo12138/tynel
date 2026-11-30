@@ -252,6 +252,7 @@ type loopFrame struct {
 	update    *frontend.Node
 	continues []nir.Stmt
 	check     *frontend.Node
+	isSwitch  bool
 }
 
 // takeLabels 取走悬挂在循环语句上的标签。标签语句在降低内层语句之前登记，
@@ -693,6 +694,8 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 		return append(pre, nir.Stmt{Op: nir.OpDiscard, Value: value, Pos: l.pos(stmt.Start)}), nil
 	case "IfStatement":
 		return l.ifStatement(stmt, sc)
+	case "SwitchStatement":
+		return l.switchStatement(stmt, sc)
 	case "WhileStatement":
 		return l.whileStatement(stmt, sc)
 	case "ForStatement":
@@ -708,7 +711,7 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 	case "VariableStatement":
 		return l.localDeclaration(stmt, sc)
 	case "Block":
-		return nil, l.fail(stmt.Start, "lower.unsupported-statement", "独立语句块不在本阶段子集内")
+		return l.blockStmts(stmt, l.childScope(sc, nir.DebugScopeBranch, stmt))
 	default:
 		return nil, l.fail(stmt.Start, "lower.unsupported-statement", "语句 %s 不在本阶段子集内", stmt.Kind)
 	}
@@ -1049,9 +1052,9 @@ func (l *lowerer) labeledStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, 
 	}
 	inner := &stmt.Children[1]
 	switch inner.Kind {
-	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement":
+	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "SwitchStatement":
 	default:
-		return nil, l.fail(inner.Start, "lower.bad-label", "标签 %q 只能用于循环语句", label.Name)
+		return nil, l.fail(inner.Start, "lower.bad-label", "标签 %q 只能用于循环或 switch 语句", label.Name)
 	}
 	prev := l.nextLoopLabels
 	l.nextLoopLabels = append(append([]string(nil), prev...), label.Name)
@@ -1085,12 +1088,20 @@ func (l *lowerer) jumpStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, err
 	}), nil
 }
 
-// jumpTarget 解析跳转目标。无标签时是栈顶循环；带标签时是最近的、labels
-// 含该名字的循环。
+// jumpTarget 解析跳转目标。无标签 break 指向栈顶循环或 switch；无标签 continue
+// 跳过 switch 指向最近的外层循环；带标签时从内向外匹配 labels。
 func (l *lowerer) jumpTarget(stmt *frontend.Node) (loopFrame, error) {
 	if len(stmt.Children) == 0 {
+		if stmt.Kind == "ContinueStatement" {
+			for i := len(l.loops) - 1; i >= 0; i-- {
+				if !l.loops[i].isSwitch {
+					return l.loops[i], nil
+				}
+			}
+			return loopFrame{}, l.fail(stmt.Start, "lower.loop-target", "continue 不在循环里")
+		}
 		if len(l.loops) == 0 {
-			return loopFrame{}, l.fail(stmt.Start, "lower.loop-target", "%s 不在循环里", stmt.Kind)
+			return loopFrame{}, l.fail(stmt.Start, "lower.loop-target", "%s 不在循环或 switch 里", stmt.Kind)
 		}
 		return l.loops[len(l.loops)-1], nil
 	}
@@ -1677,6 +1688,8 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		return &nir.Expr{Op: nir.OpBinary, Operator: n.Op, Left: left, Right: right, Pos: l.pos(n.Start)}, pre, nil
 	case "PrefixUnaryExpression":
 		return l.unary(n, sc, depth)
+	case "TypeOfExpression":
+		return l.typeofExpr(n, sc, depth)
 	case "ConditionalExpression":
 		return l.conditional(n, sc, depth)
 	case "CallExpression":
@@ -1792,18 +1805,21 @@ func (l *lowerer) narrowedRead(n *frontend.Node, decl *frontend.Declaration, val
 	if storage == got || got == nir.TypeNull || got == nir.TypeUndefined {
 		return value, nil, nil
 	}
-	if !l.types.isUnionMember(storage, got) {
-		return value, nil, nil
+	if l.types.isUnionMember(storage, got) {
+		name := l.tempName()
+		l.addTempBinding(sc, name, got, l.pos(n.Start))
+		return localExpr(name, l.pos(n.Start)), []nir.Stmt{{
+			Op:    nir.OpUnwrap,
+			Name:  name,
+			Type:  got,
+			Value: value,
+			Pos:   l.pos(n.Start),
+		}}, nil
 	}
-	name := l.tempName()
-	l.addTempBinding(sc, name, got, l.pos(n.Start))
-	return localExpr(name, l.pos(n.Start)), []nir.Stmt{{
-		Op:    nir.OpUnwrap,
-		Name:  name,
-		Type:  got,
-		Value: value,
-		Pos:   l.pos(n.Start),
-	}}, nil
+	if l.types.isSubUnion(got, storage) {
+		return l.rewrapUnion(value, storage, got, n.Start, sc, nil)
+	}
+	return value, nil, nil
 }
 
 // objectLiteral 降低静态形状对象字面量。字段按源码顺序求值并各自物化成
@@ -1895,12 +1911,15 @@ func (l *lowerer) objectField(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "属性访问的对象缺少类型摘要")
 	}
 	baseType := l.facts.ResolveType(base.Type)
-	if baseType.Kind != frontend.KindObject {
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "属性访问只支持对象，实际为 %s", baseType.Kind)
+	if baseType.Kind != frontend.KindObject && baseType.Kind != frontend.KindUnion {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "属性访问只支持对象或对象联合，实际为 %s", baseType.Kind)
 	}
 	baseID, err := l.types.id(baseType)
 	if err != nil {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "属性访问的对象：%v", err)
+	}
+	if l.types.unionDef(baseID) != nil {
+		return l.unionObjectField(n, base, baseID, sc, depth)
 	}
 	def := l.types.objectDef(baseID)
 	if def == nil {
@@ -1917,7 +1936,7 @@ func (l *lowerer) objectField(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 		return nil, nil, l.fail(n.Start, "lower.unknown-field", "类型 %s 没有属性 %q", l.typeLabel(baseID), n.Name)
 	}
 	got := l.nodeNirType(n)
-	if got != prop.Type && !l.types.isUnionMember(prop.Type, got) {
+	if got != prop.Type && !l.types.isUnionMember(prop.Type, got) && !l.types.isSubUnion(got, prop.Type) {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "属性 %q 的类型与静态布局不一致", n.Name)
 	}
 	value, pre, err := l.expr(base, sc, depth+1)
@@ -1927,6 +1946,9 @@ func (l *lowerer) objectField(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 	fieldExpr := &nir.Expr{Op: nir.OpField, Name: n.Name, Operand: value, Pos: l.pos(n.Start)}
 	if got == prop.Type || got == nir.TypeNull || got == nir.TypeUndefined {
 		return fieldExpr, pre, nil
+	}
+	if l.types.isSubUnion(got, prop.Type) {
+		return l.rewrapUnion(fieldExpr, prop.Type, got, n.Start, sc, pre)
 	}
 	// 前端已把可空/可选属性缩窄为非空成员类型，这里显式拆箱。
 	name := l.tempName()
@@ -2458,6 +2480,12 @@ func (l *lowerer) compare(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []
 			return nil, nil, err
 		}
 	} else {
+		if leftNode.Kind == "TypeOfExpression" {
+			return l.typeofCompare(n, leftNode, rightNode, sc, depth)
+		}
+		if rightNode.Kind == "TypeOfExpression" {
+			return l.typeofCompare(n, rightNode, leftNode, sc, depth)
+		}
 		if isNullishNode(leftNode) || isNullishNode(rightNode) {
 			return l.nullCompare(n, leftNode, rightNode, sc, depth)
 		}
@@ -2473,6 +2501,10 @@ func (l *lowerer) compare(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "严格相等的右操作数：%v", err)
 		}
 		if leftID != rightID {
+			if (l.types.isUnionMember(leftID, rightID) && l.types.comparable(rightID)) ||
+				(l.types.isUnionMember(rightID, leftID) && l.types.comparable(leftID)) {
+				return l.unionScalarCompare(n, leftNode, rightNode, leftID, rightID, sc, depth)
+			}
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "严格相等需要两侧同类型，实际为 %s 与 %s", l.typeLabel(leftID), l.typeLabel(rightID))
 		}
 		if !l.types.comparable(leftID) {
@@ -3583,8 +3615,15 @@ func (l *lowerer) conditional(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 	if err != nil {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "三元式的分支：%v", err)
 	}
+	resultType := thenID
 	if thenID != elseID {
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "三元式两条分支类型不同：%s 与 %s", l.typeLabel(thenID), l.typeLabel(elseID))
+		if n.Type == nil {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "三元式两条分支类型不同：%s 与 %s", l.typeLabel(thenID), l.typeLabel(elseID))
+		}
+		resultType, err = l.valueTypeID(n.Type)
+		if err != nil {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "三元式结果：%v", err)
+		}
 	}
 	cond, condPre, err := l.expr(condNode, sc, depth+1)
 	if err != nil {
@@ -3592,16 +3631,15 @@ func (l *lowerer) conditional(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 	}
 	thenScope := l.childScope(sc, nir.DebugScopePrelude, thenNode)
 	elseScope := l.childScope(sc, nir.DebugScopePrelude, elseNode)
-	then, thenPre, err := l.expr(thenNode, thenScope, depth+1)
+	then, thenPre, err := l.valueAs(thenNode, resultType, "三元式分支", thenScope, depth+1)
 	if err != nil {
 		return nil, nil, err
 	}
-	els, elsePre, err := l.expr(elseNode, elseScope, depth+1)
+	els, elsePre, err := l.valueAs(elseNode, resultType, "三元式分支", elseScope, depth+1)
 	if err != nil {
 		return nil, nil, err
 	}
 	name := l.tempName()
-	resultType := thenID
 	l.addTempBinding(sc, name, resultType, l.pos(n.Start))
 	pre := append(condPre, nir.Stmt{
 		Op:        nir.OpSelect,
@@ -3650,34 +3688,28 @@ func (l *lowerer) valueAs(n *frontend.Node, want int, what string, sc *scope, de
 	if n == nil || n.Type == nil {
 		return nil, nil, l.fail(nodeStart(n), "lower.bad-type", "%s 缺少类型摘要", what)
 	}
-	// 字面量的自身形状只包含写出来的字段；目标带可选属性时，必须按目标
-	// 形状构造对象，缺失字段才能补 undefined。可空联合先取可执行成员。
-	target := want
-	if def := l.types.unionDef(want); def != nil {
-		if payload, _, ok := nullishMembers(def); ok {
-			target = payload
-		}
-	}
+	// 字面量的自身形状只包含写出来的字段；目标带可选属性或为多成员联合时，
+	// 必须按匹配的目标对象/数组形状构造，缺失字段才能补 undefined。
 	if n.Kind == "ObjectLiteralExpression" {
-		if def := l.types.objectDef(target); def != nil {
+		if def := l.types.objectDef(want); def != nil {
+			return l.objectLiteralAs(n, want, def, sc, depth)
+		}
+		if target, def, ok := l.matchUnionObjectTarget(n, want); ok {
 			value, pre, err := l.objectLiteralAs(n, target, def, sc, depth)
 			if err != nil {
 				return nil, nil, err
-			}
-			if target == want {
-				return value, pre, nil
 			}
 			return l.wrapValue(value, want, n.Start, sc, pre)
 		}
 	}
 	if n.Kind == "ArrayLiteralExpression" {
-		if def := l.types.arrayDef(target); def != nil {
+		if def := l.types.arrayDef(want); def != nil {
+			return l.arrayLiteralAs(n, want, def.Element, sc, depth)
+		}
+		if target, def, ok := l.matchUnionArrayTarget(n, want); ok {
 			value, pre, err := l.arrayLiteralAs(n, target, def.Element, sc, depth)
 			if err != nil {
 				return nil, nil, err
-			}
-			if target == want {
-				return value, pre, nil
 			}
 			return l.wrapValue(value, want, n.Start, sc, pre)
 		}
@@ -3688,6 +3720,13 @@ func (l *lowerer) valueAs(n *frontend.Node, want int, what string, sc *scope, de
 	}
 	if got == want {
 		return l.expr(n, sc, depth)
+	}
+	if l.types.isSubUnion(got, want) {
+		value, pre, err := l.expr(n, sc, depth)
+		if err != nil {
+			return nil, nil, err
+		}
+		return l.rewrapUnion(value, got, want, n.Start, sc, pre)
 	}
 	if !l.types.isUnionMember(want, got) {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "%s是 %s，需要 %s", what, l.typeLabel(got), l.typeLabel(want))

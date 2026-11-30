@@ -58,6 +58,7 @@ func (k Kind) valid() bool {
 type Type struct {
 	Kind       Kind       `json:"kind"`
 	Name       string     `json:"name,omitempty"`
+	Literal    string     `json:"literal,omitempty"`
 	Ref        int        `json:"ref,omitempty"`
 	TypeArgs   []Type     `json:"typeArgs,omitempty"`
 	Members    []Type     `json:"members,omitempty"`
@@ -319,12 +320,22 @@ func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB m
 		if f.sameTypeListSubst(ua.Members, sa, ub.Members, sb, seen, depth) {
 			return true
 		}
-		// 两成员可空联合在成员顺序不同时也视为结构等价。
-		if len(ua.Members) == 2 {
-			return f.sameTypeSubst(&ua.Members[0], sa, &ub.Members[1], sb, seen, depth+1) &&
-				f.sameTypeSubst(&ua.Members[1], sa, &ub.Members[0], sb, seen, depth+1)
+		// 多成员联合在成员顺序不同时也视为结构等价（双射匹配）。
+		used := make([]bool, len(ub.Members))
+		for i := range ua.Members {
+			matched := false
+			for j := range ub.Members {
+				if !used[j] && f.sameTypeSubst(&ua.Members[i], sa, &ub.Members[j], sb, seen, depth+1) {
+					used[j] = true
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return false
+			}
 		}
-		return false
+		return true
 	case KindIntersection:
 		return f.sameTypeListSubst(ua.Members, sa, ub.Members, sb, seen, depth)
 	case KindFunction:
@@ -431,7 +442,7 @@ func RemapTypePtrRefs(t *Type, offset int) *Type {
 // 异常深的类型让校验或诊断爆栈。
 const (
 	maxTypeDepth = 32
-	maxTypeNodes = 1024
+	maxTypeNodes = 4096
 )
 
 // validateType 检查类型摘要的结构完整性。它不做类型检查，只回答「这份摘要

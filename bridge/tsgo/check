@@ -466,10 +466,10 @@ GRAPHJSON
   fi
 
   out=$("$CLI" check --root "$ROOT/compiler/graph/testdata/alias" union.ts 2>&1); code=$?
-  if [[ $code -eq 3 ]] && print -- "$out" | grep -q 'cap.bad-type'; then
-    pass "联合类型别名按能力限制拒绝"
+  if [[ $code -eq 0 ]] && print -- "$out" | grep -q '^ok:'; then
+    pass "多成员联合类型别名通过检查并生成已验证 NIR"
   else
-    fail "联合类型别名应退出 3，实际 $code：$out"
+    fail "多成员联合类型别名应退出 0，实际 $code：$out"
   fi
 
   out=$("$CLI" check --root "$ROOT/compiler/graph/testdata/alias" value.ts 2>&1); code=$?

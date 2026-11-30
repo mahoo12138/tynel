@@ -97,7 +97,12 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 				c.report(alias.Start, "cap.bad-type", "元组类型 %q 的%s", alias.Name, reason)
 			}
 		case frontend.KindUnion:
-			if reason := c.unionProblem(alias.Type, 0); reason != "" {
+			// 纯字面量联合（如 "a" | "b" 或 1 | 2）在前端去重后会坍缩为底层标量类型。
+			if alias.Type != nil && c.facts.ResolveType(alias.Type).Kind != frontend.KindUnion {
+				if reason := c.valueProblem(alias.Type, 0); reason != "" {
+					c.report(alias.Start, "cap.bad-type", "联合类型 %q 的%s", alias.Name, reason)
+				}
+			} else if reason := c.unionProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "联合类型 %q 的%s", alias.Name, reason)
 			}
 		case frontend.KindFunction:
@@ -136,6 +141,7 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 		if decl.Body != nil {
 			c.inFunction = decl.Kind == frontend.DeclFunction
 			c.loopDepth = 0
+			c.switchDepth = 0
 			c.labels = nil
 			c.resultType = decl.Result
 			c.node(decl.Body)
@@ -149,6 +155,7 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 	if facts.Module != nil {
 		c.inFunction = false
 		c.loopDepth = 0
+		c.switchDepth = 0
 		c.labels = nil
 		c.node(facts.Module)
 		c.checkModuleConstTDZ()
@@ -164,6 +171,7 @@ type checker struct {
 	err           error
 	inFunction    bool
 	loopDepth     int
+	switchDepth   int
 	labels        []string
 	resultType    *frontend.Type
 	arrowParams   []map[string]bool
@@ -390,6 +398,12 @@ func (c *checker) node(n *frontend.Node) {
 			}
 			return
 		}
+		if n.Kind == "BreakStatement" {
+			if c.loopDepth == 0 && c.switchDepth == 0 {
+				c.report(n.Start, "cap.loop-target", "%s 不在循环或 switch 里", n.Kind)
+			}
+			return
+		}
 		if c.loopDepth == 0 {
 			c.report(n.Start, "cap.loop-target", "%s 不在循环里", n.Kind)
 		}
@@ -453,11 +467,22 @@ func (c *checker) node(n *frontend.Node) {
 		}
 		thenType := c.facts.ResolveType(thenNode.Type)
 		elseType := c.facts.ResolveType(elseNode.Type)
+		resultType := thenType
 		if !c.facts.SameType(thenType, elseType) {
-			c.report(n.Start, "cap.bad-type", "三元式两条分支类型不同：%s 与 %s", describeType(thenType), describeType(elseType))
-			return
+			if n.Type != nil {
+				res := c.facts.ResolveType(n.Type)
+				if res.Kind == frontend.KindUnion && c.assignableTo(thenType, res) && c.assignableTo(elseType, res) {
+					resultType = res
+				} else {
+					c.report(n.Start, "cap.bad-type", "三元式两条分支类型不同：%s 与 %s", describeType(thenType), describeType(elseType))
+					return
+				}
+			} else {
+				c.report(n.Start, "cap.bad-type", "三元式两条分支类型不同：%s 与 %s", describeType(thenType), describeType(elseType))
+				return
+			}
 		}
-		if reason := c.valueProblem(thenType, 0); reason != "" {
+		if reason := c.valueProblem(resultType, 0); reason != "" {
 			c.report(n.Start, "cap.bad-type", "三元式结果的%s", reason)
 			return
 		}
@@ -501,6 +526,14 @@ func (c *checker) node(n *frontend.Node) {
 			}
 		case nir.IsEqualityOperator(n.Op):
 			left, right := &n.Children[0], &n.Children[1]
+			if left.Kind == "TypeOfExpression" {
+				c.typeofCompare(n, left, right)
+				return
+			}
+			if right.Kind == "TypeOfExpression" {
+				c.typeofCompare(n, right, left)
+				return
+			}
 			if _, ok := nullishKind(left); ok {
 				c.nullCompare(n, left, right)
 				return
@@ -515,6 +548,16 @@ func (c *checker) node(n *frontend.Node) {
 			}
 			leftType := c.facts.ResolveType(left.Type)
 			rightType := c.facts.ResolveType(right.Type)
+			if leftType.Kind == frontend.KindUnion && isValueKind(rightType.Kind) && c.unionContainsKind(leftType, rightType.Kind) {
+				c.node(left)
+				c.node(right)
+				return
+			}
+			if rightType.Kind == frontend.KindUnion && isValueKind(leftType.Kind) && c.unionContainsKind(rightType, leftType.Kind) {
+				c.node(left)
+				c.node(right)
+				return
+			}
 			if !c.facts.SameType(leftType, rightType) {
 				c.report(n.Start, "cap.bad-type", "严格相等 %q 需要两侧同类型，实际为 %s 与 %s", n.Op, describeType(leftType), describeType(rightType))
 				return
@@ -614,13 +657,17 @@ func (c *checker) node(n *frontend.Node) {
 		return
 	case "TemplateExpression":
 		c.report(n.Start, "cap.unsupported-syntax", "模板字符串插值不在本阶段子集内")
+	case "TypeOfExpression":
+		c.typeofExpr(n)
 	case "ForStatement":
 		c.forStatement(n)
 	case "ForOfStatement":
 		c.forOfStatement(n)
 	case "DoStatement":
 		c.doStatement(n)
-	case "ForInStatement", "SwitchStatement", "TryStatement", "ThrowStatement":
+	case "SwitchStatement":
+		c.switchStatement(n)
+	case "ForInStatement", "TryStatement", "ThrowStatement":
 		c.report(n.Start, "cap.unsupported-syntax", "控制流 %s 不在本阶段子集内", n.Kind)
 	case "NewExpression":
 		c.report(n.Start, "cap.unsupported-syntax", "new 表达式不在本阶段子集内")
@@ -716,14 +763,28 @@ func (c *checker) assignableToSubst(got, want *frontend.Type, subst map[string]f
 	}
 	g := c.facts.ResolveType(got)
 	w := c.facts.ResolveType(want)
-	payload, nullish, ok := nullableUnion(w)
-	if !ok {
+	if w.Kind != frontend.KindUnion {
 		return false
 	}
-	if g.Kind == nullish {
-		return true
+	if g.Kind == frontend.KindUnion {
+		// 子联合向超联合拓宽：要求子联合的每个成员都能落入目标联合的某个成员。
+		for i := range g.Members {
+			if !c.assignableToSubst(&g.Members[i], w, subst) {
+				return false
+			}
+		}
+		return len(g.Members) > 0
 	}
-	return c.facts.SameTypeSubst(got, nil, payload, subst)
+	for i := range w.Members {
+		m := c.facts.ResolveType(&w.Members[i])
+		if (g.Kind == frontend.KindNull || g.Kind == frontend.KindUndefined) && g.Kind == m.Kind {
+			return true
+		}
+		if c.facts.SameTypeSubst(got, nil, &w.Members[i], subst) {
+			return true
+		}
+	}
+	return false
 }
 
 // nullableUnion 识别本阶段支持的两成员联合：一个可执行成员加 null 或
@@ -826,17 +887,12 @@ func (c *checker) nullCompare(n, left, right *frontend.Node) {
 		return
 	}
 	unionType := c.facts.ResolveType(unionNode.Type)
-	_, nullish, ok := nullableUnion(unionType)
-	if !ok {
-		if unionType.Kind == frontend.KindUnion {
-			c.report(n.Start, "cap.bad-type", "空值比较需要可空联合，实际为 %s", describeType(unionType))
-			return
-		}
+	if unionType.Kind != frontend.KindUnion {
 		// 已经缩窄成非联合类型时，比较结果是常量；TypeScript 已经允许。
 		c.node(unionNode)
 		return
 	}
-	if nullish != kind {
+	if !c.unionContainsKind(unionType, kind) {
 		c.report(n.Start, "cap.bad-type", "联合类型 %s 不包含 %s", describeType(unionType), kind)
 		return
 	}
@@ -1084,9 +1140,9 @@ func (c *checker) labeledStatement(n *frontend.Node) {
 	}
 	inner := &n.Children[1]
 	switch inner.Kind {
-	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement":
+	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "SwitchStatement":
 	default:
-		c.report(n.Start, "cap.unsupported-syntax", "标签 %q 只能用于循环语句；块和 if 标签不在本阶段子集内", label.Name)
+		c.report(n.Start, "cap.unsupported-syntax", "标签 %q 只能用于循环或 switch 语句；块和 if 标签不在本阶段子集内", label.Name)
 		return
 	}
 	c.labels = append(c.labels, label.Name)
@@ -1682,13 +1738,28 @@ func (c *checker) checkSameShape(value *frontend.Node, want *frontend.Type, what
 	if c.facts.SameType(gotType, wantType) {
 		return
 	}
-	if payload, nullish, ok := nullableUnion(wantType); ok {
-		// 可空联合的可执行成员按同一形状检查；空值成员本身合法，装箱由
-		// 降低器完成。
-		if gotType.Kind == nullish {
+	if wantType.Kind == frontend.KindUnion {
+		if value.Kind == "ObjectLiteralExpression" {
+			if matched := c.matchUnionObjectMember(value, wantType); matched != nil {
+				c.checkObjectLiteralShape(value, matched, what)
+				return
+			}
+			c.report(value.Start, "cap.object-shape", "%s需要 %s，但对象字面量无法匹配任何联合成员", what, describeType(wantType))
 			return
 		}
-		wantType = c.facts.ResolveType(payload)
+		if value.Kind == "ArrayLiteralExpression" {
+			if matched := c.matchUnionArrayMember(value, wantType); matched != nil {
+				if matched.Kind == frontend.KindArray {
+					c.checkArrayLiteralShape(value, matched, what)
+				}
+				return
+			}
+		}
+		if c.assignableTo(gotType, wantType) {
+			return
+		}
+		c.report(value.Start, "cap.object-shape", "%s需要 %s，实际为 %s；结构性放宽需要对象转换，本阶段只支持相同形状", what, describeType(wantType), describeType(gotType))
+		return
 	}
 	if value.Kind == "ObjectLiteralExpression" && wantType.Kind == frontend.KindObject {
 		c.checkObjectLiteralShape(value, wantType, what)
@@ -1846,6 +1917,35 @@ func (c *checker) objectField(n *frontend.Node) {
 		return
 	}
 	baseType := c.facts.ResolveType(base.Type)
+	if baseType.Kind == frontend.KindUnion {
+		// 对象联合的公共属性访问（如判别联合的 node.kind）。
+		if reason := c.unionProblem(baseType, 0); reason != "" {
+			c.report(n.Start, "cap.bad-type", "属性访问联合对象的%s", reason)
+			return
+		}
+		if n.Type == nil {
+			c.report(n.Start, "cap.bad-type", "属性 %q 缺少类型摘要", n.Name)
+			return
+		}
+		for i := range baseType.Members {
+			m := c.facts.ResolveType(&baseType.Members[i])
+			if m.Kind != frontend.KindObject {
+				c.report(n.Start, "cap.unsupported-syntax", "属性访问 %q 的联合包含非对象成员 %s", n.Name, describeType(m))
+				return
+			}
+			if propertyNamed(m, n.Name) == nil {
+				c.report(n.Start, "cap.unknown-field", "联合成员 %s 没有公共属性 %q", describeType(m), n.Name)
+				return
+			}
+		}
+		nodeType := c.facts.ResolveType(n.Type)
+		if reason := c.valueProblem(nodeType, 0); reason != "" {
+			c.report(n.Start, "cap.bad-type", "公共属性 %q 的%s", n.Name, reason)
+			return
+		}
+		c.node(base)
+		return
+	}
 	if baseType.Kind != frontend.KindObject {
 		c.report(n.Start, "cap.unsupported-syntax", "属性访问 %q 不在本阶段子集内；只支持 string 的 length 或对象字段", n.Name)
 		return
@@ -1871,13 +1971,9 @@ func (c *checker) objectField(n *frontend.Node) {
 		return
 	}
 	nodeType := c.facts.ResolveType(n.Type)
-	if !c.facts.SameType(nodeType, propType) {
-		// 可空或可选属性在赋值或判空后会被前端缩窄成成员类型（T、null 或 undefined）。
-		payload, nullish, ok := nullableUnion(propType)
-		if !ok || (nodeType.Kind != nullish && !c.facts.SameType(nodeType, c.facts.ResolveType(payload))) {
-			c.report(n.Start, "cap.bad-type", "属性 %q 的类型与静态布局不一致", n.Name)
-			return
-		}
+	if !c.facts.SameType(nodeType, propType) && !c.assignableTo(nodeType, propType) {
+		c.report(n.Start, "cap.bad-type", "属性 %q 的类型与静态布局不一致", n.Name)
+		return
 	}
 	c.node(base)
 }
@@ -1969,13 +2065,17 @@ func (c *checker) optionalAccess(n *frontend.Node) {
 // 当环回边经过至少一个阻断边界（可选属性、可空联合、数组、List 或函数）时，
 // 递归类型具备构造基例（可终止），予以放行；否则为无基例直接值环，予以拒绝。
 type typeCheckState struct {
-	activeRef    map[int]int
-	guardedDepth int
-	depth        int
+	activeRef      map[int]int
+	visitedGuarded map[int]bool
+	guardedDepth   int
+	depth          int
 }
 
 func newTypeCheckState() *typeCheckState {
-	return &typeCheckState{activeRef: make(map[int]int)}
+	return &typeCheckState{
+		activeRef:      make(map[int]int),
+		visitedGuarded: make(map[int]bool),
+	}
 }
 
 // objectProblem 返回对象类型不能进入当前切片的原因；空串表示可以。
@@ -1990,7 +2090,7 @@ func (c *checker) checkObject(t *frontend.Type, st *typeCheckState) string {
 	if t.Kind == frontend.KindRef {
 		return c.checkRef(t, st, frontend.KindObject)
 	}
-	if st.depth > 64 {
+	if st.depth > 256 {
 		return "超过类型嵌套预算"
 	}
 	resolved := c.facts.ResolveType(t)
@@ -2062,6 +2162,9 @@ func (c *checker) checkRef(t *frontend.Type, st *typeCheckState, expectKind fron
 		}
 		return "包含无终止基例的直接递归循环"
 	}
+	if st.guardedDepth > 0 && st.visitedGuarded[t.Ref] {
+		return ""
+	}
 	target, ok := c.facts.TypeByRef(t.Ref)
 	if !ok {
 		return "引用了不存在的类型表条目"
@@ -2072,6 +2175,9 @@ func (c *checker) checkRef(t *frontend.Type, st *typeCheckState, expectKind fron
 	st.activeRef[t.Ref] = st.guardedDepth
 	reason := c.checkValue(target, st)
 	delete(st.activeRef, t.Ref)
+	if reason == "" && st.guardedDepth > 0 {
+		st.visitedGuarded[t.Ref] = true
+	}
 	return reason
 }
 
@@ -2088,7 +2194,7 @@ func (c *checker) checkValue(t *frontend.Type, st *typeCheckState) string {
 	if t.Kind == frontend.KindRef {
 		return c.checkRef(t, st, "")
 	}
-	if st.depth > 64 {
+	if st.depth > 256 {
 		return "超过类型嵌套预算"
 	}
 	resolved := c.facts.ResolveType(t)
@@ -2211,8 +2317,8 @@ func (c *checker) checkTuple(t *frontend.Type, st *typeCheckState) string {
 	return ""
 }
 
-// unionProblem 检查首版联合：恰好一个可执行成员和一个 null/undefined。
-// 可空联合提供 null/undefined 终止基例。
+// unionProblem 检查多成员联合与判别联合：至少两个成员，成员不能嵌套联合，
+// 每个非空成员都必须是当前子集支持的值类型。
 func (c *checker) unionProblem(t *frontend.Type, _ int) string {
 	return c.checkUnion(t, newTypeCheckState())
 }
@@ -2225,20 +2331,25 @@ func (c *checker) checkUnion(t *frontend.Type, st *typeCheckState) string {
 		return c.checkRef(t, st, frontend.KindUnion)
 	}
 	resolved := c.facts.ResolveType(t)
-	payload, _, ok := nullableUnion(resolved)
-	if !ok {
-		return "不在本阶段子集内；只支持一个成员加 null 或 undefined 的两成员联合"
-	}
-	if c.facts.ResolveType(payload).Kind == frontend.KindUnion {
-		return "的成员仍是联合类型，本阶段只支持一层联合"
+	if resolved.Kind != frontend.KindUnion || len(resolved.Members) < 2 {
+		return "至少需要两个联合成员"
 	}
 	st.guardedDepth++
-	st.depth++
-	reason := c.checkValue(payload, st)
-	st.depth--
-	st.guardedDepth--
-	if reason != "" {
-		return "的可执行成员" + reason
+	defer func() { st.guardedDepth-- }()
+	for i := range resolved.Members {
+		m := c.facts.ResolveType(&resolved.Members[i])
+		switch m.Kind {
+		case frontend.KindNull, frontend.KindUndefined:
+			continue
+		case frontend.KindUnion:
+			return "的成员仍是联合类型，本阶段只支持展平后的单层联合"
+		}
+		st.depth++
+		reason := c.checkValue(&resolved.Members[i], st)
+		st.depth--
+		if reason != "" {
+			return fmt.Sprintf("的第 %d 个成员%s", i+1, reason)
+		}
 	}
 	return ""
 }
@@ -2332,13 +2443,14 @@ func (c *checker) anonymousFunction(n *frontend.Node) {
 	c.arrowParams = append(c.arrowParams, params)
 	defer func() { c.arrowParams = c.arrowParams[:len(c.arrowParams)-1] }()
 	if body.Kind == "Block" {
-		savedResult, savedInFunction, savedLoopDepth, savedLabels := c.resultType, c.inFunction, c.loopDepth, c.labels
+		savedResult, savedInFunction, savedLoopDepth, savedSwitchDepth, savedLabels := c.resultType, c.inFunction, c.loopDepth, c.switchDepth, c.labels
 		c.resultType = resolved.Result
 		c.inFunction = true
 		c.loopDepth = 0
+		c.switchDepth = 0
 		c.labels = nil
 		c.node(body)
-		c.resultType, c.inFunction, c.loopDepth, c.labels = savedResult, savedInFunction, savedLoopDepth, savedLabels
+		c.resultType, c.inFunction, c.loopDepth, c.switchDepth, c.labels = savedResult, savedInFunction, savedLoopDepth, savedSwitchDepth, savedLabels
 		return
 	}
 	c.typedValue(body, resolved.Result, label+"返回值")

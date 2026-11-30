@@ -25,6 +25,7 @@ import (
 type factType struct {
 	Kind       string         `json:"kind"`
 	Name       string         `json:"name,omitempty"`
+	Literal    string         `json:"literal,omitempty"`
 	Ref        int            `json:"ref,omitempty"`
 	TypeArgs   []factType     `json:"typeArgs,omitempty"`
 	Members    []factType     `json:"members,omitempty"`
@@ -760,8 +761,8 @@ type factTypeBuilder struct {
 }
 
 const (
-	maxFactTypeDepth      = 32
-	maxFactTypeNodes      = 512
+	maxFactTypeDepth      = 128
+	maxFactTypeNodes      = 8192
 	maxFactTypeProperties = 32
 )
 
@@ -803,29 +804,28 @@ func (b *factTypeBuilder) buildInner(t *checker.Type, depth int) factType {
 	flags := t.Flags()
 	if flags&checker.TypeFlagsUnion != 0 {
 		members := t.AsUnionOrIntersectionType().Types()
-		// 条件表达式常见 10 | 20 这种字面量联合。所有成员同属 number 或
-		// boolean 时，结果类别就是该标量；混合联合保留成员列表。
-		allNumber, allBool := len(members) > 0, len(members) > 0
+		// 联合里同种标量（包括 string/number/boolean 字面量联合，以及上游把
+		// boolean 拆成的 false | true）在运行时共享同一底层标量类型，按种类去重。
+		// 若全部成员去重后仅余一个标量，则直接坍缩为该标量类型。
+		var dedup []factType
+		scalarIdx := make(map[string]int, 5)
 		for _, member := range members {
-			mf := member.Flags()
-			if mf&checker.TypeFlagsNumberLike == 0 {
-				allNumber = false
+			built := b.build(member, depth+1)
+			switch built.Kind {
+			case "number", "boolean", "string", "null", "undefined":
+				if idx, exists := scalarIdx[built.Kind]; exists {
+					// 多个同种标量字面量合并后不再是单一字面量。
+					dedup[idx].Literal = ""
+					continue
+				}
+				scalarIdx[built.Kind] = len(dedup)
 			}
-			if mf&checker.TypeFlagsBooleanLike == 0 {
-				allBool = false
-			}
+			dedup = append(dedup, built)
 		}
-		if allNumber {
-			return factType{Kind: "number"}
+		if len(dedup) == 1 {
+			return dedup[0]
 		}
-		if allBool {
-			return factType{Kind: "boolean"}
-		}
-		out := factType{Kind: "union"}
-		for _, member := range members {
-			out.Members = append(out.Members, b.build(member, depth+1))
-		}
-		return out
+		return factType{Kind: "union", Members: dedup}
 	}
 	if flags&checker.TypeFlagsIntersection != 0 {
 		members := t.AsUnionOrIntersectionType().Types()
@@ -840,10 +840,25 @@ func (b *factTypeBuilder) buildInner(t *checker.Type, depth int) factType {
 	}
 
 	switch {
+	case flags&checker.TypeFlagsNumberLiteral != 0:
+		lit := ""
+		if v, ok := t.AsLiteralType().Value().(jsnum.Number); ok {
+			lit = v.String()
+		}
+		return factType{Kind: "number", Literal: lit}
 	case flags&checker.TypeFlagsNumberLike != 0:
 		return factType{Kind: "number"}
+	case flags&checker.TypeFlagsBooleanLiteral != 0:
+		lit := "false"
+		if v, ok := t.AsLiteralType().Value().(bool); ok && v {
+			lit = "true"
+		}
+		return factType{Kind: "boolean", Literal: lit}
 	case flags&checker.TypeFlagsBooleanLike != 0:
 		return factType{Kind: "boolean"}
+	case flags&checker.TypeFlagsStringLiteral != 0:
+		lit, _ := t.AsLiteralType().Value().(string)
+		return factType{Kind: "string", Literal: lit}
 	case flags&checker.TypeFlagsStringLike != 0:
 		return factType{Kind: "string"}
 	case flags&checker.TypeFlagsVoid != 0:
@@ -1136,7 +1151,8 @@ func isStructure(node *ast.Node) bool {
 	}
 	switch node.Kind {
 	case ast.KindVariableDeclaration, ast.KindVariableDeclarationList,
-		ast.KindPropertyAssignment, ast.KindShorthandPropertyAssignment:
+		ast.KindPropertyAssignment, ast.KindShorthandPropertyAssignment,
+		ast.KindCaseBlock, ast.KindCaseClause, ast.KindDefaultClause:
 		return true
 	}
 	return false

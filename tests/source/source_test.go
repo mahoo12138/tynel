@@ -422,6 +422,34 @@ func TestGCVisibleRecursive(t *testing.T) {
 	}
 }
 
+// TestGCVisibleUnion 在激进 GC（GOGC=1 GOMAXPROCS=1）下反复构造递归判别联合
+// 树节点与多成员联合盒值，确认多成员联合结构体内的指针与字符串字段均对 GC 可见。
+func TestGCVisibleUnion(t *testing.T) {
+	root := repoRoot(t)
+	h := ensureHost(t, root)
+	spec := caseSpec{Name: "gc-visible-union", File: "gc-visible-union.ts", Kind: "program"}
+	record, _ := buildCase(t, root, h, spec, t.TempDir())
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, record.Output.Path)
+	cmd.Env = []string{"GOGC=1", "GOMAXPROCS=1"}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("GC 联合压力程序超过 %s 未结束", runTimeout)
+	}
+	if err != nil {
+		t.Fatalf("GC 联合压力程序运行失败：%v\n%s", err, stderr.String())
+	}
+	const want = "46740\n"
+	if stdout.String() != want {
+		t.Fatalf("GC 联合压力程序输出为 %q，参考为 %q", stdout.String(), want)
+	}
+}
+
 // TestErrors 检查源码错误、能力限制与环境缺失的退出状态和错误码。
 func TestErrors(t *testing.T) {
 	root := repoRoot(t)

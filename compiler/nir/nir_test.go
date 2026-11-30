@@ -309,7 +309,7 @@ func TestDecodeRejectsOverBudget(t *testing.T) {
 
 	deep := minimalModule()
 	expr := &Expr{Op: OpNumber, Bits: BitsOf(1)}
-	for i := 0; i < 70; i++ {
+	for i := 0; i < DefaultLimits().MaxDepth+6; i++ {
 		expr = &Expr{Op: OpBinary, Operator: "+", Left: expr, Right: &Expr{Op: OpNumber, Bits: BitsOf(1)}}
 	}
 	deep.Functions[0].Body[0].Value = expr
@@ -421,11 +421,25 @@ func TestBlockReturnsTrueLoop(t *testing.T) {
 	cond := Bool(true)
 	loop := Stmt{
 		Op:   OpWhile,
+		ID:   1,
 		Cond: &cond,
 		Body: []Stmt{{Op: OpReturn, Value: ptrExpr(Number(1))}},
 	}
 	if !BlockReturns([]Stmt{loop}) {
 		t.Fatal("恒真循环且循环体返回时应算作返回")
+	}
+	// 含可达 break 跳出当前循环时不能算作必然返回。
+	withBreak := Stmt{
+		Op:   OpWhile,
+		ID:   1,
+		Cond: &cond,
+		Body: []Stmt{
+			{Op: OpIf, Cond: &cond, Then: []Stmt{{Op: OpBreak, Target: 1}}},
+			{Op: OpReturn, Value: ptrExpr(Number(1))},
+		},
+	}
+	if BlockReturns([]Stmt{withBreak}) {
+		t.Fatal("含可达 break 跳出当前循环时不能算作必然返回")
 	}
 	cond = Bool(false)
 	if BlockReturns([]Stmt{loop}) {

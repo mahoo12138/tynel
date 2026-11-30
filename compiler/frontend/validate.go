@@ -251,8 +251,8 @@ func (f *Facts) Validate() error {
 				if (got == KindUndefined || got == KindOther) && (param.Optional || param.HasDefault) {
 					continue
 				}
-				// 可空联合的成员可以直接作为实参；降低器会负责装箱。
-				if f.memberOfNullable(got, want) {
+				// 联合的成员或子联合可以直接作为实参；降低器会负责装箱或重装箱。
+				if f.memberOfUnion(&call.Arguments[i], want) {
 					continue
 				}
 				return diagnostic.New(diagnostic.Internal, "facts.arg-type", "调用 %q 的第 %d 个实参是 %s，形参是 %s", callee.Name, i+1, got, want.Kind)
@@ -314,7 +314,7 @@ func (f *Facts) validateIndirectCall(call Call, callee *Declaration) error {
 		if f.ContainsTypeParameter(want) {
 			continue
 		}
-		if got == want.Kind || f.memberOfNullable(got, want) {
+		if got == want.Kind || f.memberOfUnion(&call.Arguments[i], want) {
 			continue
 		}
 		return diagnostic.New(diagnostic.Internal, "facts.arg-type", "间接调用 %q 的第 %d 个实参是 %s，形参是 %s", callee.Name, i+1, got, want.Kind)
@@ -331,32 +331,27 @@ func (f *Facts) validateIndirectCall(call Call, callee *Declaration) error {
 	return nil
 }
 
-// memberOfNullable 报告 got 是否是可空联合里的成员类型：非空成员本身，或
-// 联合携带的那个 null / undefined。
-func (f *Facts) memberOfNullable(got Kind, want *Type) bool {
-	if want == nil || want.Kind != KindUnion || len(want.Members) != 2 {
+// memberOfUnion 报告 got 是否是联合类型 want 的某个成员类型，或者 got 本身也是
+// 联合且其所有成员种类都包含在 want 中（子联合→超联合传参）。
+func (f *Facts) memberOfUnion(got *Type, want *Type) bool {
+	if got == nil || want == nil || want.Kind != KindUnion || len(want.Members) < 2 {
 		return false
 	}
-	var payload *Type
-	nullish := 0
-	nullishKind := Kind("")
+	g := f.ResolveType(got)
+	if g.Kind == KindUnion {
+		for i := range g.Members {
+			if !f.memberOfUnion(&g.Members[i], want) {
+				return false
+			}
+		}
+		return true
+	}
 	for i := range want.Members {
-		member := &want.Members[i]
-		switch member.Kind {
-		case KindNull, KindUndefined:
-			nullish++
-			nullishKind = member.Kind
-		default:
-			payload = member
+		if f.ResolveType(&want.Members[i]).Kind == g.Kind {
+			return true
 		}
 	}
-	if nullish != 1 || payload == nil {
-		return false
-	}
-	if got == KindNull || got == KindUndefined {
-		return got == nullishKind
-	}
-	return f.ResolveType(payload).Kind == got
+	return false
 }
 
 // validateNode 检查语法骨架的形状：种类非空、位置合法、引用的声明存在，

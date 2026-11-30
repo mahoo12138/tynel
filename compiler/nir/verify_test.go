@@ -596,7 +596,7 @@ func TestVerifyRejectsSharedNode(t *testing.T) {
 
 func TestVerifyRejectsOverDepthInMemory(t *testing.T) {
 	expr := &Expr{Op: OpNumber, Bits: BitsOf(1)}
-	for i := 0; i < 70; i++ {
+	for i := 0; i < DefaultLimits().MaxDepth+6; i++ {
 		expr = &Expr{Op: OpBinary, Operator: "+", Left: expr, Right: &Expr{Op: OpNumber, Bits: BitsOf(1)}}
 	}
 	m := module("main", fn("main", TypeVoid, nil, printStmt(*expr)))

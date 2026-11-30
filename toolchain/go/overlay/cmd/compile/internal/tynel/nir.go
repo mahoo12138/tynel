@@ -249,7 +249,8 @@ func bridgeIndex(e *expr) (int, bool) {
 	return int(v), true
 }
 
-// stmtReturns 与 nir.BlockReturns 同构：return 直接结束，if 需要两臂都结束。
+// stmtReturns 与 nir.BlockReturns 同构：return 直接结束，if 需要两臂都结束，
+// 恒真 while 在循环体必然返回且无可达 break 跳出当前循环时也算结束。
 func stmtReturns(s stmt) bool {
 	switch s.Op {
 	case "return":
@@ -257,6 +258,35 @@ func stmtReturns(s stmt) bool {
 	case "if":
 		return len(s.Then) > 0 && len(s.Else) > 0 &&
 			stmtsReturn(s.Then) && stmtsReturn(s.Else)
+	case "while":
+		if s.Cond != nil && s.Cond.Op == "bool" {
+			if v, ok := s.Cond.BoolValue(); ok && v {
+				return stmtsReturn(s.Body) && !blockBreaksTo(s.Body, s.ID)
+			}
+		}
+	}
+	return false
+}
+
+func blockBreaksTo(stmts []stmt, target int) bool {
+	for _, s := range stmts {
+		switch s.Op {
+		case "break":
+			if s.Target == target {
+				return true
+			}
+		case "if":
+			if blockBreaksTo(s.Then, target) || blockBreaksTo(s.Else, target) {
+				return true
+			}
+		case "while":
+			if blockBreaksTo(s.Body, target) {
+				return true
+			}
+		}
+		if stmtReturns(s) {
+			return false
+		}
 	}
 	return false
 }

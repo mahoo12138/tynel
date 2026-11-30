@@ -17,12 +17,13 @@ import (
 // 字段并回填 TypeDef，同时通过 Facts.SameTypeSubst 协归纳去重，确保跨模块
 // 合并后的不同 Ref ID 及泛型单态化实例都能映射到同一个 NIR 类型 ID。
 type typeTable struct {
-	facts    *frontend.Facts
-	defs     []nir.TypeDef
-	byKey    map[string]int
-	refCache []refEntry
-	next     int
-	subst    map[string]frontend.Type // 单态化实例的类型实参
+	facts       *frontend.Facts
+	defs        []nir.TypeDef
+	byKey       map[string]int
+	objLiterals map[int]map[string]string // NIR object ID → 字段字面量约束（判别标签）
+	refCache    []refEntry
+	next        int
+	subst       map[string]frontend.Type // 单态化实例的类型实参
 }
 
 type refEntry struct {
@@ -32,7 +33,12 @@ type refEntry struct {
 }
 
 func newTypeTable(facts *frontend.Facts) *typeTable {
-	return &typeTable{facts: facts, byKey: make(map[string]int), next: nir.FirstComposite}
+	return &typeTable{
+		facts:       facts,
+		byKey:       make(map[string]int),
+		objLiterals: make(map[int]map[string]string),
+		next:        nir.FirstComposite,
+	}
 }
 
 // id 返回一个事实类型的 NIR 类型 ID。泛型实例降低期间，类型参数在遇到
@@ -157,6 +163,13 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 		def, key, err = t.buildTuple(resolved, depth)
 	case frontend.KindUnion:
 		def, key, err = t.buildUnion(resolved, depth)
+		if err == nil && len(def.Members) == 1 {
+			targetID := def.Members[0]
+			if targetID != nirID {
+				t.collapseRef(nirID, targetID)
+				return targetID, nil
+			}
+		}
 	case frontend.KindFunction:
 		def, key, err = t.buildFunction(resolved, depth)
 	default:
@@ -167,6 +180,9 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 	}
 	def.ID = nirID
 	t.defs[slot] = def
+	if resolved.Kind == frontend.KindObject {
+		t.recordObjectLiterals(nirID, resolved)
+	}
 	if key != "" {
 		if _, exists := t.byKey[key]; !exists {
 			t.byKey[key] = nirID
@@ -263,6 +279,85 @@ func (t *typeTable) unionMember(union, target int) (int, bool) {
 	return target, true
 }
 
+// isSubUnion 报告 sub 和 super 是否都是联合类型，且 sub 的所有成员都属于 super。
+func (t *typeTable) isSubUnion(sub, super int) bool {
+	if sub == super {
+		return false
+	}
+	subDef := t.unionDef(sub)
+	superDef := t.unionDef(super)
+	if subDef == nil || superDef == nil {
+		return false
+	}
+	for _, m := range subDef.Members {
+		if !t.isUnionMember(super, m) {
+			return false
+		}
+	}
+	return true
+}
+
+// collapseRef 在递归联合去重后坍缩为单一成员时，把已生成的占位 ID 统一重写为
+// 目标类型 ID，并移除空占位定义，避免 NIR 出现单成员或空 TypeDef。
+func (t *typeTable) collapseRef(oldID, newID int) {
+	rewrite := func(id int) int {
+		if id == oldID {
+			return newID
+		}
+		return id
+	}
+	filtered := t.defs[:0]
+	for i := range t.defs {
+		d := t.defs[i]
+		if d.ID == oldID {
+			continue
+		}
+		d.Element = rewrite(d.Element)
+		d.Result = rewrite(d.Result)
+		for j := range d.Properties {
+			d.Properties[j].Type = rewrite(d.Properties[j].Type)
+		}
+		for j := range d.Elements {
+			d.Elements[j] = rewrite(d.Elements[j])
+		}
+		for j := range d.Params {
+			d.Params[j] = rewrite(d.Params[j])
+		}
+		if len(d.Members) > 0 {
+			for j := range d.Members {
+				d.Members[j] = rewrite(d.Members[j])
+			}
+			d.Members = dedupSortedInts(d.Members)
+		}
+		filtered = append(filtered, d)
+	}
+	t.defs = filtered
+	for i := range t.refCache {
+		if t.refCache[i].nirID == oldID {
+			t.refCache[i].nirID = newID
+		}
+	}
+	for k, v := range t.byKey {
+		if v == oldID {
+			t.byKey[k] = newID
+		}
+	}
+}
+
+func dedupSortedInts(xs []int) []int {
+	if len(xs) <= 1 {
+		return xs
+	}
+	sort.Ints(xs)
+	out := xs[:1]
+	for _, v := range xs[1:] {
+		if v != out[len(out)-1] {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 func (t *typeTable) hasUndefinedMember(typ *frontend.Type) bool {
 	resolved := t.facts.ResolveType(typ)
 	if resolved == nil || resolved.Kind != frontend.KindUnion {
@@ -296,12 +391,42 @@ func (t *typeTable) intern(def nir.TypeDef, key string) int {
 	return def.ID
 }
 
+func (t *typeTable) recordObjectLiterals(id int, typ *frontend.Type) {
+	if typ == nil {
+		return
+	}
+	var lits map[string]string
+	for i := range typ.Properties {
+		p := &typ.Properties[i]
+		if p.Type.Literal != "" {
+			if lits == nil {
+				lits = make(map[string]string)
+			}
+			lits[p.Name] = p.Type.Literal
+		}
+	}
+	if len(lits) == 0 {
+		return
+	}
+	if prev, exists := t.objLiterals[id]; exists {
+		for k, v := range prev {
+			if lits[k] != v {
+				delete(prev, k)
+			}
+		}
+		return
+	}
+	t.objLiterals[id] = lits
+}
+
 func (t *typeTable) object(typ *frontend.Type, depth int) (int, error) {
 	def, key, err := t.buildObject(typ, depth)
 	if err != nil {
 		return 0, err
 	}
-	return t.intern(def, key), nil
+	id := t.intern(def, key)
+	t.recordObjectLiterals(id, typ)
+	return id, nil
 }
 
 func (t *typeTable) buildObject(typ *frontend.Type, depth int) (nir.TypeDef, string, error) {
@@ -412,11 +537,15 @@ func (t *typeTable) buildTuple(typ *frontend.Type, depth int) (nir.TypeDef, stri
 }
 
 // union 为一个联合类型分配类型 ID。成员排序后再去重，保证 `number | null`
-// 与 `null | number` 落到同一个条目；标签顺序由排序后的成员表决定。
+// 与 `null | number` 落到同一个条目；若所有成员在运行时共享同一 NIR 类型
+// （例如字段布局相同的判别联合变体），直接返回该成员 ID。
 func (t *typeTable) union(typ *frontend.Type, depth int) (int, error) {
 	def, key, err := t.buildUnion(typ, depth)
 	if err != nil {
 		return 0, err
+	}
+	if len(def.Members) == 1 {
+		return def.Members[0], nil
 	}
 	return t.intern(def, key), nil
 }
@@ -436,7 +565,10 @@ func (t *typeTable) buildUnion(typ *frontend.Type, depth int) (nir.TypeDef, stri
 		}
 		members = append(members, id)
 	}
-	sort.Ints(members)
+	members = dedupSortedInts(members)
+	if len(members) == 1 {
+		return nir.TypeDef{Kind: nir.TypeKindUnion, Members: members}, "", nil
+	}
 	var key strings.Builder
 	key.WriteString("union{")
 	for _, id := range members {

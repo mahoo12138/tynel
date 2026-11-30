@@ -23,10 +23,37 @@ func stmtReturns(s *Stmt) bool {
 		return len(s.Then) > 0 && len(s.Else) > 0 &&
 			BlockReturns(s.Then) && BlockReturns(s.Else)
 	case OpWhile:
-		// 条件恒为真的循环不会自然结束；如果循环体每条路径都 return，
-		// 这个循环本身也一定以 return 结束。源级返回路径由 TypeScript
-		// 先行检查；这里只补上降低后 while(true) 的静态形状。
-		return conditionTrue(s.Cond) && BlockReturns(s.Body)
+		// 条件恒为真的循环不会自然结束；如果循环体每条路径都 return 且不通过
+		// break 跳出当前循环，这个循环本身也一定以 return 结束。源级返回路径由
+		// TypeScript 先行检查；这里补上降低后 while(true) 与 switch 的静态形状。
+		return conditionTrue(s.Cond) && BlockReturns(s.Body) && !blockBreaksTo(s.Body, s.ID)
+	}
+	return false
+}
+
+// blockBreaksTo 报告语句块在可达路径上是否存在指向 target 的 break。
+// 一旦某条语句必然 return，其后的不可达语句不再检查。
+func blockBreaksTo(stmts []Stmt, target int) bool {
+	for i := range stmts {
+		s := &stmts[i]
+		if stmtBreaksTo(s, target) {
+			return true
+		}
+		if stmtReturns(s) {
+			return false
+		}
+	}
+	return false
+}
+
+func stmtBreaksTo(s *Stmt, target int) bool {
+	switch s.Op {
+	case OpBreak:
+		return s.Target == target
+	case OpIf:
+		return blockBreaksTo(s.Then, target) || blockBreaksTo(s.Else, target)
+	case OpWhile:
+		return blockBreaksTo(s.Body, target)
 	}
 	return false
 }
