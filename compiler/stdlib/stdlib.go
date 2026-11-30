@@ -215,17 +215,40 @@ func buildCatalog() map[string]*Module {
 		{"listPop", "tynel.collections.list_pop"},
 		{"listClear", "tynel.collections.list_clear"},
 		{"listToArray", "tynel.collections.list_to_array"},
+		{"listReverse", "tynel.collections.list_reverse"},
+		{"listSlice", "tynel.collections.list_slice"},
+		{"listExtend", "tynel.collections.list_extend"},
+		{"listSort", "tynel.collections.list_sort"},
+		{"mapNew", "tynel.collections.map_new"},
+		{"mapSet", "tynel.collections.map_set"},
+		{"mapGet", "tynel.collections.map_get"},
+		{"mapHas", "tynel.collections.map_has"},
+		{"mapDelete", "tynel.collections.map_delete"},
+		{"mapSize", "tynel.collections.map_size"},
+		{"mapClear", "tynel.collections.map_clear"},
+		{"mapKeys", "tynel.collections.map_keys"},
+		{"mapValues", "tynel.collections.map_values"},
+		{"setNew", "tynel.collections.set_new"},
+		{"setAdd", "tynel.collections.set_add"},
+		{"setHas", "tynel.collections.set_has"},
+		{"setDelete", "tynel.collections.set_delete"},
+		{"setSize", "tynel.collections.set_size"},
+		{"setClear", "tynel.collections.set_clear"},
+		{"setValues", "tynel.collections.set_values"},
 		{"arrayFilled", "tynel.collections.array_filled"},
 		{"arrayRange", "tynel.collections.array_range"},
 		{"arrayAppend", "tynel.collections.array_append"},
 		{"arrayConcat", "tynel.collections.array_concat"},
 		{"arraySlice", "tynel.collections.array_slice"},
 		{"arraySliceFrom", "tynel.collections.array_slice_from"},
+		{"arraySort", "tynel.collections.array_sort"},
 	})
-	collectionsMod.Exports["List"] = Export{
-		Name:     "List",
-		Kind:     ExportType,
-		TypeOnly: true,
+	for _, typeName := range []string{"List", "Map", "Set"} {
+		collectionsMod.Exports[typeName] = Export{
+			Name:     typeName,
+			Kind:     ExportType,
+			TypeOnly: true,
+		}
 	}
 	collectionsMod.SHA256 = hashModule(collectionsMod)
 

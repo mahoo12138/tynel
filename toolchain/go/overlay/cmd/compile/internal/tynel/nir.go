@@ -93,6 +93,7 @@ type typeDef struct {
 	Kind       string         `json:"kind"`
 	Name       string         `json:"name"`
 	Properties []typeProperty `json:"properties"`
+	Key        typeID         `json:"key"`
 	Element    typeID         `json:"element"`
 	Elements   []typeID       `json:"elements"`
 	Members    []typeID       `json:"members"`

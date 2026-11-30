@@ -97,6 +97,10 @@ func (t *typeTable) idDepth(typ *frontend.Type, depth int) (int, error) {
 		return t.array(resolved, depth)
 	case frontend.KindList:
 		return t.list(resolved, depth)
+	case frontend.KindMap:
+		return t.mapType(resolved, depth)
+	case frontend.KindSet:
+		return t.setType(resolved, depth)
 	case frontend.KindTuple:
 		return t.tuple(resolved, depth)
 	case frontend.KindUnion:
@@ -159,6 +163,10 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 		def, key, err = t.buildElementContainer(resolved, nir.TypeKindArray, "数组", depth)
 	case frontend.KindList:
 		def, key, err = t.buildElementContainer(resolved, nir.TypeKindList, "列表", depth)
+	case frontend.KindMap:
+		def, key, err = t.buildMap(resolved, depth)
+	case frontend.KindSet:
+		def, key, err = t.buildSet(resolved, depth)
 	case frontend.KindTuple:
 		def, key, err = t.buildTuple(resolved, depth)
 	case frontend.KindUnion:
@@ -215,13 +223,13 @@ func sameSubstMap(facts *frontend.Facts, a, b map[string]frontend.Type) bool {
 	return true
 }
 
-// comparable 报告严格相等是否支持这个类型：标量、对象引用和列表引用都支持。
+// comparable 报告严格相等是否支持这个类型：标量、对象引用以及 List/Map/Set 引用都支持。
 func (t *typeTable) comparable(id int) bool {
 	switch id {
 	case nir.TypeNumber, nir.TypeBool, nir.TypeString:
 		return true
 	}
-	return t.isObject(id) || t.isList(id)
+	return t.isObject(id) || t.isList(id) || t.isMap(id) || t.isSet(id)
 }
 
 func (t *typeTable) isObject(id int) bool {
@@ -231,6 +239,14 @@ func (t *typeTable) isObject(id int) bool {
 
 func (t *typeTable) isList(id int) bool {
 	return t.listDef(id) != nil
+}
+
+func (t *typeTable) isMap(id int) bool {
+	return t.mapDef(id) != nil
+}
+
+func (t *typeTable) isSet(id int) bool {
+	return t.setDef(id) != nil
 }
 
 func (t *typeTable) objectDef(id int) *nir.TypeDef {
@@ -243,6 +259,14 @@ func (t *typeTable) arrayDef(id int) *nir.TypeDef {
 
 func (t *typeTable) listDef(id int) *nir.TypeDef {
 	return t.defOf(id, nir.TypeKindList)
+}
+
+func (t *typeTable) mapDef(id int) *nir.TypeDef {
+	return t.defOf(id, nir.TypeKindMap)
+}
+
+func (t *typeTable) setDef(id int) *nir.TypeDef {
+	return t.defOf(id, nir.TypeKindSet)
 }
 
 func (t *typeTable) tupleDef(id int) *nir.TypeDef {
@@ -344,6 +368,7 @@ func (t *typeTable) collapseRef(oldID, newID int) {
 		if d.ID == oldID {
 			continue
 		}
+		d.Key = rewrite(d.Key)
 		d.Element = rewrite(d.Element)
 		d.Result = rewrite(d.Result)
 		for j := range d.Properties {
@@ -509,6 +534,61 @@ func (t *typeTable) array(typ *frontend.Type, depth int) (int, error) {
 // list 为动态引用列表 List<T> 分配类型 ID，与 array 共享单元素去重规则。
 func (t *typeTable) list(typ *frontend.Type, depth int) (int, error) {
 	return t.elementContainer(typ, nir.TypeKindList, "列表", depth)
+}
+
+// mapType 为键值映射 Map<K, V> 分配类型 ID，键限制为标量类型。
+func (t *typeTable) mapType(typ *frontend.Type, depth int) (int, error) {
+	def, key, err := t.buildMap(typ, depth)
+	if err != nil {
+		return 0, err
+	}
+	return t.intern(def, key), nil
+}
+
+func (t *typeTable) buildMap(typ *frontend.Type, depth int) (nir.TypeDef, string, error) {
+	if typ.Key == nil || typ.Element == nil {
+		return nir.TypeDef{}, "", fmt.Errorf("映射缺少键或值类型")
+	}
+	kID, err := t.idDepth(typ.Key, depth+1)
+	if err != nil {
+		return nir.TypeDef{}, "", fmt.Errorf("映射键：%w", err)
+	}
+	if kID != nir.TypeNumber && kID != nir.TypeString && kID != nir.TypeBool {
+		return nir.TypeDef{}, "", fmt.Errorf("Map 键类型只支持 number、string 或 boolean")
+	}
+	vID, err := t.idDepth(typ.Element, depth+1)
+	if err != nil {
+		return nir.TypeDef{}, "", fmt.Errorf("映射值：%w", err)
+	}
+	if vID == nir.TypeVoid {
+		return nir.TypeDef{}, "", fmt.Errorf("映射值不能是 void")
+	}
+	key := fmt.Sprintf("map{%d,%d}", kID, vID)
+	return nir.TypeDef{Kind: nir.TypeKindMap, Key: kID, Element: vID}, key, nil
+}
+
+// setType 为去重集合 Set<T> 分配类型 ID，元素限制为标量类型。
+func (t *typeTable) setType(typ *frontend.Type, depth int) (int, error) {
+	def, key, err := t.buildSet(typ, depth)
+	if err != nil {
+		return 0, err
+	}
+	return t.intern(def, key), nil
+}
+
+func (t *typeTable) buildSet(typ *frontend.Type, depth int) (nir.TypeDef, string, error) {
+	if typ.Element == nil {
+		return nir.TypeDef{}, "", fmt.Errorf("集合缺少元素类型")
+	}
+	eID, err := t.idDepth(typ.Element, depth+1)
+	if err != nil {
+		return nir.TypeDef{}, "", fmt.Errorf("集合元素：%w", err)
+	}
+	if eID != nir.TypeNumber && eID != nir.TypeString && eID != nir.TypeBool {
+		return nir.TypeDef{}, "", fmt.Errorf("Set 元素类型只支持 number、string 或 boolean")
+	}
+	key := fmt.Sprintf("set{%d}", eID)
+	return nir.TypeDef{Kind: nir.TypeKindSet, Element: eID}, key, nil
 }
 
 func (t *typeTable) elementContainer(typ *frontend.Type, kind, label string, depth int) (int, error) {

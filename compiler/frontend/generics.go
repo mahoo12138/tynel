@@ -38,6 +38,7 @@ func (f *Facts) TypeParametersOf(d *Declaration) []string {
 			}
 			return
 		}
+		collect(t.Key)
 		collect(t.Element)
 		for i := range t.Elements {
 			collect(&t.Elements[i])
@@ -95,6 +96,7 @@ func (f *Facts) TypeParametersInType(t *Type) []string {
 			}
 			return
 		}
+		collect(cur.Key)
 		collect(cur.Element)
 		for i := range cur.Elements {
 			collect(&cur.Elements[i])
@@ -176,8 +178,11 @@ func (f *Facts) unifyType(param, actual *Type, subst map[string]Type, seen map[s
 		return false
 	}
 	switch up.Kind {
-	case KindArray, KindList:
+	case KindArray, KindList, KindSet:
 		return f.unifyType(up.Element, ua.Element, subst, seen, depth+1)
+	case KindMap:
+		return f.unifyType(up.Key, ua.Key, subst, seen, depth+1) &&
+			f.unifyType(up.Element, ua.Element, subst, seen, depth+1)
 	case KindTuple:
 		if len(up.Elements) != len(ua.Elements) {
 			return false
@@ -278,6 +283,11 @@ func substituteType(t *Type, subst map[string]Type, depth int) (*Type, error) {
 	}
 	out := *t
 	var err error
+	if t.Key != nil {
+		if out.Key, err = substituteType(t.Key, subst, depth+1); err != nil {
+			return nil, err
+		}
+	}
 	if t.Element != nil {
 		if out.Element, err = substituteType(t.Element, subst, depth+1); err != nil {
 			return nil, err
@@ -370,6 +380,9 @@ func (f *Facts) containsTypeParameter(t *Type, seenRef map[int]bool) bool {
 	if t.Kind == KindTypeParameter {
 		return true
 	}
+	if f.containsTypeParameter(t.Key, seenRef) {
+		return true
+	}
 	if f.containsTypeParameter(t.Element, seenRef) {
 		return true
 	}
@@ -409,7 +422,8 @@ func InferNativeTypeParams(facts *Facts, typeParams []string, paramPats []native
 	bind := func(pat natives.TypePattern, actual *Type) bool {
 		return bindNativePattern(facts, pat, actual, subst, 0)
 	}
-	if callResult != nil && resultPat.Kind != natives.PatternTypeParam {
+	deferResult := resultPat.Kind == natives.PatternTypeParam || resultPat.Kind == natives.PatternOptional
+	if callResult != nil && !deferResult {
 		if !bind(resultPat, callResult) {
 			return nil, false
 		}
@@ -422,7 +436,7 @@ func InferNativeTypeParams(facts *Facts, typeParams []string, paramPats []native
 			return nil, false
 		}
 	}
-	if callResult != nil && resultPat.Kind == natives.PatternTypeParam {
+	if callResult != nil && deferResult {
 		if !bind(resultPat, callResult) {
 			return nil, false
 		}
@@ -466,6 +480,43 @@ func bindNativePattern(facts *Facts, pat natives.TypePattern, actual *Type, subs
 		return actual.Kind == KindArray && pat.Element != nil && bindNativePattern(facts, *pat.Element, actual.Element, subst, depth+1)
 	case natives.PatternList:
 		return actual.Kind == KindList && pat.Element != nil && bindNativePattern(facts, *pat.Element, actual.Element, subst, depth+1)
+	case natives.PatternMap:
+		return actual.Kind == KindMap && pat.Key != nil && pat.Element != nil &&
+			bindNativePattern(facts, *pat.Key, actual.Key, subst, depth+1) &&
+			bindNativePattern(facts, *pat.Element, actual.Element, subst, depth+1)
+	case natives.PatternSet:
+		return actual.Kind == KindSet && pat.Element != nil && bindNativePattern(facts, *pat.Element, actual.Element, subst, depth+1)
+	case natives.PatternOptional:
+		if pat.Element == nil || actual.Kind != KindUnion {
+			return false
+		}
+		hasUndef := false
+		var others []Type
+		for i := range actual.Members {
+			m := facts.ResolveType(&actual.Members[i])
+			if m.Kind == KindUndefined {
+				hasUndef = true
+				continue
+			}
+			others = append(others, actual.Members[i])
+		}
+		if !hasUndef || len(others) == 0 {
+			return false
+		}
+		if len(others) == 1 {
+			return bindNativePattern(facts, *pat.Element, &others[0], subst, depth+1)
+		}
+		return bindNativePattern(facts, *pat.Element, &Type{Kind: KindUnion, Members: others}, subst, depth+1)
+	case natives.PatternFunc:
+		if actual.Kind != KindFunction || len(actual.Params) != len(pat.Params) || pat.Result == nil || actual.Result == nil {
+			return false
+		}
+		for i := range pat.Params {
+			if !bindNativePattern(facts, pat.Params[i], &actual.Params[i].Type, subst, depth+1) {
+				return false
+			}
+		}
+		return bindNativePattern(facts, *pat.Result, actual.Result, subst, depth+1)
 	case natives.PatternObject:
 		if actual.Kind != KindObject || len(actual.Properties) != len(pat.Fields) {
 			return false
@@ -514,6 +565,53 @@ func InstantiateNativePattern(pat natives.TypePattern, subst map[string]Type) (*
 			return nil, err
 		}
 		return &Type{Kind: KindList, Element: elem}, nil
+	case natives.PatternMap:
+		key, err := InstantiateNativePattern(*pat.Key, subst)
+		if err != nil {
+			return nil, err
+		}
+		elem, err := InstantiateNativePattern(*pat.Element, subst)
+		if err != nil {
+			return nil, err
+		}
+		return &Type{Kind: KindMap, Key: key, Element: elem}, nil
+	case natives.PatternSet:
+		elem, err := InstantiateNativePattern(*pat.Element, subst)
+		if err != nil {
+			return nil, err
+		}
+		return &Type{Kind: KindSet, Element: elem}, nil
+	case natives.PatternOptional:
+		elem, err := InstantiateNativePattern(*pat.Element, subst)
+		if err != nil {
+			return nil, err
+		}
+		if elem.Kind == KindUnion {
+			for i := range elem.Members {
+				if elem.Members[i].Kind == KindUndefined {
+					return elem, nil
+				}
+			}
+			members := make([]Type, len(elem.Members)+1)
+			copy(members, elem.Members)
+			members[len(elem.Members)] = Type{Kind: KindUndefined}
+			return &Type{Kind: KindUnion, Members: members}, nil
+		}
+		return &Type{Kind: KindUnion, Members: []Type{*elem, {Kind: KindUndefined}}}, nil
+	case natives.PatternFunc:
+		params := make([]Field, len(pat.Params))
+		for i, pp := range pat.Params {
+			pt, err := InstantiateNativePattern(pp, subst)
+			if err != nil {
+				return nil, err
+			}
+			params[i] = Field{Name: fmt.Sprintf("p%d", i), Type: *pt}
+		}
+		res, err := InstantiateNativePattern(*pat.Result, subst)
+		if err != nil {
+			return nil, err
+		}
+		return &Type{Kind: KindFunction, Params: params, Result: res}, nil
 	case natives.PatternObject:
 		props := make([]Property, 0, len(pat.Fields))
 		for _, pf := range pat.Fields {

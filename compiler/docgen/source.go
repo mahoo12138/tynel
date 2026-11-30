@@ -331,6 +331,16 @@ func formatTypeDepth(t *frontend.Type, depth int) string {
 			return "List<unknown>"
 		}
 		return "List<" + formatTypeDepth(t.Element, depth+1) + ">"
+	case frontend.KindMap:
+		if t.Key == nil || t.Element == nil {
+			return "Map<unknown, unknown>"
+		}
+		return "Map<" + formatTypeDepth(t.Key, depth+1) + ", " + formatTypeDepth(t.Element, depth+1) + ">"
+	case frontend.KindSet:
+		if t.Element == nil {
+			return "Set<unknown>"
+		}
+		return "Set<" + formatTypeDepth(t.Element, depth+1) + ">"
 	case frontend.KindTuple:
 		parts := make([]string, len(t.Elements))
 		for i := range t.Elements {
@@ -404,6 +414,9 @@ func containsOtherType(t *frontend.Type) bool {
 		return true
 	}
 	if t.Kind == frontend.KindOther {
+		return true
+	}
+	if t.Key != nil && containsOtherType(t.Key) {
 		return true
 	}
 	if t.Element != nil && containsOtherType(t.Element) {

@@ -550,7 +550,7 @@ func (c *checker) valueType(id int) bool {
 		return false
 	}
 	switch def.Kind {
-	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindTuple, TypeKindUnion, TypeKindFunction:
+	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindTuple, TypeKindUnion, TypeKindFunction:
 		return true
 	}
 	return false
@@ -934,9 +934,9 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.operand-type", e.Pos,
 				"严格相等 %q 需要两侧同类型，实际为 %s 与 %s", e.Operator, typeName(left), typeName(right))
 		}
-		if left != TypeNumber && left != TypeBool && left != TypeString && !isObjectType(c.types, left) && !isListType(c.types, left) {
+		if left != TypeNumber && left != TypeBool && left != TypeString && !isObjectType(c.types, left) && !isListType(c.types, left) && !isMapType(c.types, left) && !isSetType(c.types, left) {
 			return 0, failAt("nir.operand-type", e.Pos,
-				"严格相等 %q 只接受标量、对象引用或列表引用，实际为 %s", e.Operator, typeName(left))
+				"严格相等 %q 只接受标量、对象引用或集合引用，实际为 %s", e.Operator, typeName(left))
 		}
 		return TypeBool, nil
 	default:

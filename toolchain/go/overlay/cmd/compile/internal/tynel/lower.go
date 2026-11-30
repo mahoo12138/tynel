@@ -899,7 +899,7 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 		if len(e.TypeArgs) > 0 && strings.HasPrefix(e.Function, "tynel.collections.") {
 			// 共享集合助手保持合成位置，避免因首次调用点次序引入位置漂移；
 			// 调用点本身（下方 irNewCall）携带真实 TypeScript 位置。
-			target, err := b.support.collectionHelper(e.Function, e.TypeArgs[0], irDefaultPos())
+			target, err := b.support.collectionHelper(b.target, e.Function, e.TypeArgs, e.Type, irDefaultPos())
 			if err != nil {
 				return nil, errAt(epos, err)
 			}

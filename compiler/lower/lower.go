@@ -4228,6 +4228,10 @@ func (l *lowerer) typeLabel(id int) string {
 				return fmt.Sprintf("array#%d", id)
 			case nir.TypeKindList:
 				return fmt.Sprintf("list#%d", id)
+			case nir.TypeKindMap:
+				return fmt.Sprintf("map#%d", id)
+			case nir.TypeKindSet:
+				return fmt.Sprintf("set#%d", id)
 			case nir.TypeKindTuple:
 				return fmt.Sprintf("tuple#%d", id)
 			case nir.TypeKindUnion:

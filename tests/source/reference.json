@@ -128,6 +128,10 @@
     "closures-and-void-fn": {
       "comparison": "tynel-stdlib",
       "note": "通过 Node 22 ESM loader 映射 @tynel/collections，验证 void 匿名函数、词法闭包、可变 let 堆单元与 for/for...of 每轮独立捕获与 Node 22 逐字节一致"
+    },
+    "collections-complete": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 将 @tynel/collections 映射到原生 Map/Set 与 Array.prototype.sort 后与原生产物逐字节一致"
     }
   }
 }

@@ -37,6 +37,7 @@ const (
 	irOpAdd irOp = ir.OADD
 	irOpSub irOp = ir.OSUB
 	irOpLT  irOp = ir.OLT
+	irOpGT  irOp = ir.OGT
 	irOpGE  irOp = ir.OGE
 	irOpEQ  irOp = ir.OEQ
 )
@@ -78,6 +79,7 @@ func irNewField(pos irPos, sym *irSym, t *irType) *irField {
 func irNewStruct(fields []*irField) *irType { return types.NewStruct(fields) }
 func irNewPtr(elem *irType) *irType         { return types.NewPtr(elem) }
 func irNewSlice(elem *irType) *irType       { return types.NewSlice(elem) }
+func irNewMap(key, elem *irType) *irType    { return types.NewMap(key, elem) }
 
 func irNewNamedType(pos irPos, sym *irSym) *irType {
 	name := ir.NewDeclNameAt(pos, ir.OTYPE, sym)
@@ -241,6 +243,18 @@ func irNewMakeSlice(pos irPos, sliceType *irType, lenNode irNode, capNodes ...ir
 	args := []ir.Node{ir.TypeNode(sliceType), lenNode}
 	args = append(args, capNodes...)
 	return ir.NewCallExpr(pos, ir.OMAKE, nil, args)
+}
+
+func irNewMakeMap(pos irPos, mapType *irType) irNode {
+	return ir.NewCallExpr(pos, ir.OMAKE, nil, []ir.Node{ir.TypeNode(mapType)})
+}
+
+func irNewMapLookup2(pos irPos, val, ok, m, key irNode) irNode {
+	return ir.NewAssignListStmt(pos, ir.OAS2, []ir.Node{val, ok}, []ir.Node{ir.NewIndexExpr(pos, m, key)})
+}
+
+func irNewDelete(pos irPos, m, key irNode) irNode {
+	return ir.NewCallExpr(pos, ir.ODELETE, nil, []ir.Node{m, key})
 }
 
 func irNewCall(pos irPos, callee irNode, args []irNode) irNode {

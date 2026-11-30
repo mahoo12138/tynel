@@ -93,6 +93,14 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 			if reason := c.listProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "列表类型 %q 的%s", alias.Name, reason)
 			}
+		case frontend.KindMap:
+			if reason := c.mapProblem(alias.Type, 0); reason != "" {
+				c.report(alias.Start, "cap.bad-type", "映射类型 %q 的%s", alias.Name, reason)
+			}
+		case frontend.KindSet:
+			if reason := c.setProblem(alias.Type, 0); reason != "" {
+				c.report(alias.Start, "cap.bad-type", "集合类型 %q 的%s", alias.Name, reason)
+			}
 		case frontend.KindTuple:
 			if reason := c.tupleProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "元组类型 %q 的%s", alias.Name, reason)
@@ -231,7 +239,7 @@ func (c *checker) declaration(d *frontend.Declaration) {
 			c.report(d.Start, "cap.unsupported-declaration", "函数 %q 只有声明没有实现（ambient 或重载签名），本阶段不支持", d.Name)
 			return
 		}
-		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
+		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
 	case frontend.DeclParameter:
 		if d.HasDefault && c.genericParams[d.ID] {
 			c.report(d.Start, "cap.unsupported-parameter", "泛型函数的默认参数 %q 本阶段不支持", d.Name)
@@ -261,19 +269,19 @@ func (c *checker) declaration(d *frontend.Declaration) {
 				return
 			}
 		}
-		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	case frontend.DeclConst:
 		if d.Body == nil {
 			// declare const 只有类型声明，没有初始化表达式；入口降低需要值。
 			c.report(d.Start, "cap.unsupported-declaration", "常量 %q 没有初始化表达式（ambient 声明），本阶段不支持", d.Name)
 			return
 		}
-		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 		if d.Body.Type != nil && d.Body.Type.Kind == frontend.KindVoid {
 			c.report(d.Body.Start, "cap.void-value", "常量 %q 的初始值是 void 调用，没有可用的值", d.Name)
 		}
 	case frontend.DeclLocal, frontend.DeclLet:
-		c.declaredType(d.Type, d.Start, "局部值 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "局部值 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	case frontend.DeclModuleLet:
 		c.report(d.Start, "cap.module-let", "模块级 let %q 不在本阶段子集内；模块体只接受 const", d.Name)
 	case frontend.DeclVar:
@@ -587,8 +595,8 @@ func (c *checker) node(n *frontend.Node) {
 				c.report(n.Start, "cap.bad-type", "严格相等 %q 需要两侧同类型，实际为 %s 与 %s", n.Op, describeType(leftType), describeType(rightType))
 				return
 			}
-			if !isValueKind(leftType.Kind) && leftType.Kind != frontend.KindObject && leftType.Kind != frontend.KindList {
-				c.report(n.Start, "cap.bad-type", "严格相等 %q 只支持标量、对象引用或列表引用；数组和元组尚未实现身份比较，实际为 %s", n.Op, describeType(leftType))
+			if !isValueKind(leftType.Kind) && leftType.Kind != frontend.KindObject && leftType.Kind != frontend.KindList && leftType.Kind != frontend.KindMap && leftType.Kind != frontend.KindSet {
+				c.report(n.Start, "cap.bad-type", "严格相等 %q 只支持标量、对象引用或集合引用；数组和元组尚未实现身份比较，实际为 %s", n.Op, describeType(leftType))
 				return
 			}
 			if leftType.Kind == frontend.KindObject {
@@ -600,6 +608,18 @@ func (c *checker) node(n *frontend.Node) {
 			if leftType.Kind == frontend.KindList {
 				if reason := c.listProblem(leftType, 0); reason != "" {
 					c.report(n.Start, "cap.bad-type", "列表比较的%s", reason)
+					return
+				}
+			}
+			if leftType.Kind == frontend.KindMap {
+				if reason := c.mapProblem(leftType, 0); reason != "" {
+					c.report(n.Start, "cap.bad-type", "映射比较的%s", reason)
+					return
+				}
+			}
+			if leftType.Kind == frontend.KindSet {
+				if reason := c.setProblem(leftType, 0); reason != "" {
+					c.report(n.Start, "cap.bad-type", "集合比较的%s", reason)
 					return
 				}
 			}
@@ -1904,7 +1924,7 @@ func (c *checker) checkArrayLiteralShape(value *frontend.Node, want *frontend.Ty
 // 的类别核对负责，这里不重复。
 func expectComposite(k frontend.Kind) frontend.Kind {
 	switch k {
-	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindTuple:
+	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindTuple:
 		return k
 	}
 	return ""
@@ -2273,6 +2293,10 @@ func (c *checker) checkValue(t *frontend.Type, st *typeCheckState) string {
 		return c.checkArray(resolved, st)
 	case frontend.KindList:
 		return c.checkList(resolved, st)
+	case frontend.KindMap:
+		return c.checkMap(resolved, st)
+	case frontend.KindSet:
+		return c.checkSet(resolved, st)
 	case frontend.KindTuple:
 		return c.checkTuple(resolved, st)
 	case frontend.KindUnion:
@@ -2348,6 +2372,81 @@ func (c *checker) checkList(t *frontend.Type, st *typeCheckState) string {
 	st.guardedDepth--
 	if reason != "" {
 		return "元素" + reason
+	}
+	return ""
+}
+
+// checkScalarKey 校验 Map 键与 Set 元素：必须是单一具体标量（string / number / boolean），
+// 或泛型函数体内已绑定的类型参数（在单态化时再次检查）。多成员联合键（如 string | number）
+// 与对象/数组键会被拒绝。
+func (c *checker) checkScalarKey(t *frontend.Type) string {
+	if t == nil {
+		return "缺少键类型"
+	}
+	resolved := c.facts.ResolveType(t)
+	switch resolved.Kind {
+	case frontend.KindString, frontend.KindNumber, frontend.KindBoolean:
+		return ""
+	case frontend.KindTypeParameter:
+		if resolved.Name != "" && c.typeParams[resolved.Name] {
+			return ""
+		}
+		return "是未绑定的类型参数"
+	}
+	return "键类型必须是单一具体标量 string、number 或 boolean，实际为 " + describeType(resolved)
+}
+
+// mapProblem 检查有序哈希表 Map<K, V>。
+func (c *checker) mapProblem(t *frontend.Type, _ int) string {
+	return c.checkMap(t, newTypeCheckState())
+}
+
+func (c *checker) checkMap(t *frontend.Type, st *typeCheckState) string {
+	if t == nil {
+		return "缺少类型摘要"
+	}
+	if t.Kind == frontend.KindRef {
+		return c.checkRef(t, st, frontend.KindMap)
+	}
+	resolved := c.facts.ResolveType(t)
+	if resolved.Kind != frontend.KindMap {
+		return "不是 Map 类型"
+	}
+	if reason := c.checkScalarKey(resolved.Key); reason != "" {
+		return reason
+	}
+	if resolved.Element == nil {
+		return "缺少值类型"
+	}
+	st.guardedDepth++
+	st.depth++
+	reason := c.checkValue(resolved.Element, st)
+	st.depth--
+	st.guardedDepth--
+	if reason != "" {
+		return "值" + reason
+	}
+	return ""
+}
+
+// setProblem 检查有序哈希集合 Set<T>。
+func (c *checker) setProblem(t *frontend.Type, _ int) string {
+	return c.checkSet(t, newTypeCheckState())
+}
+
+func (c *checker) checkSet(t *frontend.Type, st *typeCheckState) string {
+	if t == nil {
+		return "缺少类型摘要"
+	}
+	if t.Kind == frontend.KindRef {
+		return c.checkRef(t, st, frontend.KindSet)
+	}
+	resolved := c.facts.ResolveType(t)
+	if resolved.Kind != frontend.KindSet {
+		return "不是 Set 类型"
+	}
+	if reason := c.checkScalarKey(resolved.Element); reason != "" {
+		return reason
 	}
 	return ""
 }

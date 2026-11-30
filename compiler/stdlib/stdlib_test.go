@@ -56,8 +56,16 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 	}
 	reConst := regexp.MustCompile(`export declare const (\w+): (\w+);`)
 	reType := regexp.MustCompile(`export interface (\w+)(?:<([^>]+)>)?\s*\{([^}]*)\}`)
-	reFunc := regexp.MustCompile(`export declare function (\w+)(?:<([^>]+)>)?\(([^)]*)\): ([^;]+);`)
+	reFunc := regexp.MustCompile(`export declare function (\w+)(?:<([^>]+)>)?\(((?:[^()]|\([^)]*\))*)\): ([^;]+);`)
 	text := string(mod.Declaration)
+
+	parseTypeParamName := func(raw string) string {
+		fields := strings.Fields(strings.TrimSpace(raw))
+		if len(fields) == 0 {
+			return ""
+		}
+		return fields[0]
+	}
 
 	ifaces := make(map[string]ifaceDef)
 	declared := make(map[string]ExportKind)
@@ -73,7 +81,9 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 		var tps []string
 		if raw := strings.TrimSpace(m[2]); raw != "" {
 			for _, tp := range strings.Split(raw, ",") {
-				tps = append(tps, strings.TrimSpace(tp))
+				if p := parseTypeParamName(tp); p != "" {
+					tps = append(tps, p)
+				}
 			}
 		}
 		ifaces[name] = ifaceDef{typeParams: tps, body: m[3]}
@@ -95,6 +105,40 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 		if strings.HasPrefix(s, "NoInfer<") && strings.HasSuffix(s, ">") {
 			return resolveTS(s[len("NoInfer<"):len(s)-1], typeParams, ifaceSubst, allowVoid)
 		}
+		if strings.HasSuffix(s, " | undefined") {
+			elem, err := resolveTS(strings.TrimSuffix(s, " | undefined"), typeParams, ifaceSubst, false)
+			if err != nil {
+				return natives.TypePattern{}, err
+			}
+			return natives.TypePattern{Kind: natives.PatternOptional, Element: &elem}, nil
+		}
+		if strings.HasPrefix(s, "(") {
+			if arrow := strings.Index(s, ") => "); arrow > 0 {
+				inner := s[1:arrow]
+				retStr := s[arrow+len(") => "):]
+				parts, err := natives.SplitTopLevelArgs(inner)
+				if err != nil {
+					return natives.TypePattern{}, err
+				}
+				params := make([]natives.TypePattern, len(parts))
+				for i, part := range parts {
+					kv := strings.SplitN(strings.TrimSpace(part), ":", 2)
+					if len(kv) != 2 {
+						return natives.TypePattern{}, err
+					}
+					pp, err := resolveTS(strings.TrimSpace(kv[1]), typeParams, ifaceSubst, false)
+					if err != nil {
+						return natives.TypePattern{}, err
+					}
+					params[i] = pp
+				}
+				res, err := resolveTS(retStr, typeParams, ifaceSubst, true)
+				if err != nil {
+					return natives.TypePattern{}, err
+				}
+				return natives.TypePattern{Kind: natives.PatternFunc, Params: params, Result: &res}, nil
+			}
+		}
 		if strings.HasSuffix(s, "[]") {
 			elem, err := resolveTS(strings.TrimSuffix(s, "[]"), typeParams, ifaceSubst, false)
 			if err != nil {
@@ -109,13 +153,35 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 			}
 			return natives.TypePattern{Kind: natives.PatternList, Element: &elem}, nil
 		}
+		if strings.HasPrefix(s, "Map<") && strings.HasSuffix(s, ">") {
+			parts, err := natives.SplitTopLevelArgs(s[len("Map<"):len(s)-1])
+			if err != nil || len(parts) != 2 {
+				return natives.TypePattern{}, err
+			}
+			key, err := resolveTS(parts[0], typeParams, ifaceSubst, false)
+			if err != nil {
+				return natives.TypePattern{}, err
+			}
+			elem, err := resolveTS(parts[1], typeParams, ifaceSubst, false)
+			if err != nil {
+				return natives.TypePattern{}, err
+			}
+			return natives.TypePattern{Kind: natives.PatternMap, Key: &key, Element: &elem}, nil
+		}
+		if strings.HasPrefix(s, "Set<") && strings.HasSuffix(s, ">") {
+			elem, err := resolveTS(s[len("Set<"):len(s)-1], typeParams, ifaceSubst, false)
+			if err != nil {
+				return natives.TypePattern{}, err
+			}
+			return natives.TypePattern{Kind: natives.PatternSet, Element: &elem}, nil
+		}
 		baseName := s
 		var argStr string
 		if open := strings.IndexByte(s, '<'); open > 0 && strings.HasSuffix(s, ">") {
 			baseName = strings.TrimSpace(s[:open])
 			argStr = s[open+1 : len(s)-1]
 		}
-		if def, ok := ifaces[baseName]; ok && baseName != "List" {
+		if def, ok := ifaces[baseName]; ok && baseName != "List" && baseName != "Map" && baseName != "Set" {
 			var nextSubst map[string]natives.TypePattern
 			if len(def.typeParams) > 0 {
 				rawArgs, err := natives.SplitTopLevelArgs(argStr)
@@ -168,7 +234,9 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 		var declTypeParams []string
 		if rawTypeParams != "" {
 			for _, tp := range strings.Split(rawTypeParams, ",") {
-				declTypeParams = append(declTypeParams, strings.TrimSpace(tp))
+				if p := parseTypeParamName(tp); p != "" {
+					declTypeParams = append(declTypeParams, p)
+				}
 			}
 		}
 		if !reflect.DeepEqual(declTypeParams, b.TypeParams) {
@@ -240,7 +308,7 @@ func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/text", 21)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/process", 3)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/io", 4)
-	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/collections", 18)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/collections", 41)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/path", 15)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/fs", 16)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/time", 16)

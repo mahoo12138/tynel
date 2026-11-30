@@ -5,13 +5,13 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "11c7fe4c7d1d3154f0935ae4795b30dc9bb19abdb652a94fe97dd64dd2cbe47c",
-  "digest": "917469c8e4850e555e3ca461084d60f1ffd896b255325881f239f95bab02cffa",
+  "nativeDigest": "b17ed1738d03df51de04bb69066f9f43674d24696ef978c7c3934b964552c08f",
+  "digest": "fc5b9abc941e98eff4f904f01badfb31ef470bb36264bda5dcbdd291f62810c5",
   "modules": [
     {
       "specifier": "@tynel/collections",
       "virtualPath": "/__tynel__/stdlib/collections.d.ts",
-      "sha256": "ca33e03c0c3bb6fba0dec5fdb0c4a872590543a9872da370ea13dba59dc25dcb",
+      "sha256": "74d339f683ebbf0be9d0faf5448c0aeeee4cdec3242e1d137c66c5db582e8a3f",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -21,6 +21,16 @@
       "exports": [
         {
           "name": "List",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "Map",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "Set",
           "kind": "type",
           "typeOnly": true
         },
@@ -61,6 +71,12 @@
           "nativeId": "tynel.collections.array_slice_from"
         },
         {
+          "name": "arraySort",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.array_sort"
+        },
+        {
           "name": "listCap",
           "kind": "native",
           "typeKind": "function",
@@ -71,6 +87,12 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.collections.list_clear"
+        },
+        {
+          "name": "listExtend",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.list_extend"
         },
         {
           "name": "listFromArray",
@@ -109,10 +131,28 @@
           "nativeId": "tynel.collections.list_push"
         },
         {
+          "name": "listReverse",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.list_reverse"
+        },
+        {
           "name": "listSet",
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.collections.list_set"
+        },
+        {
+          "name": "listSlice",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.list_slice"
+        },
+        {
+          "name": "listSort",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.list_sort"
         },
         {
           "name": "listToArray",
@@ -125,6 +165,102 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.collections.list_with_capacity"
+        },
+        {
+          "name": "mapClear",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.map_clear"
+        },
+        {
+          "name": "mapDelete",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.map_delete"
+        },
+        {
+          "name": "mapGet",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.map_get"
+        },
+        {
+          "name": "mapHas",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.map_has"
+        },
+        {
+          "name": "mapKeys",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.map_keys"
+        },
+        {
+          "name": "mapNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.map_new"
+        },
+        {
+          "name": "mapSet",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.map_set"
+        },
+        {
+          "name": "mapSize",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.map_size"
+        },
+        {
+          "name": "mapValues",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.map_values"
+        },
+        {
+          "name": "setAdd",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.set_add"
+        },
+        {
+          "name": "setClear",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.set_clear"
+        },
+        {
+          "name": "setDelete",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.set_delete"
+        },
+        {
+          "name": "setHas",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.set_has"
+        },
+        {
+          "name": "setNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.set_new"
+        },
+        {
+          "name": "setSize",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.set_size"
+        },
+        {
+          "name": "setValues",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.collections.set_values"
         }
       ]
     },

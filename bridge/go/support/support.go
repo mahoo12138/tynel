@@ -147,6 +147,12 @@ func tynelCollectionSliceEnd(length, from int, end float64) int {
 func tynelCollectionsArrayRange(start, end float64) []float64 {
 	return rtcollections.ArrayRange(start, end)
 }
+func tynelCollectionKeyNumber(v float64) uint64        { return rtcollections.KeyNumber(v) }
+func tynelCollectionNormNumberKey(v float64) float64   { return rtcollections.NormNumberKey(v) }
+func tynelCollectionKeyString(s tynelString) string    { return rtcollections.KeyString(s) }
+func tynelCollectionStableSort(n int, less func(i, j int) bool, swap func(i, j int)) {
+	rtcollections.StableSort(n, less, swap)
+}
 
 // Native ABI v1: @tynel/path（runtime/path）。
 func tynelPathIsAbsolute(p tynelString) bool           { return rtpath.IsAbsolute(p) }

@@ -159,6 +159,25 @@
       "doc": "按 ECMA-262 slice 规则从 start 复制到末尾为独立 T[]"
     },
     {
+      "id": "tynel.collections.array_sort",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "array<T>",
+        "fn(T,T)=>number"
+      ],
+      "resultSpec": "array<T>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按比较回调复制并稳定排序 T[]，返回新数组副本（不修改原数组）"
+    },
+    {
       "id": "tynel.collections.list_cap",
       "typeParams": [
         "T"
@@ -193,6 +212,25 @@
         "windows/amd64"
       ],
       "doc": "清空 List<T> 全部元素并置零槽位引用以释放 GC 持有（保留容量）"
+    },
+    {
+      "id": "tynel.collections.list_extend",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "list<T>",
+        "array<T>"
+      ],
+      "resultSpec": "number",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将数组元素依次追加到 List<T> 末尾并返回新长度"
     },
     {
       "id": "tynel.collections.list_from_array",
@@ -303,6 +341,24 @@
       "doc": "向 List<T> 尾部追加元素（按需倍增扩容）并返回新长度"
     },
     {
+      "id": "tynel.collections.list_reverse",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "list<T>"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "原地反转 List<T> 中的元素顺序"
+    },
+    {
       "id": "tynel.collections.list_set",
       "typeParams": [
         "T"
@@ -321,6 +377,45 @@
         "windows/amd64"
       ],
       "doc": "原地覆盖 List<T> 指定下标元素（越界或非整数退出 6）"
+    },
+    {
+      "id": "tynel.collections.list_slice",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "list<T>",
+        "number",
+        "number"
+      ],
+      "resultSpec": "list<T>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 ECMA-262 slice 规则复制 List<T> 子区间为独立 List<T>"
+    },
+    {
+      "id": "tynel.collections.list_sort",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "list<T>",
+        "fn(T,T)=>number"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按比较回调原地稳定排序 List<T>（cmp(a, b) < 0 为前，NaN 视作相等）"
     },
     {
       "id": "tynel.collections.list_to_array",
@@ -357,6 +452,307 @@
         "windows/amd64"
       ],
       "doc": "按给定非负整数容量预分配空 List<T>（非法或越限退出 6）"
+    },
+    {
+      "id": "tynel.collections.map_clear",
+      "typeParams": [
+        "K",
+        "V"
+      ],
+      "paramSpecs": [
+        "map<K,V>"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "清空 Map<K, V> 全部键值并释放槽位引用"
+    },
+    {
+      "id": "tynel.collections.map_delete",
+      "typeParams": [
+        "K",
+        "V"
+      ],
+      "paramSpecs": [
+        "map<K,V>",
+        "K"
+      ],
+      "resultSpec": "bool",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 SameValueZero 删除指定键并释放槽位引用，返回是否存在该键"
+    },
+    {
+      "id": "tynel.collections.map_get",
+      "typeParams": [
+        "K",
+        "V"
+      ],
+      "paramSpecs": [
+        "map<K,V>",
+        "K"
+      ],
+      "resultSpec": "optional<V>",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 SameValueZero 查询 Map<K, V>，未命中返回 undefined"
+    },
+    {
+      "id": "tynel.collections.map_has",
+      "typeParams": [
+        "K",
+        "V"
+      ],
+      "paramSpecs": [
+        "map<K,V>",
+        "K"
+      ],
+      "resultSpec": "bool",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 SameValueZero 判定 Map<K, V> 是否包含指定键"
+    },
+    {
+      "id": "tynel.collections.map_keys",
+      "typeParams": [
+        "K",
+        "V"
+      ],
+      "paramSpecs": [
+        "map<K,V>"
+      ],
+      "resultSpec": "array<K>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按插入顺序返回 Map<K, V> 全部键的独立数组快照"
+    },
+    {
+      "id": "tynel.collections.map_new",
+      "typeParams": [
+        "K",
+        "V"
+      ],
+      "paramSpecs": [],
+      "resultSpec": "map<K,V>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "新建空的插入有序键值映射 Map<K, V>"
+    },
+    {
+      "id": "tynel.collections.map_set",
+      "typeParams": [
+        "K",
+        "V"
+      ],
+      "paramSpecs": [
+        "map<K,V>",
+        "K",
+        "V"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 SameValueZero 写入或更新 Map<K, V> 键值（更新不改变插入序）"
+    },
+    {
+      "id": "tynel.collections.map_size",
+      "typeParams": [
+        "K",
+        "V"
+      ],
+      "paramSpecs": [
+        "map<K,V>"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回 Map<K, V> 当前键值对数量"
+    },
+    {
+      "id": "tynel.collections.map_values",
+      "typeParams": [
+        "K",
+        "V"
+      ],
+      "paramSpecs": [
+        "map<K,V>"
+      ],
+      "resultSpec": "array<V>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按插入顺序返回 Map<K, V> 全部值的独立数组快照"
+    },
+    {
+      "id": "tynel.collections.set_add",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "set<T>",
+        "T"
+      ],
+      "resultSpec": "bool",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 SameValueZero 向 Set<T> 插入元素，首次插入返回 true"
+    },
+    {
+      "id": "tynel.collections.set_clear",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "set<T>"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "清空 Set<T> 全部元素并释放槽位引用"
+    },
+    {
+      "id": "tynel.collections.set_delete",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "set<T>",
+        "T"
+      ],
+      "resultSpec": "bool",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 SameValueZero 从 Set<T> 删除元素并释放槽位引用，返回是否存在"
+    },
+    {
+      "id": "tynel.collections.set_has",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "set<T>",
+        "T"
+      ],
+      "resultSpec": "bool",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 SameValueZero 判定 Set<T> 是否包含指定元素"
+    },
+    {
+      "id": "tynel.collections.set_new",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [],
+      "resultSpec": "set<T>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "新建空的插入有序去重集合 Set<T>"
+    },
+    {
+      "id": "tynel.collections.set_size",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "set<T>"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回 Set<T> 当前元素数量"
+    },
+    {
+      "id": "tynel.collections.set_values",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "set<T>"
+      ],
+      "resultSpec": "array<T>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按插入顺序返回 Set<T> 全部元素的独立数组快照"
     },
     {
       "id": "tynel.fs.append_text_file",

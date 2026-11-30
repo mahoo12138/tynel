@@ -111,14 +111,14 @@
   "runtime": {
     "supportDir": "bridge/go/support",
     "runtimeDir": "runtime",
-    "sha256": "c8c92085e681d36abf75ed236564f23b6ad4de119bc1aa70f9734cbbe51aa514",
+    "sha256": "ebf7ece4684650462203208d1eb7d26e9eb1a916c2631612c6dd6c2e0153c3c3",
     "abi": "tynel-runtime-abi/1"
   },
   "stdlib": {
     "version": "tynel-stdlib/1",
-    "digest": "917469c8e4850e555e3ca461084d60f1ffd896b255325881f239f95bab02cffa",
+    "digest": "fc5b9abc941e98eff4f904f01badfb31ef470bb36264bda5dcbdd291f62810c5",
     "nativeABI": "tynel-native-abi/1",
-    "nativeDigest": "11c7fe4c7d1d3154f0935ae4795b30dc9bb19abdb652a94fe97dd64dd2cbe47c"
+    "nativeDigest": "b17ed1738d03df51de04bb69066f9f43674d24696ef978c7c3934b964552c08f"
   },
   "tools": {
     "go": "sdk/bin/go",

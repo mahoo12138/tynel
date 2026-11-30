@@ -11,6 +11,8 @@ const (
 	TypeKindObject    = "object"
 	TypeKindArray     = "array"
 	TypeKindList      = "list"
+	TypeKindMap       = "map"
+	TypeKindSet       = "set"
 	TypeKindTuple     = "tuple"
 	TypeKindUnion     = "union"
 	TypeKindIntersect = "intersection"
@@ -24,6 +26,7 @@ type TypeDef struct {
 	Kind       string         `json:"kind"`
 	Name       string         `json:"name,omitempty"`
 	Properties []TypeProperty `json:"properties,omitempty"`
+	Key        int            `json:"key,omitempty"`
 	Element    int            `json:"element,omitempty"`
 	Elements   []int          `json:"elements,omitempty"`
 	Members    []int          `json:"members,omitempty"`
@@ -71,10 +74,15 @@ func typeName(id int) string {
 // validTypeKind 报告类型定义种类是否认识。
 func validTypeKind(kind string) bool {
 	switch kind {
-	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindTuple, TypeKindUnion, TypeKindIntersect, TypeKindFunction:
+	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindTuple, TypeKindUnion, TypeKindIntersect, TypeKindFunction:
 		return true
 	}
 	return false
+}
+
+// isScalarKeyType 报告类型 ID 是否允许作为 Map/Set 键（number、string 或 bool）。
+func isScalarKeyType(id int) bool {
+	return id == TypeNumber || id == TypeString || id == TypeBool
 }
 
 // isObjectType 报告类型 ID 是否指向一个 object 类型。
@@ -87,6 +95,18 @@ func isObjectType(index map[int]*TypeDef, id int) bool {
 func isListType(index map[int]*TypeDef, id int) bool {
 	def, ok := index[id]
 	return ok && def.Kind == TypeKindList
+}
+
+// isMapType 报告类型 ID 是否指向一个 map 类型。
+func isMapType(index map[int]*TypeDef, id int) bool {
+	def, ok := index[id]
+	return ok && def.Kind == TypeKindMap
+}
+
+// isSetType 报告类型 ID 是否指向一个 set 类型。
+func isSetType(index map[int]*TypeDef, id int) bool {
+	def, ok := index[id]
+	return ok && def.Kind == TypeKindSet
 }
 
 // MatchNativePattern 核对具体 NIR 类型 ID 是否匹配已用 typeArgs 实例化后的
@@ -108,6 +128,72 @@ func MatchNativePattern(index map[int]*TypeDef, got int, pat natives.TypePattern
 	case natives.PatternList:
 		def, ok := index[got]
 		return ok && def.Kind == TypeKindList && pat.Element != nil && MatchNativePattern(index, def.Element, *pat.Element, typeArgs, typeParams)
+	case natives.PatternSet:
+		def, ok := index[got]
+		return ok && def.Kind == TypeKindSet && pat.Element != nil && MatchNativePattern(index, def.Element, *pat.Element, typeArgs, typeParams)
+	case natives.PatternMap:
+		def, ok := index[got]
+		return ok && def.Kind == TypeKindMap && pat.Key != nil && pat.Element != nil &&
+			MatchNativePattern(index, def.Key, *pat.Key, typeArgs, typeParams) &&
+			MatchNativePattern(index, def.Element, *pat.Element, typeArgs, typeParams)
+	case natives.PatternOptional:
+		if pat.Element == nil {
+			return false
+		}
+		def, ok := index[got]
+		if !ok || def.Kind != TypeKindUnion {
+			return false
+		}
+		hasUndef := false
+		var nonUndef []int
+		for _, m := range def.Members {
+			if m == TypeUndefined {
+				hasUndef = true
+			} else {
+				nonUndef = append(nonUndef, m)
+			}
+		}
+		if !hasUndef {
+			return false
+		}
+		// 若 V 本身已是包含 undefined 的联合，则 optional<V> 等于 V 本身。
+		if MatchNativePattern(index, got, *pat.Element, typeArgs, typeParams) {
+			return true
+		}
+		if len(nonUndef) == 1 && MatchNativePattern(index, nonUndef[0], *pat.Element, typeArgs, typeParams) {
+			return true
+		}
+		// 若 V 是多成员联合（不含 undefined），检查 V 的成员集合是否等于 nonUndef。
+		if pat.Element.Kind == natives.PatternTypeParam {
+			for i, name := range typeParams {
+				if name == pat.Element.Name && i < len(typeArgs) {
+					if vDef, ok := index[typeArgs[i]]; ok && vDef.Kind == TypeKindUnion && len(vDef.Members) == len(nonUndef) {
+						allMatch := true
+						for j := range nonUndef {
+							if vDef.Members[j] != nonUndef[j] {
+								allMatch = false
+								break
+							}
+						}
+						if allMatch {
+							return true
+						}
+					}
+				}
+			}
+		}
+		return false
+	case natives.PatternFunc:
+		def, ok := index[got]
+		if !ok || def.Kind != TypeKindFunction || pat.Result == nil || len(def.Params) != len(pat.Params) {
+			return false
+		}
+		for i := range pat.Params {
+			if !MatchNativePattern(index, def.Params[i], pat.Params[i], typeArgs, typeParams) {
+				return false
+			}
+		}
+		return MatchNativePattern(index, def.Result, *pat.Result, typeArgs, typeParams)
 	case natives.PatternObject:
 		def, ok := index[got]
 		if !ok || def.Kind != TypeKindObject || len(def.Properties) != len(pat.Fields) {
@@ -146,6 +232,31 @@ func describeNativePattern(pat natives.TypePattern, typeArgs []int, typeParams [
 			return "list<" + describeNativePattern(*pat.Element, typeArgs, typeParams) + ">"
 		}
 		return "list"
+	case natives.PatternSet:
+		if pat.Element != nil {
+			return "set<" + describeNativePattern(*pat.Element, typeArgs, typeParams) + ">"
+		}
+		return "set"
+	case natives.PatternMap:
+		if pat.Key != nil && pat.Element != nil {
+			return "map<" + describeNativePattern(*pat.Key, typeArgs, typeParams) + "," + describeNativePattern(*pat.Element, typeArgs, typeParams) + ">"
+		}
+		return "map"
+	case natives.PatternOptional:
+		if pat.Element != nil {
+			return "optional<" + describeNativePattern(*pat.Element, typeArgs, typeParams) + ">"
+		}
+		return "optional"
+	case natives.PatternFunc:
+		parts := make([]string, len(pat.Params))
+		for i, pp := range pat.Params {
+			parts[i] = describeNativePattern(pp, typeArgs, typeParams)
+		}
+		res := "void"
+		if pat.Result != nil {
+			res = describeNativePattern(*pat.Result, typeArgs, typeParams)
+		}
+		return "fn(" + strings.Join(parts, ",") + ")=>" + res
 	case natives.PatternObject:
 		parts := make([]string, 0, len(pat.Fields))
 		for _, pf := range pat.Fields {
@@ -244,7 +355,10 @@ func checkTypeFields(def *TypeDef, path string, index map[int]*TypeDef, nodes *i
 	if def.Kind != TypeKindObject && len(def.Properties) > 0 {
 		return failField("properties")
 	}
-	if def.Kind != TypeKindArray && def.Kind != TypeKindList && def.Element != 0 {
+	if def.Kind != TypeKindMap && def.Key != 0 {
+		return failField("key")
+	}
+	if def.Kind != TypeKindArray && def.Kind != TypeKindList && def.Kind != TypeKindMap && def.Kind != TypeKindSet && def.Element != 0 {
 		return failField("element")
 	}
 	if def.Kind != TypeKindTuple && len(def.Elements) > 0 {
@@ -278,6 +392,23 @@ func checkTypeFields(def *TypeDef, path string, index map[int]*TypeDef, nodes *i
 	case TypeKindArray, TypeKindList:
 		if def.Element == 0 {
 			return badf("nir.type-shape", "%s 的 %s 缺少 element", path, def.Kind)
+		}
+		if err := failRef("element", def.Element, false); err != nil {
+			return err
+		}
+	case TypeKindSet:
+		if def.Element == 0 {
+			return badf("nir.type-shape", "%s 的 set 缺少 element", path)
+		}
+		if !isScalarKeyType(def.Element) {
+			return badf("nir.type-shape", "%s 的 set 元素类型只支持 number、string 或 bool，实际为 %s", path, typeName(def.Element))
+		}
+	case TypeKindMap:
+		if def.Key == 0 || def.Element == 0 {
+			return badf("nir.type-shape", "%s 的 map 缺少 key 或 element", path)
+		}
+		if !isScalarKeyType(def.Key) {
+			return badf("nir.type-shape", "%s 的 map 键类型只支持 number、string 或 bool，实际为 %s", path, typeName(def.Key))
 		}
 		if err := failRef("element", def.Element, false); err != nil {
 			return err

@@ -46,3 +46,54 @@ func TestCollectionsBoundsAndRange(t *testing.T) {
 		}
 	}
 }
+
+func TestSameValueZeroKeysAndStableSort(t *testing.T) {
+	negZero := math.Copysign(0, -1)
+	if KeyNumber(negZero) != KeyNumber(0) || KeyNumber(negZero) != 0 {
+		t.Fatalf("KeyNumber(-0) 与 KeyNumber(+0) 应一致")
+	}
+	normZero := NormNumberKey(negZero)
+	if normZero != 0 || math.Signbit(normZero) {
+		t.Fatalf("NormNumberKey(-0) 应为 +0，实际 signbit=%v", math.Signbit(normZero))
+	}
+	nan1 := math.Float64frombits(0x7ff8000000000001)
+	nan2 := math.Float64frombits(0x7ff8000000000123)
+	if KeyNumber(nan1) != KeyNumber(nan2) {
+		t.Fatalf("不同 NaN 位模式应归一化为同一键：%x vs %x", KeyNumber(nan1), KeyNumber(nan2))
+	}
+	if KeyNumber(math.Inf(1)) == KeyNumber(math.Inf(-1)) {
+		t.Fatal("+Inf 与 -Inf 不应相同")
+	}
+
+	// UTF-16 键无损区分普通字符串、中文、emoji 与孤立代理项。
+	if KeyString(tynelrt.StringFromUTF8("")) != "" {
+		t.Fatal("空字符串键应为空")
+	}
+	s1 := tynelrt.StringFromUTF8("你好🚀")
+	s2 := tynelrt.StringFromUTF8("你好🚀")
+	s3 := tynelrt.StringFromUnits([]uint16{0xD800})
+	s4 := tynelrt.StringFromUnits([]uint16{0xD801})
+	if KeyString(s1) != KeyString(s2) {
+		t.Fatal("相同字符串应产生相同键")
+	}
+	if KeyString(s3) == KeyString(s4) {
+		t.Fatal("不同孤立代理项应产生不同键")
+	}
+
+	// StableSort 保持相等元素相对顺序。
+	type item struct {
+		key int
+		id  int
+	}
+	xs := []item{{2, 1}, {1, 2}, {2, 3}, {1, 4}, {2, 5}}
+	StableSort(len(xs),
+		func(i, j int) bool { return xs[i].key < xs[j].key },
+		func(i, j int) { xs[i], xs[j] = xs[j], xs[i] },
+	)
+	wantIDs := []int{2, 4, 1, 3, 5}
+	for i, w := range wantIDs {
+		if xs[i].id != w {
+			t.Fatalf("StableSort 破坏稳定性：got=%+v wantIDs=%v", xs, wantIDs)
+		}
+	}
+}

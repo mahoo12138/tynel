@@ -31,13 +31,17 @@ const (
 	supportShr    = "tynelShr"
 	supportUshr   = "tynelUshr"
 
-	supportCollCap       = "tynelCollectionCap"
-	supportCollCount     = "tynelCollectionCount"
-	supportCollIndex     = "tynelCheckCollectionIndex"
-	supportCollLast      = "tynelCheckCollectionLastIndex"
-	supportCollConcatLen = "tynelCheckCollectionConcatLen"
-	supportCollSliceFrom = "tynelCollectionSliceStart"
-	supportCollSliceTo   = "tynelCollectionSliceEnd"
+	supportCollCap        = "tynelCollectionCap"
+	supportCollCount      = "tynelCollectionCount"
+	supportCollIndex      = "tynelCheckCollectionIndex"
+	supportCollLast       = "tynelCheckCollectionLastIndex"
+	supportCollConcatLen  = "tynelCheckCollectionConcatLen"
+	supportCollSliceFrom  = "tynelCollectionSliceStart"
+	supportCollSliceTo    = "tynelCollectionSliceEnd"
+	supportCollKeyNumber  = "tynelCollectionKeyNumber"
+	supportCollNormNumber = "tynelCollectionNormNumberKey"
+	supportCollKeyString  = "tynelCollectionKeyString"
+	supportCollStableSort = "tynelCollectionStableSort"
 )
 
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
@@ -63,29 +67,81 @@ type supportSymbols struct {
 	shl           *irName
 	shr           *irName
 	ushr          *irName
-	collCap       *irName
-	collCount     *irName
-	collIndex     *irName
-	collLast      *irName
-	collConcatLen *irName
-	collSliceFrom *irName
-	collSliceTo   *irName
-	natives       map[string]*irName
-	objectNatives map[string]*irName
-	stringType    *irType
-	defs          map[int]typeDef
-	objects       map[int]*objectInfo
-	byPointer     map[*irType]*objectInfo
-	tuples        map[int]*tupleInfo
-	tupleByPtr    map[*irType]*tupleInfo
-	unions        map[int]*unionInfo
-	unionByPtr    map[*irType]*unionInfo
-	lists         map[int]*listInfo
-	listByElem    map[int]*listInfo
-	collFuncs     map[string]*irFunc
-	collOrder     []*irFunc
-	funcTypes     map[int]*irType
-	building      map[int]bool
+	collCap        *irName
+	collCount      *irName
+	collIndex      *irName
+	collLast       *irName
+	collConcatLen  *irName
+	collSliceFrom  *irName
+	collSliceTo    *irName
+	collKeyNumber  *irName
+	collNormNumber *irName
+	collKeyString  *irName
+	collStableSort *irName
+	natives        map[string]*irName
+	objectNatives  map[string]*irName
+	stringType     *irType
+	defs           map[int]typeDef
+	objects        map[int]*objectInfo
+	byPointer      map[*irType]*objectInfo
+	tuples         map[int]*tupleInfo
+	tupleByPtr     map[*irType]*tupleInfo
+	unions         map[int]*unionInfo
+	unionByPtr     map[*irType]*unionInfo
+	lists          map[int]*listInfo
+	listByElem     map[int]*listInfo
+	maps           map[int]*mapInfo
+	mapByKeyElem   map[mapKeyElem]*mapInfo
+	sets           map[int]*setInfo
+	setByElem      map[int]*setInfo
+	collFuncs      map[string]*irFunc
+	collOrder      []*irFunc
+	funcTypes      map[int]*irType
+	building       map[int]bool
+}
+
+type mapKeyElem struct {
+	keyID  int
+	elemID int
+}
+
+// mapInfo 是有序哈希表 Map<K, V> 在 Go 类型系统里的静态布局：
+// index 为 map[goKeyType]int，keys/vals/alive 维护插入顺序与删除墓碑，size 记录存活条目数。
+type mapInfo struct {
+	id             int
+	keyID          int
+	elemID         int
+	structType     *irType
+	ptrType        *irType
+	goKeyType      *irType
+	mapType        *irType
+	keyType        *irType
+	valType        *irType
+	keysSliceType  *irType
+	valsSliceType  *irType
+	aliveSliceType *irType
+	indexField     *irSym
+	keysField      *irSym
+	valsField      *irSym
+	aliveField     *irSym
+	sizeField      *irSym
+}
+
+// setInfo 是有序哈希集合 Set<T> 在 Go 类型系统里的静态布局。
+type setInfo struct {
+	id             int
+	elemID         int
+	structType     *irType
+	ptrType        *irType
+	goKeyType      *irType
+	mapType        *irType
+	elemType       *irType
+	keysSliceType  *irType
+	aliveSliceType *irType
+	indexField     *irSym
+	keysField      *irSym
+	aliveField     *irSym
+	sizeField      *irSym
 }
 
 // listInfo 是动态列表 List<T> 在 Go 类型系统里的引用包装：指向含 Go 切片
@@ -150,6 +206,10 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		unionByPtr:    make(map[*irType]*unionInfo),
 		lists:         make(map[int]*listInfo),
 		listByElem:    make(map[int]*listInfo),
+		maps:          make(map[int]*mapInfo),
+		mapByKeyElem:  make(map[mapKeyElem]*mapInfo),
+		sets:          make(map[int]*setInfo),
+		setByElem:     make(map[int]*setInfo),
 		collFuncs:     make(map[string]*irFunc),
 		funcTypes:     make(map[int]*irType),
 		building:      make(map[int]bool),
@@ -191,6 +251,10 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportCollConcatLen, &s.collConcatLen},
 		{supportCollSliceFrom, &s.collSliceFrom},
 		{supportCollSliceTo, &s.collSliceTo},
+		{supportCollKeyNumber, &s.collKeyNumber},
+		{supportCollNormNumber, &s.collNormNumber},
+		{supportCollKeyString, &s.collKeyString},
+		{supportCollStableSort, &s.collStableSort},
 	} {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err
@@ -228,6 +292,14 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 			}
 		case "list":
 			if _, err := s.list(typeID(def.ID)); err != nil {
+				return nil, err
+			}
+		case "map":
+			if _, err := s.mapInfo(typeID(def.ID)); err != nil {
+				return nil, err
+			}
+		case "set":
+			if _, err := s.setInfo(typeID(def.ID)); err != nil {
 				return nil, err
 			}
 		case "tuple":
@@ -318,6 +390,18 @@ func (s *supportSymbols) typeFor(id typeID) (*irType, error) {
 			return nil, err
 		}
 		return info.ptrType, nil
+	case "map":
+		info, err := s.mapInfo(id)
+		if err != nil {
+			return nil, err
+		}
+		return info.ptrType, nil
+	case "set":
+		info, err := s.setInfo(id)
+		if err != nil {
+			return nil, err
+		}
+		return info.ptrType, nil
 	case "tuple":
 		info, err := s.tuple(id)
 		if err != nil {
@@ -378,6 +462,149 @@ func (s *supportSymbols) listForElem(elemID typeID) (*listInfo, error) {
 		return info, nil
 	}
 	return nil, fmt.Errorf("元素类型 %d 缺少对应的 list 类型定义", elemID)
+}
+
+func goHashKeyType(keyID typeID) (*irType, error) {
+	switch int(keyID) {
+	case typeNumber:
+		return irTypeUint64(), nil
+	case typeString:
+		return irTypeString(), nil
+	case typeBool:
+		return irTypeBool(), nil
+	}
+	return nil, fmt.Errorf("集合键类型 id %d 不是单一标量 string/number/bool", keyID)
+}
+
+func (s *supportSymbols) mapInfo(id typeID) (*mapInfo, error) {
+	if info, ok := s.maps[int(id)]; ok {
+		return info, nil
+	}
+	def, ok := s.defs[int(id)]
+	if !ok || def.Kind != "map" {
+		return nil, fmt.Errorf("类型 id %d 不是 map 类型", id)
+	}
+	mk := mapKeyElem{keyID: int(def.Key), elemID: int(def.Element)}
+	if existing, ok := s.mapByKeyElem[mk]; ok {
+		s.maps[int(id)] = existing
+		return existing, nil
+	}
+	goKeyType, err := goHashKeyType(def.Key)
+	if err != nil {
+		return nil, fmt.Errorf("Map 类型 id %d：%w", id, err)
+	}
+	named := irNewNamedType(irDefaultPos(), irLookupLocalSym(fmt.Sprintf("_tynel_map_%d", def.ID)))
+	ptrType := irNewPtr(named)
+	indexSym := irLookupLocalSym("index")
+	keysSym := irLookupLocalSym("keys")
+	valsSym := irLookupLocalSym("vals")
+	aliveSym := irLookupLocalSym("alive")
+	sizeSym := irLookupLocalSym("size")
+	info := &mapInfo{
+		id:         def.ID,
+		keyID:      int(def.Key),
+		elemID:     int(def.Element),
+		structType: named,
+		ptrType:    ptrType,
+		goKeyType:  goKeyType,
+		indexField: indexSym,
+		keysField:  keysSym,
+		valsField:  valsSym,
+		aliveField: aliveSym,
+		sizeField:  sizeSym,
+	}
+	s.maps[int(id)] = info
+	s.mapByKeyElem[mk] = info
+
+	keyType, err := s.typeFor(def.Key)
+	if err != nil {
+		return nil, fmt.Errorf("Map 类型 id %d 的键：%w", id, err)
+	}
+	valType, err := s.typeFor(def.Element)
+	if err != nil {
+		return nil, fmt.Errorf("Map 类型 id %d 的值：%w", id, err)
+	}
+	info.keyType = keyType
+	info.valType = valType
+	info.mapType = irNewMap(goKeyType, irTypeInt())
+	info.keysSliceType = irNewSlice(keyType)
+	info.valsSliceType = irNewSlice(valType)
+	info.aliveSliceType = irNewSlice(irTypeBool())
+	irSetUnderlying(named, irNewStruct([]*irField{
+		irNewField(irDefaultPos(), indexSym, info.mapType),
+		irNewField(irDefaultPos(), keysSym, info.keysSliceType),
+		irNewField(irDefaultPos(), valsSym, info.valsSliceType),
+		irNewField(irDefaultPos(), aliveSym, info.aliveSliceType),
+		irNewField(irDefaultPos(), sizeSym, irTypeInt()),
+	}))
+	return info, nil
+}
+
+func (s *supportSymbols) mapForKeyElem(keyID, elemID typeID) (*mapInfo, error) {
+	if info, ok := s.mapByKeyElem[mapKeyElem{keyID: int(keyID), elemID: int(elemID)}]; ok {
+		return info, nil
+	}
+	return nil, fmt.Errorf("键值类型 (%d, %d) 缺少对应的 map 类型定义", keyID, elemID)
+}
+
+func (s *supportSymbols) setInfo(id typeID) (*setInfo, error) {
+	if info, ok := s.sets[int(id)]; ok {
+		return info, nil
+	}
+	def, ok := s.defs[int(id)]
+	if !ok || def.Kind != "set" {
+		return nil, fmt.Errorf("类型 id %d 不是 set 类型", id)
+	}
+	if existing, ok := s.setByElem[int(def.Element)]; ok {
+		s.sets[int(id)] = existing
+		return existing, nil
+	}
+	goKeyType, err := goHashKeyType(def.Element)
+	if err != nil {
+		return nil, fmt.Errorf("Set 类型 id %d：%w", id, err)
+	}
+	named := irNewNamedType(irDefaultPos(), irLookupLocalSym(fmt.Sprintf("_tynel_set_%d", def.ID)))
+	ptrType := irNewPtr(named)
+	indexSym := irLookupLocalSym("index")
+	keysSym := irLookupLocalSym("keys")
+	aliveSym := irLookupLocalSym("alive")
+	sizeSym := irLookupLocalSym("size")
+	info := &setInfo{
+		id:         def.ID,
+		elemID:     int(def.Element),
+		structType: named,
+		ptrType:    ptrType,
+		goKeyType:  goKeyType,
+		indexField: indexSym,
+		keysField:  keysSym,
+		aliveField: aliveSym,
+		sizeField:  sizeSym,
+	}
+	s.sets[int(id)] = info
+	s.setByElem[int(def.Element)] = info
+
+	elemType, err := s.typeFor(def.Element)
+	if err != nil {
+		return nil, fmt.Errorf("Set 类型 id %d 的元素：%w", id, err)
+	}
+	info.elemType = elemType
+	info.mapType = irNewMap(goKeyType, irTypeInt())
+	info.keysSliceType = irNewSlice(elemType)
+	info.aliveSliceType = irNewSlice(irTypeBool())
+	irSetUnderlying(named, irNewStruct([]*irField{
+		irNewField(irDefaultPos(), indexSym, info.mapType),
+		irNewField(irDefaultPos(), keysSym, info.keysSliceType),
+		irNewField(irDefaultPos(), aliveSym, info.aliveSliceType),
+		irNewField(irDefaultPos(), sizeSym, irTypeInt()),
+	}))
+	return info, nil
+}
+
+func (s *supportSymbols) setForElem(elemID typeID) (*setInfo, error) {
+	if info, ok := s.setByElem[int(elemID)]; ok {
+		return info, nil
+	}
+	return nil, fmt.Errorf("元素类型 %d 缺少对应的 set 类型定义", elemID)
 }
 
 // tuple 为定长元组采用两阶段具名类型构造 Go 结构体。字段名是位置名 f0、f1，

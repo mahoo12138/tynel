@@ -21,6 +21,8 @@ const (
 	KindObject        Kind = "object"
 	KindArray         Kind = "array"
 	KindList          Kind = "list"
+	KindMap           Kind = "map"
+	KindSet           Kind = "set"
 	KindTuple         Kind = "tuple"
 	KindFunction      Kind = "function"
 	KindNamed         Kind = "named"
@@ -41,7 +43,7 @@ const (
 func (k Kind) valid() bool {
 	switch k {
 	case KindNumber, KindBoolean, KindString, KindVoid, KindAny,
-		KindObject, KindArray, KindList, KindTuple, KindFunction, KindNamed, KindRef,
+		KindObject, KindArray, KindList, KindMap, KindSet, KindTuple, KindFunction, KindNamed, KindRef,
 		KindUnion, KindIntersection, KindNull, KindUndefined, KindNever,
 		KindBigInt, KindSymbol, KindTypeParameter, KindInterface, KindOther:
 		return true
@@ -62,6 +64,7 @@ type Type struct {
 	Ref        int        `json:"ref,omitempty"`
 	TypeArgs   []Type     `json:"typeArgs,omitempty"`
 	Members    []Type     `json:"members,omitempty"`
+	Key        *Type      `json:"key,omitempty"`
 	Element    *Type      `json:"element,omitempty"`
 	Elements   []Type     `json:"elements,omitempty"`
 	Properties []Property `json:"properties,omitempty"`
@@ -120,6 +123,16 @@ func typeString(t *Type, depth int) string {
 			return "List"
 		}
 		return "List<" + typeString(t.Element, depth+1) + ">"
+	case KindMap:
+		if t.Key == nil || t.Element == nil {
+			return "Map"
+		}
+		return "Map<" + typeString(t.Key, depth+1) + ", " + typeString(t.Element, depth+1) + ">"
+	case KindSet:
+		if t.Element == nil {
+			return "Set"
+		}
+		return "Set<" + typeString(t.Element, depth+1) + ">"
 	case KindTuple:
 		return "[" + joinTypes(t.Elements, depth+1, ", ") + "]"
 	case KindUnion:
@@ -288,7 +301,7 @@ func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB m
 		return false
 	}
 	switch ua.Kind {
-	case KindObject, KindArray, KindList, KindTuple, KindUnion, KindIntersection, KindFunction:
+	case KindObject, KindArray, KindList, KindMap, KindSet, KindTuple, KindUnion, KindIntersection, KindFunction:
 		key := samePair{ptrA: ua, ptrB: ub, substA: len(sa) > 0, substB: len(sb) > 0}
 		if seen[key] {
 			return true
@@ -311,8 +324,10 @@ func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB m
 			}
 		}
 		return true
-	case KindArray, KindList:
+	case KindArray, KindList, KindSet:
 		return f.sameTypeSubst(ua.Element, sa, ub.Element, sb, seen, depth+1)
+	case KindMap:
+		return f.sameTypeSubst(ua.Key, sa, ub.Key, sb, seen, depth+1) && f.sameTypeSubst(ua.Element, sa, ub.Element, sb, seen, depth+1)
 	case KindTuple:
 		return f.sameTypeListSubst(ua.Elements, sa, ub.Elements, sb, seen, depth)
 	case KindUnion:
@@ -387,6 +402,10 @@ func RemapTypeRefs(t Type, offset int) Type {
 	out := t
 	if out.Kind == KindRef && out.Ref > 0 {
 		out.Ref += offset
+	}
+	if t.Key != nil {
+		k := RemapTypeRefs(*t.Key, offset)
+		out.Key = &k
 	}
 	if t.Element != nil {
 		el := RemapTypeRefs(*t.Element, offset)
@@ -486,6 +505,14 @@ func (f *Facts) validateType(t *Type, path string, depth int, nodes *int, typeTa
 		if t.Element == nil {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的列表类型缺少元素类型", path)
 		}
+	case KindMap:
+		if t.Key == nil || t.Element == nil {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的映射类型缺少键或值类型", path)
+		}
+	case KindSet:
+		if t.Element == nil {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的集合类型缺少元素类型", path)
+		}
 	case KindTuple:
 		if len(t.Elements) == 0 {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的元组类型缺少元素", path)
@@ -500,6 +527,11 @@ func (f *Facts) validateType(t *Type, path string, depth int, nodes *int, typeTa
 		}
 	}
 
+	if t.Key != nil {
+		if err := f.validateType(t.Key, path+".key", depth+1, nodes, typeTableIDs); err != nil {
+			return err
+		}
+	}
 	if t.Element != nil {
 		if err := f.validateType(t.Element, path+".element", depth+1, nodes, typeTableIDs); err != nil {
 			return err

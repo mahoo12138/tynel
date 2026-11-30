@@ -13,6 +13,10 @@ const (
 	PatternTypeParam PatternKind = "type-param"
 	PatternArray     PatternKind = "array"
 	PatternList      PatternKind = "list"
+	PatternMap       PatternKind = "map"
+	PatternSet       PatternKind = "set"
+	PatternOptional  PatternKind = "optional"
+	PatternFunc      PatternKind = "func"
 	PatternObject    PatternKind = "object"
 )
 
@@ -28,7 +32,10 @@ type TypePattern struct {
 	Kind    PatternKind
 	Builtin int
 	Name    string
+	Key     *TypePattern
 	Element *TypePattern
+	Params  []TypePattern
+	Result  *TypePattern
 	Fields  []PatternField
 }
 
@@ -70,7 +77,7 @@ func (b Binding) ResultPattern() (TypePattern, error) {
 }
 
 // ParsePattern 解析类型模式字符串，支持内置类型、声明的类型参数以及
-// array<...> / list<...> 嵌套容器。
+// array<...> / list<...> / map<K,V> / set<T> / optional<T> / fn(...) => R / object{...}。
 func ParsePattern(spec string, typeParams []string, allowVoid bool) (TypePattern, error) {
 	s := strings.TrimSpace(spec)
 	switch s {
@@ -102,6 +109,44 @@ func ParsePattern(spec string, typeParams []string, allowVoid bool) (TypePattern
 		}
 		return TypePattern{Kind: PatternList, Element: &elem}, nil
 	}
+	if strings.HasPrefix(s, "set<") && strings.HasSuffix(s, ">") {
+		inner := s[len("set<") : len(s)-1]
+		elem, err := ParsePattern(inner, typeParams, false)
+		if err != nil {
+			return TypePattern{}, err
+		}
+		return TypePattern{Kind: PatternSet, Element: &elem}, nil
+	}
+	if strings.HasPrefix(s, "map<") && strings.HasSuffix(s, ">") {
+		inner := s[len("map<") : len(s)-1]
+		parts, err := splitTopLevel(inner, ',')
+		if err != nil {
+			return TypePattern{}, err
+		}
+		if len(parts) != 2 {
+			return TypePattern{}, fmt.Errorf("map<K,V> 需要两个类型参数，实际 %d 个", len(parts))
+		}
+		k, err := ParsePattern(parts[0], typeParams, false)
+		if err != nil {
+			return TypePattern{}, err
+		}
+		v, err := ParsePattern(parts[1], typeParams, false)
+		if err != nil {
+			return TypePattern{}, err
+		}
+		return TypePattern{Kind: PatternMap, Key: &k, Element: &v}, nil
+	}
+	if strings.HasPrefix(s, "optional<") && strings.HasSuffix(s, ">") {
+		inner := s[len("optional<") : len(s)-1]
+		elem, err := ParsePattern(inner, typeParams, false)
+		if err != nil {
+			return TypePattern{}, err
+		}
+		return TypePattern{Kind: PatternOptional, Element: &elem}, nil
+	}
+	if strings.HasPrefix(s, "fn(") {
+		return parseFuncPattern(s, typeParams)
+	}
 	if strings.HasPrefix(s, "object{") && strings.HasSuffix(s, "}") {
 		return parseObjectPattern(s[len("object{"):len(s)-1], typeParams)
 	}
@@ -111,6 +156,54 @@ func ParsePattern(spec string, typeParams []string, allowVoid bool) (TypePattern
 		}
 	}
 	return TypePattern{}, fmt.Errorf("未识别的类型模式 %q", spec)
+}
+
+func parseFuncPattern(spec string, typeParams []string) (TypePattern, error) {
+	// 格式：fn(T,T)=>number
+	depth := 0
+	closeIdx := -1
+	for i := 2; i < len(spec); i++ {
+		switch spec[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				closeIdx = i
+			}
+		}
+		if closeIdx >= 0 {
+			break
+		}
+	}
+	if closeIdx < 0 {
+		return TypePattern{}, fmt.Errorf("fn 模式 %q 缺少闭合 ')'", spec)
+	}
+	rest := strings.TrimSpace(spec[closeIdx+1:])
+	if !strings.HasPrefix(rest, "=>") {
+		return TypePattern{}, fmt.Errorf("fn 模式 %q 缺少 '=>'", spec)
+	}
+	paramRaw := strings.TrimSpace(spec[3:closeIdx])
+	var params []TypePattern
+	if paramRaw != "" {
+		parts, err := splitTopLevel(paramRaw, ',')
+		if err != nil {
+			return TypePattern{}, err
+		}
+		params = make([]TypePattern, 0, len(parts))
+		for _, p := range parts {
+			pt, err := ParsePattern(p, typeParams, false)
+			if err != nil {
+				return TypePattern{}, err
+			}
+			params = append(params, pt)
+		}
+	}
+	res, err := ParsePattern(rest[2:], typeParams, true)
+	if err != nil {
+		return TypePattern{}, err
+	}
+	return TypePattern{Kind: PatternFunc, Params: params, Result: &res}, nil
 }
 
 func parseObjectPattern(inner string, typeParams []string) (TypePattern, error) {

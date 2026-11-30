@@ -478,6 +478,35 @@ func TestGCVisibleClosures(t *testing.T) {
 	}
 }
 
+// TestGCVisibleCollectionsComplete 在激进 GC（GOGC=1 GOMAXPROCS=1）下反复构造与修改
+// Map<string, Entry>、Set<string>、List<Entry> 并触发删除置零、清空与闭包回调排序，
+// 验证所有哈希表/切片/闭包环境均对 Go GC 完全可见且无悬空指针。
+func TestGCVisibleCollectionsComplete(t *testing.T) {
+	root := repoRoot(t)
+	h := ensureHost(t, root)
+	spec := caseSpec{Name: "gc-visible-collections-complete", File: "gc-visible-collections-complete.ts", Kind: "program"}
+	record, _ := buildCase(t, root, h, spec, t.TempDir())
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, record.Output.Path)
+	cmd.Env = []string{"GOGC=1", "GOMAXPROCS=1"}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("GC collections-complete 压力程序超过 %s 未结束", runTimeout)
+	}
+	if err != nil {
+		t.Fatalf("GC collections-complete 压力程序运行失败：%v\n%s", err, stderr.String())
+	}
+	const want = "13676\n"
+	if stdout.String() != want {
+		t.Fatalf("GC collections-complete 压力程序输出为 %q，参考为 %q", stdout.String(), want)
+	}
+}
+
 // TestErrors 检查源码错误、能力限制与环境缺失的退出状态和错误码。
 func TestErrors(t *testing.T) {
 	root := repoRoot(t)
@@ -855,6 +884,27 @@ export async function load(url, context, nextLoad) {
         "export const arrayConcat = (l, r) => [...l, ...r];",
         "export const arraySlice = (a, s, e) => a.slice(s, e);",
         "export const arraySliceFrom = (a, s) => a.slice(s);",
+        "export const listReverse = (l) => { l.items.reverse(); };",
+        "export const listSlice = (l, s, e) => { const copy = l.items.slice(s, e); return { items: copy, cap: copy.length }; };",
+        "export const listExtend = (l, items) => { for (const x of items) l.items.push(x); if (l.items.length > l.cap) l.cap = l.items.length; return l.items.length; };",
+        "export const listSort = (l, cmp) => { l.items.sort(cmp); };",
+        "export const arraySort = (a, cmp) => a.slice().sort(cmp);",
+        "export const mapNew = () => new globalThis.Map();",
+        "export const mapSet = (m, k, v) => { m.set(k, v); };",
+        "export const mapGet = (m, k) => m.get(k);",
+        "export const mapHas = (m, k) => m.has(k);",
+        "export const mapDelete = (m, k) => m.delete(k);",
+        "export const mapSize = (m) => m.size;",
+        "export const mapClear = (m) => { m.clear(); };",
+        "export const mapKeys = (m) => Array.from(m.keys());",
+        "export const mapValues = (m) => Array.from(m.values());",
+        "export const setNew = () => new globalThis.Set();",
+        "export const setAdd = (s, v) => { if (s.has(v)) return false; s.add(v); return true; };",
+        "export const setHas = (s, v) => s.has(v);",
+        "export const setDelete = (s, v) => s.delete(v);",
+        "export const setSize = (s) => s.size;",
+        "export const setClear = (s) => { s.clear(); };",
+        "export const setValues = (s) => Array.from(s.values());",
       ].join("\n"),
     };
   }

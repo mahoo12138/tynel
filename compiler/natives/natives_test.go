@@ -23,8 +23,8 @@ func TestSnapshotMatchesFixture(t *testing.T) {
 
 func TestAllBindingsWellFormed(t *testing.T) {
 	all := All()
-	if len(all) != 111 {
-		t.Fatalf("原生绑定总数应为 111（22 math + 21 text + 3 process + 4 io + 17 collections + 12 path + 13 fs + 9 time + 10 test），实际 %d", len(all))
+	if len(all) != 132 {
+		t.Fatalf("原生绑定总数应为 132（22 math + 21 text + 3 process + 4 io + 38 collections + 12 path + 13 fs + 9 time + 10 test），实际 %d", len(all))
 	}
 	seen := make(map[string]bool, len(all))
 	for _, b := range all {
@@ -90,6 +90,18 @@ func TestAllBindingsWellFormed(t *testing.T) {
 	}
 	if p, err := ParsePattern("object{code:string,ok:bool,value:object{size:number}}", nil, true); err != nil || p.Kind != PatternObject || len(p.Fields) != 3 {
 		t.Fatalf("嵌套对象模式应解析成功：%v (%+v)", err, p)
+	}
+	if p, err := ParsePattern("map<K,V>", []string{"K", "V"}, true); err != nil || p.Kind != PatternMap || p.Key == nil || p.Element == nil {
+		t.Fatalf("map<K,V> 模式应解析成功：%v (%+v)", err, p)
+	}
+	if p, err := ParsePattern("set<T>", []string{"T"}, true); err != nil || p.Kind != PatternSet || p.Element == nil {
+		t.Fatalf("set<T> 模式应解析成功：%v (%+v)", err, p)
+	}
+	if p, err := ParsePattern("optional<V>", []string{"V"}, true); err != nil || p.Kind != PatternOptional || p.Element == nil {
+		t.Fatalf("optional<V> 模式应解析成功：%v (%+v)", err, p)
+	}
+	if p, err := ParsePattern("fn(T,T)=>number", []string{"T"}, false); err != nil || p.Kind != PatternFunc || len(p.Params) != 2 || p.Result == nil {
+		t.Fatalf("fn(T,T)=>number 模式应解析成功：%v (%+v)", err, p)
 	}
 	for _, bad := range []string{"object{}", "object{b:string,a:number}", "object{a:string,a:number}", "object{ok:void}"} {
 		if _, err := ParsePattern(bad, nil, true); err == nil {

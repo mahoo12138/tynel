@@ -29,6 +29,7 @@ type factType struct {
 	Ref        int            `json:"ref,omitempty"`
 	TypeArgs   []factType     `json:"typeArgs,omitempty"`
 	Members    []factType     `json:"members,omitempty"`
+	Key        *factType      `json:"key,omitempty"`
 	Element    *factType      `json:"element,omitempty"`
 	Elements   []factType     `json:"elements,omitempty"`
 	Properties []factProperty `json:"properties,omitempty"`
@@ -1107,8 +1108,8 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 		out.Params, out.Result = b.signature(signatures[0], depth+1)
 		return out
 	}
-	if elem, ok := b.stdlibListElement(t, depth); ok {
-		return factType{Kind: "list", Element: &elem}
+	if coll, ok := b.stdlibCollectionType(t, depth); ok {
+		return coll
 	}
 
 	out := factType{Kind: "object"}
@@ -1133,12 +1134,12 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 	return out
 }
 
-func (b *factTypeBuilder) stdlibListElement(t *checker.Type, depth int) (factType, bool) {
+func (b *factTypeBuilder) stdlibCollectionType(t *checker.Type, depth int) (factType, bool) {
 	if t.ObjectFlags()&checker.ObjectFlagsReference == 0 || len(b.stdlibByFile) == 0 {
 		return factType{}, false
 	}
 	sym := t.Symbol()
-	if sym == nil || sym.Name != "List" {
+	if sym == nil || (sym.Name != "List" && sym.Name != "Map" && sym.Name != "Set") {
 		return factType{}, false
 	}
 	fromCollections := false
@@ -1154,10 +1155,28 @@ func (b *factTypeBuilder) stdlibListElement(t *checker.Type, depth int) (factTyp
 		return factType{}, false
 	}
 	args := b.checker.GetTypeArguments(t)
-	if len(args) != 1 {
-		return factType{}, false
+	switch sym.Name {
+	case "List":
+		if len(args) != 1 {
+			return factType{}, false
+		}
+		elem := b.build(args[0], depth+1)
+		return factType{Kind: "list", Element: &elem}, true
+	case "Set":
+		if len(args) != 1 {
+			return factType{}, false
+		}
+		elem := b.build(args[0], depth+1)
+		return factType{Kind: "set", Element: &elem}, true
+	case "Map":
+		if len(args) != 2 {
+			return factType{}, false
+		}
+		key := b.build(args[0], depth+1)
+		val := b.build(args[1], depth+1)
+		return factType{Kind: "map", Key: &key, Element: &val}, true
 	}
-	return b.build(args[0], depth+1), true
+	return factType{}, false
 }
 
 func (b *factTypeBuilder) signature(sig *checker.Signature, depth int) ([]factField, *factType) {
