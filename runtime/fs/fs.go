@@ -6,8 +6,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sort"
 
+	rtbytes "github.com/Mahoo12138/tynel/runtime/bytes"
 	"github.com/Mahoo12138/tynel/runtime/tynelrt"
 )
 
@@ -255,4 +257,98 @@ func Cwd() (bool, tynelrt.String, tynelrt.String, tynelrt.String) {
 		return false, tynelrt.String{}, tynelrt.StringFromUTF8(errorCode(err)), tynelrt.StringFromUTF8(err.Error())
 	}
 	return true, tynelrt.StringFromUTF8(wd), tynelrt.String{}, tynelrt.String{}
+}
+
+func checkNoNul(label string, p tynelrt.String) (string, tynelrt.String, tynelrt.String) {
+	for _, c := range p.Units() {
+		if c == 0 {
+			return "", tynelrt.StringFromUTF8("EINVAL"), tynelrt.StringFromUTF8(label + " 参数包含非法 NUL 字节")
+		}
+	}
+	return p.ToUTF8(), tynelrt.String{}, tynelrt.String{}
+}
+
+func ReadBytesFile(p tynelrt.String) (bool, *rtbytes.Buffer, tynelrt.String, tynelrt.String) {
+	path, code, errMsg := checkPath("readBytesFile", p)
+	if code.Len() > 0 {
+		return false, rtbytes.FromSlice(nil), code, errMsg
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false, rtbytes.FromSlice(nil), tynelrt.StringFromUTF8(errorCode(err)), tynelrt.StringFromUTF8(err.Error())
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return false, rtbytes.FromSlice(nil), tynelrt.StringFromUTF8(errorCode(err)), tynelrt.StringFromUTF8(err.Error())
+	}
+	if info.IsDir() {
+		return false, rtbytes.FromSlice(nil), tynelrt.StringFromUTF8("EISDIR"), tynelrt.StringFromUTF8("不能以二进制方式读取目录: " + path)
+	}
+	if info.Size() > MaxFileBytes {
+		return false, rtbytes.FromSlice(nil), tynelrt.StringFromUTF8("EFBIG"), tynelrt.StringFromUTF8("文件超过 64 MiB 二进制读取上限")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
+	if err != nil {
+		return false, rtbytes.FromSlice(nil), tynelrt.StringFromUTF8(errorCode(err)), tynelrt.StringFromUTF8(err.Error())
+	}
+	if len(data) > MaxFileBytes {
+		return false, rtbytes.FromSlice(nil), tynelrt.StringFromUTF8("EFBIG"), tynelrt.StringFromUTF8("文件超过 64 MiB 二进制读取上限")
+	}
+	return true, rtbytes.FromSlice(data), tynelrt.String{}, tynelrt.String{}
+}
+
+func WriteBytesFile(p tynelrt.String, data *rtbytes.Buffer) (bool, tynelrt.String, tynelrt.String) {
+	path, code, errMsg := checkPath("writeBytesFile", p)
+	if code.Len() > 0 {
+		return false, code, errMsg
+	}
+	if err := os.WriteFile(path, data.Data(), 0o644); err != nil {
+		return fsErr(err)
+	}
+	return true, tynelrt.String{}, tynelrt.String{}
+}
+
+func Realpath(p tynelrt.String) (bool, tynelrt.String, tynelrt.String, tynelrt.String) {
+	path, code, errMsg := checkPath("realpath", p)
+	if code.Len() > 0 {
+		return false, tynelrt.String{}, code, errMsg
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false, tynelrt.String{}, tynelrt.StringFromUTF8(errorCode(err)), tynelrt.StringFromUTF8(err.Error())
+	}
+	abs, err := filepath.Abs(resolved)
+	if err != nil {
+		return false, tynelrt.String{}, tynelrt.StringFromUTF8(errorCode(err)), tynelrt.StringFromUTF8(err.Error())
+	}
+	return true, tynelrt.StringFromUTF8(abs), tynelrt.String{}, tynelrt.String{}
+}
+
+func SymlinkTarget(p tynelrt.String) (bool, tynelrt.String, tynelrt.String, tynelrt.String) {
+	path, code, errMsg := checkPath("symlinkTarget", p)
+	if code.Len() > 0 {
+		return false, tynelrt.String{}, code, errMsg
+	}
+	target, err := os.Readlink(path)
+	if err != nil {
+		return false, tynelrt.String{}, tynelrt.StringFromUTF8(errorCode(err)), tynelrt.StringFromUTF8(err.Error())
+	}
+	return true, tynelrt.StringFromUTF8(target), tynelrt.String{}, tynelrt.String{}
+}
+
+func MakeTempDir(dir, prefix tynelrt.String) (bool, tynelrt.String, tynelrt.String, tynelrt.String) {
+	dirStr, code, errMsg := checkNoNul("makeTempDir dir", dir)
+	if code.Len() > 0 {
+		return false, tynelrt.String{}, code, errMsg
+	}
+	prefixStr, code, errMsg := checkNoNul("makeTempDir prefix", prefix)
+	if code.Len() > 0 {
+		return false, tynelrt.String{}, code, errMsg
+	}
+	created, err := os.MkdirTemp(dirStr, prefixStr)
+	if err != nil {
+		return false, tynelrt.String{}, tynelrt.StringFromUTF8(errorCode(err)), tynelrt.StringFromUTF8(err.Error())
+	}
+	return true, tynelrt.StringFromUTF8(created), tynelrt.String{}, tynelrt.String{}
 }

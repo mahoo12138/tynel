@@ -64,6 +64,12 @@ var timeDeclaration []byte
 //go:embed declarations/test.d.ts
 var testDeclaration []byte
 
+//go:embed declarations/bytes.d.ts
+var bytesDeclaration []byte
+
+//go:embed declarations/crypto.d.ts
+var cryptoDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
@@ -326,6 +332,8 @@ func buildCatalog() map[string]*Module {
 		{"readTextFile", "tynel.fs.read_text_file"},
 		{"writeTextFile", "tynel.fs.write_text_file"},
 		{"appendTextFile", "tynel.fs.append_text_file"},
+		{"readBytesFile", "tynel.fs.read_bytes_file"},
+		{"writeBytesFile", "tynel.fs.write_bytes_file"},
 		{"exists", "tynel.fs.exists"},
 		{"stat", "tynel.fs.stat"},
 		{"readDir", "tynel.fs.read_dir"},
@@ -335,6 +343,9 @@ func buildCatalog() map[string]*Module {
 		{"removeAll", "tynel.fs.remove_all"},
 		{"rename", "tynel.fs.rename"},
 		{"copyFile", "tynel.fs.copy_file"},
+		{"realpath", "tynel.fs.realpath"},
+		{"symlinkTarget", "tynel.fs.symlink_target"},
+		{"makeTempDir", "tynel.fs.make_temp_dir"},
 		{"cwd", "tynel.fs.cwd"},
 	})
 	for _, typeName := range []string{"FsStatus", "FsStat", "FsResult"} {
@@ -402,6 +413,45 @@ func buildCatalog() map[string]*Module {
 		{"assertEqualBool", "tynel.test.assert_equal_bool"},
 	})
 
+	bytesMod := buildNativeModule("@tynel/bytes", "/__tynel__/stdlib/bytes.d.ts", bytesDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"bytesNew", "tynel.bytes.bytes_new"},
+		{"bytesFromUtf8", "tynel.bytes.bytes_from_utf8"},
+		{"bytesToUtf8", "tynel.bytes.bytes_to_utf8"},
+		{"bytesFromHex", "tynel.bytes.bytes_from_hex"},
+		{"bytesToHex", "tynel.bytes.bytes_to_hex"},
+		{"bytesLen", "tynel.bytes.bytes_len"},
+		{"bytesGet", "tynel.bytes.bytes_get"},
+		{"bytesSet", "tynel.bytes.bytes_set"},
+		{"bytesSlice", "tynel.bytes.bytes_slice"},
+		{"bytesAppend", "tynel.bytes.bytes_append"},
+		{"bytesConcat", "tynel.bytes.bytes_concat"},
+		{"bytesEqual", "tynel.bytes.bytes_equal"},
+		{"bytesReadU32LE", "tynel.bytes.bytes_read_u32_le"},
+		{"bytesWriteU32LE", "tynel.bytes.bytes_write_u32_le"},
+		{"bytesReadU32BE", "tynel.bytes.bytes_read_u32_be"},
+		{"bytesWriteU32BE", "tynel.bytes.bytes_write_u32_be"},
+	})
+	for _, typeName := range []string{"BytesResult", "Bytes"} {
+		bytesMod.Exports[typeName] = Export{
+			Name:     typeName,
+			Kind:     ExportType,
+			TypeOnly: true,
+		}
+	}
+	bytesMod.SHA256 = hashModule(bytesMod)
+
+	cryptoMod := buildNativeModule("@tynel/crypto", "/__tynel__/stdlib/crypto.d.ts", cryptoDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"sha256Hex", "tynel.crypto.sha256_hex"},
+		{"sha256StringHex", "tynel.crypto.sha256_string_hex"},
+		{"sha256Bytes", "tynel.crypto.sha256_bytes"},
+	})
+
 	return map[string]*Module{
 		mathMod.Specifier:        mathMod,
 		textMod.Specifier:        textMod,
@@ -412,6 +462,8 @@ func buildCatalog() map[string]*Module {
 		fsMod.Specifier:          fsMod,
 		timeMod.Specifier:        timeMod,
 		testMod.Specifier:        testMod,
+		bytesMod.Specifier:       bytesMod,
+		cryptoMod.Specifier:      cryptoMod,
 	}
 }
 

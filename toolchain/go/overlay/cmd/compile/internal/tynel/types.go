@@ -13,6 +13,7 @@ const (
 
 	supportStringType        = "tynelString"
 	supportStringBuilderType = "tynelStringBuilder"
+	supportBytesType         = "tynelBytes"
 	supportStringFromUTF8    = "tynelStringFromUTF8"
 	supportStringConcat   = "tynelStringConcat"
 	supportStringLen      = "tynelStringLen"
@@ -83,6 +84,7 @@ type supportSymbols struct {
 	objectNatives     map[string]*irName
 	stringType        *irType
 	stringBuilderType *irType
+	bytesType         *irType
 	defs           map[int]typeDef
 	objects        map[int]*objectInfo
 	byPointer      map[*irType]*objectInfo
@@ -292,6 +294,14 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 	if !irIsStructType(s.stringBuilderType) {
 		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportStringBuilderType)
 	}
+	bytesTypeName, err := lookup(supportBytesType)
+	if err != nil {
+		return nil, err
+	}
+	s.bytesType = bytesTypeName.Type()
+	if !irIsStructType(s.bytesType) {
+		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportBytesType)
+	}
 	irDeferCheckSize()
 	defer irResumeCheckSize()
 	for _, def := range defs {
@@ -414,6 +424,8 @@ func (s *supportSymbols) typeFor(id typeID) (*irType, error) {
 		return info.ptrType, nil
 	case "stringBuilder":
 		return irNewPtr(s.stringBuilderType), nil
+	case "bytes":
+		return irNewPtr(s.bytesType), nil
 	case "tuple":
 		info, err := s.tuple(id)
 		if err != nil {

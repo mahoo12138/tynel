@@ -14,6 +14,7 @@ const (
 	TypeKindMap           = "map"
 	TypeKindSet           = "set"
 	TypeKindStringBuilder = "stringBuilder"
+	TypeKindBytes         = "bytes"
 	TypeKindTuple     = "tuple"
 	TypeKindUnion     = "union"
 	TypeKindIntersect = "intersection"
@@ -75,7 +76,7 @@ func typeName(id int) string {
 // validTypeKind 报告类型定义种类是否认识。
 func validTypeKind(kind string) bool {
 	switch kind {
-	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindTuple, TypeKindUnion, TypeKindIntersect, TypeKindFunction:
+	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindTuple, TypeKindUnion, TypeKindIntersect, TypeKindFunction:
 		return true
 	}
 	return false
@@ -116,6 +117,12 @@ func isStringBuilderType(index map[int]*TypeDef, id int) bool {
 	return ok && def.Kind == TypeKindStringBuilder
 }
 
+// isBytesType 报告类型 ID 是否指向一个 bytes 类型。
+func isBytesType(index map[int]*TypeDef, id int) bool {
+	def, ok := index[id]
+	return ok && def.Kind == TypeKindBytes
+}
+
 // MatchNativePattern 核对具体 NIR 类型 ID 是否匹配已用 typeArgs 实例化后的
 // 原生类型模式。它为 nir 验证器与降低阶段复用，避免两套模式解释发生漂移。
 func MatchNativePattern(index map[int]*TypeDef, got int, pat natives.TypePattern, typeArgs []int, typeParams []string) bool {
@@ -141,6 +148,9 @@ func MatchNativePattern(index map[int]*TypeDef, got int, pat natives.TypePattern
 	case natives.PatternStringBuilder:
 		def, ok := index[got]
 		return ok && def.Kind == TypeKindStringBuilder
+	case natives.PatternBytes:
+		def, ok := index[got]
+		return ok && def.Kind == TypeKindBytes
 	case natives.PatternMap:
 		def, ok := index[got]
 		return ok && def.Kind == TypeKindMap && pat.Key != nil && pat.Element != nil &&
@@ -249,6 +259,8 @@ func describeNativePattern(pat natives.TypePattern, typeArgs []int, typeParams [
 		return "set"
 	case natives.PatternStringBuilder:
 		return "stringBuilder"
+	case natives.PatternBytes:
+		return "bytes"
 	case natives.PatternMap:
 		if pat.Key != nil && pat.Element != nil {
 			return "map<" + describeNativePattern(*pat.Key, typeArgs, typeParams) + "," + describeNativePattern(*pat.Element, typeArgs, typeParams) + ">"

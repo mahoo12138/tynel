@@ -5,9 +5,128 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "88d92e4cbbf58612a60b01da461fa88f166854fab6143d5c6ac6b0a6896dc621",
-  "digest": "cb3bc37f1b0575ae4cbce646f40142ad3d5da60c8ff27d8eb6b2674ffd045b09",
+  "nativeDigest": "3f05b0f1d3486b7be65cc3ce971b0e97d7169bf682336dc2c6c136d2c2ab34d9",
+  "digest": "e1e7e5341dc39fbd8a416c525ac5187c96b26f64d50afaf88215e26a59c22702",
   "modules": [
+    {
+      "specifier": "@tynel/bytes",
+      "virtualPath": "/__tynel__/stdlib/bytes.d.ts",
+      "sha256": "cd9cdaa34289bfc3948a3d67272a9762d862fdf6ba3dd0b3bbc765b03a745404",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "exports": [
+        {
+          "name": "Bytes",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "BytesResult",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "bytesAppend",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_append"
+        },
+        {
+          "name": "bytesConcat",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_concat"
+        },
+        {
+          "name": "bytesEqual",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_equal"
+        },
+        {
+          "name": "bytesFromHex",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_from_hex"
+        },
+        {
+          "name": "bytesFromUtf8",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_from_utf8"
+        },
+        {
+          "name": "bytesGet",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_get"
+        },
+        {
+          "name": "bytesLen",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_len"
+        },
+        {
+          "name": "bytesNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_new"
+        },
+        {
+          "name": "bytesReadU32BE",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_read_u32_be"
+        },
+        {
+          "name": "bytesReadU32LE",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_read_u32_le"
+        },
+        {
+          "name": "bytesSet",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_set"
+        },
+        {
+          "name": "bytesSlice",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_slice"
+        },
+        {
+          "name": "bytesToHex",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_to_hex"
+        },
+        {
+          "name": "bytesToUtf8",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_to_utf8"
+        },
+        {
+          "name": "bytesWriteU32BE",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_write_u32_be"
+        },
+        {
+          "name": "bytesWriteU32LE",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_write_u32_le"
+        }
+      ]
+    },
     {
       "specifier": "@tynel/collections",
       "virtualPath": "/__tynel__/stdlib/collections.d.ts",
@@ -265,9 +384,40 @@
       ]
     },
     {
+      "specifier": "@tynel/crypto",
+      "virtualPath": "/__tynel__/stdlib/crypto.d.ts",
+      "sha256": "8e2ffe18024097e25d1a86716522015ee49484fcdd6012387cad9cdbf5d39e03",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "exports": [
+        {
+          "name": "sha256Bytes",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.crypto.sha256_bytes"
+        },
+        {
+          "name": "sha256Hex",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.crypto.sha256_hex"
+        },
+        {
+          "name": "sha256StringHex",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.crypto.sha256_string_hex"
+        }
+      ]
+    },
+    {
       "specifier": "@tynel/fs",
       "virtualPath": "/__tynel__/stdlib/fs.d.ts",
-      "sha256": "efbe840b10c83d32a35229151d3fd945ac7a959bf6ed026e5e0ae75542fe813b",
+      "sha256": "31e4098b06a5f019e12f13a28627eb264573f84dc7957a2f68bced756c63cdff",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -315,6 +465,12 @@
           "nativeId": "tynel.fs.exists"
         },
         {
+          "name": "makeTempDir",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.fs.make_temp_dir"
+        },
+        {
           "name": "mkdir",
           "kind": "native",
           "typeKind": "function",
@@ -327,6 +483,12 @@
           "nativeId": "tynel.fs.mkdir_all"
         },
         {
+          "name": "readBytesFile",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.fs.read_bytes_file"
+        },
+        {
           "name": "readDir",
           "kind": "native",
           "typeKind": "function",
@@ -337,6 +499,12 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.fs.read_text_file"
+        },
+        {
+          "name": "realpath",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.fs.realpath"
         },
         {
           "name": "remove",
@@ -361,6 +529,18 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.fs.stat"
+        },
+        {
+          "name": "symlinkTarget",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.fs.symlink_target"
+        },
+        {
+          "name": "writeBytesFile",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.fs.write_bytes_file"
         },
         {
           "name": "writeTextFile",

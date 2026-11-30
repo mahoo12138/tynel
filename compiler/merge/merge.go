@@ -349,6 +349,8 @@ func patternToFrontendType(pat natives.TypePattern) *frontend.Type {
 		return &frontend.Type{Kind: frontend.KindSet, Element: patternToFrontendType(*pat.Element)}
 	case natives.PatternStringBuilder:
 		return &frontend.Type{Kind: frontend.KindStringBuilder}
+	case natives.PatternBytes:
+		return &frontend.Type{Kind: frontend.KindBytes}
 	case natives.PatternMap:
 		return &frontend.Type{Kind: frontend.KindMap, Key: patternToFrontendType(*pat.Key), Element: patternToFrontendType(*pat.Element)}
 	case natives.PatternOptional:

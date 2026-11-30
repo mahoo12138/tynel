@@ -536,6 +536,36 @@ func TestGCVisibleTextEngineering(t *testing.T) {
 	}
 }
 
+// TestGCVisibleBytesCrypto 在激进 GC（GOGC=1 GOMAXPROCS=1）下反复构造、切片、拼接、
+// 大小端编解码 Bytes 缓冲，计算 SHA-256 并通过 @tynel/fs 读写二进制文件与 realpath，
+// 验证 *tynelBytes 指针、BytesResult 与 FsResult<Bytes> 均对 Go GC 完全可见。
+func TestGCVisibleBytesCrypto(t *testing.T) {
+	root := repoRoot(t)
+	h := ensureHost(t, root)
+	sandbox := t.TempDir()
+	spec := caseSpec{Name: "gc-visible-bytes-crypto", File: "gc-visible-bytes-crypto.ts", Kind: "program"}
+	record, _ := buildCase(t, root, h, spec, t.TempDir())
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, record.Output.Path, sandbox)
+	cmd.Env = []string{"GOGC=1", "GOMAXPROCS=1"}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("GC bytes-crypto 压力程序超过 %s 未结束", runTimeout)
+	}
+	if err != nil {
+		t.Fatalf("GC bytes-crypto 压力程序运行失败：%v\n%s", err, stderr.String())
+	}
+	const want = "330\n"
+	if stdout.String() != want {
+		t.Fatalf("GC bytes-crypto 压力程序输出为 %q，参考为 %q", stdout.String(), want)
+	}
+}
+
 // TestErrors 检查源码错误、能力限制与环境缺失的退出状态和错误码。
 func TestErrors(t *testing.T) {
 	root := repoRoot(t)
@@ -829,6 +859,12 @@ func runNodeWithStdlib(t *testing.T, node, file string) string {
   if (specifier === "@tynel/test") {
     return { url: "tynel-stdlib:test", shortCircuit: true };
   }
+  if (specifier === "@tynel/bytes") {
+    return { url: "tynel-stdlib:bytes", shortCircuit: true };
+  }
+  if (specifier === "@tynel/crypto") {
+    return { url: "tynel-stdlib:crypto", shortCircuit: true };
+  }
   return nextResolve(specifier, context);
 }
 export async function load(url, context, nextLoad) {
@@ -1055,6 +1091,44 @@ export async function load(url, context, nextLoad) {
         "export const assertEqualString = (a, b) => { if (a !== b) failNow(\"字符串不相等\"); };",
         "export const assertNotEqualString = (a, b) => { if (a === b) failNow(\"字符串不应相等\"); };",
         "export const assertEqualBool = (a, b) => { if (a !== b) failNow(\"布尔值不相等\"); };",
+      ].join("\n"),
+    };
+  }
+  if (url === "tynel-stdlib:bytes") {
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: [
+        "const wrap = (buf) => ({ buf: Buffer.from(buf) });",
+        "export const bytesNew = (n) => wrap(Buffer.alloc(n));",
+        "export const bytesFromUtf8 = (s) => wrap(Buffer.from(s, 'utf8'));",
+        "const dec = new TextDecoder('utf-8', { fatal: true });",
+        "export const bytesToUtf8 = (b) => { try { return { ok: true, value: dec.decode(b.buf), error: '' }; } catch (e) { return { ok: false, value: '', error: String(e) }; } };",
+        "export const bytesFromHex = (s) => { if (s.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(s)) return { ok: false, value: wrap(Buffer.alloc(0)), error: 'bad hex' }; return { ok: true, value: wrap(Buffer.from(s, 'hex')), error: '' }; };",
+        "export const bytesToHex = (b) => b.buf.toString('hex');",
+        "export const bytesLen = (b) => b.buf.length;",
+        "export const bytesGet = (b, i) => b.buf[i];",
+        "export const bytesSet = (b, i, v) => { b.buf[i] = v; };",
+        "export const bytesSlice = (b, s, e) => wrap(b.buf.subarray(s < 0 ? Math.max(0, b.buf.length + s) : Math.min(b.buf.length, s), e < 0 ? Math.max(0, b.buf.length + e) : Math.min(b.buf.length, e)));",
+        "export const bytesAppend = (b, v) => { b.buf = Buffer.concat([b.buf, Buffer.from([v])]); return b.buf.length; };",
+        "export const bytesConcat = (a, b) => wrap(Buffer.concat([a.buf, b.buf]));",
+        "export const bytesEqual = (a, b) => a.buf.equals(b.buf);",
+        "export const bytesReadU32LE = (b, off) => b.buf.readUInt32LE(off);",
+        "export const bytesWriteU32LE = (b, off, v) => { b.buf.writeUInt32LE(v, off); };",
+        "export const bytesReadU32BE = (b, off) => b.buf.readUInt32BE(off);",
+        "export const bytesWriteU32BE = (b, off, v) => { b.buf.writeUInt32BE(v, off); };",
+      ].join("\n"),
+    };
+  }
+  if (url === "tynel-stdlib:crypto") {
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: [
+        "import crypto from 'node:crypto';",
+        "export const sha256Hex = (b) => crypto.createHash('sha256').update(b.buf).digest('hex');",
+        "export const sha256StringHex = (s) => crypto.createHash('sha256').update(Buffer.from(s, 'utf8')).digest('hex');",
+        "export const sha256Bytes = (b) => ({ buf: crypto.createHash('sha256').update(b.buf).digest() });",
       ].join("\n"),
     };
   }

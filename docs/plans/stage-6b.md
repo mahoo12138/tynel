@@ -1,6 +1,6 @@
 # Stage 6B 实施计划：自举前置——语言完备化与工程级标准库
 
-> 状态：进行中（2026-11-30）—— `S6B.0` 已确认，`S6B.1`–`S6B.9` 已实现并验证，下一步推进 `S6B.10`
+> 状态：进行中（2026-11-30）—— `S6B.0` 已确认，`S6B.1`–`S6B.10` 已实现并验证，下一步推进 `S6B.11`
 > 前置：Stage 6 已收口（`64d12a9`，`S6.0`–`S6.7` 全部实现并验证，详见 [Stage 6 综合验收报告](../validation/stage-6-tooling.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 6B
 > 关联：[语言宪章](../../LANGUAGE.md)、[ADR 0002](../decisions/0002-language-and-compatibility-policy.md)、[ADR 0003](../decisions/0003-stage-2-value-model.md)、[ADR 0004](../decisions/0004-go-toolchain-fork-boundary.md)、[ADR 0005](../decisions/0005-developer-tooling-and-package-boundary.md)、[ADR 0006：自举前置边界](../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[TypeScript 兼容性矩阵](../language/compatibility.md)、[操作支持表](../reference/support.md)、[语言语义索引](../language/semantics/README.md)

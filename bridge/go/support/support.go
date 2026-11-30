@@ -9,7 +9,9 @@
 package main
 
 import (
+	rtbytes "github.com/Mahoo12138/tynel/runtime/bytes"
 	rtcollections "github.com/Mahoo12138/tynel/runtime/collections"
+	rtcrypto "github.com/Mahoo12138/tynel/runtime/crypto"
 	rtfs "github.com/Mahoo12138/tynel/runtime/fs"
 	rtio "github.com/Mahoo12138/tynel/runtime/io"
 	rtmath "github.com/Mahoo12138/tynel/runtime/math"
@@ -18,6 +20,7 @@ import (
 	rttest "github.com/Mahoo12138/tynel/runtime/testrt"
 	rttext "github.com/Mahoo12138/tynel/runtime/text"
 	rttime "github.com/Mahoo12138/tynel/runtime/time"
+
 	"github.com/Mahoo12138/tynel/runtime/tynelrt"
 )
 
@@ -26,6 +29,9 @@ type tynelString = tynelrt.String
 
 // tynelStringBuilder 与 rttext.Builder 共享同一 GC 可见结构体物理布局。
 type tynelStringBuilder = rttext.Builder
+
+// tynelBytes 与 rtbytes.Buffer 共享同一 GC 可见结构体物理布局。
+type tynelBytes = rtbytes.Buffer
 
 // 核心字符串、数值与边界检查支持（runtime/tynelrt）。
 func tynelStringFromUTF8(v string) tynelString       { return tynelrt.StringFromUTF8(v) }
@@ -150,14 +156,14 @@ func tynelTextPadStart(s tynelString, targetLength float64, padString tynelStrin
 func tynelTextPadEnd(s tynelString, targetLength float64, padString tynelString) tynelString {
 	return rttext.PadEnd(s, targetLength, padString)
 }
-func tynelTextSbNew() *tynelStringBuilder                      { return rttext.SbNew() }
-func tynelTextSbWithCapacity(cap float64) *tynelStringBuilder  { return rttext.SbWithCapacity(cap) }
-func tynelTextSbAppend(sb *tynelStringBuilder, s tynelString)  { rttext.SbAppend(sb, s) }
-func tynelTextSbAppendChar(sb *tynelStringBuilder, c float64)  { rttext.SbAppendChar(sb, c) }
-func tynelTextSbLen(sb *tynelStringBuilder) float64            { return rttext.SbLen(sb) }
-func tynelTextSbClear(sb *tynelStringBuilder)                  { rttext.SbClear(sb) }
-func tynelTextSbToString(sb *tynelStringBuilder) tynelString   { return rttext.SbToString(sb) }
-func tynelTextUtf8ByteLen(s tynelString) float64               { return rttext.Utf8ByteLen(s) }
+func tynelTextSbNew() *tynelStringBuilder                     { return rttext.SbNew() }
+func tynelTextSbWithCapacity(cap float64) *tynelStringBuilder { return rttext.SbWithCapacity(cap) }
+func tynelTextSbAppend(sb *tynelStringBuilder, s tynelString) { rttext.SbAppend(sb, s) }
+func tynelTextSbAppendChar(sb *tynelStringBuilder, c float64) { rttext.SbAppendChar(sb, c) }
+func tynelTextSbLen(sb *tynelStringBuilder) float64           { return rttext.SbLen(sb) }
+func tynelTextSbClear(sb *tynelStringBuilder)                 { rttext.SbClear(sb) }
+func tynelTextSbToString(sb *tynelStringBuilder) tynelString  { return rttext.SbToString(sb) }
+func tynelTextUtf8ByteLen(s tynelString) float64              { return rttext.Utf8ByteLen(s) }
 func tynelTextUtf8OffsetToUtf16(s tynelString, off float64) (bool, float64, tynelString) {
 	return rttext.Utf8OffsetToUtf16(s, off)
 }
@@ -191,9 +197,9 @@ func tynelCollectionSliceEnd(length, from int, end float64) int {
 func tynelCollectionsArrayRange(start, end float64) []float64 {
 	return rtcollections.ArrayRange(start, end)
 }
-func tynelCollectionKeyNumber(v float64) uint64        { return rtcollections.KeyNumber(v) }
-func tynelCollectionNormNumberKey(v float64) float64   { return rtcollections.NormNumberKey(v) }
-func tynelCollectionKeyString(s tynelString) string    { return rtcollections.KeyString(s) }
+func tynelCollectionKeyNumber(v float64) uint64      { return rtcollections.KeyNumber(v) }
+func tynelCollectionNormNumberKey(v float64) float64 { return rtcollections.NormNumberKey(v) }
+func tynelCollectionKeyString(s tynelString) string  { return rtcollections.KeyString(s) }
 func tynelCollectionStableSort(n int, less func(i, j int) bool, swap func(i, j int)) {
 	rtcollections.StableSort(n, less, swap)
 }
@@ -251,6 +257,22 @@ func tynelFsCopyFile(src, dst tynelString) (bool, tynelString, tynelString) {
 }
 func tynelFsCwd() (bool, tynelString, tynelString, tynelString) { return rtfs.Cwd() }
 
+func tynelFsReadBytesFile(p tynelString) (bool, *tynelBytes, tynelString, tynelString) {
+	return rtfs.ReadBytesFile(p)
+}
+func tynelFsWriteBytesFile(p tynelString, data *tynelBytes) (bool, tynelString, tynelString) {
+	return rtfs.WriteBytesFile(p, data)
+}
+func tynelFsRealpath(p tynelString) (bool, tynelString, tynelString, tynelString) {
+	return rtfs.Realpath(p)
+}
+func tynelFsSymlinkTarget(p tynelString) (bool, tynelString, tynelString, tynelString) {
+	return rtfs.SymlinkTarget(p)
+}
+func tynelFsMakeTempDir(dir, prefix tynelString) (bool, tynelString, tynelString, tynelString) {
+	return rtfs.MakeTempDir(dir, prefix)
+}
+
 // Native ABI v1: @tynel/time（runtime/time）。
 func tynelTimeNowUnixMs() float64   { return rttime.NowUnixMs() }
 func tynelTimeNowUnixSec() float64  { return rttime.NowUnixSec() }
@@ -289,3 +311,42 @@ func tynelTestAssertNotEqualString(actual, expected tynelString) {
 	rttest.AssertNotEqualString(actual, expected)
 }
 func tynelTestAssertEqualBool(actual, expected bool) { rttest.AssertEqualBool(actual, expected) }
+
+// Native ABI v1: @tynel/bytes（runtime/bytes）。
+func tynelBytesNew(length float64) *tynelBytes     { return rtbytes.BytesNew(length) }
+func tynelBytesFromUtf8(s tynelString) *tynelBytes { return rtbytes.BytesFromUtf8(s) }
+func tynelBytesToUtf8(b *tynelBytes) (bool, tynelString, tynelString) {
+	return rtbytes.BytesToUtf8(b)
+}
+func tynelBytesFromHex(s tynelString) (bool, *tynelBytes, tynelString) {
+	return rtbytes.BytesFromHex(s)
+}
+func tynelBytesToHex(b *tynelBytes) tynelString          { return rtbytes.BytesToHex(b) }
+func tynelBytesLen(b *tynelBytes) float64                { return rtbytes.BytesLen(b) }
+func tynelBytesGet(b *tynelBytes, index float64) float64 { return rtbytes.BytesGet(b, index) }
+func tynelBytesSet(b *tynelBytes, index, value float64)  { rtbytes.BytesSet(b, index, value) }
+func tynelBytesSlice(b *tynelBytes, start, end float64) *tynelBytes {
+	return rtbytes.BytesSlice(b, start, end)
+}
+func tynelBytesAppend(b *tynelBytes, value float64) float64 {
+	return rtbytes.BytesAppend(b, value)
+}
+func tynelBytesConcat(a, b *tynelBytes) *tynelBytes { return rtbytes.BytesConcat(a, b) }
+func tynelBytesEqual(a, b *tynelBytes) bool         { return rtbytes.BytesEqual(a, b) }
+func tynelBytesReadU32LE(b *tynelBytes, offset float64) float64 {
+	return rtbytes.BytesReadU32LE(b, offset)
+}
+func tynelBytesWriteU32LE(b *tynelBytes, offset, value float64) {
+	rtbytes.BytesWriteU32LE(b, offset, value)
+}
+func tynelBytesReadU32BE(b *tynelBytes, offset float64) float64 {
+	return rtbytes.BytesReadU32BE(b, offset)
+}
+func tynelBytesWriteU32BE(b *tynelBytes, offset, value float64) {
+	rtbytes.BytesWriteU32BE(b, offset, value)
+}
+
+// Native ABI v1: @tynel/crypto（runtime/crypto）。
+func tynelCryptoSha256Hex(data *tynelBytes) tynelString    { return rtcrypto.Sha256Hex(data) }
+func tynelCryptoSha256StringHex(s tynelString) tynelString { return rtcrypto.Sha256StringHex(s) }
+func tynelCryptoSha256Bytes(data *tynelBytes) *tynelBytes  { return rtcrypto.Sha256Bytes(data) }

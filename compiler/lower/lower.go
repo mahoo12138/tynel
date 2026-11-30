@@ -4234,6 +4234,8 @@ func (l *lowerer) typeLabel(id int) string {
 				return fmt.Sprintf("set#%d", id)
 			case nir.TypeKindStringBuilder:
 				return "StringBuilder"
+			case nir.TypeKindBytes:
+				return "Bytes"
 			case nir.TypeKindTuple:
 				return fmt.Sprintf("tuple#%d", id)
 			case nir.TypeKindUnion:

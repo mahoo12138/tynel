@@ -111,6 +111,25 @@ var nativeSupportMap = map[string]string{
 	"tynel.test.assert_not_equal_string": "tynelTestAssertNotEqualString",
 	"tynel.test.assert_true":             "tynelTestAssertTrue",
 	"tynel.test.fail":                    "tynelTestFail",
+
+	"tynel.bytes.bytes_append":      "tynelBytesAppend",
+	"tynel.bytes.bytes_concat":      "tynelBytesConcat",
+	"tynel.bytes.bytes_equal":       "tynelBytesEqual",
+	"tynel.bytes.bytes_from_utf8":   "tynelBytesFromUtf8",
+	"tynel.bytes.bytes_get":         "tynelBytesGet",
+	"tynel.bytes.bytes_len":         "tynelBytesLen",
+	"tynel.bytes.bytes_new":         "tynelBytesNew",
+	"tynel.bytes.bytes_read_u32_be": "tynelBytesReadU32BE",
+	"tynel.bytes.bytes_read_u32_le": "tynelBytesReadU32LE",
+	"tynel.bytes.bytes_set":         "tynelBytesSet",
+	"tynel.bytes.bytes_slice":       "tynelBytesSlice",
+	"tynel.bytes.bytes_to_hex":      "tynelBytesToHex",
+	"tynel.bytes.bytes_write_u32_be": "tynelBytesWriteU32BE",
+	"tynel.bytes.bytes_write_u32_le": "tynelBytesWriteU32LE",
+
+	"tynel.crypto.sha256_bytes":      "tynelCryptoSha256Bytes",
+	"tynel.crypto.sha256_hex":        "tynelCryptoSha256Hex",
+	"tynel.crypto.sha256_string_hex": "tynelCryptoSha256StringHex",
 }
 
 // objectNativeSupportMap 记录由后端生成对象参数/结果包装器的支持函数。
@@ -138,6 +157,13 @@ var objectNativeSupportMap = map[string]string{
 	"tynel.time.from_utc_date_time":   "tynelTimeFromUtcDateTime",
 	"tynel.time.parse_utc_iso":        "tynelTimeParseUtcIso",
 	"tynel.time.to_utc_date_time":     "tynelTimeToUtcDateTime",
+	"tynel.bytes.bytes_from_hex":      "tynelBytesFromHex",
+	"tynel.bytes.bytes_to_utf8":       "tynelBytesToUtf8",
+	"tynel.fs.make_temp_dir":          "tynelFsMakeTempDir",
+	"tynel.fs.read_bytes_file":        "tynelFsReadBytesFile",
+	"tynel.fs.realpath":               "tynelFsRealpath",
+	"tynel.fs.symlink_target":         "tynelFsSymlinkTarget",
+	"tynel.fs.write_bytes_file":       "tynelFsWriteBytesFile",
 }
 
 func resultTypesFromSingle(t *irType) []*irType {
@@ -196,6 +222,7 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 	boolType := irTypeBool()
 	floatType := irTypeFloat64()
 	strSliceType := irNewSlice(strType)
+	bytesPtrType := irNewPtr(s.bytesType)
 
 	var paramTypes []*irType
 	var resultType *irType
@@ -206,11 +233,18 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 		paramTypes, resultType = []*irType{paramInfo.ptrType}, strType
 	case "tynel.fs.cwd":
 		resultType = info.ptrType
-	case "tynel.fs.read_text_file", "tynel.fs.exists", "tynel.fs.stat", "tynel.fs.read_dir",
-		"tynel.fs.mkdir", "tynel.fs.mkdir_all", "tynel.fs.remove", "tynel.fs.remove_all":
+	case "tynel.fs.read_text_file", "tynel.fs.read_bytes_file", "tynel.fs.exists", "tynel.fs.stat", "tynel.fs.read_dir",
+		"tynel.fs.mkdir", "tynel.fs.mkdir_all", "tynel.fs.remove", "tynel.fs.remove_all",
+		"tynel.fs.realpath", "tynel.fs.symlink_target":
 		paramTypes, resultType = []*irType{strType}, info.ptrType
-	case "tynel.fs.write_text_file", "tynel.fs.append_text_file", "tynel.fs.rename", "tynel.fs.copy_file":
+	case "tynel.fs.write_text_file", "tynel.fs.append_text_file", "tynel.fs.rename", "tynel.fs.copy_file", "tynel.fs.make_temp_dir":
 		paramTypes, resultType = []*irType{strType, strType}, info.ptrType
+	case "tynel.fs.write_bytes_file":
+		paramTypes, resultType = []*irType{strType, bytesPtrType}, info.ptrType
+	case "tynel.bytes.bytes_to_utf8":
+		paramTypes, resultType = []*irType{bytesPtrType}, info.ptrType
+	case "tynel.bytes.bytes_from_hex":
+		paramTypes, resultType = []*irType{strType}, info.ptrType
 	case "tynel.time.to_utc_date_time", "tynel.time.format_utc_iso":
 		paramTypes, resultType = []*irType{floatType}, info.ptrType
 	case "tynel.time.parse_utc_iso", "tynel.text.parse_number":
@@ -295,8 +329,10 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 			slots = []retSlot{
 				{"root", strType}, {"dir", strType}, {"base", strType}, {"ext", strType}, {"name", strType},
 			}
-		case "tynel.fs.read_text_file", "tynel.fs.cwd":
+		case "tynel.fs.read_text_file", "tynel.fs.cwd", "tynel.fs.realpath", "tynel.fs.symlink_target", "tynel.fs.make_temp_dir":
 			slots = []retSlot{{"ok", boolType}, {"val", strType}, {"code", strType}, {"err", strType}}
+		case "tynel.fs.read_bytes_file":
+			slots = []retSlot{{"ok", boolType}, {"val", bytesPtrType}, {"code", strType}, {"err", strType}}
 		case "tynel.fs.exists":
 			slots = []retSlot{{"ok", boolType}, {"val", boolType}, {"code", strType}, {"err", strType}}
 		case "tynel.fs.read_dir":
@@ -306,8 +342,10 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 				{"ok", boolType}, {"isFile", boolType}, {"isDir", boolType}, {"size", floatType},
 				{"code", strType}, {"err", strType},
 			}
-		case "tynel.time.format_utc_iso":
+		case "tynel.time.format_utc_iso", "tynel.bytes.bytes_to_utf8":
 			slots = []retSlot{{"ok", boolType}, {"val", strType}, {"err", strType}}
+		case "tynel.bytes.bytes_from_hex":
+			slots = []retSlot{{"ok", boolType}, {"val", bytesPtrType}, {"err", strType}}
 		case "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time",
 			"tynel.text.parse_number", "tynel.text.parse_int_radix",
 			"tynel.text.utf8_offset_to_utf16", "tynel.text.utf16_offset_to_utf8":
@@ -379,7 +417,8 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 				return nil, err
 			}
 			body = append(body, resAssigns...)
-		case "tynel.fs.read_text_file", "tynel.fs.cwd", "tynel.fs.exists", "tynel.fs.read_dir":
+		case "tynel.fs.read_text_file", "tynel.fs.read_bytes_file", "tynel.fs.cwd", "tynel.fs.exists", "tynel.fs.read_dir",
+			"tynel.fs.realpath", "tynel.fs.symlink_target", "tynel.fs.make_temp_dir":
 			assigns, err := assignFields(res, info, []struct {
 				name string
 				val  irNode
@@ -392,7 +431,8 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 			body = append(body, assigns...)
 		case "tynel.time.format_utc_iso", "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time",
 			"tynel.text.parse_number", "tynel.text.parse_int_radix",
-			"tynel.text.utf8_offset_to_utf16", "tynel.text.utf16_offset_to_utf8":
+			"tynel.text.utf8_offset_to_utf16", "tynel.text.utf16_offset_to_utf8",
+			"tynel.bytes.bytes_to_utf8", "tynel.bytes.bytes_from_hex":
 			assigns, err := assignFields(res, info, []struct {
 				name string
 				val  irNode

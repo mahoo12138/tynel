@@ -136,6 +136,10 @@
     "text-engineering": {
       "comparison": "tynel-stdlib",
       "note": "通过 Node 22 ESM loader 将 @tynel/text 23 项新增函数、StringBuilder 与 UTF-8/UTF-16 偏移桥接映射后与原生产物逐字节一致"
+    },
+    "bytes-crypto": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 将 @tynel/bytes 与 @tynel/crypto 映射到 Buffer/DataView 与 node:crypto 后与原生产物逐字节一致"
     }
   }
 }

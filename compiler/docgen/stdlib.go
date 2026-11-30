@@ -103,6 +103,8 @@ func extractStdlibModule(mod *stdlib.Module) Module {
 				sig = "export interface List<T>"
 			} else if mod.Specifier == "@tynel/text" && name == "StringBuilder" {
 				sig = "export interface StringBuilder"
+			} else if mod.Specifier == "@tynel/bytes" && name == "Bytes" {
+				sig = "export interface Bytes"
 			} else {
 				sig = buildStdlibInterfaceSignature(name, parsed.typeParams, parsed.fields)
 			}
@@ -449,7 +451,9 @@ func stdlibTypeSummary(spec, name string) string {
 }
 
 var stdlibModuleSummaries = map[string]string{
+	"@tynel/bytes":       "GC 可见可变字节缓冲 Bytes 及 UTF-8/Hex/U32 二进制编解码原语。",
 	"@tynel/collections": "动态可变引用列表 List<T> 与不可变同质数组辅助操作集合。",
+	"@tynel/crypto":      "纯 Go 实现的 SHA-256 摘要计算原语（零 CGO，全目标可用）。",
 	"@tynel/fs":          "显式结果编码的 UTF-8 文件与目录系统操作接口（失败通过 FsStatus / FsResult 返回而不抛异常）。",
 	"@tynel/io":          "UTF-8 标准输出与标准错误流写入原语。",
 	"@tynel/math":        "IEEE 754 binary64 数学常量与初等数学函数契约。",
@@ -479,6 +483,8 @@ var stdlibConstSummaries = map[string]string{
 }
 
 var stdlibTypeSummaries = map[string]string{
+	"@tynel/bytes#Bytes":        "带独立引用身份的 GC 可见可变字节缓冲（仅存在于编译器类型空间，通过 bytes* 原语操作）。",
+	"@tynel/bytes#BytesResult":  "带泛型返回值与显式错误描述的字节编解码结果对象。",
 	"@tynel/collections#List":   "带独立引用身份的可变容量泛型动态列表（仅存在于编译器类型空间，通过列表原语操作）。",
 	"@tynel/path#ParsedPath":    "POSIX 路径拆解结果对象。",
 	"@tynel/fs#FsStatus":        "无返回值文件系统操作的显式成功/错误状态对象。",
@@ -523,6 +529,11 @@ var stdlibTypeFieldDocs = map[string]map[string]string{
 		"second":      "秒（0..59）",
 		"millisecond": "毫秒（0..999）",
 		"weekday":     "星期（0 表示星期日，6 表示星期六）",
+	},
+	"@tynel/bytes#BytesResult": {
+		"ok":    "操作是否成功",
+		"value": "成功时的结果值",
+		"error": "失败时的错误原因（成功时为空串）",
 	},
 	"@tynel/text#TextResult": {
 		"ok":    "操作是否成功",

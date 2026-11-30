@@ -265,6 +265,10 @@
     {"name": "text-print-sb", "file": "errors/text-print-sb.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "console.log 直接打印 StringBuilder 按 cap.bad-console-call 拒绝"},
     {"name": "text-sb-method", "file": "errors/text-sb-method.ts", "kind": "source-error", "code": "2339", "note": "StringBuilder 拒绝方法语法 .append(...) 按 TS2339 拒绝"},
     {"name": "text-split-method", "file": "errors/text-split-method.ts", "kind": "capability", "code": "cap.unknown-callee", "note": "字符串原型方法 .split(...) 继续按 cap.unknown-callee 拒绝"},
+    {"name": "bytes-crypto", "file": "bytes-crypto.ts", "kind": "program", "stdout": "4\n0\n188\n0abc00ff\n12\ntrue\nhi你好😀\ntrue\nfalse\ntrue\ntrue\ndeadbeef\nfalse\nfalse\nadbe\nbeef\n0\n3\nadbe42\ndeadbeef\nadbe42beef\ntrue\nfalse\ntrue\nfalse\ntrue\n7856341212345678\ntrue\ntrue\ntrue\ntrue\n0\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n670d9743542cae3ea7ebe36af56bd53648b0a1126162e78d81a32934a711302e\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n32\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n", "note": "@tynel/bytes 16 项函数、Bytes 品牌身份、U32 大小端编解码与 @tynel/crypto SHA-256 标准向量"},
+    {"name": "bytes-forge", "file": "errors/bytes-forge.ts", "kind": "source-error", "code": "2741", "note": "用户用 {} 伪造 Bytes 缺少唯一符号私有品牌，被 TS2741 拒绝"},
+    {"name": "bytes-print", "file": "errors/bytes-print.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "console.log 直接打印 Bytes 按 cap.bad-console-call 拒绝"},
+    {"name": "bytes-method", "file": "errors/bytes-method.ts", "kind": "source-error", "code": "2339", "note": "Bytes 拒绝方法语法 .slice(...) 按 TS2339 拒绝"},
     {"name": "missing-file", "file": "errors/missing.ts", "kind": "environment", "note": "文件不存在"}
   ]
 }

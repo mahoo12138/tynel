@@ -488,6 +488,8 @@ func bindNativePattern(facts *Facts, pat natives.TypePattern, actual *Type, subs
 		return actual.Kind == KindSet && pat.Element != nil && bindNativePattern(facts, *pat.Element, actual.Element, subst, depth+1)
 	case natives.PatternStringBuilder:
 		return actual.Kind == KindStringBuilder
+	case natives.PatternBytes:
+		return actual.Kind == KindBytes
 	case natives.PatternOptional:
 		if pat.Element == nil || actual.Kind != KindUnion {
 			return false
@@ -585,6 +587,8 @@ func InstantiateNativePattern(pat natives.TypePattern, subst map[string]Type) (*
 		return &Type{Kind: KindSet, Element: elem}, nil
 	case natives.PatternStringBuilder:
 		return &Type{Kind: KindStringBuilder}, nil
+	case natives.PatternBytes:
+		return &Type{Kind: KindBytes}, nil
 	case natives.PatternOptional:
 		elem, err := InstantiateNativePattern(*pat.Element, subst)
 		if err != nil {

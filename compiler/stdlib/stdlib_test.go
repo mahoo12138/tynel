@@ -178,13 +178,16 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 		if s == "StringBuilder" {
 			return natives.TypePattern{Kind: natives.PatternStringBuilder}, nil
 		}
+		if s == "Bytes" {
+			return natives.TypePattern{Kind: natives.PatternBytes}, nil
+		}
 		baseName := s
 		var argStr string
 		if open := strings.IndexByte(s, '<'); open > 0 && strings.HasSuffix(s, ">") {
 			baseName = strings.TrimSpace(s[:open])
 			argStr = s[open+1 : len(s)-1]
 		}
-		if def, ok := ifaces[baseName]; ok && baseName != "List" && baseName != "Map" && baseName != "Set" && baseName != "StringBuilder" {
+		if def, ok := ifaces[baseName]; ok && baseName != "List" && baseName != "Map" && baseName != "Set" && baseName != "StringBuilder" && baseName != "Bytes" {
 			var nextSubst map[string]natives.TypePattern
 			if len(def.typeParams) > 0 {
 				rawArgs, err := natives.SplitTopLevelArgs(argStr)
@@ -301,8 +304,8 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 }
 
 func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
-	if got := len(Modules()); got != 9 {
-		t.Fatalf("内置标准库模块总数应为 9，实际 %d", got)
+	if got := len(Modules()); got != 11 {
+		t.Fatalf("内置标准库模块总数应为 11，实际 %d", got)
 	}
 	if VersionString() != "tynel-stdlib/1" {
 		t.Fatalf("标准库版本标识应为 tynel-stdlib/1，实际 %q", VersionString())
@@ -313,9 +316,11 @@ func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/io", 4)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/collections", 41)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/path", 15)
-	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/fs", 16)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/fs", 21)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/time", 16)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/test", 10)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/bytes", 18)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/crypto", 3)
 }
 
 func TestSnapshotMatchesFixture(t *testing.T) {

@@ -1152,6 +1152,16 @@ func (b *factTypeBuilder) stdlibCollectionType(t *checker.Type, depth int) (fact
 		}
 		return factType{}, false
 	}
+	if sym.Name == "Bytes" {
+		for _, decl := range sym.Declarations {
+			if file := ast.GetSourceFileOfNode(decl); file != nil {
+				if b.stdlibByFile[file.FileName()] == "@tynel/bytes" {
+					return factType{Kind: "bytes"}, true
+				}
+			}
+		}
+		return factType{}, false
+	}
 	if t.ObjectFlags()&checker.ObjectFlagsReference == 0 {
 		return factType{}, false
 	}

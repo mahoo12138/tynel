@@ -302,6 +302,9 @@ func buildRegistry() map[string]Binding {
 	textResultSpec := func(valSpec string) string {
 		return "object{error:string,ok:bool,value:" + valSpec + "}"
 	}
+	bytesResultSpec := func(valSpec string) string {
+		return "object{error:string,ok:bool,value:" + valSpec + "}"
+	}
 
 	specBindings := []struct {
 		id         string
@@ -356,19 +359,47 @@ func buildRegistry() map[string]Binding {
 		{"tynel.path.parse", nil, []string{"string"}, parsedPathSpec, EffectPure, "按 POSIX 规则拆解路径为 { root, dir, base, ext, name }"},
 		{"tynel.path.format", nil, []string{parsedPathSpec}, "string", EffectPure, "按 POSIX 规则把 ParsedPath 还原为路径字符串"},
 
-		// @tynel/fs (13)
+		// @tynel/bytes (16)
+		{"tynel.bytes.bytes_append", nil, []string{"bytes", "number"}, "number", EffectMutate, "向 Bytes 缓冲末尾追加单个字节 [0, 255] 并返回新长度（非法字节或越限退出 6）"},
+		{"tynel.bytes.bytes_concat", nil, []string{"bytes", "bytes"}, "bytes", EffectAlloc, "拼接两段 Bytes 缓冲为独立新分配的 Bytes"},
+		{"tynel.bytes.bytes_equal", nil, []string{"bytes", "bytes"}, "bool", EffectRead, "按内容逐字节比较两段 Bytes 是否相等"},
+		{"tynel.bytes.bytes_from_hex", nil, []string{"string"}, bytesResultSpec("bytes"), EffectAlloc, "严格解析偶数长度十六进制字符串为 Bytes，失败返回 ok=false"},
+		{"tynel.bytes.bytes_from_utf8", nil, []string{"string"}, "bytes", EffectAlloc, "将 UTF-16 字符串编码为 UTF-8 字节缓冲 Bytes"},
+		{"tynel.bytes.bytes_get", nil, []string{"bytes", "number"}, "number", EffectRead, "读取 Bytes 指定偏移处的无符号字节值 [0, 255]（越界或非整数退出 6）"},
+		{"tynel.bytes.bytes_len", nil, []string{"bytes"}, "number", EffectRead, "返回 Bytes 当前字节长度"},
+		{"tynel.bytes.bytes_new", nil, []string{"number"}, "bytes", EffectAlloc, "分配指定长度的零填充 Bytes 缓冲（负数、非整数或超过 64 MiB 退出 6）"},
+		{"tynel.bytes.bytes_read_u32_be", nil, []string{"bytes", "number"}, "number", EffectRead, "从指定字节偏移按大端序读取无符号 32 位整数（越界或非整数退出 6）"},
+		{"tynel.bytes.bytes_read_u32_le", nil, []string{"bytes", "number"}, "number", EffectRead, "从指定字节偏移按小端序读取无符号 32 位整数（越界或非整数退出 6）"},
+		{"tynel.bytes.bytes_set", nil, []string{"bytes", "number", "number"}, "void", EffectMutate, "原地写入 Bytes 指定偏移处的无符号字节值 [0, 255]（越界或非法值退出 6）"},
+		{"tynel.bytes.bytes_slice", nil, []string{"bytes", "number", "number"}, "bytes", EffectAlloc, "按 ECMA-262 slice 规则复制 Bytes 子区间为独立新缓冲"},
+		{"tynel.bytes.bytes_to_hex", nil, []string{"bytes"}, "string", EffectRead, "将 Bytes 编码为小写十六进制字符串"},
+		{"tynel.bytes.bytes_to_utf8", nil, []string{"bytes"}, bytesResultSpec("string"), EffectRead, "严格校验 UTF-8 并将 Bytes 解码为字符串，非法 UTF-8 返回 ok=false"},
+		{"tynel.bytes.bytes_write_u32_be", nil, []string{"bytes", "number", "number"}, "void", EffectMutate, "向指定字节偏移按大端序写入无符号 32 位整数（越界或非法值退出 6）"},
+		{"tynel.bytes.bytes_write_u32_le", nil, []string{"bytes", "number", "number"}, "void", EffectMutate, "向指定字节偏移按小端序写入无符号 32 位整数（越界或非法值退出 6）"},
+
+		// @tynel/crypto (3)
+		{"tynel.crypto.sha256_bytes", nil, []string{"bytes"}, "bytes", EffectAlloc, "计算 Bytes 的 SHA-256 摘要并返回 32 字节 Bytes"},
+		{"tynel.crypto.sha256_hex", nil, []string{"bytes"}, "string", EffectRead, "计算 Bytes 的 SHA-256 摘要并返回 64 字符小写十六进制串"},
+		{"tynel.crypto.sha256_string_hex", nil, []string{"string"}, "string", EffectPure, "计算 UTF-8 编码字符串的 SHA-256 摘要并返回 64 字符小写十六进制串"},
+
+		// @tynel/fs (18)
 		{"tynel.fs.append_text_file", nil, []string{"string", "string"}, fsStatusSpec, EffectIO, "向 UTF-8 文本文件末尾追加内容，返回显式 FsStatus（不抛异常）"},
 		{"tynel.fs.copy_file", nil, []string{"string", "string"}, fsStatusSpec, EffectIO, "在确认源文件可读后复制文件到目标路径，返回显式 FsStatus"},
 		{"tynel.fs.cwd", nil, []string{}, fsResultSpec("string"), EffectProcess, "读取进程当前工作目录，返回 FsResult<string>"},
 		{"tynel.fs.exists", nil, []string{"string"}, fsResultSpec("bool"), EffectIO, "检查路径是否存在（区分不存在 false 与权限/路径错误 ok=false）"},
+		{"tynel.fs.make_temp_dir", nil, []string{"string", "string"}, fsResultSpec("string"), EffectIO, "在指定目录（空串表示系统临时目录）创建唯一临时目录，返回 FsResult<string>"},
 		{"tynel.fs.mkdir", nil, []string{"string"}, fsStatusSpec, EffectIO, "创建单层目录，返回显式 FsStatus"},
 		{"tynel.fs.mkdir_all", nil, []string{"string"}, fsStatusSpec, EffectIO, "递归创建目录层级，返回显式 FsStatus"},
+		{"tynel.fs.read_bytes_file", nil, []string{"string"}, fsResultSpec("bytes"), EffectIO, "以原始二进制方式读取文件（上限 64 MiB），返回 FsResult<Bytes>"},
 		{"tynel.fs.read_dir", nil, []string{"string"}, fsResultSpec("array<string>"), EffectIO, "读取目录直接子项名称（按字典序排序），返回 FsResult<string[]>"},
 		{"tynel.fs.read_text_file", nil, []string{"string"}, fsResultSpec("string"), EffectIO, "读取 UTF-8 文本文件（上限 64 MiB），返回 FsResult<string>"},
+		{"tynel.fs.realpath", nil, []string{"string"}, fsResultSpec("string"), EffectIO, "解析路径中的符号链接并返回规范化绝对路径，返回 FsResult<string>"},
 		{"tynel.fs.remove", nil, []string{"string"}, fsStatusSpec, EffectIO, "删除单个文件或空目录，返回显式 FsStatus"},
 		{"tynel.fs.remove_all", nil, []string{"string"}, fsStatusSpec, EffectIO, "递归删除文件或目录，返回显式 FsStatus（空路径报 EINVAL）"},
 		{"tynel.fs.rename", nil, []string{"string", "string"}, fsStatusSpec, EffectIO, "移动或重命名文件/目录，返回显式 FsStatus"},
 		{"tynel.fs.stat", nil, []string{"string"}, fsResultSpec(fsStatSpec), EffectIO, "读取文件或目录基础元数据，返回 FsResult<FsStat>"},
+		{"tynel.fs.symlink_target", nil, []string{"string"}, fsResultSpec("string"), EffectIO, "读取符号链接的原始目标路径，返回 FsResult<string>"},
+		{"tynel.fs.write_bytes_file", nil, []string{"string", "bytes"}, fsStatusSpec, EffectIO, "以原始二进制方式覆写文件（按需创建），返回显式 FsStatus"},
 		{"tynel.fs.write_text_file", nil, []string{"string", "string"}, fsStatusSpec, EffectIO, "以 UTF-8 覆写文本文件（按需创建），返回显式 FsStatus"},
 
 		// @tynel/text composite, TextResult & StringBuilder bindings (14)
