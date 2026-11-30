@@ -1050,3 +1050,49 @@ func TestStdlibMathCapability(t *testing.T) {
 	}
 	wantCode(t, check(t, globalFacts), "cap.unknown-callee")
 }
+
+func TestModuleConstReadInFunctionAndTDZ(t *testing.T) {
+	number := frontend.Type{Kind: frontend.KindNumber}
+
+	// 合法：函数体读取同模块 const，且仅在 const 初始化后调用。
+	initVal := literalNumber()
+	constNode := node("Const")
+	constNode.Decl = 4
+	callExpr := typed("CallExpression", frontend.KindNumber, ident("add", 1), literalNumber(), literalNumber())
+	module := node("Block", constNode, node("ExpressionStatement", callExpr))
+	facts := base()
+	readBody := node("Block", node("ReturnStatement", binary("+", ident("a", 2), ident("offset", 4))))
+	facts.Declarations[0].Body = &readBody
+	facts.Declarations = append(facts.Declarations, frontend.Declaration{
+		ID: 4, Kind: frontend.DeclConst, Name: "offset", Start: 30, Length: 6, Type: &number, Body: &initVal,
+	})
+	facts.Module = &module
+	if findings := check(t, facts); len(findings) != 0 {
+		t.Fatalf("函数内读取已初始化模块 const 应通过，实际 %v", codes(findings))
+	}
+
+	// TDZ：模块 const 的初始化调用了读取该 const 的函数。
+	tdzInit := typed("CallExpression", frontend.KindNumber, ident("add", 1), literalNumber(), literalNumber())
+	tdzFacts := base()
+	tdzBody := node("Block", node("ReturnStatement", ident("offset", 4)))
+	tdzFacts.Declarations[0].Body = &tdzBody
+	tdzFacts.Declarations = append(tdzFacts.Declarations, frontend.Declaration{
+		ID: 4, Kind: frontend.DeclConst, Name: "offset", Start: 30, Length: 6, Type: &number, Body: &tdzInit,
+	})
+	tdzModule := node("Block", constNode)
+	tdzFacts.Module = &tdzModule
+	wantCode(t, check(t, tdzFacts), "cap.const-tdz")
+
+	// 合法：函数内读取跨模块导入的 const。
+	crossFacts := base()
+	crossFacts.ModulePath = "/tmp/t.ts"
+	crossFacts.Imports = []frontend.Import{{Local: "K", Imported: "K", Module: "/tmp/cfg.ts", Start: 0, Length: 1}}
+	kIdent := ident("K", 0)
+	kIdent.Start = 40
+	crossFacts.References = []frontend.Reference{{Name: "K", Start: 40, Length: 1, Target: 0, TargetModule: "/tmp/cfg.ts", TargetName: "K"}}
+	crossBody := node("Block", node("ReturnStatement", binary("+", ident("a", 2), kIdent)))
+	crossFacts.Declarations[0].Body = &crossBody
+	if findings := check(t, crossFacts); len(findings) != 0 {
+		t.Fatalf("函数内读取跨模块 const 应通过，实际 %v", codes(findings))
+	}
+}

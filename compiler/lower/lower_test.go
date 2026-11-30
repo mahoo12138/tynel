@@ -153,14 +153,17 @@ func TestLowersAddProgram(t *testing.T) {
 	if main.Name != "main" || main.Result != nir.TypeVoid || len(main.Params) != 0 {
 		t.Fatalf("main 的形状不对：%+v", main)
 	}
+	if len(module.Globals) != 1 || module.Globals[0].Name != "answer" || module.Globals[0].Type != nir.TypeNumber {
+		t.Fatalf("应注册全局常量 answer：%+v", module.Globals)
+	}
 	if len(main.Body) != 3 {
 		t.Fatalf("main 应有 3 条语句，实际 %d：%+v", len(main.Body), main.Body)
 	}
-	if let := main.Body[0]; let.Op != nir.OpLet || let.Name != "answer" || let.Value.Op != nir.OpCall {
-		t.Fatalf("第一条应为 let answer = call add：%+v", let)
+	if set := main.Body[0]; set.Op != nir.OpSetGlobal || set.Name != "answer" || set.Value.Op != nir.OpCall {
+		t.Fatalf("第一条应为 setGlobal answer = call add：%+v", set)
 	}
-	if print := main.Body[1]; print.Op != nir.OpPrint || print.Value.Op != nir.OpLocal || print.Value.Name != "answer" {
-		t.Fatalf("第二条应为 print local answer：%+v", print)
+	if print := main.Body[1]; print.Op != nir.OpPrint || print.Value.Op != nir.OpGlobal || print.Value.Name != "answer" {
+		t.Fatalf("第二条应为 print global answer：%+v", print)
 	}
 	if ret := main.Body[2]; ret.Op != nir.OpReturn || ret.Value != nil {
 		t.Fatalf("最后应为空 return：%+v", ret)
@@ -222,14 +225,14 @@ func TestVoidFunctionAndDiscardedStatements(t *testing.T) {
 	if len(main.Body) != 4 {
 		t.Fatalf("main 应有 4 条语句，实际 %d：%+v", len(main.Body), main.Body)
 	}
-	if got := main.Body[0]; got.Op != nir.OpLet || got.Name != "answer" {
-		t.Fatalf("第一条应为 let answer：%+v", got)
+	if got := main.Body[0]; got.Op != nir.OpSetGlobal || got.Name != "answer" {
+		t.Fatalf("第一条应为 setGlobal answer：%+v", got)
 	}
 	if got := main.Body[1]; got.Op != nir.OpDiscard || got.Value.Op != nir.OpCall || got.Value.Function != "announce" {
 		t.Fatalf("第二条应为 discard 调用 announce：%+v", got)
 	}
-	if got := main.Body[2]; got.Op != nir.OpDiscard || got.Value.Op != nir.OpLocal || got.Value.Name != "answer" {
-		t.Fatalf("第三条应为 discard 局部值 answer：%+v", got)
+	if got := main.Body[2]; got.Op != nir.OpDiscard || got.Value.Op != nir.OpGlobal || got.Value.Name != "answer" {
+		t.Fatalf("第三条应为 discard 全局值 answer：%+v", got)
 	}
 }
 
@@ -250,10 +253,6 @@ func TestRejectsBadFacts(t *testing.T) {
 			body.Children[0].Children[0].Op = "+"
 			f.Declarations[0].Body = &body
 		}, "lower.bad-arity"},
-		{"函数内引用模块常量", func(f *frontend.Facts) {
-			body := node("Block", node("ReturnStatement", ident("answer", 4)))
-			f.Declarations[0].Body = &body
-		}, "lower.module-const-in-function"},
 		{"引用不存在的声明", func(f *frontend.Facts) {
 			body := node("Block", node("ReturnStatement", ident("ghost", 0)))
 			f.Declarations[0].Body = &body
@@ -383,20 +382,20 @@ func TestLowersBooleanProgram(t *testing.T) {
 	if len(main.Body) != 3 {
 		t.Fatalf("main 应有 3 条语句，实际 %d：%+v", len(main.Body), main.Body)
 	}
-	let := main.Body[0]
-	if let.Op != nir.OpLet || let.Value == nil || let.Value.Op != nir.OpBool {
-		t.Fatalf("第一条应是 let flag = false：%+v", let)
+	set := main.Body[0]
+	if set.Op != nir.OpSetGlobal || set.Name != "flag" || set.Value == nil || set.Value.Op != nir.OpBool {
+		t.Fatalf("第一条应是 setGlobal flag = false：%+v", set)
 	}
-	value, ok := let.Value.BoolValue()
+	value, ok := set.Value.BoolValue()
 	if !ok || value {
-		t.Fatalf("第一条应是 let flag = false：%+v", let)
+		t.Fatalf("第一条应是 setGlobal flag = false：%+v", set)
 	}
 	print := main.Body[1]
 	if print.Op != nir.OpPrint || print.Value == nil || print.Value.Op != nir.OpCall {
 		t.Fatalf("第二条应是 print invert(flag)：%+v", print)
 	}
-	if arg := print.Value.Args[0]; arg.Op != nir.OpLocal || arg.Name != "flag" {
-		t.Fatalf("invert 的实参应是 local flag：%+v", arg)
+	if arg := print.Value.Args[0]; arg.Op != nir.OpGlobal || arg.Name != "flag" {
+		t.Fatalf("invert 的实参应是 global flag：%+v", arg)
 	}
 }
 
@@ -657,8 +656,8 @@ func TestLowersShortCircuit(t *testing.T) {
 	if got := main.Body[2]; got.Op != nir.OpShort || got.Operator != "||" {
 		t.Fatalf("第三条应是 || 的 short：%+v", got)
 	}
-	if got := main.Body[3]; got.Op != nir.OpLet || got.Name != "a" {
-		t.Fatalf("第四条应绑定 const a：%+v", got)
+	if got := main.Body[3]; got.Op != nir.OpSetGlobal || got.Name != "a" {
+		t.Fatalf("第四条应绑定全局 const a：%+v", got)
 	}
 }
 
@@ -1111,8 +1110,8 @@ func TestMergedConstInitializedOnce(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("初始化函数里 init 应只调用一次，实际 %d 次：%+v", calls, initFn.Body)
 	}
-	if discard == nil || discard.Value == nil || discard.Value.Op != nir.OpLocal {
-		t.Fatalf("入口读取常量应是 local 读已存储的值，而不是重新求值：%+v", discard)
+	if discard == nil || discard.Value == nil || discard.Value.Op != nir.OpGlobal {
+		t.Fatalf("入口读取常量应是 global 读已存储的值，而不是重新求值：%+v", discard)
 	}
 }
 
@@ -1172,5 +1171,42 @@ func TestBuiltinConsoleIdentity(t *testing.T) {
 	var d *diagnostic.Diagnostic
 	if !errors.As(err, &d) || d.Code != "lower.unknown-callee" {
 		t.Fatalf("导入遮蔽的 console 不应降成 print，实际 %v", err)
+	}
+}
+
+func TestFunctionReadsModuleConstAndDetectsTDZ(t *testing.T) {
+	// 函数读取模块常量，在常量初始化完成后调用：合法，生成 OpGlobal。
+	number := frontend.Type{Kind: frontend.KindNumber}
+	readBody := node("Block", node("ReturnStatement", binary("+", ident("x", 2), ident("offset", 3))))
+	initVal := literal("0x4024000000000000")
+	constNode := node("Const")
+	constNode.Decl = 3
+	callExpr := typed("CallExpression", frontend.KindNumber, ident("shift", 1), literal("0x4000000000000000"))
+	module := node("Block", constNode, node("ExpressionStatement", consoleLog(callExpr)))
+	facts := &frontend.Facts{
+		SchemaVersion: 1, Session: "s", File: "/tmp/t.ts", Module: &module,
+		Declarations: []frontend.Declaration{
+			{ID: 1, Kind: frontend.DeclFunction, Name: "shift", Start: 0, Length: 20, Result: &number, Parameters: []int{2}, Body: &readBody},
+			{ID: 2, Kind: frontend.DeclParameter, Name: "x", Start: 4, Length: 1, Type: &number},
+			{ID: 3, Kind: frontend.DeclConst, Name: "offset", Start: 30, Length: 6, Type: &number, Body: &initVal},
+		},
+	}
+	m := lowerFacts(t, facts)
+	if len(m.Globals) != 1 || m.Globals[0].Name != "offset" {
+		t.Fatalf("应注册全局 offset：%+v", m.Globals)
+	}
+	shift := m.Functions[0]
+	if got := shift.Body[0].Value.Right; got == nil || got.Op != nir.OpGlobal || got.Name != "offset" {
+		t.Fatalf("函数体应通过 OpGlobal 读取 offset：%+v", got)
+	}
+
+	// 初始化前通过函数间接读取同一模块常量：应报 lower.const-tdz（源码错误）。
+	tdzFacts := base()
+	tdzBody := node("Block", node("ReturnStatement", ident("answer", 4)))
+	tdzFacts.Declarations[0].Body = &tdzBody
+	_, err := Lower(snapshot(t), tdzFacts)
+	var d *diagnostic.Diagnostic
+	if !errors.As(err, &d) || d.Code != "lower.const-tdz" || d.Category != diagnostic.Source {
+		t.Fatalf("初始化期间接读取未完成常量应报源码错误 lower.const-tdz，实际 %v", err)
 	}
 }

@@ -37,6 +37,7 @@ func (s *localScope) define(name string, n *irName) {
 type bodyBuilder struct {
 	fn          *irFunc
 	funcs       map[string]*irFunc
+	globals     map[string]*irName
 	support     *supportSymbols
 	pm          *posMapper
 	pos         irPos
@@ -48,10 +49,11 @@ type bodyBuilder struct {
 	jumpTargets map[int]bool // 被 break / continue 指向的循环 id
 }
 
-func buildBody(fn *irFunc, f function, funcs map[string]*irFunc, support *supportSymbols, pm *posMapper, pos, endPos irPos) error {
+func buildBody(fn *irFunc, f function, funcs map[string]*irFunc, globals map[string]*irName, support *supportSymbols, pm *posMapper, pos, endPos irPos) error {
 	b := &bodyBuilder{
 		fn:          fn,
 		funcs:       funcs,
+		globals:     globals,
 		support:     support,
 		pm:          pm,
 		pos:         pos,
@@ -513,6 +515,19 @@ func (b *bodyBuilder) stmt(s stmt, sc *localScope) (irNode, error) {
 			return nil, errAt(spos, err)
 		}
 		return irNewAssign(spos, local, value), nil
+	case "setGlobal":
+		if s.Name == "" || s.Value == nil {
+			return nil, errAtf(spos, "setGlobal 缺少 name 或 value")
+		}
+		g, ok := b.globals[s.Name]
+		if !ok {
+			return nil, errAtf(spos, "setGlobal 引用未声明的全局槽位 %q", s.Name)
+		}
+		value, err := b.expr(s.Value, sc, spos)
+		if err != nil {
+			return nil, errAt(spos, err)
+		}
+		return irNewAssign(spos, g, value), nil
 	case "setField":
 		if s.Object == nil || s.Name == "" || s.Value == nil {
 			return nil, errAtf(spos, "setField 缺少 object、name 或 value")
@@ -827,6 +842,12 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 			return nil, errAtf(epos, "引用未定义的局部值 %q", e.Name)
 		}
 		return n, nil
+	case "global":
+		g, ok := b.globals[e.Name]
+		if !ok {
+			return nil, errAtf(epos, "引用未声明的全局槽位 %q", e.Name)
+		}
+		return g, nil
 	case "call":
 		callee, ok := b.funcs[e.Function]
 		if !ok {
@@ -1036,6 +1057,12 @@ func (b *bodyBuilder) exprType(e *expr, sc *localScope) (*irType, error) {
 			return nil, fmt.Errorf("引用未定义的局部值 %q", e.Name)
 		}
 		return n.Type(), nil
+	case "global":
+		g, ok := b.globals[e.Name]
+		if !ok {
+			return nil, fmt.Errorf("引用未声明的全局槽位 %q", e.Name)
+		}
+		return g.Type(), nil
 	case "call":
 		callee, ok := b.funcs[e.Function]
 		if !ok {

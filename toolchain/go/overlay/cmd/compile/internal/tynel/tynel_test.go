@@ -44,6 +44,9 @@ func TestDecodeModuleVersionsAndLegacyTypeIDs(t *testing.T) {
 
 	v4 := []byte(`{
 		"schemaVersion": 4,
+		"globals": [
+			{"name": "base", "type": 1}
+		],
 		"entry": "main",
 		"functions": [
 			{
@@ -51,6 +54,8 @@ func TestDecodeModuleVersionsAndLegacyTypeIDs(t *testing.T) {
 				"params": [],
 				"result": 3,
 				"body": [
+					{"op": "setGlobal", "name": "base", "value": {"op": "number", "bits": "0x4024000000000000"}},
+					{"op": "print", "value": {"op": "global", "name": "base"}},
 					{"op": "setField", "object": {"op": "local", "name": "p"}, "name": "x", "value": {"op": "number", "bits": "0x3ff0000000000000"}},
 					{"op": "setIndex", "object": {"op": "local", "name": "xs"}, "index": {"op": "number", "bits": "0x0000000000000000"}, "value": {"op": "number", "bits": "0x4000000000000000"}},
 					{"op": "return"}
@@ -62,8 +67,11 @@ func TestDecodeModuleVersionsAndLegacyTypeIDs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("schema 4 解码失败：%v", err)
 	}
-	if len(m4.Functions[0].Body) != 3 || m4.Functions[0].Body[0].Object == nil || m4.Functions[0].Body[1].Index == nil {
-		t.Fatalf("schema 4 setField/setIndex 字段解析错误：%+v", m4.Functions[0].Body)
+	if len(m4.Globals) != 1 || m4.Globals[0].Name != "base" || m4.Globals[0].Type != typeNumber {
+		t.Fatalf("schema 4 globals 字段解析错误：%+v", m4.Globals)
+	}
+	if len(m4.Functions[0].Body) != 5 || m4.Functions[0].Body[0].Op != "setGlobal" || m4.Functions[0].Body[1].Value.Op != "global" || m4.Functions[0].Body[2].Object == nil || m4.Functions[0].Body[3].Index == nil {
+		t.Fatalf("schema 4 setGlobal/global/setField/setIndex 字段解析错误：%+v", m4.Functions[0].Body)
 	}
 
 	// 非法 schemaVersion 与空函数列表必须拒绝。

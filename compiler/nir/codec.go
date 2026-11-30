@@ -208,6 +208,20 @@ func (m *Module) check(limits Limits) error {
 	if err != nil {
 		return err
 	}
+	for i := range m.Globals {
+		g := &m.Globals[i]
+		gpath := fmt.Sprintf("globals[%d]", i)
+		if g.Name == "" {
+			return badf("nir.missing", "%s 缺少 name", gpath)
+		}
+		if g.Type == TypeVoid {
+			return badf("nir.type-void", "%s.type 是 void；全局槽位必须是值类型", gpath)
+		}
+		if !validTypeRef(types, g.Type, false) {
+			return badf("nir.type-ref", "%s.type 引用了不存在的类型 id %d", gpath, g.Type)
+		}
+		nodes++
+	}
 	for i := range m.Functions {
 		f := &m.Functions[i]
 		path := fmt.Sprintf("functions[%d]", i)
@@ -444,18 +458,18 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 					return err
 				}
 			}
-		case OpSet:
+		case OpSet, OpSetGlobal:
 			if s.Name == "" {
-				return badf("nir.missing", "%s 的 set 缺少 name", spath)
+				return badf("nir.missing", "%s 的 %s 缺少 name", spath, s.Op)
 			}
 			if s.Value == nil {
-				return badf("nir.missing", "%s 的 set 缺少 value", spath)
+				return badf("nir.missing", "%s 的 %s 缺少 value", spath, s.Op)
 			}
 			if s.Cond != nil || len(s.Then) > 0 || len(s.Else) > 0 || s.ThenValue != nil || s.ElseValue != nil {
-				return badf("nir.unexpected-field", "%s（op=set）不接受 cond、then、else、thenValue 或 elseValue", spath)
+				return badf("nir.unexpected-field", "%s（op=%s）不接受 cond、then、else、thenValue 或 elseValue", spath, s.Op)
 			}
 			if s.Operator != "" || s.Left != nil || len(s.Right) > 0 || s.Type != 0 {
-				return badf("nir.unexpected-field", "%s（op=set）不接受 operator、left、right 或 type", spath)
+				return badf("nir.unexpected-field", "%s（op=%s）不接受 operator、left、right 或 type", spath, s.Op)
 			}
 			if err := checkExpr(s.Value, spath+".value", 1, nodes, limits); err != nil {
 				return err
@@ -619,7 +633,7 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 		case "":
 			return badf("nir.missing", "%s 缺少 op", spath)
 		default:
-			return badf("nir.bad-op", "%s.op 为 %q，只接受 return、print、let、discard、if、short、select、set、setField、setIndex、object、array、tuple、index、wrap、unwrap、while、break 或 continue", spath, s.Op)
+			return badf("nir.bad-op", "%s.op 为 %q，只接受 return、print、let、discard、if、short、select、set、setGlobal、setField、setIndex、object、array、tuple、index、wrap、unwrap、while、break 或 continue", spath, s.Op)
 		}
 	}
 	return nil
@@ -747,7 +761,7 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 				return badf("nir.missing", "%s 的 unary 缺少 operand", it.path)
 			}
 			stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
-		case OpParam, OpLocal:
+		case OpParam, OpLocal, OpGlobal:
 			if err := onlyFields(e, it.path, "name"); err != nil {
 				return err
 			}
@@ -833,7 +847,7 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 		case "":
 			return badf("nir.missing", "%s 缺少 op", it.path)
 		default:
-			return badf("nir.bad-op", "%s.op 为 %q，只接受 number、bool、string、null、undefined、param、local、call、func、invoke、native、binary、concat、strlen、len、field、is、compare、not 或 unary", it.path, e.Op)
+			return badf("nir.bad-op", "%s.op 为 %q，只接受 number、bool、string、null、undefined、param、local、global、call、func、invoke、native、binary、concat、strlen、len、field、is、compare、not 或 unary", it.path, e.Op)
 		}
 	}
 	return nil

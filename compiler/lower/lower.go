@@ -43,15 +43,26 @@ func Lower(snapshot *source.Snapshot, facts *frontend.Facts) (*nir.Module, error
 	}
 
 	l := &lowerer{
-		snapshot:         snapshot,
-		facts:            facts,
-		names:            make(map[int]string, len(facts.Declarations)),
-		types:            newTypeTable(facts),
-		debug:            &nir.DebugInfo{},
-		genericInstances: make(map[string]*genericInstance),
+		snapshot:           snapshot,
+		facts:              facts,
+		names:              make(map[int]string, len(facts.Declarations)),
+		globals:            make(map[int]string),
+		initializedGlobals: make(map[int]bool),
+		types:              newTypeTable(facts),
+		debug:              &nir.DebugInfo{},
+		genericInstances:   make(map[string]*genericInstance),
 	}
 	l.reserveNames(facts)
 	module := &nir.Module{SchemaVersion: nir.SchemaVersion, Types: []nir.TypeDef{}, Entry: EntryName}
+
+	globals, err := l.registerGlobals(facts.Module, facts.ModulePath, "")
+	if err != nil {
+		return nil, err
+	}
+	module.Globals = append(module.Globals, globals...)
+	if err := l.checkInitTDZ([]*frontend.Node{facts.Module}, []string{facts.ModulePath}); err != nil {
+		return nil, err
+	}
 
 	for i := range facts.Declarations {
 		decl := &facts.Declarations[i]
@@ -109,18 +120,33 @@ func LowerMerged(facts *frontend.Facts, snapshots map[string]*source.Snapshot, b
 		return nil, err
 	}
 	l := &lowerer{
-		snapshots:        snapshots,
-		facts:            facts,
-		names:            make(map[int]string, len(facts.Declarations)),
-		types:            newTypeTable(facts),
-		debug:            &nir.DebugInfo{},
-		genericInstances: make(map[string]*genericInstance),
+		snapshots:          snapshots,
+		facts:              facts,
+		names:              make(map[int]string, len(facts.Declarations)),
+		globals:            make(map[int]string),
+		initializedGlobals: make(map[int]bool),
+		types:              newTypeTable(facts),
+		debug:              &nir.DebugInfo{},
+		genericInstances:   make(map[string]*genericInstance),
 	}
 	l.reserveNames(facts)
 	if len(snapshots) > 0 {
 		l.snapshot = snapshots[order[0]]
 	}
 	module := &nir.Module{SchemaVersion: nir.SchemaVersion, Types: []nir.TypeDef{}, Entry: EntryName}
+
+	orderedBodies := make([]*frontend.Node, len(order))
+	for i, path := range order {
+		orderedBodies[i] = bodies[path]
+		globals, err := l.registerGlobals(bodies[path], path, fmt.Sprintf("m%d$", i))
+		if err != nil {
+			return nil, err
+		}
+		module.Globals = append(module.Globals, globals...)
+	}
+	if err := l.checkInitTDZ(orderedBodies, order); err != nil {
+		return nil, err
+	}
 
 	for i := range facts.Declarations {
 		decl := &facts.Declarations[i]
@@ -191,27 +217,29 @@ func LowerMerged(facts *frontend.Facts, snapshots map[string]*source.Snapshot, b
 }
 
 type lowerer struct {
-	snapshot         *source.Snapshot
-	snapshots        map[string]*source.Snapshot
-	facts            *frontend.Facts
-	currentModule    string
-	inInit           bool
-	names            map[int]string  // 函数声明 ID → NIR 函数名
-	types            *typeTable      // 事实类型 → NIR 类型 ID
-	result           int             // 当前正在降低的函数的返回类型 ID
-	temp             int             // 短路结果与实参物化的临时名序号
-	reserved         map[string]bool // 用户声明占用的名字，临时名必须绕开
-	loops            []loopFrame     // 当前函数内由内到外的循环
-	nextLoopLabels   []string        // 待由下一层循环消费的标签
-	nextLoop         int             // 下一个循环 id
-	nextFor          int             // 下一个 for 循环变量的 NIR 名序号
-	debug            *nir.DebugInfo  // 整个模块的调试段
-	debugFn          *nir.DebugFunction
-	nextScope        int                         // 当前函数内下一个作用域 id
-	lifted           []nir.Function              // 由箭头函数提升出的合成函数
-	nextArrow        int                         // 下一个箭头函数名序号
-	arrowParams      []map[string]bool           // 正在降低的箭头函数的参数名栈
-	genericInstances map[string]*genericInstance // 单态化实例缓存
+	snapshot           *source.Snapshot
+	snapshots          map[string]*source.Snapshot
+	facts              *frontend.Facts
+	currentModule      string
+	inInit             bool
+	names              map[int]string  // 函数声明 ID → NIR 函数名
+	globals            map[int]string  // 模块级 const 声明 ID → NIR 全局槽位名
+	initializedGlobals map[int]bool    // 初始化体中已完成写入的 const 声明 ID
+	types              *typeTable      // 事实类型 → NIR 类型 ID
+	result             int             // 当前正在降低的函数的返回类型 ID
+	temp               int             // 短路结果与实参物化的临时名序号
+	reserved           map[string]bool // 用户声明占用的名字，临时名必须绕开
+	loops              []loopFrame     // 当前函数内由内到外的循环
+	nextLoopLabels     []string        // 待由下一层循环消费的标签
+	nextLoop           int             // 下一个循环 id
+	nextFor            int             // 下一个 for 循环变量的 NIR 名序号
+	debug              *nir.DebugInfo  // 整个模块的调试段
+	debugFn            *nir.DebugFunction
+	nextScope          int                         // 当前函数内下一个作用域 id
+	lifted             []nir.Function              // 由箭头函数提升出的合成函数
+	nextArrow          int                         // 下一个箭头函数名序号
+	arrowParams        []map[string]bool           // 正在降低的箭头函数的参数名栈
+	genericInstances   map[string]*genericInstance // 单态化实例缓存
 }
 
 // loopFrame 是当前函数里的一个循环。while 没有更新表达式；for 记录更新，
@@ -467,10 +495,50 @@ func (l *lowerer) entryWith(name string, body *frontend.Node, module string) (*n
 	return fn, nil
 }
 
-// initBody 把一个模块体降低成初始化语句，写进共享作用域 sc。模块级 const
-// 求值一次并绑定成局部值，声明 ID 是它的身份；prefix 非空时局部名加上模块
-// 前缀，让不同模块的同名常量在共享作用域里不冲突。跨模块读取按同一个 ID
-// 命中这个局部值，因此不会重新执行初始化表达式。
+// registerGlobals 预先按模块初始化顺序登记所有顶层 const 的 NIR 全局槽位，
+// 使函数体在降低阶段即可按声明 ID 解析到对应的 OpGlobal。
+func (l *lowerer) registerGlobals(body *frontend.Node, module, prefix string) ([]nir.Global, error) {
+	if snapshot := l.snapshots[module]; snapshot != nil {
+		l.snapshot = snapshot
+	}
+	l.currentModule = module
+	if body == nil {
+		return nil, nil
+	}
+	var out []nir.Global
+	for i := range body.Children {
+		stmt := &body.Children[i]
+		if stmt.Kind != "Const" {
+			continue
+		}
+		decl, ok := l.facts.Declaration(stmt.Decl)
+		if !ok || decl.Kind != frontend.DeclConst {
+			return nil, l.fail(stmt.Start, "lower.unknown-const", "模块语句引用的常量 ID %d 不存在", stmt.Decl)
+		}
+		if _, exists := l.globals[decl.ID]; exists {
+			return nil, l.fail(stmt.Start, "lower.duplicate-const", "常量 %q 重复定义", decl.Name)
+		}
+		if decl.Body == nil {
+			return nil, l.fail(stmt.Start, "lower.missing-value", "常量 %q 没有初始值", decl.Name)
+		}
+		if decl.Type == nil {
+			return nil, l.fail(stmt.Start, "lower.bad-type", "常量 %q 缺少类型摘要", decl.Name)
+		}
+		wantID, err := l.valueTypeID(decl.Type)
+		if err != nil {
+			return nil, l.fail(stmt.Start, "lower.bad-type", "常量 %q：%v", decl.Name, err)
+		}
+		name := prefix + decl.Name
+		l.globals[decl.ID] = name
+		l.reserved[name] = true
+		out = append(out, nir.Global{Name: name, Type: wantID, Pos: l.pos(stmt.Start)})
+	}
+	return out, nil
+}
+
+// initBody 把一个模块体降低成初始化语句。模块级 const 求值一次并通过
+// setGlobal 写入预先登记的全局槽位，声明 ID 是它的身份；跨模块读取按同一个
+// ID 命中同一个全局槽位，因此不会重新执行初始化表达式。
 func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix string) ([]nir.Stmt, error) {
 	if snapshot := l.snapshots[module]; snapshot != nil {
 		l.snapshot = snapshot
@@ -494,7 +562,7 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 			if !ok || decl.Kind != frontend.DeclConst {
 				return nil, l.fail(stmt.Start, "lower.unknown-const", "模块语句引用的常量 ID %d 不存在", stmt.Decl)
 			}
-			if _, exists := sc.locals[decl.ID]; exists {
+			if l.initializedGlobals[decl.ID] {
 				return nil, l.fail(stmt.Start, "lower.duplicate-const", "常量 %q 重复定义", decl.Name)
 			}
 			if decl.Body == nil {
@@ -511,10 +579,14 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 			if err != nil {
 				return nil, err
 			}
-			name := prefix + decl.Name
+			name, ok := l.globals[decl.ID]
+			if !ok {
+				name = prefix + decl.Name
+				l.globals[decl.ID] = name
+			}
 			out = append(out, pre...)
-			out = append(out, l.emitLet(sc, name, value, l.pos(stmt.Start), decl.Name, nir.DebugLocalModuleConst, wantID, false))
-			sc.locals[decl.ID] = name
+			out = append(out, nir.Stmt{Op: nir.OpSetGlobal, Name: name, Value: value, Pos: l.pos(stmt.Start)})
+			l.initializedGlobals[decl.ID] = true
 		case "ExpressionStatement":
 			s, err := l.statement(stmt, sc)
 			if err != nil {
@@ -1672,16 +1744,14 @@ func (l *lowerer) identifier(n *frontend.Node, sc *scope, depth int) (*nir.Expr,
 		}
 		return l.narrowedRead(n, decl, &nir.Expr{Op: nir.OpParam, Name: name, Pos: l.pos(n.Start)}, sc)
 	case frontend.DeclConst:
-		if name, ok := sc.lookup(decl.ID); ok {
-			return l.narrowedRead(n, decl, &nir.Expr{Op: nir.OpLocal, Name: name, Pos: l.pos(n.Start)}, sc)
-		}
-		if l.inInit {
-			// 初始化作用域共享所有模块的常量存储，跨模块读取按声明 ID 命中
-			// 依赖模块已经算好的局部值。读不到说明依赖顺序或声明身份出了
-			// 问题；不能重新展开初始化表达式，那会重复执行其中的副作用。
+		name, ok := l.globals[decl.ID]
+		if !ok {
 			return nil, nil, l.fail(n.Start, "lower.unknown-name", "模块常量 %q 在初始化作用域里不可见", n.Name)
 		}
-		return nil, nil, l.fail(n.Start, "lower.module-const-in-function", "模块常量 %q 在函数内不可见", n.Name)
+		if l.inInit && !l.initializedGlobals[decl.ID] {
+			return nil, nil, l.failSource(n.Start, "lower.const-tdz", "模块初始化期间读取了尚未初始化的常量 %q", decl.Name)
+		}
+		return l.narrowedRead(n, decl, &nir.Expr{Op: nir.OpGlobal, Name: name, Pos: l.pos(n.Start)}, sc)
 	case frontend.DeclLocal, frontend.DeclLet:
 		name, ok := sc.lookup(decl.ID)
 		if !ok {
@@ -2574,13 +2644,14 @@ func (l *lowerer) storageValue(n *frontend.Node, sc *scope, depth int) (*nir.Exp
 		}
 		return &nir.Expr{Op: nir.OpParam, Name: name, Pos: l.pos(n.Start)}, nil, nil
 	case frontend.DeclConst:
-		if name, ok := sc.lookup(decl.ID); ok {
-			return localExpr(name, l.pos(n.Start)), nil, nil
-		}
-		if l.inInit {
+		name, ok := l.globals[decl.ID]
+		if !ok {
 			return nil, nil, l.fail(n.Start, "lower.unknown-name", "模块常量 %q 在初始化作用域里不可见", n.Name)
 		}
-		return nil, nil, l.fail(n.Start, "lower.module-const-in-function", "模块常量 %q 在函数内不可见", n.Name)
+		if l.inInit && !l.initializedGlobals[decl.ID] {
+			return nil, nil, l.failSource(n.Start, "lower.const-tdz", "模块初始化期间读取了尚未初始化的常量 %q", decl.Name)
+		}
+		return &nir.Expr{Op: nir.OpGlobal, Name: name, Pos: l.pos(n.Start)}, nil, nil
 	case frontend.DeclLocal, frontend.DeclLet:
 		name, ok := sc.lookup(decl.ID)
 		if !ok {
@@ -3743,6 +3814,16 @@ func (l *lowerer) pos(offset int) *nir.Pos {
 
 func (l *lowerer) fail(offset int, code, format string, args ...any) error {
 	d := diagnostic.New(diagnostic.Internal, code, format, args...)
+	if l.snapshot != nil {
+		if pos, err := l.snapshot.Position(offset); err == nil {
+			d.At(l.snapshot.Path(), pos.Line, pos.Column)
+		}
+	}
+	return d
+}
+
+func (l *lowerer) failSource(offset int, code, format string, args ...any) error {
+	d := diagnostic.New(diagnostic.Source, code, format, args...)
 	if l.snapshot != nil {
 		if pos, err := l.snapshot.Position(offset); err == nil {
 			d.At(l.snapshot.Path(), pos.Line, pos.Column)

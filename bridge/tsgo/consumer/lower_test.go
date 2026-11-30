@@ -86,13 +86,13 @@ func TestLowerAdd(t *testing.T) {
 	}
 	main := module.Functions[1]
 	if len(main.Body) != 3 {
-		t.Fatalf("main 应有 let、print、return 三条语句，实际 %d", len(main.Body))
+		t.Fatalf("main 应有 setGlobal、print、return 三条语句，实际 %d", len(main.Body))
 	}
-	if main.Body[0].Op != nir.OpLet || main.Body[0].Name != "answer" {
-		t.Fatalf("第一条应为 let answer：%+v", main.Body[0])
+	if main.Body[0].Op != nir.OpSetGlobal || main.Body[0].Name != "answer" {
+		t.Fatalf("第一条应为 setGlobal answer：%+v", main.Body[0])
 	}
-	if main.Body[1].Op != nir.OpPrint || main.Body[1].Value.Op != nir.OpLocal {
-		t.Fatalf("第二条应为 print local：%+v", main.Body[1])
+	if main.Body[1].Op != nir.OpPrint || main.Body[1].Value.Op != nir.OpGlobal {
+		t.Fatalf("第二条应为 print global：%+v", main.Body[1])
 	}
 }
 
@@ -181,14 +181,14 @@ func TestLowerDiscardedExpressions(t *testing.T) {
 	if len(main.Body) != 5 {
 		t.Fatalf("main 应有 5 条语句，实际 %d：%+v", len(main.Body), main.Body)
 	}
-	if got := main.Body[1]; got.Op != nir.OpDiscard || got.Value.Op != nir.OpLocal || got.Value.Name != "answer" {
-		t.Fatalf("第二条应为 discard 局部值 answer：%+v", got)
+	if got := main.Body[1]; got.Op != nir.OpDiscard || got.Value.Op != nir.OpGlobal || got.Value.Name != "answer" {
+		t.Fatalf("第二条应为 discard 全局值 answer：%+v", got)
 	}
 	if got := main.Body[2]; got.Op != nir.OpDiscard || got.Value.Op != nir.OpCall || got.Value.Function != "add" {
 		t.Fatalf("第三条应为 discard 调用 add：%+v", got)
 	}
 	for _, stmt := range main.Body {
-		if stmt.Op == nir.OpPrint && stmt.Value.Op != nir.OpLocal {
+		if stmt.Op == nir.OpPrint && stmt.Value.Op != nir.OpGlobal {
 			t.Fatalf("只有最后一行 console.log(answer) 应当打印：%+v", stmt)
 		}
 	}

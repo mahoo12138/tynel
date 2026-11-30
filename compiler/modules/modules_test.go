@@ -87,7 +87,7 @@ func TestBuildRejectsDuplicateExport(t *testing.T) {
 	}
 }
 
-func TestBuildRejectsCapturedModuleValue(t *testing.T) {
+func TestBuildAllowsModuleConstReadInFunction(t *testing.T) {
 	a := facts("a.ts",
 		frontend.Declaration{ID: 1, Module: "a.ts", Kind: frontend.DeclConst, Name: "offset", Start: 0, Length: 5},
 		frontend.Declaration{ID: 2, Module: "a.ts", Kind: frontend.DeclFunction, Name: "add", Start: 10, Length: 20,
@@ -97,9 +97,12 @@ func TestBuildRejectsCapturedModuleValue(t *testing.T) {
 	a.References = []frontend.Reference{{Name: "offset", Start: 15, Length: 6, Target: 1, TargetModule: "a.ts", TargetName: "offset"}}
 	main := facts("main.ts")
 	main.Imports = []frontend.Import{{Local: "add", Imported: "add", Module: "a.ts", Start: 0, Length: 1}}
-	_, err := Build(main, []*frontend.Facts{a})
-	if code(err) != "module.captured-variable" {
-		t.Fatalf("错误为 %v，期望 module.captured-variable", err)
+	table, err := Build(main, []*frontend.Facts{a})
+	if err != nil {
+		t.Fatalf("函数读取本模块 const 应被允许，实际失败：%v", err)
+	}
+	if _, ok := table.Resolve("add"); !ok {
+		t.Fatal("应能解析导入的函数 add")
 	}
 }
 

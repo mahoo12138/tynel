@@ -99,9 +99,6 @@ func Build(entry *frontend.Facts, deps []*frontend.Facts) (*Table, error) {
 		t.Imports[path] = bindings
 	}
 
-	if err := t.rejectCapturedModuleValues(); err != nil {
-		return nil, err
-	}
 	return t, nil
 }
 
@@ -125,33 +122,6 @@ func (t *Table) ResolveCall(call frontend.Call) (Ref, bool) {
 		return Ref{}, false
 	}
 	return ref, true
-}
-
-// rejectCapturedModuleValues 拒绝函数读取模块级运行时变量。模块级 const 在
-// 初始化阶段才写入；函数捕获它需要闭包或隐式环境，本轮不实现。
-func (t *Table) rejectCapturedModuleValues() error {
-	for path, facts := range t.Modules {
-		decls := map[int]frontend.Declaration{}
-		for _, decl := range facts.Declarations {
-			decls[decl.ID] = decl
-		}
-		for _, decl := range facts.Declarations {
-			if decl.Kind != frontend.DeclFunction || decl.Body == nil {
-				continue
-			}
-			start, end := decl.Body.Start, decl.Body.Start+decl.Body.Length
-			for _, ref := range facts.References {
-				if ref.TargetModule != path || ref.Start < start || ref.Start >= end {
-					continue
-				}
-				if target, ok := decls[ref.Target]; ok && target.Kind == frontend.DeclConst && target.Module == path {
-					return diagnostic.New(diagnostic.Source, "module.captured-variable",
-						"函数 %q 读取模块级变量 %q；本阶段不实现闭包或隐式模块环境", decl.Name, target.Name)
-				}
-			}
-		}
-	}
-	return nil
 }
 
 // ModuleReport 是一个模块的稳定报告。

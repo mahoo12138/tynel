@@ -31,8 +31,22 @@ func VerifyWithLimits(module *Module, limits Limits) error {
 	}
 
 	c := &checker{
-		funcs: make(map[string]*Function, len(module.Functions)),
-		types: typeIndex(module.Types),
+		entry:          module.Entry,
+		funcs:          make(map[string]*Function, len(module.Functions)),
+		globals:        make(map[string]*Global, len(module.Globals)),
+		writtenGlobals: make(map[string]bool, len(module.Globals)),
+		types:          typeIndex(module.Types),
+	}
+	for i := range module.Globals {
+		g := &module.Globals[i]
+		if prev, exists := c.globals[g.Name]; exists {
+			return failAt("nir.duplicate-name", g.Pos,
+				"全局槽位 %q 重复声明，另一处在 %s", g.Name, describePos(prev.Pos))
+		}
+		if !c.valueType(g.Type) {
+			return failAt("nir.global-type", g.Pos, "全局槽位 %q 的类型必须是值类型，实际为 %s", g.Name, typeName(g.Type))
+		}
+		c.globals[g.Name] = g
 	}
 	for i := range module.Functions {
 		f := &module.Functions[i]
@@ -64,11 +78,14 @@ func VerifyWithLimits(module *Module, limits Limits) error {
 	return nil
 }
 
-// checker 保存一次验证的函数表，供调用解析使用。
+// checker 保存一次验证的函数表与全局表，供调用与全局引用解析使用。
 type checker struct {
-	funcs map[string]*Function
-	types map[int]*TypeDef
-	loops []int
+	entry          string
+	funcs          map[string]*Function
+	globals        map[string]*Global
+	writtenGlobals map[string]bool
+	types          map[int]*TypeDef
+	loops          []int
 }
 
 // function 检查一个函数体。返回值类型与参数表在这一层确定，表达式只做类型
@@ -307,6 +324,25 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 			if got != want {
 				return failAt("nir.assign-type", s.Pos, "set 的目标 %q 是 %s，右值是 %s", s.Name, typeName(want), typeName(got))
 			}
+		case OpSetGlobal:
+			if f.Name != c.entry && f.Name != "__init" {
+				return failAt("nir.immutable-global", s.Pos, "setGlobal 只能出现在入口或 __init 初始化函数中，不能出现在函数 %q 内", f.Name)
+			}
+			g, ok := c.globals[s.Name]
+			if !ok {
+				return failAt("nir.unknown-global", s.Pos, "setGlobal 的目标 %q 未在 globals 表中声明", s.Name)
+			}
+			if c.writtenGlobals[s.Name] {
+				return failAt("nir.immutable-global", s.Pos, "全局槽位 %q 不能被重复写入", s.Name)
+			}
+			got, err := c.exprType(s.Value, sc)
+			if err != nil {
+				return err
+			}
+			if got != g.Type {
+				return failAt("nir.assign-type", s.Pos, "setGlobal 的目标 %q 是 %s，右值是 %s", s.Name, typeName(g.Type), typeName(got))
+			}
+			c.writtenGlobals[s.Name] = true
 		case OpSetField:
 			base, err := c.exprType(s.Object, sc)
 			if err != nil {
@@ -601,6 +637,12 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.unknown-local", e.Pos, "引用了尚未定义的局部值 %q", e.Name)
 		}
 		return t, nil
+	case OpGlobal:
+		g, ok := c.globals[e.Name]
+		if !ok {
+			return 0, failAt("nir.unknown-global", e.Pos, "引用了未声明的全局槽位 %q", e.Name)
+		}
+		return g.Type, nil
 	case OpNot:
 		if e.Operand == nil {
 			return 0, failAt("nir.missing", e.Pos, "not 缺少操作数")

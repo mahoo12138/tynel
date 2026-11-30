@@ -909,3 +909,113 @@ func TestVerifyUnaryAndBitwise(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifyGlobals(t *testing.T) {
+	globalExpr := func(name string) Expr { return Expr{Op: OpGlobal, Name: name} }
+	setGlobal := func(name string, v Expr) Stmt { return Stmt{Op: OpSetGlobal, Name: name, Value: &v} }
+
+	valid := &Module{
+		SchemaVersion: SchemaVersion,
+		Types:         []TypeDef{},
+		Globals: []Global{
+			{Name: "base", Type: TypeNumber},
+			{Name: "flag", Type: TypeBool},
+		},
+		Entry: "main",
+		Functions: []Function{
+			fn("readBase", TypeNumber, nil, ret(globalExpr("base"))),
+			mainWith(
+				setGlobal("base", num(10)),
+				setGlobal("flag", boolLit(true)),
+				printStmt(call("readBase")),
+				printStmt(globalExpr("flag")),
+				retVoid(),
+			),
+		},
+	}
+	if err := Verify(valid); err != nil {
+		t.Fatalf("合法的 Globals/setGlobal/global 应通过验证：%v", err)
+	}
+	data, err := EncodeBytes(valid)
+	if err != nil {
+		t.Fatalf("编码 Globals 失败：%v", err)
+	}
+	if _, err := DecodeBytes(data, DefaultLimits()); err != nil {
+		t.Fatalf("解码 Globals 失败：%v", err)
+	}
+
+	badCases := []struct {
+		name string
+		mod  *Module
+		code string
+	}{
+		{
+			name: "重复声明全局",
+			mod: &Module{
+				SchemaVersion: SchemaVersion, Entry: "main",
+				Globals:   []Global{{Name: "g", Type: TypeNumber}, {Name: "g", Type: TypeNumber}},
+				Functions: []Function{mainWith(retVoid())},
+			},
+			code: "nir.duplicate-name",
+		},
+		{
+			name: "全局类型为 void",
+			mod: &Module{
+				SchemaVersion: SchemaVersion, Entry: "main",
+				Globals:   []Global{{Name: "g", Type: TypeVoid}},
+				Functions: []Function{mainWith(retVoid())},
+			},
+			code: "nir.type-void",
+		},
+		{
+			name: "读取未声明全局",
+			mod:  module("main", mainWith(printStmt(globalExpr("nope")), retVoid())),
+			code: "nir.unknown-global",
+		},
+		{
+			name: "写入未声明全局",
+			mod:  module("main", mainWith(setGlobal("nope", num(1)), retVoid())),
+			code: "nir.unknown-global",
+		},
+		{
+			name: "普通函数内 setGlobal",
+			mod: &Module{
+				SchemaVersion: SchemaVersion, Entry: "main",
+				Globals: []Global{{Name: "g", Type: TypeNumber}},
+				Functions: []Function{
+					fn("helper", TypeVoid, nil, setGlobal("g", num(1)), retVoid()),
+					mainWith(discard(call("helper")), retVoid()),
+				},
+			},
+			code: "nir.immutable-global",
+		},
+		{
+			name: "重复写入同一全局",
+			mod: &Module{
+				SchemaVersion: SchemaVersion, Entry: "main",
+				Globals: []Global{{Name: "g", Type: TypeNumber}},
+				Functions: []Function{
+					mainWith(setGlobal("g", num(1)), setGlobal("g", num(2)), retVoid()),
+				},
+			},
+			code: "nir.immutable-global",
+		},
+		{
+			name: "setGlobal 类型不符",
+			mod: &Module{
+				SchemaVersion: SchemaVersion, Entry: "main",
+				Globals: []Global{{Name: "g", Type: TypeNumber}},
+				Functions: []Function{
+					mainWith(setGlobal("g", boolLit(true)), retVoid()),
+				},
+			},
+			code: "nir.assign-type",
+		},
+	}
+	for _, c := range badCases {
+		err := Verify(c.mod)
+		if err == nil || !strings.Contains(err.Error(), c.code) {
+			t.Errorf("%s：期望 %s，实际 %v", c.name, c.code, err)
+		}
+	}
+}

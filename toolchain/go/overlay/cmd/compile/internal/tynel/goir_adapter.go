@@ -152,6 +152,16 @@ func irCreateFunc(pos irPos, sym *irSym, sig *irType) *irFunc {
 	return fn
 }
 
+func irCreateGlobal(target *irPkg, pos irPos, sym *irSym, t *irType) *irName {
+	name := ir.NewDeclNameAt(pos, ir.ONAME, sym)
+	name.Class = ir.PEXTERN
+	name.SetType(t)
+	name.SetTypecheck(1)
+	sym.Def = name
+	target.Externs = append(target.Externs, name)
+	return name
+}
+
 func irNewLocal(fn *irFunc, pos irPos, sym *irSym, t *irType) *irName {
 	return fn.NewLocal(pos, sym, t)
 }

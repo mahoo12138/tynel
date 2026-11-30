@@ -50,6 +50,7 @@ const (
 	OpUndefined = "undefined"
 	OpParam     = "param"
 	OpLocal     = "local"
+	OpGlobal    = "global"
 	OpCall      = "call"
 	OpFunc      = "func"
 	OpInvoke    = "invoke"
@@ -75,25 +76,26 @@ const (
 // 调用可能带副作用，必须执行；值没人要，不能顺手打印出去。丢弃的是结果，
 // 不是求值本身。
 const (
-	OpReturn   = "return"
-	OpPrint    = "print"
-	OpLet      = "let"
-	OpDiscard  = "discard"
-	OpIf       = "if"
-	OpShort    = "short"
-	OpSelect   = "select"
-	OpSet      = "set"
-	OpSetField = "setField"
-	OpSetIndex = "setIndex"
-	OpObject   = "object"
-	OpArray    = "array"
-	OpTuple    = "tuple"
-	OpIndex    = "index"
-	OpWrap     = "wrap"
-	OpUnwrap   = "unwrap"
-	OpWhile    = "while"
-	OpBreak    = "break"
-	OpContinue = "continue"
+	OpReturn    = "return"
+	OpPrint     = "print"
+	OpLet       = "let"
+	OpDiscard   = "discard"
+	OpIf        = "if"
+	OpShort     = "short"
+	OpSelect    = "select"
+	OpSet       = "set"
+	OpSetGlobal = "setGlobal"
+	OpSetField  = "setField"
+	OpSetIndex  = "setIndex"
+	OpObject    = "object"
+	OpArray     = "array"
+	OpTuple     = "tuple"
+	OpIndex     = "index"
+	OpWrap      = "wrap"
+	OpUnwrap    = "unwrap"
+	OpWhile     = "while"
+	OpBreak     = "break"
+	OpContinue  = "continue"
 )
 
 // BinaryOperators 是允许的数值二元运算符（算术、取余与 32 位位运算），顺序用于报错提示。
@@ -112,10 +114,19 @@ var OrderingOperators = []string{"<", "<=", ">", ">="}
 // EqualityOperators 是要求两侧同类型的严格相等。
 var EqualityOperators = []string{"===", "!=="}
 
+// Global 是模块级只读全局槽位声明，由入口或 __init 按拓扑顺序通过 setGlobal
+// 写入一次，随后供本模块与跨模块函数通过 global 读取。
+type Global struct {
+	Name string `json:"name"`
+	Type int    `json:"type"`
+	Pos  *Pos   `json:"pos,omitempty"`
+}
+
 // Module 是一个可编译单元。
 type Module struct {
 	SchemaVersion int        `json:"schemaVersion"`
 	Types         []TypeDef  `json:"types"`
+	Globals       []Global   `json:"globals,omitempty"`
 	Entry         string     `json:"entry"`
 	Functions     []Function `json:"functions"`
 	Debug         *DebugInfo `json:"debug,omitempty"`

@@ -55,6 +55,28 @@ func inject(target *irPkg, path string) error {
 	}
 	profEnabled := profBegin != nil && profEnd != nil
 
+	// 先建全部包级全局常量槽位（由入口或 __init 按拓扑顺序初始化一次）。
+	globals := make(map[string]*irName, len(m.Globals))
+	for _, g := range m.Globals {
+		gPos := pm.resolve(g.Pos, defaultPos)
+		if g.Name == "" {
+			return errAtf(gPos, "NIR 全局槽位缺少 name")
+		}
+		if _, dup := globals[g.Name]; dup {
+			return errAtf(gPos, "NIR 全局槽位 %q 重复", g.Name)
+		}
+		gt, err := goType(g.Type, support)
+		if err != nil {
+			return errAtf(gPos, "NIR 全局槽位 %q 类型：%w", g.Name, err)
+		}
+		goName := "_tynel_g_" + g.Name
+		sym := irLookupLocalSym(goName)
+		if sym.Def != nil {
+			return errAtf(gPos, "NIR 全局槽位 %q 与包内已有声明冲突", goName)
+		}
+		globals[g.Name] = irCreateGlobal(target, gPos, sym, gt)
+	}
+
 	// 先建全部签名：函数体里的调用可能指向后面才声明的函数。
 	funcs := make(map[string]*irFunc, len(m.Functions))
 	fnPosMap := make(map[string]irPos, len(m.Functions))
@@ -98,7 +120,7 @@ func inject(target *irPkg, path string) error {
 	for _, f := range m.Functions {
 		fnPos := fnPosMap[f.Name]
 		fn := funcs[f.Name]
-		if err := buildBody(fn, f, funcs, support, pm, fnPos, fn.Endlineno); err != nil {
+		if err := buildBody(fn, f, funcs, globals, support, pm, fnPos, fn.Endlineno); err != nil {
 			return errAt(fnPos, err)
 		}
 	}

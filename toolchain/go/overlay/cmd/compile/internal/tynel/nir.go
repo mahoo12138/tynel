@@ -51,11 +51,18 @@ func decodeModule(data []byte) (*module, error) {
 
 // NIR 文件的必要字段。完整结构与校验在 compiler/nir，这里只读后端用得上的部分。
 type module struct {
-	SchemaVersion int        `json:"schemaVersion"`
-	Types         []typeDef  `json:"types"`
-	Entry         string     `json:"entry"`
-	Functions     []function `json:"functions"`
-	Debug         *debugInfo `json:"debug,omitempty"`
+	SchemaVersion int          `json:"schemaVersion"`
+	Types         []typeDef    `json:"types"`
+	Globals       []globalDecl `json:"globals,omitempty"`
+	Entry         string       `json:"entry"`
+	Functions     []function   `json:"functions"`
+	Debug         *debugInfo   `json:"debug,omitempty"`
+}
+
+type globalDecl struct {
+	Name string  `json:"name"`
+	Type typeID  `json:"type"`
+	Pos  *nirPos `json:"pos,omitempty"`
 }
 
 type nirPos struct {

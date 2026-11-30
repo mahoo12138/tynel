@@ -130,6 +130,7 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 		c.loopDepth = 0
 		c.labels = nil
 		c.node(facts.Module)
+		c.checkModuleConstTDZ()
 	}
 	return c.findings, c.err
 }
@@ -1227,10 +1228,8 @@ func (c *checker) identifier(n *frontend.Node) {
 				"标准库原生函数 %s.%s 不能直接作为函数值使用，请直接调用或包一层箭头函数", mod.Specifier, exp.Name)
 			return
 		}
-		// 跨模块值引用只允许在模块初始化阶段；函数捕获模块值仍由
-		// module.captured-variable 拒绝。跨模块函数调用不受这条限制，它会被
-		// 重映射成 NIR 里的全局函数 ID，不需要闭包环境。
-		if !c.inFunction && c.crossModuleUse(n, n.Name) {
+		// 跨模块导出 const 和函数值均可在本模块初始化体及函数体内读取。
+		if c.crossModuleUse(n, n.Name) {
 			return
 		}
 	}
@@ -1250,9 +1249,7 @@ func (c *checker) identifier(n *frontend.Node) {
 			c.report(n.Start, "cap.bad-type", "函数 %q 作为值使用需要函数类型摘要", n.Name)
 		}
 	case frontend.DeclConst:
-		if c.inFunction {
-			c.report(n.Start, "cap.module-const-in-function", "函数内引用模块常量 %q 需要全局变量，本阶段不支持", n.Name)
-		}
+		// 模块级 const 由入口/__init 写入只读全局槽位，函数体内外均可读取。
 	case frontend.DeclLocal, frontend.DeclLet:
 		// 局部 const 与已初始化的 let 可以在当前块及其子块里读取；越界读取
 		// 由 TypeScript 报「找不到名称」，能力检查不重复做作用域分析。
@@ -2182,7 +2179,7 @@ func (c *checker) anonymousCapture(n *frontend.Node, params map[string]bool) boo
 					captured = true
 					return
 				}
-			} else if decl, ok := c.facts.Declaration(x.Target); ok && decl.Kind != frontend.DeclFunction {
+			} else if decl, ok := c.facts.Declaration(x.Target); ok && decl.Kind != frontend.DeclFunction && decl.Kind != frontend.DeclConst {
 				if decl.Start < n.Start || decl.Start >= n.Start+n.Length {
 					captured = true
 					return

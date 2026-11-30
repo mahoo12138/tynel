@@ -24,6 +24,7 @@
       "comparison": "spelling",
       "note": "含 +Inf / -Inf 拼写归一，其余数值与 -0/NaN 逐字节一致"
     },
+    "module-const": {"comparison": "shared"},
     "optional": {"comparison": "shared"},
     "optional-chain": {"comparison": "shared"},
     "optional-index": {"comparison": "shared"},
