@@ -17,6 +17,7 @@ const (
 	PatternSet           PatternKind = "set"
 	PatternStringBuilder PatternKind = "stringBuilder"
 	PatternBytes         PatternKind = "bytes"
+	PatternJsonValue     PatternKind = "jsonValue"
 	PatternOptional      PatternKind = "optional"
 	PatternFunc          PatternKind = "func"
 	PatternObject        PatternKind = "object"
@@ -98,6 +99,8 @@ func ParsePattern(spec string, typeParams []string, allowVoid bool) (TypePattern
 		return TypePattern{Kind: PatternStringBuilder}, nil
 	case "bytes":
 		return TypePattern{Kind: PatternBytes}, nil
+	case "jsonValue":
+		return TypePattern{Kind: PatternJsonValue}, nil
 	}
 	if strings.HasPrefix(s, "array<") && strings.HasSuffix(s, ">") {
 		inner := s[len("array<") : len(s)-1]

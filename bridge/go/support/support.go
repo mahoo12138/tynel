@@ -14,6 +14,7 @@ import (
 	rtcrypto "github.com/Mahoo12138/tynel/runtime/crypto"
 	rtfs "github.com/Mahoo12138/tynel/runtime/fs"
 	rtio "github.com/Mahoo12138/tynel/runtime/io"
+	rtjson "github.com/Mahoo12138/tynel/runtime/json"
 	rtmath "github.com/Mahoo12138/tynel/runtime/math"
 	rtpath "github.com/Mahoo12138/tynel/runtime/path"
 	rtprocess "github.com/Mahoo12138/tynel/runtime/process"
@@ -32,6 +33,9 @@ type tynelStringBuilder = rttext.Builder
 
 // tynelBytes 与 rtbytes.Buffer 共享同一 GC 可见结构体物理布局。
 type tynelBytes = rtbytes.Buffer
+
+// tynelJsonValue 与 rtjson.Value 共享同一 GC 可见结构体物理布局。
+type tynelJsonValue = rtjson.Value
 
 // 核心字符串、数值与边界检查支持（runtime/tynelrt）。
 func tynelStringFromUTF8(v string) tynelString       { return tynelrt.StringFromUTF8(v) }
@@ -350,3 +354,41 @@ func tynelBytesWriteU32BE(b *tynelBytes, offset, value float64) {
 func tynelCryptoSha256Hex(data *tynelBytes) tynelString    { return rtcrypto.Sha256Hex(data) }
 func tynelCryptoSha256StringHex(s tynelString) tynelString { return rtcrypto.Sha256StringHex(s) }
 func tynelCryptoSha256Bytes(data *tynelBytes) *tynelBytes  { return rtcrypto.Sha256Bytes(data) }
+
+// Native ABI v1: @tynel/json（runtime/json）。
+func tynelJsonMakeNull() *tynelJsonValue                { return rtjson.MakeNull() }
+func tynelJsonMakeBool(b bool) *tynelJsonValue          { return rtjson.MakeBool(b) }
+func tynelJsonMakeNumber(n float64) *tynelJsonValue     { return rtjson.MakeNumber(n) }
+func tynelJsonMakeString(s tynelString) *tynelJsonValue { return rtjson.MakeString(s) }
+func tynelJsonMakeArray(n int) *tynelJsonValue          { return rtjson.MakeArray(n) }
+func tynelJsonArraySet(a *tynelJsonValue, i int, v *tynelJsonValue) {
+	rtjson.ArraySet(a, i, v)
+}
+func tynelJsonMakeObject(n int) *tynelJsonValue { return rtjson.MakeObject(n) }
+func tynelJsonObjectSet(o *tynelJsonValue, i int, k tynelString, v *tynelJsonValue) {
+	rtjson.ObjectSet(o, i, k, v)
+}
+func tynelJsonKind(v *tynelJsonValue) int32      { return rtjson.KindOf(v) }
+func tynelJsonBool(v *tynelJsonValue) bool       { return rtjson.BoolOf(v) }
+func tynelJsonNum(v *tynelJsonValue) float64     { return rtjson.NumOf(v) }
+func tynelJsonStr(v *tynelJsonValue) tynelString { return rtjson.StrOf(v) }
+func tynelJsonArrLen(v *tynelJsonValue) int      { return rtjson.ArrayLen(v) }
+func tynelJsonArrGet(v *tynelJsonValue, i int) *tynelJsonValue {
+	return rtjson.ArrayGet(v, i)
+}
+func tynelJsonObjLen(v *tynelJsonValue) int { return rtjson.ObjectLen(v) }
+func tynelJsonObjKey(v *tynelJsonValue, i int) tynelString {
+	return rtjson.ObjectKeyAt(v, i)
+}
+func tynelJsonObjVal(v *tynelJsonValue, i int) *tynelJsonValue {
+	return rtjson.ObjectValAt(v, i)
+}
+func tynelJsonParse(input tynelString) (bool, *tynelJsonValue, tynelString, float64, float64, float64) {
+	return rtjson.Parse(input)
+}
+func tynelJsonStringify(v *tynelJsonValue) (bool, tynelString, tynelString, float64, float64, float64) {
+	return rtjson.Stringify(v)
+}
+func tynelJsonStringifyPretty(v *tynelJsonValue, indent float64) (bool, tynelString, tynelString, float64, float64, float64) {
+	return rtjson.StringifyPretty(v, indent)
+}

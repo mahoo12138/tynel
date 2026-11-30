@@ -164,6 +164,28 @@ var objectNativeSupportMap = map[string]string{
 	"tynel.fs.realpath":               "tynelFsRealpath",
 	"tynel.fs.symlink_target":         "tynelFsSymlinkTarget",
 	"tynel.fs.write_bytes_file":       "tynelFsWriteBytesFile",
+	"tynel.json.parse":                "tynelJsonParse",
+	"tynel.json.stringify":            "tynelJsonStringify",
+	"tynel.json.stringify_pretty":     "tynelJsonStringifyPretty",
+}
+
+// jsonFactoryNatives 列出由 Go Fork 直接构造 JsonValue 判别联合的 6 项工厂原语。
+var jsonFactoryNatives = []string{
+	"tynel.json.null",
+	"tynel.json.bool",
+	"tynel.json.number",
+	"tynel.json.string",
+	"tynel.json.array",
+	"tynel.json.object",
+}
+
+func isJsonFactoryNative(id string) bool {
+	for _, item := range jsonFactoryNatives {
+		if item == id {
+			return true
+		}
+	}
+	return false
 }
 
 func resultTypesFromSingle(t *irType) []*irType {
@@ -492,6 +514,438 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 	}
 
 	fn.Body = body
+	s.collFuncs[key] = fn
+	s.collOrder = append(s.collOrder, fn)
+	return fn, nil
+}
+
+type jsonUnionLayout struct {
+	union   *unionInfo
+	nullTag int
+	nullObj *objectInfo
+	nullSym *irSym
+	boolTag int
+	boolObj *objectInfo
+	boolSym *irSym
+	numTag  int
+	numObj  *objectInfo
+	numSym  *irSym
+	strTag  int
+	strObj  *objectInfo
+	strSym  *irSym
+	arrTag  int
+	arrObj  *objectInfo
+	arrSym  *irSym
+	arrList *listInfo
+	objTag  int
+	objObj  *objectInfo
+	objSym  *irSym
+	objMap  *mapInfo
+}
+
+func (s *supportSymbols) resolveJsonUnion(unionID typeID) (*jsonUnionLayout, error) {
+	uInfo, err := s.union(unionID)
+	if err != nil {
+		return nil, fmt.Errorf("JsonValue 联合类型：%w", err)
+	}
+	if len(uInfo.members) != 6 {
+		return nil, fmt.Errorf("JsonValue 联合 %d 需要 6 个成员，实际 %d 个", unionID, len(uInfo.members))
+	}
+	l := &jsonUnionLayout{union: uInfo}
+	for _, mid := range uInfo.members {
+		obj, err := s.object(mid)
+		if err != nil {
+			return nil, fmt.Errorf("JsonValue 成员 %d：%w", mid, err)
+		}
+		tag := uInfo.tags[mid]
+		psym := uInfo.payloadField[mid]
+		switch len(obj.fields) {
+		case 1:
+			l.nullTag, l.nullObj, l.nullSym = tag, obj, psym
+		case 2:
+			if vt, ok := obj.fieldTypes["value"]; ok {
+				switch vt {
+				case irTypeBool():
+					l.boolTag, l.boolObj, l.boolSym = tag, obj, psym
+				case irTypeFloat64():
+					l.numTag, l.numObj, l.numSym = tag, obj, psym
+				case s.stringType:
+					l.strTag, l.strObj, l.strSym = tag, obj, psym
+				}
+			} else if _, ok := obj.fieldTypes["items"]; ok {
+				li, err := s.listForElem(unionID)
+				if err != nil {
+					return nil, fmt.Errorf("JsonArray.items：%w", err)
+				}
+				l.arrTag, l.arrObj, l.arrSym, l.arrList = tag, obj, psym, li
+			} else if _, ok := obj.fieldTypes["entries"]; ok {
+				mi, err := s.mapForKeyElem(typeString, unionID)
+				if err != nil {
+					return nil, fmt.Errorf("JsonObject.entries：%w", err)
+				}
+				l.objTag, l.objObj, l.objSym, l.objMap = tag, obj, psym, mi
+			}
+		}
+	}
+	if l.nullObj == nil || l.boolObj == nil || l.numObj == nil || l.strObj == nil || l.arrObj == nil || l.objObj == nil {
+		return nil, fmt.Errorf("JsonValue 联合 %d 缺少必需分支布局", unionID)
+	}
+	return l, nil
+}
+
+func (s *supportSymbols) jsonFactoryHelper(nativeID string, unionTypeID typeID, pos irPos) (*irFunc, error) {
+	key := fmt.Sprintf("%s#u%d", nativeID, unionTypeID)
+	if fn, ok := s.collFuncs[key]; ok {
+		return fn, nil
+	}
+	layout, err := s.resolveJsonUnion(unionTypeID)
+	if err != nil {
+		return nil, err
+	}
+	var paramTypes []*irType
+	var obj *objectInfo
+	var tag int
+	var psym *irSym
+	var kindStr, valField string
+	switch nativeID {
+	case "tynel.json.null":
+		obj, tag, psym, kindStr = layout.nullObj, layout.nullTag, layout.nullSym, "null"
+	case "tynel.json.bool":
+		paramTypes = []*irType{irTypeBool()}
+		obj, tag, psym, kindStr, valField = layout.boolObj, layout.boolTag, layout.boolSym, "boolean", "value"
+	case "tynel.json.number":
+		paramTypes = []*irType{irTypeFloat64()}
+		obj, tag, psym, kindStr, valField = layout.numObj, layout.numTag, layout.numSym, "number", "value"
+	case "tynel.json.string":
+		paramTypes = []*irType{s.stringType}
+		obj, tag, psym, kindStr, valField = layout.strObj, layout.strTag, layout.strSym, "string", "value"
+	case "tynel.json.array":
+		paramTypes = []*irType{layout.arrList.ptrType}
+		obj, tag, psym, kindStr, valField = layout.arrObj, layout.arrTag, layout.arrSym, "array", "items"
+	case "tynel.json.object":
+		paramTypes = []*irType{layout.objMap.ptrType}
+		obj, tag, psym, kindStr, valField = layout.objObj, layout.objTag, layout.objSym, "object", "entries"
+	default:
+		return nil, fmt.Errorf("未知的 JSON 工厂绑定 %q", nativeID)
+	}
+	shortOp := strings.NewReplacer(".", "_").Replace(nativeID)
+	fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_wrap_%s$u%d", shortOp, unionTypeID), paramTypes, []*irType{layout.union.ptrType}, pos)
+	branch := irNewLocal(fn, pos, irNewLocalSym("_branch"), obj.ptrType)
+	u := irNewLocal(fn, pos, irNewLocalSym("_u"), layout.union.ptrType)
+	body := []irNode{
+		irNewAssign(pos, branch, irNewAlloc(pos, obj.structType)),
+		irNewAssign(pos, irNewSelector(pos, branch, obj.fields["kind"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, kindStr)})),
+	}
+	if valField != "" {
+		body = append(body, irNewAssign(pos, irNewSelector(pos, branch, obj.fields[valField]), fn.Dcl[0]))
+	}
+	body = append(body,
+		irNewAssign(pos, u, irNewAlloc(pos, layout.union.structType)),
+		irNewAssign(pos, irNewSelector(pos, u, layout.union.tagField), irLitInt32(pos, tag)),
+		irNewAssign(pos, irNewSelector(pos, u, psym), branch),
+		irNewReturn(pos, []irNode{u}),
+	)
+	fn.Body = body
+	s.collFuncs[key] = fn
+	s.collOrder = append(s.collOrder, fn)
+	return fn, nil
+}
+
+func (s *supportSymbols) jsonFromRtHelper(layout *jsonUnionLayout, pos irPos) (*irFunc, error) {
+	key := fmt.Sprintf("_json_from_rt#u%d", layout.union.id)
+	if fn, ok := s.collFuncs[key]; ok {
+		return fn, nil
+	}
+	rtPtr := irNewPtr(s.jsonValueType)
+	fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_json_from_rt$u%d", layout.union.id), []*irType{rtPtr}, []*irType{layout.union.ptrType}, pos)
+	s.collFuncs[key] = fn
+	s.collOrder = append(s.collOrder, fn)
+
+	mapNewFn, err := s.collectionHelper(nil, "tynel.collections.map_new", []typeID{typeString, typeID(layout.union.id)}, 0, pos)
+	if err != nil {
+		return nil, err
+	}
+	mapSetFn, err := s.collectionHelper(nil, "tynel.collections.map_set", []typeID{typeString, typeID(layout.union.id)}, 0, pos)
+	if err != nil {
+		return nil, err
+	}
+
+	localSeq := 0
+	newLocal := func(name string, t *irType) *irName {
+		localSeq++
+		return irNewLocal(fn, pos, irNewLocalSym(fmt.Sprintf("_%s_%d", name, localSeq)), t)
+	}
+	makeBranch := func(obj *objectInfo, tag int, psym *irSym, kindStr, valField string, valNode irNode) []irNode {
+		br := newLocal("br", obj.ptrType)
+		u := newLocal("u", layout.union.ptrType)
+		stmts := []irNode{
+			irNewAssign(pos, br, irNewAlloc(pos, obj.structType)),
+			irNewAssign(pos, irNewSelector(pos, br, obj.fields["kind"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, kindStr)})),
+		}
+		if valField != "" {
+			stmts = append(stmts, irNewAssign(pos, irNewSelector(pos, br, obj.fields[valField]), valNode))
+		}
+		stmts = append(stmts,
+			irNewAssign(pos, u, irNewAlloc(pos, layout.union.structType)),
+			irNewAssign(pos, irNewSelector(pos, u, layout.union.tagField), irLitInt32(pos, tag)),
+			irNewAssign(pos, irNewSelector(pos, u, psym), br),
+			irNewReturn(pos, []irNode{u}),
+		)
+		return stmts
+	}
+
+	v := fn.Dcl[0]
+	kind := newLocal("kind", irTypeInt32())
+
+	// Array branch
+	arrN := newLocal("an", irTypeInt())
+	arrItems := newLocal("aitems", layout.arrList.sliceType)
+	arrI := newLocal("ai", irTypeInt())
+	arrLst := newLocal("alst", layout.arrList.ptrType)
+	arrBody := []irNode{
+		irNewAssign(pos, arrN, irNewCall(pos, s.jsonArrLen, []irNode{v})),
+		irNewAssign(pos, arrItems, irNewMakeSlice(pos, layout.arrList.sliceType, arrN)),
+		irNewAssign(pos, arrI, irLitInt(pos, 0)),
+		irNewFor(pos, []irNode{
+			irNewIf(pos, irNewNot(pos, irNewBinary(pos, irOpLT, arrI, arrN)), []irNode{irNewBreak(pos, nil)}, nil),
+			irNewAssign(pos, irNewIndex(pos, arrItems, arrI), irNewCall(pos, fn.Nname, []irNode{irNewCall(pos, s.jsonArrGet, []irNode{v, arrI})})),
+			irNewAssign(pos, arrI, irNewBinary(pos, irOpAdd, arrI, irLitInt(pos, 1))),
+		}, nil),
+		irNewAssign(pos, arrLst, irNewAlloc(pos, layout.arrList.structType)),
+		irNewAssign(pos, irNewSelector(pos, arrLst, layout.arrList.itemsField), arrItems),
+	}
+	arrBody = append(arrBody, makeBranch(layout.arrObj, layout.arrTag, layout.arrSym, "array", "items", arrLst)...)
+
+	// Object branch
+	objN := newLocal("on", irTypeInt())
+	objI := newLocal("oi", irTypeInt())
+	objMap := newLocal("omap", layout.objMap.ptrType)
+	objBody := []irNode{
+		irNewAssign(pos, objMap, irNewCall(pos, mapNewFn.Nname, nil)),
+		irNewAssign(pos, objN, irNewCall(pos, s.jsonObjLen, []irNode{v})),
+		irNewAssign(pos, objI, irLitInt(pos, 0)),
+		irNewFor(pos, []irNode{
+			irNewIf(pos, irNewNot(pos, irNewBinary(pos, irOpLT, objI, objN)), []irNode{irNewBreak(pos, nil)}, nil),
+			irNewCall(pos, mapSetFn.Nname, []irNode{
+				objMap,
+				irNewCall(pos, s.jsonObjKey, []irNode{v, objI}),
+				irNewCall(pos, fn.Nname, []irNode{irNewCall(pos, s.jsonObjVal, []irNode{v, objI})}),
+			}),
+			irNewAssign(pos, objI, irNewBinary(pos, irOpAdd, objI, irLitInt(pos, 1))),
+		}, nil),
+	}
+	objBody = append(objBody, makeBranch(layout.objObj, layout.objTag, layout.objSym, "object", "entries", objMap)...)
+
+	fn.Body = []irNode{
+		irNewAssign(pos, kind, irNewCall(pos, s.jsonKind, []irNode{v})),
+		irNewIf(pos, irNewBinary(pos, irOpEQ, kind, irLitInt32(pos, 1)), makeBranch(layout.boolObj, layout.boolTag, layout.boolSym, "boolean", "value", irNewCall(pos, s.jsonBool, []irNode{v})), nil),
+		irNewIf(pos, irNewBinary(pos, irOpEQ, kind, irLitInt32(pos, 2)), makeBranch(layout.numObj, layout.numTag, layout.numSym, "number", "value", irNewCall(pos, s.jsonNum, []irNode{v})), nil),
+		irNewIf(pos, irNewBinary(pos, irOpEQ, kind, irLitInt32(pos, 3)), makeBranch(layout.strObj, layout.strTag, layout.strSym, "string", "value", irNewCall(pos, s.jsonStr, []irNode{v})), nil),
+		irNewIf(pos, irNewBinary(pos, irOpEQ, kind, irLitInt32(pos, 4)), arrBody, nil),
+		irNewIf(pos, irNewBinary(pos, irOpEQ, kind, irLitInt32(pos, 5)), objBody, nil),
+	}
+	fn.Body = append(fn.Body, makeBranch(layout.nullObj, layout.nullTag, layout.nullSym, "null", "", nil)...)
+	return fn, nil
+}
+
+func (s *supportSymbols) jsonToRtHelper(layout *jsonUnionLayout, pos irPos) (*irFunc, error) {
+	key := fmt.Sprintf("_json_to_rt#u%d", layout.union.id)
+	if fn, ok := s.collFuncs[key]; ok {
+		return fn, nil
+	}
+	rtPtr := irNewPtr(s.jsonValueType)
+	fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_json_to_rt$u%d", layout.union.id), []*irType{layout.union.ptrType, irTypeInt()}, []*irType{rtPtr, irTypeBool()}, pos)
+	s.collFuncs[key] = fn
+	s.collOrder = append(s.collOrder, fn)
+
+	localSeq := 0
+	newLocal := func(name string, t *irType) *irName {
+		localSeq++
+		return irNewLocal(fn, pos, irNewLocalSym(fmt.Sprintf("_%s_%d", name, localSeq)), t)
+	}
+	u := fn.Dcl[0]
+	depth := fn.Dcl[1]
+	tag := newLocal("tag", irTypeInt32())
+	nextDepth := newLocal("nd", irTypeInt())
+
+	// Array conversion
+	aXS := newLocal("axs", layout.arrList.sliceType)
+	aN := newLocal("an", irTypeInt())
+	aOut := newLocal("aout", rtPtr)
+	aI := newLocal("ai", irTypeInt())
+	aElem := newLocal("ae", rtPtr)
+	aOk := newLocal("aok", irTypeBool())
+	arrBody := []irNode{
+		irNewAssign(pos, aXS, irNewSelector(pos, irNewSelector(pos, irNewSelector(pos, u, layout.arrSym), layout.arrObj.fields["items"]), layout.arrList.itemsField)),
+		irNewAssign(pos, aN, irNewLen(pos, aXS)),
+		irNewAssign(pos, aOut, irNewCall(pos, s.jsonMakeArray, []irNode{aN})),
+		irNewAssign(pos, aI, irLitInt(pos, 0)),
+		irNewFor(pos, []irNode{
+			irNewIf(pos, irNewNot(pos, irNewBinary(pos, irOpLT, aI, aN)), []irNode{irNewBreak(pos, nil)}, nil),
+			irNewAssignMulti(pos, []irNode{aElem, aOk}, irNewCall(pos, fn.Nname, []irNode{irNewIndex(pos, aXS, aI), nextDepth})),
+			irNewIf(pos, irNewNot(pos, aOk), []irNode{irNewReturn(pos, []irNode{irNewCall(pos, s.jsonMakeNull, nil), irLitBool(pos, false)})}, nil),
+			irNewCall(pos, s.jsonArraySet, []irNode{aOut, aI, aElem}),
+			irNewAssign(pos, aI, irNewBinary(pos, irOpAdd, aI, irLitInt(pos, 1))),
+		}, nil),
+		irNewReturn(pos, []irNode{aOut, irLitBool(pos, true)}),
+	}
+
+	// Object conversion
+	oMap := newLocal("omap", layout.objMap.ptrType)
+	oOut := newLocal("oout", rtPtr)
+	oN := newLocal("on", irTypeInt())
+	oI := newLocal("oi", irTypeInt())
+	oDst := newLocal("odst", irTypeInt())
+	oElem := newLocal("oe", rtPtr)
+	oOk := newLocal("ook", irTypeBool())
+	objBody := []irNode{
+		irNewAssign(pos, oMap, irNewSelector(pos, irNewSelector(pos, u, layout.objSym), layout.objObj.fields["entries"])),
+		irNewAssign(pos, oOut, irNewCall(pos, s.jsonMakeObject, []irNode{irNewSelector(pos, oMap, layout.objMap.sizeField)})),
+		irNewAssign(pos, oN, irNewLen(pos, irNewSelector(pos, oMap, layout.objMap.keysField))),
+		irNewAssign(pos, oI, irLitInt(pos, 0)),
+		irNewAssign(pos, oDst, irLitInt(pos, 0)),
+		irNewFor(pos, []irNode{
+			irNewIf(pos, irNewNot(pos, irNewBinary(pos, irOpLT, oI, oN)), []irNode{irNewBreak(pos, nil)}, nil),
+			irNewIf(pos, irNewIndex(pos, irNewSelector(pos, oMap, layout.objMap.aliveField), oI), []irNode{
+				irNewAssignMulti(pos, []irNode{oElem, oOk}, irNewCall(pos, fn.Nname, []irNode{irNewIndex(pos, irNewSelector(pos, oMap, layout.objMap.valsField), oI), nextDepth})),
+				irNewIf(pos, irNewNot(pos, oOk), []irNode{irNewReturn(pos, []irNode{irNewCall(pos, s.jsonMakeNull, nil), irLitBool(pos, false)})}, nil),
+				irNewCall(pos, s.jsonObjectSet, []irNode{oOut, oDst, irNewIndex(pos, irNewSelector(pos, oMap, layout.objMap.keysField), oI), oElem}),
+				irNewAssign(pos, oDst, irNewBinary(pos, irOpAdd, oDst, irLitInt(pos, 1))),
+			}, nil),
+			irNewAssign(pos, oI, irNewBinary(pos, irOpAdd, oI, irLitInt(pos, 1))),
+		}, nil),
+		irNewReturn(pos, []irNode{oOut, irLitBool(pos, true)}),
+	}
+
+	fn.Body = []irNode{
+		irNewIf(pos, irNewBinary(pos, irOpGT, depth, irLitInt(pos, 1024)), []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.jsonMakeNull, nil), irLitBool(pos, false)}),
+		}, nil),
+		irNewAssign(pos, nextDepth, irNewBinary(pos, irOpAdd, depth, irLitInt(pos, 1))),
+		irNewAssign(pos, tag, irNewSelector(pos, u, layout.union.tagField)),
+		irNewIf(pos, irNewBinary(pos, irOpEQ, tag, irLitInt32(pos, layout.boolTag)), []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.jsonMakeBool, []irNode{irNewSelector(pos, irNewSelector(pos, u, layout.boolSym), layout.boolObj.fields["value"])}), irLitBool(pos, true)}),
+		}, nil),
+		irNewIf(pos, irNewBinary(pos, irOpEQ, tag, irLitInt32(pos, layout.numTag)), []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.jsonMakeNumber, []irNode{irNewSelector(pos, irNewSelector(pos, u, layout.numSym), layout.numObj.fields["value"])}), irLitBool(pos, true)}),
+		}, nil),
+		irNewIf(pos, irNewBinary(pos, irOpEQ, tag, irLitInt32(pos, layout.strTag)), []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.jsonMakeString, []irNode{irNewSelector(pos, irNewSelector(pos, u, layout.strSym), layout.strObj.fields["value"])}), irLitBool(pos, true)}),
+		}, nil),
+		irNewIf(pos, irNewBinary(pos, irOpEQ, tag, irLitInt32(pos, layout.arrTag)), arrBody, nil),
+		irNewIf(pos, irNewBinary(pos, irOpEQ, tag, irLitInt32(pos, layout.objTag)), objBody, nil),
+		irNewReturn(pos, []irNode{irNewCall(pos, s.jsonMakeNull, nil), irLitBool(pos, true)}),
+	}
+	return fn, nil
+}
+
+func (s *supportSymbols) jsonObjectNativeHelper(nativeID string, paramUnionID, resultObjTypeID typeID, pos irPos) (*irFunc, error) {
+	key := fmt.Sprintf("%s#u%d#r%d", nativeID, paramUnionID, resultObjTypeID)
+	if fn, ok := s.collFuncs[key]; ok {
+		return fn, nil
+	}
+	supportSym, ok := s.objectNatives[nativeID]
+	if !ok {
+		return nil, fmt.Errorf("未知的 JSON 原生绑定 %q", nativeID)
+	}
+	info, err := s.object(resultObjTypeID)
+	if err != nil {
+		return nil, fmt.Errorf("原生绑定 %q 的返回对象类型：%w", nativeID, err)
+	}
+	rtPtr := irNewPtr(s.jsonValueType)
+	shortOp := strings.NewReplacer(".", "_").Replace(nativeID)
+
+	if nativeID == "tynel.json.parse" {
+		valType, ok := info.fieldTypes["value"]
+		if !ok {
+			return nil, fmt.Errorf("tynel.json.parse 返回对象缺少 value 字段")
+		}
+		uInfo, ok := s.unionByPtr[valType]
+		if !ok {
+			return nil, fmt.Errorf("tynel.json.parse 的 value 字段不是已知联合类型")
+		}
+		layout, err := s.resolveJsonUnion(typeID(uInfo.id))
+		if err != nil {
+			return nil, err
+		}
+		fromRt, err := s.jsonFromRtHelper(layout, pos)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_wrap_%s$r%d", shortOp, resultObjTypeID), []*irType{s.stringType}, []*irType{info.ptrType}, pos)
+		okV := irNewLocal(fn, pos, irNewLocalSym("_ok"), irTypeBool())
+		rtV := irNewLocal(fn, pos, irNewLocalSym("_rtv"), rtPtr)
+		errV := irNewLocal(fn, pos, irNewLocalSym("_err"), s.stringType)
+		offV := irNewLocal(fn, pos, irNewLocalSym("_off"), irTypeFloat64())
+		lineV := irNewLocal(fn, pos, irNewLocalSym("_line"), irTypeFloat64())
+		colV := irNewLocal(fn, pos, irNewLocalSym("_col"), irTypeFloat64())
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), info.ptrType)
+		fn.Body = []irNode{
+			irNewAssignMulti(pos, []irNode{okV, rtV, errV, offV, lineV, colV}, irNewCall(pos, supportSym, []irNode{fn.Dcl[0]})),
+			irNewAssign(pos, res, irNewAlloc(pos, info.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, info.fields["ok"]), okV),
+			irNewAssign(pos, irNewSelector(pos, res, info.fields["value"]), irNewCall(pos, fromRt.Nname, []irNode{rtV})),
+			irNewAssign(pos, irNewSelector(pos, res, info.fields["errorMessage"]), errV),
+			irNewAssign(pos, irNewSelector(pos, res, info.fields["offset"]), offV),
+			irNewAssign(pos, irNewSelector(pos, res, info.fields["line"]), lineV),
+			irNewAssign(pos, irNewSelector(pos, res, info.fields["column"]), colV),
+			irNewReturn(pos, []irNode{res}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+	}
+
+	layout, err := s.resolveJsonUnion(paramUnionID)
+	if err != nil {
+		return nil, err
+	}
+	toRt, err := s.jsonToRtHelper(layout, pos)
+	if err != nil {
+		return nil, err
+	}
+	paramTypes := []*irType{layout.union.ptrType}
+	if nativeID == "tynel.json.stringify_pretty" {
+		paramTypes = append(paramTypes, irTypeFloat64())
+	}
+	fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_wrap_%s$u%d$r%d", shortOp, paramUnionID, resultObjTypeID), paramTypes, []*irType{info.ptrType}, pos)
+	rtV := irNewLocal(fn, pos, irNewLocalSym("_rtv"), rtPtr)
+	convOk := irNewLocal(fn, pos, irNewLocalSym("_cok"), irTypeBool())
+	res := irNewLocal(fn, pos, irNewLocalSym("_res"), info.ptrType)
+	okV := irNewLocal(fn, pos, irNewLocalSym("_ok"), irTypeBool())
+	valV := irNewLocal(fn, pos, irNewLocalSym("_val"), s.stringType)
+	errV := irNewLocal(fn, pos, irNewLocalSym("_err"), s.stringType)
+	offV := irNewLocal(fn, pos, irNewLocalSym("_off"), irTypeFloat64())
+	lineV := irNewLocal(fn, pos, irNewLocalSym("_line"), irTypeFloat64())
+	colV := irNewLocal(fn, pos, irNewLocalSym("_col"), irTypeFloat64())
+
+	callArgs := []irNode{rtV}
+	if nativeID == "tynel.json.stringify_pretty" {
+		callArgs = append(callArgs, fn.Dcl[1])
+	}
+	depthFail := []irNode{
+		irNewAssign(pos, res, irNewAlloc(pos, info.structType)),
+		irNewAssign(pos, irNewSelector(pos, res, info.fields["ok"]), irLitBool(pos, false)),
+		irNewAssign(pos, irNewSelector(pos, res, info.fields["value"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "")})),
+		irNewAssign(pos, irNewSelector(pos, res, info.fields["errorMessage"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "JSON 嵌套深度超过 1024 上限")})),
+		irNewAssign(pos, irNewSelector(pos, res, info.fields["offset"]), irLitFloat64(pos, 0)),
+		irNewAssign(pos, irNewSelector(pos, res, info.fields["line"]), irLitFloat64(pos, 0)),
+		irNewAssign(pos, irNewSelector(pos, res, info.fields["column"]), irLitFloat64(pos, 0)),
+		irNewReturn(pos, []irNode{res}),
+	}
+	fn.Body = []irNode{
+		irNewAssignMulti(pos, []irNode{rtV, convOk}, irNewCall(pos, toRt.Nname, []irNode{fn.Dcl[0], irLitInt(pos, 0)})),
+		irNewIf(pos, irNewNot(pos, convOk), depthFail, nil),
+		irNewAssignMulti(pos, []irNode{okV, valV, errV, offV, lineV, colV}, irNewCall(pos, supportSym, callArgs)),
+		irNewAssign(pos, res, irNewAlloc(pos, info.structType)),
+		irNewAssign(pos, irNewSelector(pos, res, info.fields["ok"]), okV),
+		irNewAssign(pos, irNewSelector(pos, res, info.fields["value"]), valV),
+		irNewAssign(pos, irNewSelector(pos, res, info.fields["errorMessage"]), errV),
+		irNewAssign(pos, irNewSelector(pos, res, info.fields["offset"]), offV),
+		irNewAssign(pos, irNewSelector(pos, res, info.fields["line"]), lineV),
+		irNewAssign(pos, irNewSelector(pos, res, info.fields["column"]), colV),
+		irNewReturn(pos, []irNode{res}),
+	}
 	s.collFuncs[key] = fn
 	s.collOrder = append(s.collOrder, fn)
 	return fn, nil

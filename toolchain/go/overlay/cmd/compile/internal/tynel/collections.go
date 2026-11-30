@@ -208,6 +208,35 @@ func (s *supportSymbols) mapCollectionHelper(cacheKey, nativeID string, typeArgs
 			hitBody = []irNode{
 				irNewReturn(pos, []irNode{irNewIndex(pos, valsSel(m), idx)}),
 			}
+		} else if valUnion, uErr := s.union(valID); uErr == nil {
+			// 值类型本身是联合（如 Map<string, JsonValue>）：将各成员重装箱到目标超联合 resUnion。
+			src := newLocal("src", valUnion.ptrType)
+			srcTag := newLocal("srcTag", irTypeInt32())
+			uHit := newLocal("uHit", resUnion.ptrType)
+			hitBody = []irNode{
+				irNewAssign(pos, src, irNewIndex(pos, valsSel(m), idx)),
+				irNewAssign(pos, srcTag, irNewSelector(pos, src, valUnion.tagField)),
+				irNewAssign(pos, uHit, irNewAlloc(pos, resUnion.structType)),
+			}
+			for _, mid := range valUnion.members {
+				srcMTag, ok1 := valUnion.tags[mid]
+				dstMTag, ok2 := resUnion.tags[mid]
+				if !ok1 || !ok2 {
+					return nil, fmt.Errorf("map_get 返回联合 %d 缺少值联合成员 %d", resultTypeID, mid)
+				}
+				branch := []irNode{
+					irNewAssign(pos, irNewSelector(pos, uHit, resUnion.tagField), irLitInt32(pos, dstMTag)),
+				}
+				if srcSym, hasSrc := valUnion.payloadField[mid]; hasSrc {
+					dstSym, hasDst := resUnion.payloadField[mid]
+					if !hasDst {
+						return nil, fmt.Errorf("map_get 返回联合 %d 缺少成员 %d 的载荷字段", resultTypeID, mid)
+					}
+					branch = append(branch, irNewAssign(pos, irNewSelector(pos, uHit, dstSym), irNewSelector(pos, src, srcSym)))
+				}
+				hitBody = append(hitBody, irNewIf(pos, irNewBinary(pos, irOpEQ, srcTag, irLitInt32(pos, srcMTag)), branch, nil))
+			}
+			hitBody = append(hitBody, irNewReturn(pos, []irNode{uHit}))
 		} else {
 			valTag, hasVal := resUnion.tags[valID]
 			valSym, hasSym := resUnion.payloadField[valID]

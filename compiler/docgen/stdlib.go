@@ -105,6 +105,8 @@ func extractStdlibModule(mod *stdlib.Module) Module {
 				sig = "export interface StringBuilder"
 			} else if mod.Specifier == "@tynel/bytes" && name == "Bytes" {
 				sig = "export interface Bytes"
+			} else if mod.Specifier == "@tynel/json" && name == "JsonValue" {
+				sig = "export type JsonValue = JsonNull | JsonBool | JsonNumber | JsonString | JsonArray | JsonObject"
 			} else {
 				sig = buildStdlibInterfaceSignature(name, parsed.typeParams, parsed.fields)
 			}
@@ -456,6 +458,7 @@ var stdlibModuleSummaries = map[string]string{
 	"@tynel/crypto":      "纯 Go 实现的 SHA-256 摘要计算原语（零 CGO，全目标可用）。",
 	"@tynel/fs":          "显式结果编码的 UTF-8 文件与目录系统操作接口（失败通过 FsStatus / FsResult 返回而不抛异常）。",
 	"@tynel/io":          "UTF-8 标准输出与标准错误流写入原语。",
+	"@tynel/json":        "零反射、严格 RFC 8259 的 JSON 判别联合 AST 解析与确定性序列化原语。",
 	"@tynel/math":        "IEEE 754 binary64 数学常量与初等数学函数契约。",
 	"@tynel/path":        "纯词法 POSIX 路径规范化、拼接、拆解与相对路径计算。",
 	"@tynel/process":     "读取用户命令行参数与受控进程退出码原语。",
@@ -490,6 +493,14 @@ var stdlibTypeSummaries = map[string]string{
 	"@tynel/fs#FsStatus":        "无返回值文件系统操作的显式成功/错误状态对象。",
 	"@tynel/fs#FsStat":          "文件或目录的基础元数据快照。",
 	"@tynel/fs#FsResult":        "带泛型返回值与显式错误码的文件系统操作结果对象。",
+	"@tynel/json#JsonNull":      "JSON null 判别分支（kind === \"null\"）。",
+	"@tynel/json#JsonBool":      "JSON boolean 判别分支（kind === \"boolean\"）。",
+	"@tynel/json#JsonNumber":    "JSON number 判别分支（kind === \"number\"）。",
+	"@tynel/json#JsonString":    "JSON string 判别分支（kind === \"string\"）。",
+	"@tynel/json#JsonArray":     "JSON array 判别分支（kind === \"array\"，持有 List<JsonValue>）。",
+	"@tynel/json#JsonObject":    "JSON object 判别分支（kind === \"object\"，持有 Map<string, JsonValue>）。",
+	"@tynel/json#JsonValue":     "严格类型化的 JSON 6 成员判别联合 AST 类型。",
+	"@tynel/json#JsonResult":    "带泛型返回值与精确偏移/行列错误诊断的 JSON 解析与序列化结果对象。",
 	"@tynel/text#StringBuilder": "带独立引用身份的可变 UTF-16 字符串构造器（仅存在于编译器类型空间，通过 sb* 原语操作）。",
 	"@tynel/text#TextResult":    "带泛型返回值与显式错误描述的文本解析与偏移映射结果对象。",
 	"@tynel/time#UtcDateTime":   "公历 UTC 日期时间分量分解结果。",

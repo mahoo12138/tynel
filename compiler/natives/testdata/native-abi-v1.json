@@ -1388,6 +1388,140 @@
       "doc": "将 UTF-16 文本转为 UTF-8 并换行写入标准输出"
     },
     {
+      "id": "tynel.json.array",
+      "paramSpecs": [
+        "list<jsonValue>"
+      ],
+      "resultSpec": "jsonValue",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "用 List<JsonValue> 构造 JsonArray 判别联合值"
+    },
+    {
+      "id": "tynel.json.bool",
+      "paramSpecs": [
+        "bool"
+      ],
+      "resultSpec": "jsonValue",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "构造 JsonBool 判别联合值"
+    },
+    {
+      "id": "tynel.json.null",
+      "paramSpecs": [],
+      "resultSpec": "jsonValue",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "构造 JsonNull 判别联合值"
+    },
+    {
+      "id": "tynel.json.number",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "jsonValue",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "构造 JsonNumber 判别联合值"
+    },
+    {
+      "id": "tynel.json.object",
+      "paramSpecs": [
+        "map<string,jsonValue>"
+      ],
+      "resultSpec": "jsonValue",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "用 Map<string, JsonValue> 构造 JsonObject 判别联合值"
+    },
+    {
+      "id": "tynel.json.parse",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{column:number,errorMessage:string,line:number,offset:number,ok:bool,value:jsonValue}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 RFC 8259 严格解析 JSON 字符串为 JsonValue（失败返回带精确偏移与行列的 JsonResult）"
+    },
+    {
+      "id": "tynel.json.string",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "jsonValue",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "构造 JsonString 判别联合值"
+    },
+    {
+      "id": "tynel.json.stringify",
+      "paramSpecs": [
+        "jsonValue"
+      ],
+      "resultSpec": "object{column:number,errorMessage:string,line:number,offset:number,ok:bool,value:string}",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将 JsonValue 确定性序列化为紧凑 JSON（对象键按字典序，不转义 <>&，NaN/Infinity/超深返回 ok=false）"
+    },
+    {
+      "id": "tynel.json.stringify_pretty",
+      "paramSpecs": [
+        "jsonValue",
+        "number"
+      ],
+      "resultSpec": "object{column:number,errorMessage:string,line:number,offset:number,ok:bool,value:string}",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将 JsonValue 按缩进空格数 [0, 16] 确定性格式化为缩进 JSON（对象键按字典序，失败返回 ok=false）"
+    },
+    {
       "id": "tynel.math.abs",
       "params": [
         1

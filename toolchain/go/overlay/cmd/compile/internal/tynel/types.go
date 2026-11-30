@@ -44,6 +44,25 @@ const (
 	supportCollNormNumber = "tynelCollectionNormNumberKey"
 	supportCollKeyString  = "tynelCollectionKeyString"
 	supportCollStableSort = "tynelCollectionStableSort"
+
+	supportJsonValueType  = "tynelJsonValue"
+	supportJsonMakeNull   = "tynelJsonMakeNull"
+	supportJsonMakeBool   = "tynelJsonMakeBool"
+	supportJsonMakeNumber = "tynelJsonMakeNumber"
+	supportJsonMakeString = "tynelJsonMakeString"
+	supportJsonMakeArray  = "tynelJsonMakeArray"
+	supportJsonArraySet   = "tynelJsonArraySet"
+	supportJsonMakeObject = "tynelJsonMakeObject"
+	supportJsonObjectSet  = "tynelJsonObjectSet"
+	supportJsonKind       = "tynelJsonKind"
+	supportJsonBool       = "tynelJsonBool"
+	supportJsonNum        = "tynelJsonNum"
+	supportJsonStr        = "tynelJsonStr"
+	supportJsonArrLen     = "tynelJsonArrLen"
+	supportJsonArrGet     = "tynelJsonArrGet"
+	supportJsonObjLen     = "tynelJsonObjLen"
+	supportJsonObjKey     = "tynelJsonObjKey"
+	supportJsonObjVal     = "tynelJsonObjVal"
 )
 
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
@@ -85,6 +104,24 @@ type supportSymbols struct {
 	stringType        *irType
 	stringBuilderType *irType
 	bytesType         *irType
+	jsonValueType     *irType
+	jsonMakeNull      *irName
+	jsonMakeBool      *irName
+	jsonMakeNumber    *irName
+	jsonMakeString    *irName
+	jsonMakeArray     *irName
+	jsonArraySet      *irName
+	jsonMakeObject    *irName
+	jsonObjectSet     *irName
+	jsonKind          *irName
+	jsonBool          *irName
+	jsonNum           *irName
+	jsonStr           *irName
+	jsonArrLen        *irName
+	jsonArrGet        *irName
+	jsonObjLen        *irName
+	jsonObjKey        *irName
+	jsonObjVal        *irName
 	defs           map[int]typeDef
 	objects        map[int]*objectInfo
 	byPointer      map[*irType]*objectInfo
@@ -259,6 +296,23 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportCollNormNumber, &s.collNormNumber},
 		{supportCollKeyString, &s.collKeyString},
 		{supportCollStableSort, &s.collStableSort},
+		{supportJsonMakeNull, &s.jsonMakeNull},
+		{supportJsonMakeBool, &s.jsonMakeBool},
+		{supportJsonMakeNumber, &s.jsonMakeNumber},
+		{supportJsonMakeString, &s.jsonMakeString},
+		{supportJsonMakeArray, &s.jsonMakeArray},
+		{supportJsonArraySet, &s.jsonArraySet},
+		{supportJsonMakeObject, &s.jsonMakeObject},
+		{supportJsonObjectSet, &s.jsonObjectSet},
+		{supportJsonKind, &s.jsonKind},
+		{supportJsonBool, &s.jsonBool},
+		{supportJsonNum, &s.jsonNum},
+		{supportJsonStr, &s.jsonStr},
+		{supportJsonArrLen, &s.jsonArrLen},
+		{supportJsonArrGet, &s.jsonArrGet},
+		{supportJsonObjLen, &s.jsonObjLen},
+		{supportJsonObjKey, &s.jsonObjKey},
+		{supportJsonObjVal, &s.jsonObjVal},
 	} {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err
@@ -301,6 +355,14 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 	s.bytesType = bytesTypeName.Type()
 	if !irIsStructType(s.bytesType) {
 		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportBytesType)
+	}
+	jsonTypeName, err := lookup(supportJsonValueType)
+	if err != nil {
+		return nil, err
+	}
+	s.jsonValueType = jsonTypeName.Type()
+	if !irIsStructType(s.jsonValueType) {
+		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportJsonValueType)
 	}
 	irDeferCheckSize()
 	defer irResumeCheckSize()

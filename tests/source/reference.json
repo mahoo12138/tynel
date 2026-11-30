@@ -140,6 +140,10 @@
     "bytes-crypto": {
       "comparison": "tynel-stdlib",
       "note": "通过 Node 22 ESM loader 将 @tynel/bytes 与 @tynel/crypto 映射到 Buffer/DataView 与 node:crypto 后与原生产物逐字节一致"
+    },
+    "json": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 将 @tynel/json 映射到严格 RFC 8259 解析与确定性键排序序列化后与原生产物逐字节一致"
     }
   }
 }

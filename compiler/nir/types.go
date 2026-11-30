@@ -151,6 +151,8 @@ func MatchNativePattern(index map[int]*TypeDef, got int, pat natives.TypePattern
 	case natives.PatternBytes:
 		def, ok := index[got]
 		return ok && def.Kind == TypeKindBytes
+	case natives.PatternJsonValue:
+		return isJsonValueType(index, got)
 	case natives.PatternMap:
 		def, ok := index[got]
 		return ok && def.Kind == TypeKindMap && pat.Key != nil && pat.Element != nil &&
@@ -261,6 +263,8 @@ func describeNativePattern(pat natives.TypePattern, typeArgs []int, typeParams [
 		return "stringBuilder"
 	case natives.PatternBytes:
 		return "bytes"
+	case natives.PatternJsonValue:
+		return "JsonValue"
 	case natives.PatternMap:
 		if pat.Key != nil && pat.Element != nil {
 			return "map<" + describeNativePattern(*pat.Key, typeArgs, typeParams) + "," + describeNativePattern(*pat.Element, typeArgs, typeParams) + ">"
@@ -289,6 +293,59 @@ func describeNativePattern(pat natives.TypePattern, typeArgs []int, typeParams [
 		return "object{" + strings.Join(parts, ",") + "}"
 	}
 	return "unknown"
+}
+
+// isJsonValueType 报告类型 ID 是否为标准库 @tynel/json 的 6 成员判别联合 JsonValue。
+func isJsonValueType(index map[int]*TypeDef, id int) bool {
+	def, ok := index[id]
+	if !ok || def.Kind != TypeKindUnion || len(def.Members) != 6 {
+		return false
+	}
+	var hasNull, hasBool, hasNum, hasStr, hasArr, hasObj bool
+	for _, mid := range def.Members {
+		m, ok := index[mid]
+		if !ok || m.Kind != TypeKindObject {
+			return false
+		}
+		kindProp, hasKind := objectProperty(index, mid, "kind")
+		if !hasKind || kindProp.Optional || kindProp.Type != TypeString {
+			return false
+		}
+		switch len(m.Properties) {
+		case 1:
+			hasNull = true
+		case 2:
+			if vp, ok := objectProperty(index, mid, "value"); ok && !vp.Optional {
+				switch vp.Type {
+				case TypeBool:
+					hasBool = true
+				case TypeNumber:
+					hasNum = true
+				case TypeString:
+					hasStr = true
+				default:
+					return false
+				}
+			} else if ip, ok := objectProperty(index, mid, "items"); ok && !ip.Optional {
+				ld, lok := index[ip.Type]
+				if !lok || ld.Kind != TypeKindList || ld.Element != id {
+					return false
+				}
+				hasArr = true
+			} else if ep, ok := objectProperty(index, mid, "entries"); ok && !ep.Optional {
+				md, mok := index[ep.Type]
+				if !mok || md.Kind != TypeKindMap || md.Key != TypeString || md.Element != id {
+					return false
+				}
+				hasObj = true
+			} else {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return hasNull && hasBool && hasNum && hasStr && hasArr && hasObj
 }
 
 // objectProperty 在 object 类型里按名字找属性。

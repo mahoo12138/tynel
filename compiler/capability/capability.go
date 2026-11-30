@@ -1507,6 +1507,15 @@ func (c *checker) stdlibCall(n *frontend.Node, mod *stdlib.Module, exp stdlib.Ex
 		}
 	}
 	for i := range args {
+		if patternHasJsonValue(paramPats[i]) {
+			c.valueNode(&args[i], "调用 "+exp.Name+" 的实参")
+			if args[i].Type != nil {
+				if reason := c.valueProblem(args[i].Type, 0); reason != "" {
+					c.report(args[i].Start, "cap.bad-type", "调用 %q 的实参类型%s", exp.Name, reason)
+				}
+			}
+			continue
+		}
 		want, err := frontend.InstantiateNativePattern(paramPats[i], subst)
 		if err != nil {
 			c.report(args[i].Start, "cap.bad-type", "调用 %q 的第 %d 个实参类型：%v", exp.Name, i+1, err)
@@ -1515,12 +1524,46 @@ func (c *checker) stdlibCall(n *frontend.Node, mod *stdlib.Module, exp stdlib.Ex
 		c.typedValue(&args[i], want, "调用 "+exp.Name+" 的实参")
 		c.checkSameShape(&args[i], want, "调用 "+exp.Name+" 的实参")
 	}
+	if patternHasJsonValue(resultPat) {
+		if n.Type != nil {
+			if reason := c.valueProblem(n.Type, 0); reason != "" {
+				c.report(n.Start, "cap.bad-type", "调用 %q 的结果类型%s", exp.Name, reason)
+			}
+		}
+		return
+	}
 	wantResult, err := frontend.InstantiateNativePattern(resultPat, subst)
 	if err == nil && n.Type != nil && wantResult.Kind != frontend.KindVoid {
 		if reason := c.valueProblem(wantResult, 0); reason != "" {
 			c.report(n.Start, "cap.bad-type", "调用 %q 的结果类型%s", exp.Name, reason)
 		}
 	}
+}
+
+func patternHasJsonValue(pat natives.TypePattern) bool {
+	if pat.Kind == natives.PatternJsonValue {
+		return true
+	}
+	if pat.Key != nil && patternHasJsonValue(*pat.Key) {
+		return true
+	}
+	if pat.Element != nil && patternHasJsonValue(*pat.Element) {
+		return true
+	}
+	if pat.Result != nil && patternHasJsonValue(*pat.Result) {
+		return true
+	}
+	for _, p := range pat.Params {
+		if patternHasJsonValue(p) {
+			return true
+		}
+	}
+	for _, f := range pat.Fields {
+		if patternHasJsonValue(f.Type) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *checker) call(n *frontend.Node) {

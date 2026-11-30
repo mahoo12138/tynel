@@ -566,6 +566,34 @@ func TestGCVisibleBytesCrypto(t *testing.T) {
 	}
 }
 
+// TestGCVisibleJson 在激进 GC（GOGC=1 GOMAXPROCS=1）下反复解析仓库真实 JSON 文件
+// 并构造/遍历/确定性重序列化 JsonValue 树，验证 JsonValue 判别联合与底层节点对 GC 完全可见。
+func TestGCVisibleJson(t *testing.T) {
+	root := repoRoot(t)
+	h := ensureHost(t, root)
+	spec := caseSpec{Name: "gc-visible-json", File: "gc-visible-json.ts", Kind: "program"}
+	record, _ := buildCase(t, root, h, spec, t.TempDir())
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, record.Output.Path, filepath.Join(root, "toolchain", "go", "patches", "manifest.json"))
+	cmd.Env = []string{"GOGC=1", "GOMAXPROCS=1"}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("GC json 压力程序超过 %s 未结束", runTimeout)
+	}
+	if err != nil {
+		t.Fatalf("GC json 压力程序运行失败：%v\n%s", err, stderr.String())
+	}
+	const want = "1020\n"
+	if stdout.String() != want {
+		t.Fatalf("GC json 压力程序输出为 %q，参考为 %q", stdout.String(), want)
+	}
+}
+
 // TestErrors 检查源码错误、能力限制与环境缺失的退出状态和错误码。
 func TestErrors(t *testing.T) {
 	root := repoRoot(t)
@@ -865,6 +893,9 @@ func runNodeWithStdlib(t *testing.T, node, file string) string {
   if (specifier === "@tynel/crypto") {
     return { url: "tynel-stdlib:crypto", shortCircuit: true };
   }
+  if (specifier === "@tynel/json") {
+    return { url: "tynel-stdlib:json", shortCircuit: true };
+  }
   return nextResolve(specifier, context);
 }
 export async function load(url, context, nextLoad) {
@@ -1129,6 +1160,25 @@ export async function load(url, context, nextLoad) {
         "export const sha256Hex = (b) => crypto.createHash('sha256').update(b.buf).digest('hex');",
         "export const sha256StringHex = (s) => crypto.createHash('sha256').update(Buffer.from(s, 'utf8')).digest('hex');",
         "export const sha256Bytes = (b) => ({ buf: crypto.createHash('sha256').update(b.buf).digest() });",
+      ].join("\n"),
+    };
+  }
+  if (url === "tynel-stdlib:json") {
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: [
+        "export const jsonNull = () => ({ kind: 'null' });",
+        "export const jsonBool = (value) => ({ kind: 'boolean', value });",
+        "export const jsonNumber = (value) => ({ kind: 'number', value });",
+        "export const jsonString = (value) => ({ kind: 'string', value });",
+        "export const jsonArray = (items) => ({ kind: 'array', items });",
+        "export const jsonObject = (entries) => ({ kind: 'object', entries });",
+        "const toAst = (v) => { if (v === null) return jsonNull(); if (typeof v === 'boolean') return jsonBool(v); if (typeof v === 'number') return jsonNumber(v); if (typeof v === 'string') return jsonString(v); if (Array.isArray(v)) return jsonArray({ items: v.map(toAst), cap: v.length }); const m = new Map(); for (const [k, val] of Object.entries(v)) m.set(k, toAst(val)); return jsonObject(m); };",
+        "const fromAst = (v, depth) => { if (depth > 1024) throw new Error('depth'); if (v.kind === 'null') return null; if (v.kind === 'boolean') return v.value; if (v.kind === 'number') { if (!Number.isFinite(v.value)) throw new Error('non-finite'); return Object.is(v.value, -0) ? 0 : v.value; } if (v.kind === 'string') return v.value; if (v.kind === 'array') return v.items.items.map((x) => fromAst(x, depth + 1)); const obj = {}; const ks = Array.from(v.entries.keys()).sort(); for (const k of ks) obj[k] = fromAst(v.entries.get(k), depth + 1); return obj; };",
+        "export const parseJson = (s) => { try { return { ok: true, value: toAst(JSON.parse(s)), errorMessage: '', offset: 0, line: 0, column: 0 }; } catch (e) { return { ok: false, value: jsonNull(), errorMessage: String(e), offset: 0, line: 1, column: 1 }; } };",
+        "export const stringifyJson = (v) => { try { return { ok: true, value: JSON.stringify(fromAst(v, 0)), errorMessage: '', offset: 0, line: 0, column: 0 }; } catch (e) { return { ok: false, value: '', errorMessage: String(e), offset: 0, line: 0, column: 0 }; } };",
+        "export const stringifyJsonPretty = (v, indent) => { if (!Number.isInteger(indent) || indent < 0 || indent > 16) return { ok: false, value: '', errorMessage: 'bad indent', offset: 0, line: 0, column: 0 }; try { return { ok: true, value: JSON.stringify(fromAst(v, 0), null, indent), errorMessage: '', offset: 0, line: 0, column: 0 }; } catch (e) { return { ok: false, value: '', errorMessage: String(e), offset: 0, line: 0, column: 0 }; } };",
       ].join("\n"),
     };
   }

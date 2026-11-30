@@ -70,6 +70,9 @@ var bytesDeclaration []byte
 //go:embed declarations/crypto.d.ts
 var cryptoDeclaration []byte
 
+//go:embed declarations/json.d.ts
+var jsonDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
@@ -452,6 +455,29 @@ func buildCatalog() map[string]*Module {
 		{"sha256Bytes", "tynel.crypto.sha256_bytes"},
 	})
 
+	jsonMod := buildNativeModule("@tynel/json", "/__tynel__/stdlib/json.d.ts", jsonDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"jsonNull", "tynel.json.null"},
+		{"jsonBool", "tynel.json.bool"},
+		{"jsonNumber", "tynel.json.number"},
+		{"jsonString", "tynel.json.string"},
+		{"jsonArray", "tynel.json.array"},
+		{"jsonObject", "tynel.json.object"},
+		{"parseJson", "tynel.json.parse"},
+		{"stringifyJson", "tynel.json.stringify"},
+		{"stringifyJsonPretty", "tynel.json.stringify_pretty"},
+	})
+	for _, typeName := range []string{"JsonNull", "JsonBool", "JsonNumber", "JsonString", "JsonArray", "JsonObject", "JsonValue", "JsonResult"} {
+		jsonMod.Exports[typeName] = Export{
+			Name:     typeName,
+			Kind:     ExportType,
+			TypeOnly: true,
+		}
+	}
+	jsonMod.SHA256 = hashModule(jsonMod)
+
 	return map[string]*Module{
 		mathMod.Specifier:        mathMod,
 		textMod.Specifier:        textMod,
@@ -464,6 +490,7 @@ func buildCatalog() map[string]*Module {
 		testMod.Specifier:        testMod,
 		bytesMod.Specifier:       bytesMod,
 		cryptoMod.Specifier:      cryptoMod,
+		jsonMod.Specifier:        jsonMod,
 	}
 }
 

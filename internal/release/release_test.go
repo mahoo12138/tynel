@@ -258,7 +258,7 @@ func TestManifestRecordsStdlibAndToolchainAndRejectsLegacySchema(t *testing.T) {
 	if m.SchemaVersion != CurrentSchemaVersion {
 		t.Fatalf("schemaVersion 为 %d，期望 %d", m.SchemaVersion, CurrentSchemaVersion)
 	}
-	if m.Stdlib.Version != "tynel-stdlib/1" || len(m.Stdlib.Modules) != 11 {
+	if m.Stdlib.Version != "tynel-stdlib/1" || len(m.Stdlib.Modules) != 12 {
 		t.Fatalf("stdlib 身份不对：%+v", m.Stdlib)
 	}
 	if m.Toolchain.Version != toolchain.ToolchainVersion || m.Toolchain.PatchSetSHA256 == "" || m.Toolchain.RuntimeSHA256 == "" {

@@ -490,6 +490,8 @@ func bindNativePattern(facts *Facts, pat natives.TypePattern, actual *Type, subs
 		return actual.Kind == KindStringBuilder
 	case natives.PatternBytes:
 		return actual.Kind == KindBytes
+	case natives.PatternJsonValue:
+		return actual.Kind == KindUnion && len(actual.Members) == 6
 	case natives.PatternOptional:
 		if pat.Element == nil || actual.Kind != KindUnion {
 			return false
@@ -589,6 +591,8 @@ func InstantiateNativePattern(pat natives.TypePattern, subst map[string]Type) (*
 		return &Type{Kind: KindStringBuilder}, nil
 	case natives.PatternBytes:
 		return &Type{Kind: KindBytes}, nil
+	case natives.PatternJsonValue:
+		return nil, fmt.Errorf("jsonValue 模式需在调用上下文解析")
 	case natives.PatternOptional:
 		elem, err := InstantiateNativePattern(*pat.Element, subst)
 		if err != nil {

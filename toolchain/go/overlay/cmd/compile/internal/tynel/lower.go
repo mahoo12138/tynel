@@ -913,6 +913,51 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 			}
 			return irNewCall(epos, target.Nname, args), nil
 		}
+		if isJsonFactoryNative(e.Function) {
+			target, err := b.support.jsonFactoryHelper(e.Function, e.Type, irDefaultPos())
+			if err != nil {
+				return nil, errAt(epos, err)
+			}
+			args := make([]irNode, 0, len(e.Args))
+			for i := range e.Args {
+				a, err := b.expr(&e.Args[i], sc, epos)
+				if err != nil {
+					return nil, errAt(epos, err)
+				}
+				args = append(args, a)
+			}
+			return irNewCall(epos, target.Nname, args), nil
+		}
+		if e.Function == "tynel.json.parse" || e.Function == "tynel.json.stringify" || e.Function == "tynel.json.stringify_pretty" {
+			var paramUnionID typeID
+			if e.Function != "tynel.json.parse" {
+				if len(e.Args) < 1 {
+					return nil, errAtf(epos, "%s 缺少参数", e.Function)
+				}
+				argType, err := b.exprType(&e.Args[0], sc)
+				if err != nil {
+					return nil, errAt(epos, err)
+				}
+				uInfo, ok := b.support.unionByPtr[argType]
+				if !ok {
+					return nil, errAtf(epos, "%s 参数不是已知 JsonValue 联合类型", e.Function)
+				}
+				paramUnionID = typeID(uInfo.id)
+			}
+			target, err := b.support.jsonObjectNativeHelper(e.Function, paramUnionID, e.Type, irDefaultPos())
+			if err != nil {
+				return nil, errAt(epos, err)
+			}
+			args := make([]irNode, 0, len(e.Args))
+			for i := range e.Args {
+				a, err := b.expr(&e.Args[i], sc, epos)
+				if err != nil {
+					return nil, errAt(epos, err)
+				}
+				args = append(args, a)
+			}
+			return irNewCall(epos, target.Nname, args), nil
+		}
 		if _, isObjWrap := objectNativeSupportMap[e.Function]; isObjWrap {
 			var paramObjTypeID, resultObjTypeID typeID
 			if e.Function == "tynel.path.format" || e.Function == "tynel.time.from_utc_date_time" {

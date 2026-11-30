@@ -249,7 +249,7 @@ func TestBuildStdlibCompletenessDeterminismAndNoHTMLSanitize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc1.Modules) != len(stdlib.Modules()) || len(doc1.Modules) != 11 {
+	if len(doc1.Modules) != len(stdlib.Modules()) || len(doc1.Modules) != 12 {
 		t.Fatalf("标准库模块数为 %d，期望 11", len(doc1.Modules))
 	}
 

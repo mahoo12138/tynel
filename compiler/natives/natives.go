@@ -305,6 +305,9 @@ func buildRegistry() map[string]Binding {
 	bytesResultSpec := func(valSpec string) string {
 		return "object{error:string,ok:bool,value:" + valSpec + "}"
 	}
+	jsonResultSpec := func(valSpec string) string {
+		return "object{column:number,errorMessage:string,line:number,offset:number,ok:bool,value:" + valSpec + "}"
+	}
 
 	specBindings := []struct {
 		id         string
@@ -423,6 +426,17 @@ func buildRegistry() map[string]Binding {
 		{"tynel.time.from_utc_date_time", nil, []string{utcDateTimeSpec}, timeResultSpec("number"), EffectPure, "严格校验公历 UTC 日期时间分量（忽略 weekday）并转换为 Unix 毫秒时间戳"},
 		{"tynel.time.parse_utc_iso", nil, []string{"string"}, timeResultSpec("number"), EffectPure, "严格解析 RFC 3339 / ISO-8601 字符串（含 Z 或 ±HH:MM 偏移）为 Unix 毫秒时间戳"},
 		{"tynel.time.to_utc_date_time", nil, []string{"number"}, timeResultSpec(utcDateTimeSpec), EffectPure, "将 [0000..9999] 年范围内的 Unix 毫秒时间戳分解为 UtcDateTime（越界返回 ok=false）"},
+
+		// @tynel/json (9)
+		{"tynel.json.array", nil, []string{"list<jsonValue>"}, "jsonValue", EffectAlloc, "用 List<JsonValue> 构造 JsonArray 判别联合值"},
+		{"tynel.json.bool", nil, []string{"bool"}, "jsonValue", EffectAlloc, "构造 JsonBool 判别联合值"},
+		{"tynel.json.null", nil, []string{}, "jsonValue", EffectAlloc, "构造 JsonNull 判别联合值"},
+		{"tynel.json.number", nil, []string{"number"}, "jsonValue", EffectAlloc, "构造 JsonNumber 判别联合值"},
+		{"tynel.json.object", nil, []string{"map<string,jsonValue>"}, "jsonValue", EffectAlloc, "用 Map<string, JsonValue> 构造 JsonObject 判别联合值"},
+		{"tynel.json.parse", nil, []string{"string"}, jsonResultSpec("jsonValue"), EffectAlloc, "按 RFC 8259 严格解析 JSON 字符串为 JsonValue（失败返回带精确偏移与行列的 JsonResult）"},
+		{"tynel.json.string", nil, []string{"string"}, "jsonValue", EffectAlloc, "构造 JsonString 判别联合值"},
+		{"tynel.json.stringify", nil, []string{"jsonValue"}, jsonResultSpec("string"), EffectRead, "将 JsonValue 确定性序列化为紧凑 JSON（对象键按字典序，不转义 <>&，NaN/Infinity/超深返回 ok=false）"},
+		{"tynel.json.stringify_pretty", nil, []string{"jsonValue", "number"}, jsonResultSpec("string"), EffectRead, "将 JsonValue 按缩进空格数 [0, 16] 确定性格式化为缩进 JSON（对象键按字典序，失败返回 ok=false）"},
 	}
 
 	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(clockSpecs)+len(specBindings))

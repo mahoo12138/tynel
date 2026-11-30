@@ -269,6 +269,9 @@
     {"name": "bytes-forge", "file": "errors/bytes-forge.ts", "kind": "source-error", "code": "2741", "note": "用户用 {} 伪造 Bytes 缺少唯一符号私有品牌，被 TS2741 拒绝"},
     {"name": "bytes-print", "file": "errors/bytes-print.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "console.log 直接打印 Bytes 按 cap.bad-console-call 拒绝"},
     {"name": "bytes-method", "file": "errors/bytes-method.ts", "kind": "source-error", "code": "2339", "note": "Bytes 拒绝方法语法 .slice(...) 按 TS2339 拒绝"},
+    {"name": "json", "file": "json.ts", "kind": "program", "stdout": "null\nbool:T\nnum:42.5\nstr:中文🚀\narr:4\nobj:3\ntrue\n{\"a\":[null,true,0,\"a<b&c>\\\"d\\\"\"],\"m\":false,\"z\":1}\ntrue\n{\n  \"a\": [\n    null,\n    true,\n    0,\n    \"a<b&c>\\\"d\\\"\"\n  ],\n  \"m\": false,\n  \"z\": 1\n}\ntrue\nfalse\nfalse\nfalse\ntrue\nnum:9\ntrue\n{\"a\":[null,true,0,\"a<b&c>\\\"d\\\"\"],\"m\":false,\"z\":9}\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nnum:10\nstr:hi\nobj:1\n", "note": "@tynel/json 6 项构造工厂、判别联合缩窄、严格 RFC 8259 解析、确定性序列化、行列报错与循环/NaN 保护"},
+    {"name": "json-print", "file": "errors/json-print.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "console.log 直接打印 JsonValue 按 cap.bad-console-call 拒绝"},
+    {"name": "json-bad-arg", "file": "errors/json-bad-arg.ts", "kind": "source-error", "code": "2345", "note": "@tynel/json.parseJson 收到非 string 实参按 TS2345 拒绝"},
     {"name": "missing-file", "file": "errors/missing.ts", "kind": "environment", "note": "文件不存在"}
   ]
 }

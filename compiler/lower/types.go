@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/frontend"
+	"github.com/Mahoo12138/tynel/compiler/natives"
 	"github.com/Mahoo12138/tynel/compiler/nir"
 )
 
@@ -299,6 +300,69 @@ func (t *typeTable) bytesDef(id int) *nir.TypeDef {
 
 func (t *typeTable) bytesType() int {
 	return t.intern(nir.TypeDef{Kind: nir.TypeKindBytes}, "bytes")
+}
+
+// findOrCreateJsonValueID 查找已注册的 @tynel/json JsonValue 6 成员联合类型 ID；
+// 若当前模块尚未注册过，则按标准布局构造并登记该递归判别联合。
+func (t *typeTable) findOrCreateJsonValueID() int {
+	idx := make(map[int]*nir.TypeDef, len(t.defs))
+	for i := range t.defs {
+		idx[t.defs[i].ID] = &t.defs[i]
+	}
+	for i := range t.defs {
+		if t.defs[i].Kind == nir.TypeKindUnion && len(t.defs[i].Members) == 6 {
+			if nir.MatchNativePattern(idx, t.defs[i].ID, natives.TypePattern{Kind: natives.PatternJsonValue}, nil, nil) {
+				return t.defs[i].ID
+			}
+		}
+	}
+	unionID := t.next
+	t.next++
+	slot := len(t.defs)
+	t.defs = append(t.defs, nir.TypeDef{ID: unionID, Kind: nir.TypeKindUnion})
+
+	nullID := t.intern(nir.TypeDef{
+		Kind:       nir.TypeKindObject,
+		Name:       "JsonNull",
+		Properties: []nir.TypeProperty{{Name: "kind", Type: nir.TypeString}},
+	}, "object{kind:4;}")
+	boolID := t.intern(nir.TypeDef{
+		Kind:       nir.TypeKindObject,
+		Name:       "JsonBool",
+		Properties: []nir.TypeProperty{{Name: "kind", Type: nir.TypeString}, {Name: "value", Type: nir.TypeBool}},
+	}, "object{kind:4;value:2;}")
+	numID := t.intern(nir.TypeDef{
+		Kind:       nir.TypeKindObject,
+		Name:       "JsonNumber",
+		Properties: []nir.TypeProperty{{Name: "kind", Type: nir.TypeString}, {Name: "value", Type: nir.TypeNumber}},
+	}, "object{kind:4;value:1;}")
+	strID := t.intern(nir.TypeDef{
+		Kind:       nir.TypeKindObject,
+		Name:       "JsonString",
+		Properties: []nir.TypeProperty{{Name: "kind", Type: nir.TypeString}, {Name: "value", Type: nir.TypeString}},
+	}, "object{kind:4;value:4;}")
+	listID := t.intern(nir.TypeDef{Kind: nir.TypeKindList, Element: unionID}, fmt.Sprintf("list{%d}", unionID))
+	arrID := t.intern(nir.TypeDef{
+		Kind:       nir.TypeKindObject,
+		Name:       "JsonArray",
+		Properties: []nir.TypeProperty{{Name: "items", Type: listID}, {Name: "kind", Type: nir.TypeString}},
+	}, fmt.Sprintf("object{items:%d;kind:4;}", listID))
+	mapID := t.intern(nir.TypeDef{Kind: nir.TypeKindMap, Key: nir.TypeString, Element: unionID}, fmt.Sprintf("map{4,%d}", unionID))
+	objID := t.intern(nir.TypeDef{
+		Kind:       nir.TypeKindObject,
+		Name:       "JsonObject",
+		Properties: []nir.TypeProperty{{Name: "entries", Type: mapID}, {Name: "kind", Type: nir.TypeString}},
+	}, fmt.Sprintf("object{entries:%d;kind:4;}", mapID))
+
+	members := dedupSortedInts([]int{nullID, boolID, numID, strID, arrID, objID})
+	t.defs[slot] = nir.TypeDef{ID: unionID, Kind: nir.TypeKindUnion, Members: members}
+	t.objLiterals[nullID] = map[string]string{"kind": "null"}
+	t.objLiterals[boolID] = map[string]string{"kind": "boolean"}
+	t.objLiterals[numID] = map[string]string{"kind": "number"}
+	t.objLiterals[strID] = map[string]string{"kind": "string"}
+	t.objLiterals[arrID] = map[string]string{"kind": "array"}
+	t.objLiterals[objID] = map[string]string{"kind": "object"}
+	return unionID
 }
 
 func (t *typeTable) tupleDef(id int) *nir.TypeDef {

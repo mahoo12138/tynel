@@ -216,7 +216,12 @@ func (f *Facts) Validate() error {
 				if f.ContainsTypeParameter(callee.Result) {
 					continue
 				}
-				if f.ResolveType(&call.Result).Kind != f.ResolveType(callee.Result).Kind {
+				gotKind := f.ResolveType(&call.Result).Kind
+				want := f.ResolveType(callee.Result)
+				if want.Kind == KindNamed && want.Name == "JsonValue" && gotKind == KindUnion {
+					continue
+				}
+				if gotKind != want.Kind {
 					return diagnostic.New(diagnostic.Internal, "facts.result-type", "调用 %q 的返回类型摘要与标准库声明不一致", callee.Name)
 				}
 				continue

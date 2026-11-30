@@ -3151,8 +3151,32 @@ func (l *lowerer) nativeCall(n *frontend.Node, nativeID string, sc *scope, depth
 			typeArgs = append(typeArgs, id)
 		}
 	}
+	var resultID int
+	if patternHasJsonValue(resultPat) && n.Type != nil {
+		resultID, err = l.types.id(n.Type)
+		if err != nil {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 返回类型：%v", nativeID, err)
+		}
+	}
 	paramIDs := make([]int, len(paramPats))
 	for i, pat := range paramPats {
+		if patternHasJsonValue(pat) {
+			if args[i].Type != nil {
+				_, _ = l.types.id(args[i].Type)
+			}
+			jvID := l.types.findOrCreateJsonValueID()
+			switch pat.Kind {
+			case natives.PatternJsonValue:
+				paramIDs[i] = jvID
+			case natives.PatternList:
+				paramIDs[i] = l.types.intern(nir.TypeDef{Kind: nir.TypeKindList, Element: jvID}, fmt.Sprintf("list{%d}", jvID))
+			case natives.PatternMap:
+				paramIDs[i] = l.types.intern(nir.TypeDef{Kind: nir.TypeKindMap, Key: nir.TypeString, Element: jvID}, fmt.Sprintf("map{4,%d}", jvID))
+			default:
+				return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 不支持的 JsonValue 参数模式", nativeID)
+			}
+			continue
+		}
 		typ, err := frontend.InstantiateNativePattern(pat, subst)
 		if err != nil {
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 参数类型：%v", nativeID, err)
@@ -3163,13 +3187,15 @@ func (l *lowerer) nativeCall(n *frontend.Node, nativeID string, sc *scope, depth
 		}
 		paramIDs[i] = id
 	}
-	resType, err := frontend.InstantiateNativePattern(resultPat, subst)
-	if err != nil {
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 返回类型：%v", nativeID, err)
-	}
-	resultID, err := l.types.id(resType)
-	if err != nil {
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 返回类型：%v", nativeID, err)
+	if resultID == 0 {
+		resType, err := frontend.InstantiateNativePattern(resultPat, subst)
+		if err != nil {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 返回类型：%v", nativeID, err)
+		}
+		resultID, err = l.types.id(resType)
+		if err != nil {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 返回类型：%v", nativeID, err)
+		}
 	}
 	exprs, pre, err := l.callArguments(args, paramIDs, sc, depth)
 	if err != nil {
@@ -3183,6 +3209,32 @@ func (l *lowerer) nativeCall(n *frontend.Node, nativeID string, sc *scope, depth
 		Type:     resultID,
 		Pos:      l.pos(n.Start),
 	}, pre, nil
+}
+
+func patternHasJsonValue(pat natives.TypePattern) bool {
+	if pat.Kind == natives.PatternJsonValue {
+		return true
+	}
+	if pat.Key != nil && patternHasJsonValue(*pat.Key) {
+		return true
+	}
+	if pat.Element != nil && patternHasJsonValue(*pat.Element) {
+		return true
+	}
+	if pat.Result != nil && patternHasJsonValue(*pat.Result) {
+		return true
+	}
+	for _, p := range pat.Params {
+		if patternHasJsonValue(p) {
+			return true
+		}
+	}
+	for _, f := range pat.Fields {
+		if patternHasJsonValue(f.Type) {
+			return true
+		}
+	}
+	return false
 }
 
 // directCall 降低对具名函数的直接调用。
