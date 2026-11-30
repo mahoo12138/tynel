@@ -2652,20 +2652,30 @@ func (l *lowerer) unary(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []ni
 		}
 		return &nir.Expr{Op: nir.OpNot, Operand: value, Pos: l.pos(n.Start)}, pre, nil
 	}
-	if n.Op != "-" && n.Op != "+" {
+	if n.Op != "-" && n.Op != "+" && n.Op != "~" {
 		return nil, nil, l.fail(n.Start, "lower.bad-operator", "一元运算符 %q 不在本阶段子集内", n.Op)
 	}
-	if operand.Kind != "NumericLiteral" || operand.Bits == "" {
-		return nil, nil, l.fail(n.Start, "lower.bad-unary", "一元 %q 只支持数字字面量", n.Op)
+	if (n.Op == "-" || n.Op == "+") && operand.Kind == "NumericLiteral" && operand.Bits != "" {
+		bits, err := parseBits(operand.Bits)
+		if err != nil {
+			return nil, nil, l.fail(n.Start, "lower.bad-literal", "位模式 %q 不合法", operand.Bits)
+		}
+		if n.Op == "-" {
+			bits ^= 1 << 63
+		}
+		return &nir.Expr{Op: nir.OpNumber, Bits: formatBits(bits), Pos: l.pos(n.Start)}, nil, nil
 	}
-	bits, err := parseBits(operand.Bits)
+	if err := l.typedOperand(operand, frontend.KindNumber, "一元 "+n.Op+" 的操作数"); err != nil {
+		return nil, nil, err
+	}
+	value, pre, err := l.expr(operand, sc, depth+1)
 	if err != nil {
-		return nil, nil, l.fail(n.Start, "lower.bad-literal", "位模式 %q 不合法", operand.Bits)
+		return nil, nil, err
 	}
-	if n.Op == "-" {
-		bits ^= 1 << 63
+	if n.Op == "+" {
+		return value, pre, nil
 	}
-	return &nir.Expr{Op: nir.OpNumber, Bits: formatBits(bits), Pos: l.pos(n.Start)}, nil, nil
+	return &nir.Expr{Op: nir.OpUnary, Operator: n.Op, Operand: value, Pos: l.pos(n.Start)}, pre, nil
 }
 
 func (l *lowerer) call(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
@@ -3773,7 +3783,7 @@ func isValueKind(k frontend.Kind) bool {
 
 func isArithmetic(op string) bool {
 	switch op {
-	case "+", "-", "*", "/":
+	case "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>":
 		return true
 	}
 	return false
@@ -3794,6 +3804,20 @@ func compoundBinaryOperator(op string) (string, bool) {
 		return "*", true
 	case "/=":
 		return "/", true
+	case "%=":
+		return "%", true
+	case "&=":
+		return "&", true
+	case "|=":
+		return "|", true
+	case "^=":
+		return "^", true
+	case "<<=":
+		return "<<", true
+	case ">>=":
+		return ">>", true
+	case ">>>=":
+		return ">>>", true
 	}
 	return "", false
 }

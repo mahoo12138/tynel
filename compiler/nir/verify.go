@@ -613,6 +613,18 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.operand-type", e.Operand.Pos, "not 的操作数必须是 bool，实际为 %s", typeName(got))
 		}
 		return TypeBool, nil
+	case OpUnary:
+		if e.Operand == nil {
+			return 0, failAt("nir.missing", e.Pos, "unary 缺少操作数")
+		}
+		got, err := c.exprType(e.Operand, sc)
+		if err != nil {
+			return 0, err
+		}
+		if got != TypeNumber {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "一元运算符 %q 的操作数必须是 number，实际为 %s", e.Operator, typeName(got))
+		}
+		return TypeNumber, nil
 	case OpCall:
 		target, ok := c.funcs[e.Function]
 		if !ok {

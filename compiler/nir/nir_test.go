@@ -247,7 +247,7 @@ func TestDecodeRejectsInvalidStructure(t *testing.T) {
 		{"缺 bits", func(m *Module) { m.Functions[0].Body[0].Value.Bits = "" }, "nir.missing"},
 		{"未知运算符", func(m *Module) {
 			m.Functions[0].Body[0].Value = &Expr{
-				Op: OpBinary, Operator: "%",
+				Op: OpBinary, Operator: "**",
 				Left:  &Expr{Op: OpNumber, Bits: BitsOf(1)},
 				Right: &Expr{Op: OpNumber, Bits: BitsOf(2)},
 			}

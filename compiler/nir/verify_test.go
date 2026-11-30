@@ -867,3 +867,45 @@ func TestVerifySetFieldAndSetIndex(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifyUnaryAndBitwise(t *testing.T) {
+	valid := module("main", mainWith(
+		printStmt(Expr{Op: OpUnary, Operator: "-", Operand: ptrExpr(num(3))}),
+		printStmt(Expr{Op: OpUnary, Operator: "~", Operand: ptrExpr(num(0))}),
+		printStmt(binary("%", num(7), num(2))),
+		printStmt(binary("&", num(7), num(3))),
+		printStmt(binary("|", num(4), num(1))),
+		printStmt(binary("^", num(5), num(3))),
+		printStmt(binary("<<", num(1), num(3))),
+		printStmt(binary(">>", num(-8), num(1))),
+		printStmt(binary(">>>", num(-1), num(1))),
+		retVoid(),
+	))
+	if err := Verify(valid); err != nil {
+		t.Fatalf("合法的 unary/取余/位运算应通过验证：%v", err)
+	}
+	data, err := EncodeBytes(valid)
+	if err != nil {
+		t.Fatalf("编码失败：%v", err)
+	}
+	if _, err := DecodeBytes(data, DefaultLimits()); err != nil {
+		t.Fatalf("解码失败：%v", err)
+	}
+
+	badCases := []struct {
+		name string
+		expr Expr
+		code string
+	}{
+		{"unary 未知运算符", Expr{Op: OpUnary, Operator: "+", Operand: ptrExpr(num(1))}, "nir.bad-op"},
+		{"unary 缺少操作数", Expr{Op: OpUnary, Operator: "-"}, "nir.missing"},
+		{"unary 非 number 操作数", Expr{Op: OpUnary, Operator: "~", Operand: ptrExpr(boolLit(true))}, "nir.operand-type"},
+		{"位运算非 number 操作数", binary("&", num(1), boolLit(true)), "nir.operand-type"},
+	}
+	for _, c := range badCases {
+		err := Verify(module("main", mainWith(printStmt(c.expr), retVoid())))
+		if err == nil || !strings.Contains(err.Error(), c.code) {
+			t.Errorf("%s：期望 %s，实际 %v", c.name, c.code, err)
+		}
+	}
+}

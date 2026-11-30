@@ -36,6 +36,14 @@ func tynelPrintString(s tynelString)                 { tynelrt.PrintString(s) }
 func tynelIndexToInt(v float64) int                  { return tynelrt.IndexToInt(v) }
 func tynelCheckBounds(index, length int)             { tynelrt.CheckBounds(index, length) }
 func tynelCheckUnionTag(tag, expected int32)         { tynelrt.CheckUnionTag(tag, expected) }
+func tynelMod(a, b float64) float64                  { return tynelrt.Mod(a, b) }
+func tynelBitNot(x float64) float64                  { return tynelrt.BitNot(x) }
+func tynelBitAnd(a, b float64) float64               { return tynelrt.BitAnd(a, b) }
+func tynelBitOr(a, b float64) float64                { return tynelrt.BitOr(a, b) }
+func tynelBitXor(a, b float64) float64               { return tynelrt.BitXor(a, b) }
+func tynelShl(a, b float64) float64                  { return tynelrt.Shl(a, b) }
+func tynelShr(a, b float64) float64                  { return tynelrt.Shr(a, b) }
+func tynelUshr(a, b float64) float64                 { return tynelrt.Ushr(a, b) }
 
 // Native ABI v1: @tynel/math（runtime/math）。
 func tynelMathAbs(x float64) float64         { return rtmath.Abs(x) }
@@ -212,12 +220,14 @@ func tynelTimeParseUtcIso(text tynelString) (bool, float64, tynelString) {
 }
 
 // Native ABI v1: @tynel/test（runtime/testrt）。
-func tynelTestFail(message tynelString)                      { rttest.Fail(message) }
-func tynelTestAssert(condition bool, message tynelString)    { rttest.Assert(condition, message) }
-func tynelTestAssertTrue(actual bool)                        { rttest.AssertTrue(actual) }
-func tynelTestAssertFalse(actual bool)                       { rttest.AssertFalse(actual) }
-func tynelTestAssertEqualNumber(actual, expected float64)    { rttest.AssertEqualNumber(actual, expected) }
-func tynelTestAssertNotEqualNumber(actual, expected float64) { rttest.AssertNotEqualNumber(actual, expected) }
+func tynelTestFail(message tynelString)                   { rttest.Fail(message) }
+func tynelTestAssert(condition bool, message tynelString) { rttest.Assert(condition, message) }
+func tynelTestAssertTrue(actual bool)                     { rttest.AssertTrue(actual) }
+func tynelTestAssertFalse(actual bool)                    { rttest.AssertFalse(actual) }
+func tynelTestAssertEqualNumber(actual, expected float64) { rttest.AssertEqualNumber(actual, expected) }
+func tynelTestAssertNotEqualNumber(actual, expected float64) {
+	rttest.AssertNotEqualNumber(actual, expected)
+}
 func tynelTestAssertApprox(actual, expected, tolerance float64) {
 	rttest.AssertApprox(actual, expected, tolerance)
 }

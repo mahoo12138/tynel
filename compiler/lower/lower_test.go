@@ -285,12 +285,13 @@ func TestRejectsBadFacts(t *testing.T) {
 		{"函数返回类型不是 number 或 void", func(f *frontend.Facts) {
 			f.Declarations[0].Result = &frontend.Type{Kind: frontend.KindString}
 		}, "lower.bad-type"},
-		{"一元负号作用在参数上", func(f *frontend.Facts) {
-			neg := typed("PrefixUnaryExpression", frontend.KindNumber, ident("a", 2))
+		{"一元负号作用在非 number 参数上", func(f *frontend.Facts) {
+			f.Declarations[1].Type = &frontend.Type{Kind: frontend.KindBoolean}
+			neg := typed("PrefixUnaryExpression", frontend.KindNumber, boolIdent("a", 2))
 			neg.Op = "-"
 			body := node("Block", node("ReturnStatement", neg))
 			f.Declarations[0].Body = &body
-		}, "lower.bad-unary"},
+		}, "lower.bad-type"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

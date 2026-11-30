@@ -736,6 +736,17 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 				return badf("nir.missing", "%s 的 not 缺少 operand", it.path)
 			}
 			stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
+		case OpUnary:
+			if err := onlyFields(e, it.path, "operator,operand"); err != nil {
+				return err
+			}
+			if !IsUnaryOperator(e.Operator) {
+				return badf("nir.bad-op", "%s.operator 为 %q，只接受 %s", it.path, e.Operator, strings.Join(UnaryOperators, "、"))
+			}
+			if e.Operand == nil {
+				return badf("nir.missing", "%s 的 unary 缺少 operand", it.path)
+			}
+			stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
 		case OpParam, OpLocal:
 			if err := onlyFields(e, it.path, "name"); err != nil {
 				return err
@@ -822,7 +833,7 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 		case "":
 			return badf("nir.missing", "%s 缺少 op", it.path)
 		default:
-			return badf("nir.bad-op", "%s.op 为 %q，只接受 number、bool、string、null、undefined、param、local、call、func、invoke、native、binary、concat、strlen、len、field、is、compare 或 not", it.path, e.Op)
+			return badf("nir.bad-op", "%s.op 为 %q，只接受 number、bool、string、null、undefined、param、local、call、func、invoke、native、binary、concat、strlen、len、field、is、compare、not 或 unary", it.path, e.Op)
 		}
 	}
 	return nil

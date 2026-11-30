@@ -204,7 +204,7 @@ func TestUncalledFunctionIsStillChecked(t *testing.T) {
 
 func TestBadOperatorIsRejected(t *testing.T) {
 	facts := base()
-	body := node("Block", node("ReturnStatement", binary("%", ident("a", 2), ident("b", 3))))
+	body := node("Block", node("ReturnStatement", binary("**", ident("a", 2), ident("b", 3))))
 	facts.Declarations[0].Body = &body
 	wantCode(t, check(t, facts), "cap.bad-operator")
 }
@@ -347,13 +347,26 @@ func TestBangRequiresBoolean(t *testing.T) {
 	}
 }
 
-func TestUnarySignRequiresNumericLiteral(t *testing.T) {
+func TestUnaryNumericOperators(t *testing.T) {
+	for _, op := range []string{"-", "+", "~"} {
+		facts := base()
+		u := typed("PrefixUnaryExpression", frontend.KindNumber, ident("a", 2))
+		u.Op = op
+		body := node("Block", node("ReturnStatement", u))
+		facts.Declarations[0].Body = &body
+		if findings := check(t, facts); len(findings) != 0 {
+			t.Fatalf("一元 %s 作用在 number 变量上应通过，实际 %v", op, codes(findings))
+		}
+	}
+	// 非 number 操作数应报 cap.bad-type。
 	facts := base()
-	neg := typed("PrefixUnaryExpression", frontend.KindNumber, ident("a", 2))
-	neg.Op = "-"
-	body := node("Block", node("ReturnStatement", neg))
+	boolean := frontend.Type{Kind: frontend.KindBoolean}
+	facts.Declarations[1].Type = &boolean
+	u := typed("PrefixUnaryExpression", frontend.KindNumber, boolIdent("a", 2))
+	u.Op = "~"
+	body := node("Block", node("ReturnStatement", u))
 	facts.Declarations[0].Body = &body
-	wantCode(t, check(t, facts), "cap.bad-unary")
+	wantCode(t, check(t, facts), "cap.bad-type")
 }
 
 func TestUserMainFunctionIsRejected(t *testing.T) {
@@ -503,7 +516,7 @@ func TestShortCircuit(t *testing.T) {
 	facts = base()
 	facts.Declarations[0].Result = &boolean
 	body = node("Block", node("ReturnStatement", compareNode("&&", boolLiteral(false),
-		compareNode("===", binary("%", ident("a", 2), ident("b", 3)), literalNumber()))))
+		compareNode("===", binary("**", ident("a", 2), ident("b", 3)), literalNumber()))))
 	facts.Declarations[0].Body = &body
 	wantCode(t, check(t, facts), "cap.bad-operator")
 }
@@ -538,7 +551,7 @@ func TestTernary(t *testing.T) {
 
 	facts = base()
 	body = node("Block", node("ReturnStatement", ternaryNode(boolLiteral(false),
-		binary("%", literalNumber(), literalNumber()), literalNumber())))
+		binary("**", literalNumber(), literalNumber()), literalNumber())))
 	facts.Declarations[0].Body = &body
 	wantCode(t, check(t, facts), "cap.bad-operator")
 }

@@ -1,6 +1,6 @@
-// 一元负号作用于变量：需要额外的取负操作，当前子集应在检查阶段拒绝。
-function negate(value: number): number {
-  return -value;
+// 一元 + 作用于 string 属于隐式 ToNumber，按 cap.bad-type 拒绝。
+function coerce(s: string): number {
+  return +s;
 }
 
-console.log(negate(3));
+console.log(coerce("3"));

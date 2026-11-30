@@ -799,6 +799,22 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 			return nil, errAt(epos, err)
 		}
 		return irNewNot(epos, x), nil
+	case "unary":
+		if e.Operand == nil {
+			return nil, errAtf(epos, "unary 缺少操作数")
+		}
+		x, err := b.expr(e.Operand, sc, epos)
+		if err != nil {
+			return nil, errAt(epos, err)
+		}
+		switch e.Operator {
+		case "-":
+			return irNewNeg(epos, x), nil
+		case "~":
+			return irNewCall(epos, b.support.bitNot, []irNode{x}), nil
+		default:
+			return nil, errAtf(epos, "不支持的一元运算符 %q", e.Operator)
+		}
 	case "param":
 		n, ok := b.params[e.Name]
 		if !ok {
@@ -913,10 +929,6 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 		}
 		return irNewCall(epos, target, args), nil
 	case "binary":
-		op, ok := binaryOps[e.Operator]
-		if !ok {
-			return nil, errAtf(epos, "不支持的运算符 %q", e.Operator)
-		}
 		x, err := b.expr(e.Left, sc, epos)
 		if err != nil {
 			return nil, errAt(epos, err)
@@ -925,7 +937,29 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 		if err != nil {
 			return nil, errAt(epos, err)
 		}
-		return irNewBinary(epos, op, x, y), nil
+		if op, ok := binaryOps[e.Operator]; ok {
+			return irNewBinary(epos, op, x, y), nil
+		}
+		var helper *irName
+		switch e.Operator {
+		case "%":
+			helper = b.support.mod
+		case "&":
+			helper = b.support.bitAnd
+		case "|":
+			helper = b.support.bitOr
+		case "^":
+			helper = b.support.bitXor
+		case "<<":
+			helper = b.support.shl
+		case ">>":
+			helper = b.support.shr
+		case ">>>":
+			helper = b.support.ushr
+		default:
+			return nil, errAtf(epos, "不支持的运算符 %q", e.Operator)
+		}
+		return irNewCall(epos, helper, []irNode{x, y}), nil
 	case "compare":
 		leftType, err := b.exprType(e.Left, sc)
 		if err != nil {
@@ -966,7 +1000,7 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 // 局部变量」「调用哪个打印函数」，不重复验证器的工作。
 func (b *bodyBuilder) exprType(e *expr, sc *localScope) (*irType, error) {
 	switch e.Op {
-	case "number", "binary", "strlen":
+	case "number", "binary", "unary", "strlen":
 		return irTypeFloat64(), nil
 	case "bool", "not", "compare":
 		return irTypeBool(), nil

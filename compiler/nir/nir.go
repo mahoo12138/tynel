@@ -62,6 +62,7 @@ const (
 	OpIs        = "is"
 	OpCompare   = "compare"
 	OpNot       = "not"
+	OpUnary     = "unary"
 )
 
 // 语句操作。
@@ -95,8 +96,11 @@ const (
 	OpContinue = "continue"
 )
 
-// BinaryOperators 是首版允许的算术运算符，顺序用于报错提示。
-var BinaryOperators = []string{"+", "-", "*", "/"}
+// BinaryOperators 是允许的数值二元运算符（算术、取余与 32 位位运算），顺序用于报错提示。
+var BinaryOperators = []string{"+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>"}
+
+// UnaryOperators 是允许的数值一元运算符，顺序用于报错提示。
+var UnaryOperators = []string{"-", "~"}
 
 // CompareOperators 是比较运算符。有序比较只接受 number，严格相等接受同类
 // number 或 boolean。顺序用于报错提示。
@@ -277,6 +281,16 @@ func parseBits(bits string) (uint64, error) {
 // IsBinaryOperator 报告 op 是否为支持的二元运算符。
 func IsBinaryOperator(op string) bool {
 	for _, candidate := range BinaryOperators {
+		if candidate == op {
+			return true
+		}
+	}
+	return false
+}
+
+// IsUnaryOperator 报告 op 是否为支持的数值一元运算符。
+func IsUnaryOperator(op string) bool {
+	for _, candidate := range UnaryOperators {
 		if candidate == op {
 			return true
 		}

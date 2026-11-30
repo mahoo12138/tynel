@@ -537,7 +537,7 @@ func (c *checker) node(n *frontend.Node) {
 			c.boolOperand(&n.Children[0], "! 的操作数")
 			return
 		}
-		if n.Op != "-" && n.Op != "+" {
+		if n.Op != "-" && n.Op != "+" && n.Op != "~" {
 			c.report(n.Start, "cap.bad-operator", "一元运算符 %q 不在本阶段支持的范围之内", n.Op)
 			return
 		}
@@ -546,10 +546,10 @@ func (c *checker) node(n *frontend.Node) {
 			return
 		}
 		operand := &n.Children[0]
-		if operand.Kind != "NumericLiteral" || operand.Bits == "" {
-			c.report(n.Start, "cap.bad-unary", "一元 %q 只支持数字字面量；变量取负需要额外的取负操作", n.Op)
+		if (n.Op == "-" || n.Op == "+") && operand.Kind == "NumericLiteral" && operand.Bits != "" {
 			return
 		}
+		c.numberOperand(operand, "一元 "+n.Op+" 的操作数")
 	case "Identifier":
 		c.identifier(n)
 	case "NumericLiteral", "TrueKeyword", "FalseKeyword":
@@ -2448,7 +2448,7 @@ func (c *checker) report(offset int, code, format string, args ...any) {
 
 func isArithmetic(op string) bool {
 	switch op {
-	case "+", "-", "*", "/":
+	case "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>":
 		return true
 	}
 	return false
@@ -2464,7 +2464,7 @@ func isCompoundAssignment(op string) bool {
 
 func isSupportedCompoundAssignment(op string) bool {
 	switch op {
-	case "+=", "-=", "*=", "/=":
+	case "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=":
 		return true
 	}
 	return false

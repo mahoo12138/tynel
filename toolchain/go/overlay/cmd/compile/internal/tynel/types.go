@@ -21,6 +21,15 @@ const (
 	supportBounds     = "tynelCheckBounds"
 	supportCheckTag   = "tynelCheckUnionTag"
 
+	supportMod    = "tynelMod"
+	supportBitNot = "tynelBitNot"
+	supportBitAnd = "tynelBitAnd"
+	supportBitOr  = "tynelBitOr"
+	supportBitXor = "tynelBitXor"
+	supportShl    = "tynelShl"
+	supportShr    = "tynelShr"
+	supportUshr   = "tynelUshr"
+
 	supportCollCap       = "tynelCollectionCap"
 	supportCollCount     = "tynelCollectionCount"
 	supportCollIndex     = "tynelCheckCollectionIndex"
@@ -44,6 +53,14 @@ type supportSymbols struct {
 	indexToInt    *irName
 	bounds        *irName
 	checkTag      *irName
+	mod           *irName
+	bitNot        *irName
+	bitAnd        *irName
+	bitOr         *irName
+	bitXor        *irName
+	shl           *irName
+	shr           *irName
+	ushr          *irName
 	collCap       *irName
 	collCount     *irName
 	collIndex     *irName
@@ -156,6 +173,14 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportIndexToInt, &s.indexToInt},
 		{supportBounds, &s.bounds},
 		{supportCheckTag, &s.checkTag},
+		{supportMod, &s.mod},
+		{supportBitNot, &s.bitNot},
+		{supportBitAnd, &s.bitAnd},
+		{supportBitOr, &s.bitOr},
+		{supportBitXor, &s.bitXor},
+		{supportShl, &s.shl},
+		{supportShr, &s.shr},
+		{supportUshr, &s.ushr},
 		{supportCollCap, &s.collCap},
 		{supportCollCount, &s.collCount},
 		{supportCollIndex, &s.collIndex},

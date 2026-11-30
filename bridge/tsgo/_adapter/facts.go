@@ -1124,6 +1124,8 @@ func operatorText(k ast.Kind) string {
 		return "**"
 	case ast.KindExclamationToken:
 		return "!"
+	case ast.KindTildeToken:
+		return "~"
 	case ast.KindLessThanToken:
 		return "<"
 	case ast.KindLessThanEqualsToken:
@@ -1132,6 +1134,12 @@ func operatorText(k ast.Kind) string {
 		return ">"
 	case ast.KindGreaterThanEqualsToken:
 		return ">="
+	case ast.KindLessThanLessThanToken:
+		return "<<"
+	case ast.KindGreaterThanGreaterThanToken:
+		return ">>"
+	case ast.KindGreaterThanGreaterThanGreaterThanToken:
+		return ">>>"
 	case ast.KindEqualsEqualsToken:
 		return "=="
 	case ast.KindEqualsEqualsEqualsToken:

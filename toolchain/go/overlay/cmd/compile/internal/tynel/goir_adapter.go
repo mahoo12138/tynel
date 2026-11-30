@@ -228,6 +228,10 @@ func irNewNot(pos irPos, x irNode) irNode {
 	return ir.NewUnaryExpr(pos, ir.ONOT, x)
 }
 
+func irNewNeg(pos irPos, x irNode) irNode {
+	return ir.NewUnaryExpr(pos, ir.ONEG, x)
+}
+
 func irNewConv(pos irPos, target *irType, x irNode) irNode {
 	return ir.NewConvExpr(pos, ir.OCONV, target, x)
 }
