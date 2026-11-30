@@ -101,6 +101,8 @@ func (t *typeTable) idDepth(typ *frontend.Type, depth int) (int, error) {
 		return t.mapType(resolved, depth)
 	case frontend.KindSet:
 		return t.setType(resolved, depth)
+	case frontend.KindStringBuilder:
+		return t.stringBuilderType(), nil
 	case frontend.KindTuple:
 		return t.tuple(resolved, depth)
 	case frontend.KindUnion:
@@ -167,6 +169,8 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 		def, key, err = t.buildMap(resolved, depth)
 	case frontend.KindSet:
 		def, key, err = t.buildSet(resolved, depth)
+	case frontend.KindStringBuilder:
+		def, key = nir.TypeDef{Kind: nir.TypeKindStringBuilder}, "stringBuilder"
 	case frontend.KindTuple:
 		def, key, err = t.buildTuple(resolved, depth)
 	case frontend.KindUnion:
@@ -229,7 +233,7 @@ func (t *typeTable) comparable(id int) bool {
 	case nir.TypeNumber, nir.TypeBool, nir.TypeString:
 		return true
 	}
-	return t.isObject(id) || t.isList(id) || t.isMap(id) || t.isSet(id)
+	return t.isObject(id) || t.isList(id) || t.isMap(id) || t.isSet(id) || t.isStringBuilder(id)
 }
 
 func (t *typeTable) isObject(id int) bool {
@@ -247,6 +251,10 @@ func (t *typeTable) isMap(id int) bool {
 
 func (t *typeTable) isSet(id int) bool {
 	return t.setDef(id) != nil
+}
+
+func (t *typeTable) isStringBuilder(id int) bool {
+	return t.stringBuilderDef(id) != nil
 }
 
 func (t *typeTable) objectDef(id int) *nir.TypeDef {
@@ -267,6 +275,14 @@ func (t *typeTable) mapDef(id int) *nir.TypeDef {
 
 func (t *typeTable) setDef(id int) *nir.TypeDef {
 	return t.defOf(id, nir.TypeKindSet)
+}
+
+func (t *typeTable) stringBuilderDef(id int) *nir.TypeDef {
+	return t.defOf(id, nir.TypeKindStringBuilder)
+}
+
+func (t *typeTable) stringBuilderType() int {
+	return t.intern(nir.TypeDef{Kind: nir.TypeKindStringBuilder}, "stringBuilder")
 }
 
 func (t *typeTable) tupleDef(id int) *nir.TypeDef {

@@ -5,8 +5,8 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "b17ed1738d03df51de04bb69066f9f43674d24696ef978c7c3934b964552c08f",
-  "digest": "fc5b9abc941e98eff4f904f01badfb31ef470bb36264bda5dcbdd291f62810c5",
+  "nativeDigest": "88d92e4cbbf58612a60b01da461fa88f166854fab6143d5c6ac6b0a6896dc621",
+  "digest": "cb3bc37f1b0575ae4cbce646f40142ad3d5da60c8ff27d8eb6b2674ffd045b09",
   "modules": [
     {
       "specifier": "@tynel/collections",
@@ -799,7 +799,7 @@
     {
       "specifier": "@tynel/text",
       "virtualPath": "/__tynel__/stdlib/text.d.ts",
-      "sha256": "c799a6aa3ecda93d5ce51de0176374696ac6852651794355e61fbd204c9b3908",
+      "sha256": "42d5a3b96a562d1d4862bca72eb4ef27629fe90eda559b49bde57619aa029921",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -807,6 +807,16 @@
         "windows/amd64"
       ],
       "exports": [
+        {
+          "name": "StringBuilder",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "TextResult",
+          "kind": "type",
+          "typeOnly": true
+        },
         {
           "name": "charAt",
           "kind": "native",
@@ -830,6 +840,18 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.text.ends_with_at"
+        },
+        {
+          "name": "formatBool",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.format_bool"
+        },
+        {
+          "name": "formatNumber",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.format_number"
         },
         {
           "name": "fromCharCode",
@@ -862,6 +884,12 @@
           "nativeId": "tynel.text.index_of_from"
         },
         {
+          "name": "join",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.join"
+        },
+        {
           "name": "lastIndexOf",
           "kind": "native",
           "typeKind": "function",
@@ -874,10 +902,88 @@
           "nativeId": "tynel.text.last_index_of_from"
         },
         {
+          "name": "padEnd",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.pad_end"
+        },
+        {
+          "name": "padStart",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.pad_start"
+        },
+        {
+          "name": "parseIntRadix",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.parse_int_radix"
+        },
+        {
+          "name": "parseNumber",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.parse_number"
+        },
+        {
           "name": "repeat",
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.text.repeat"
+        },
+        {
+          "name": "replace",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.replace"
+        },
+        {
+          "name": "replaceAll",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.replace_all"
+        },
+        {
+          "name": "sbAppend",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.sb_append"
+        },
+        {
+          "name": "sbAppendChar",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.sb_append_char"
+        },
+        {
+          "name": "sbClear",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.sb_clear"
+        },
+        {
+          "name": "sbLen",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.sb_len"
+        },
+        {
+          "name": "sbNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.sb_new"
+        },
+        {
+          "name": "sbToString",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.sb_to_string"
+        },
+        {
+          "name": "sbWithCapacity",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.sb_with_capacity"
         },
         {
           "name": "slice",
@@ -890,6 +996,18 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.text.slice_from"
+        },
+        {
+          "name": "split",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.split"
+        },
+        {
+          "name": "splitN",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.split_n"
         },
         {
           "name": "startsWith",
@@ -916,6 +1034,18 @@
           "nativeId": "tynel.text.substring_from"
         },
         {
+          "name": "toLowerCase",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.to_lower_case"
+        },
+        {
+          "name": "toUpperCase",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.to_upper_case"
+        },
+        {
           "name": "trim",
           "kind": "native",
           "typeKind": "function",
@@ -932,6 +1062,24 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.text.trim_start"
+        },
+        {
+          "name": "utf16OffsetToUtf8",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.utf16_offset_to_utf8"
+        },
+        {
+          "name": "utf8ByteLen",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.utf8_byte_len"
+        },
+        {
+          "name": "utf8OffsetToUtf16",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.text.utf8_offset_to_utf16"
         }
       ]
     },

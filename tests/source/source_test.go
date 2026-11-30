@@ -507,6 +507,35 @@ func TestGCVisibleCollectionsComplete(t *testing.T) {
 	}
 }
 
+// TestGCVisibleTextEngineering 在激进 GC（GOGC=1 GOMAXPROCS=1）下反复构造、追加、
+// 清空与快照 StringBuilder，并交替执行 split/join/replaceAll/padStart/parseNumber/utf8 偏移换算，
+// 验证 StringBuilder 切片与 TextResult<number> 结构体均对 Go GC 完全可见。
+func TestGCVisibleTextEngineering(t *testing.T) {
+	root := repoRoot(t)
+	h := ensureHost(t, root)
+	spec := caseSpec{Name: "gc-visible-text-engineering", File: "gc-visible-text-engineering.ts", Kind: "program"}
+	record, _ := buildCase(t, root, h, spec, t.TempDir())
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, record.Output.Path)
+	cmd.Env = []string{"GOGC=1", "GOMAXPROCS=1"}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("GC text-engineering 压力程序超过 %s 未结束", runTimeout)
+	}
+	if err != nil {
+		t.Fatalf("GC text-engineering 压力程序运行失败：%v\n%s", err, stderr.String())
+	}
+	const want = "4475\n"
+	if stdout.String() != want {
+		t.Fatalf("GC text-engineering 压力程序输出为 %q，参考为 %q", stdout.String(), want)
+	}
+}
+
 // TestErrors 检查源码错误、能力限制与环境缺失的退出状态和错误码。
 func TestErrors(t *testing.T) {
 	root := repoRoot(t)
@@ -836,6 +865,30 @@ export async function load(url, context, nextLoad) {
         "export const charCodeAt = (s, idx) => s.charCodeAt(idx);",
         "export const fromCharCode = (code) => String.fromCharCode(code);",
         "export const repeat = (s, count) => s.repeat(count);",
+        "export const formatNumber = (v) => String(v);",
+        "export const formatBool = (v) => (v ? 'true' : 'false');",
+        "export const parseNumber = (s) => { const t = s.trim(); if (!t) return { ok: false, value: 0, error: 'empty' }; if (t === 'Infinity' || t === '+Infinity') return { ok: true, value: Infinity, error: '' }; if (t === '-Infinity') return { ok: true, value: -Infinity, error: '' }; if (!/^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$/.test(t)) return { ok: false, value: 0, error: 'invalid' }; return { ok: true, value: Number(t), error: '' }; };",
+        "export const parseIntRadix = (s, radix) => { if (!Number.isInteger(radix) || radix < 2 || radix > 36) return { ok: false, value: 0, error: 'bad radix' }; let t = s.trim(); if (!t) return { ok: false, value: 0, error: 'empty' }; let neg = false; if (t[0] === '+') t = t.slice(1); else if (t[0] === '-') { neg = true; t = t.slice(1); } if (radix === 16 && (t.startsWith('0x') || t.startsWith('0X'))) t = t.slice(2); if (!t) return { ok: false, value: 0, error: 'no digits' }; let acc = 0; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); let d = -1; if (c >= 48 && c <= 57) d = c - 48; else if (c >= 97 && c <= 122) d = c - 87; else if (c >= 65 && c <= 90) d = c - 55; if (d < 0 || d >= radix) return { ok: false, value: 0, error: 'bad digit' }; if (acc > Math.floor((9007199254740991 - d) / radix)) return { ok: false, value: 0, error: 'overflow' }; acc = acc * radix + d; } return { ok: true, value: neg && acc > 0 ? -acc : acc, error: '' }; };",
+        "export const split = (s, sep) => (sep === '' ? Array.from({ length: s.length }, (_, i) => s[i]) : s.split(sep));",
+        "export const splitN = (s, sep, limit) => { if (!Number.isInteger(limit) || limit < 0 || limit > (1 << 28)) process.exit(6); if (limit === 0) return []; if (sep === '') return Array.from({ length: Math.min(s.length, limit) }, (_, i) => s[i]); return s.split(sep, limit); };",
+        "export const join = (parts, sep) => parts.join(sep);",
+        "export const replace = (s, search, rep) => { if (search === '') return rep + s; const i = s.indexOf(search); return i < 0 ? s : s.slice(0, i) + rep + s.slice(i + search.length); };",
+        "export const replaceAll = (s, search, rep) => { if (search === '') return rep + Array.from({ length: s.length }, (_, i) => s[i] + rep).join(''); return s.split(search).join(rep); };",
+        "export const toLowerCase = (s) => s.toLowerCase();",
+        "export const toUpperCase = (s) => s.toUpperCase();",
+        "export const padStart = (s, len, pad) => s.padStart(len, pad);",
+        "export const padEnd = (s, len, pad) => s.padEnd(len, pad);",
+        "export const sbNew = () => ({ units: [] });",
+        "export const sbWithCapacity = (c) => { if (!Number.isInteger(c) || c < 0 || c > (1 << 28)) process.exit(6); return { units: [] }; };",
+        "export const sbAppend = (sb, t) => { for (let i = 0; i < t.length; i++) sb.units.push(t.charCodeAt(i)); };",
+        "export const sbAppendChar = (sb, code) => { sb.units.push(code & 0xffff); };",
+        "export const sbLen = (sb) => sb.units.length;",
+        "export const sbClear = (sb) => { sb.units.length = 0; };",
+        "export const sbToString = (sb) => String.fromCharCode(...sb.units);",
+        "const stepCp = (s, i) => { const c = s.charCodeAt(i); if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) { const c2 = s.charCodeAt(i + 1); if (c2 >= 0xdc00 && c2 <= 0xdfff) return [2, 4]; } if (c >= 0xd800 && c <= 0xdfff) return [1, 3]; return [1, c < 0x80 ? 1 : (c < 0x800 ? 2 : 3)]; };",
+        "export const utf8ByteLen = (s) => { let t = 0; for (let i = 0; i < s.length; ) { const [u, b] = stepCp(s, i); i += u; t += b; } return t; };",
+        "export const utf8OffsetToUtf16 = (s, off) => { if (!Number.isInteger(off) || off < 0) return { ok: false, value: 0, error: 'bad off' }; let uOff = 0, bOff = 0; while (uOff < s.length) { if (bOff === off) return { ok: true, value: uOff, error: '' }; if (bOff > off) return { ok: false, value: 0, error: 'mid' }; const [u, b] = stepCp(s, uOff); uOff += u; bOff += b; } return bOff === off ? { ok: true, value: uOff, error: '' } : { ok: false, value: 0, error: 'oob' }; };",
+        "export const utf16OffsetToUtf8 = (s, off) => { if (!Number.isInteger(off) || off < 0 || off > s.length) return { ok: false, value: 0, error: 'bad off' }; let uOff = 0, bOff = 0; while (uOff < s.length) { if (uOff === off) return { ok: true, value: bOff, error: '' }; if (uOff > off) return { ok: false, value: 0, error: 'mid' }; const [u, b] = stepCp(s, uOff); uOff += u; bOff += b; } return uOff === off ? { ok: true, value: bOff, error: '' } : { ok: false, value: 0, error: 'mid' }; };",
       ].join("\n"),
     };
   }

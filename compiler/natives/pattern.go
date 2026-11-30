@@ -12,12 +12,13 @@ const (
 	PatternBuiltin   PatternKind = "builtin"
 	PatternTypeParam PatternKind = "type-param"
 	PatternArray     PatternKind = "array"
-	PatternList      PatternKind = "list"
-	PatternMap       PatternKind = "map"
-	PatternSet       PatternKind = "set"
-	PatternOptional  PatternKind = "optional"
-	PatternFunc      PatternKind = "func"
-	PatternObject    PatternKind = "object"
+	PatternList          PatternKind = "list"
+	PatternMap           PatternKind = "map"
+	PatternSet           PatternKind = "set"
+	PatternStringBuilder PatternKind = "stringBuilder"
+	PatternOptional      PatternKind = "optional"
+	PatternFunc          PatternKind = "func"
+	PatternObject        PatternKind = "object"
 )
 
 // PatternField 描述对象模式中的单个有序属性字段。
@@ -92,6 +93,8 @@ func ParsePattern(spec string, typeParams []string, allowVoid bool) (TypePattern
 			return TypePattern{}, fmt.Errorf("void 不能出现在非返回位置")
 		}
 		return BuiltinPattern(TypeVoid), nil
+	case "stringBuilder":
+		return TypePattern{Kind: PatternStringBuilder}, nil
 	}
 	if strings.HasPrefix(s, "array<") && strings.HasSuffix(s, ">") {
 		inner := s[len("array<") : len(s)-1]

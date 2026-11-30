@@ -36,23 +36,42 @@ var nativeSupportMap = map[string]string{
 	"tynel.text.char_code_at":       "tynelTextCharCodeAt",
 	"tynel.text.ends_with":          "tynelTextEndsWith",
 	"tynel.text.ends_with_at":       "tynelTextEndsWithAt",
+	"tynel.text.format_bool":        "tynelTextFormatBool",
+	"tynel.text.format_number":      "tynelTextFormatNumber",
 	"tynel.text.from_char_code":     "tynelTextFromCharCode",
 	"tynel.text.includes":           "tynelTextIncludes",
 	"tynel.text.includes_from":      "tynelTextIncludesFrom",
 	"tynel.text.index_of":           "tynelTextIndexOf",
 	"tynel.text.index_of_from":      "tynelTextIndexOfFrom",
+	"tynel.text.join":               "tynelTextJoin",
 	"tynel.text.last_index_of":      "tynelTextLastIndexOf",
 	"tynel.text.last_index_of_from": "tynelTextLastIndexOfFrom",
+	"tynel.text.pad_end":            "tynelTextPadEnd",
+	"tynel.text.pad_start":          "tynelTextPadStart",
 	"tynel.text.repeat":             "tynelTextRepeat",
+	"tynel.text.replace":            "tynelTextReplace",
+	"tynel.text.replace_all":        "tynelTextReplaceAll",
+	"tynel.text.sb_append":          "tynelTextSbAppend",
+	"tynel.text.sb_append_char":     "tynelTextSbAppendChar",
+	"tynel.text.sb_clear":           "tynelTextSbClear",
+	"tynel.text.sb_len":             "tynelTextSbLen",
+	"tynel.text.sb_new":             "tynelTextSbNew",
+	"tynel.text.sb_to_string":       "tynelTextSbToString",
+	"tynel.text.sb_with_capacity":   "tynelTextSbWithCapacity",
 	"tynel.text.slice":              "tynelTextSlice",
 	"tynel.text.slice_from":         "tynelTextSliceFrom",
+	"tynel.text.split":              "tynelTextSplit",
+	"tynel.text.split_n":            "tynelTextSplitN",
 	"tynel.text.starts_with":        "tynelTextStartsWith",
 	"tynel.text.starts_with_at":     "tynelTextStartsWithAt",
 	"tynel.text.substring":          "tynelTextSubstring",
 	"tynel.text.substring_from":     "tynelTextSubstringFrom",
+	"tynel.text.to_lower_case":      "tynelTextToLowerCase",
+	"tynel.text.to_upper_case":      "tynelTextToUpperCase",
 	"tynel.text.trim":               "tynelTextTrim",
 	"tynel.text.trim_end":           "tynelTextTrimEnd",
 	"tynel.text.trim_start":         "tynelTextTrimStart",
+	"tynel.text.utf8_byte_len":      "tynelTextUtf8ByteLen",
 
 	"tynel.process.arg_count": "tynelProcessArgCount",
 	"tynel.process.arg_at":    "tynelProcessArgAt",
@@ -111,10 +130,14 @@ var objectNativeSupportMap = map[string]string{
 	"tynel.fs.rename":               "tynelFsRename",
 	"tynel.fs.stat":                 "tynelFsStat",
 	"tynel.fs.write_text_file":      "tynelFsWriteTextFile",
-	"tynel.time.format_utc_iso":     "tynelTimeFormatUtcIso",
-	"tynel.time.from_utc_date_time": "tynelTimeFromUtcDateTime",
-	"tynel.time.parse_utc_iso":      "tynelTimeParseUtcIso",
-	"tynel.time.to_utc_date_time":   "tynelTimeToUtcDateTime",
+	"tynel.text.parse_int_radix":      "tynelTextParseIntRadix",
+	"tynel.text.parse_number":         "tynelTextParseNumber",
+	"tynel.text.utf16_offset_to_utf8": "tynelTextUtf16OffsetToUtf8",
+	"tynel.text.utf8_offset_to_utf16": "tynelTextUtf8OffsetToUtf16",
+	"tynel.time.format_utc_iso":       "tynelTimeFormatUtcIso",
+	"tynel.time.from_utc_date_time":   "tynelTimeFromUtcDateTime",
+	"tynel.time.parse_utc_iso":        "tynelTimeParseUtcIso",
+	"tynel.time.to_utc_date_time":     "tynelTimeToUtcDateTime",
 }
 
 func resultTypesFromSingle(t *irType) []*irType {
@@ -190,8 +213,10 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 		paramTypes, resultType = []*irType{strType, strType}, info.ptrType
 	case "tynel.time.to_utc_date_time", "tynel.time.format_utc_iso":
 		paramTypes, resultType = []*irType{floatType}, info.ptrType
-	case "tynel.time.parse_utc_iso":
+	case "tynel.time.parse_utc_iso", "tynel.text.parse_number":
 		paramTypes, resultType = []*irType{strType}, info.ptrType
+	case "tynel.text.parse_int_radix", "tynel.text.utf8_offset_to_utf16", "tynel.text.utf16_offset_to_utf8":
+		paramTypes, resultType = []*irType{strType, floatType}, info.ptrType
 	case "tynel.time.from_utc_date_time":
 		paramTypes, resultType = []*irType{paramInfo.ptrType}, info.ptrType
 	default:
@@ -283,7 +308,9 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 			}
 		case "tynel.time.format_utc_iso":
 			slots = []retSlot{{"ok", boolType}, {"val", strType}, {"err", strType}}
-		case "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time":
+		case "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time",
+			"tynel.text.parse_number", "tynel.text.parse_int_radix",
+			"tynel.text.utf8_offset_to_utf16", "tynel.text.utf16_offset_to_utf8":
 			slots = []retSlot{{"ok", boolType}, {"val", floatType}, {"err", strType}}
 		case "tynel.time.to_utc_date_time":
 			slots = []retSlot{
@@ -363,7 +390,9 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 				return nil, err
 			}
 			body = append(body, assigns...)
-		case "tynel.time.format_utc_iso", "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time":
+		case "tynel.time.format_utc_iso", "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time",
+			"tynel.text.parse_number", "tynel.text.parse_int_radix",
+			"tynel.text.utf8_offset_to_utf16", "tynel.text.utf16_offset_to_utf8":
 			assigns, err := assignFields(res, info, []struct {
 				name string
 				val  irNode

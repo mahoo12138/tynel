@@ -1797,6 +1797,36 @@
       "doc": "在指定终止 UTF-16 长度处判定前缀结尾匹配"
     },
     {
+      "id": "tynel.text.format_bool",
+      "params": [
+        2
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将布尔值格式化为 \"true\" 或 \"false\""
+    },
+    {
+      "id": "tynel.text.format_number",
+      "params": [
+        1
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 ECMA-262 Number::toString 规则将数字格式化为字符串"
+    },
+    {
       "id": "tynel.text.from_char_code",
       "params": [
         1
@@ -1878,6 +1908,22 @@
       "doc": "从指定 UTF-16 起始下标正向查找子串"
     },
     {
+      "id": "tynel.text.join",
+      "paramSpecs": [
+        "array<string>",
+        "string"
+      ],
+      "resultSpec": "string",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 UTF-16 code unit 精确拼接字符串数组"
+    },
+    {
       "id": "tynel.text.last_index_of",
       "params": [
         4,
@@ -1911,6 +1957,71 @@
       "doc": "从指定 UTF-16 下标反向查找子串（NaN 视为末尾）"
     },
     {
+      "id": "tynel.text.pad_end",
+      "params": [
+        4,
+        1,
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 ECMA-262 UTF-16 码元长度在字符串末尾补齐"
+    },
+    {
+      "id": "tynel.text.pad_start",
+      "params": [
+        4,
+        1,
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 ECMA-262 UTF-16 码元长度在字符串开头补齐"
+    },
+    {
+      "id": "tynel.text.parse_int_radix",
+      "paramSpecs": [
+        "string",
+        "number"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:number}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 [2, 36] 进制严格解析安全整数字符串，失败返回 ok=false"
+    },
+    {
+      "id": "tynel.text.parse_number",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:number}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "严格解析十进制/科学计数法数字或 ±Infinity，失败返回 ok=false"
+    },
+    {
       "id": "tynel.text.repeat",
       "params": [
         4,
@@ -1925,6 +2036,145 @@
         "windows/amd64"
       ],
       "doc": "按整数次数重复字符串；负数或 +Inf 按运行时数据错误退出 6"
+    },
+    {
+      "id": "tynel.text.replace",
+      "params": [
+        4,
+        4,
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "纯字面替换首次出现的子串（不解释正则替换模式）"
+    },
+    {
+      "id": "tynel.text.replace_all",
+      "params": [
+        4,
+        4,
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "纯字面替换全部非重叠出现的子串（不解释正则替换模式）"
+    },
+    {
+      "id": "tynel.text.sb_append",
+      "paramSpecs": [
+        "stringBuilder",
+        "string"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "向 StringBuilder 末尾追加 UTF-16 字符串内容"
+    },
+    {
+      "id": "tynel.text.sb_append_char",
+      "paramSpecs": [
+        "stringBuilder",
+        "number"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 ECMA-262 ToUint16 向 StringBuilder 追加单个 UTF-16 码元"
+    },
+    {
+      "id": "tynel.text.sb_clear",
+      "paramSpecs": [
+        "stringBuilder"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "清空 StringBuilder 缓冲区内容（保留底层容量）"
+    },
+    {
+      "id": "tynel.text.sb_len",
+      "paramSpecs": [
+        "stringBuilder"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回 StringBuilder 当前缓冲的 UTF-16 码元个数"
+    },
+    {
+      "id": "tynel.text.sb_new",
+      "paramSpecs": [],
+      "resultSpec": "stringBuilder",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "新建空的可变字符串构造器 StringBuilder"
+    },
+    {
+      "id": "tynel.text.sb_to_string",
+      "paramSpecs": [
+        "stringBuilder"
+      ],
+      "resultSpec": "string",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将 StringBuilder 当前内容复制为独立不可变字符串"
+    },
+    {
+      "id": "tynel.text.sb_with_capacity",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "stringBuilder",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按非负整数容量预分配空 StringBuilder（非法或越限退出 6）"
     },
     {
       "id": "tynel.text.slice",
@@ -1958,6 +2208,39 @@
         "windows/amd64"
       ],
       "doc": "从指定 UTF-16 下标起复制到末尾（支持负下标）"
+    },
+    {
+      "id": "tynel.text.split",
+      "paramSpecs": [
+        "string",
+        "string"
+      ],
+      "resultSpec": "array<string>",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按字面分隔符拆分字符串（空分隔符按 UTF-16 码元逐个拆分）"
+    },
+    {
+      "id": "tynel.text.split_n",
+      "paramSpecs": [
+        "string",
+        "string",
+        "number"
+      ],
+      "resultSpec": "array<string>",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按字面分隔符最多拆分为 limit 段（负数或非整数退出 6）"
     },
     {
       "id": "tynel.text.starts_with",
@@ -2026,6 +2309,36 @@
       "doc": "按 ECMA-262 substring 规则从起点复制到末尾"
     },
     {
+      "id": "tynel.text.to_lower_case",
+      "params": [
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 Unicode 规则将字符串转为小写（保留孤立 UTF-16 代理项）"
+    },
+    {
+      "id": "tynel.text.to_upper_case",
+      "params": [
+        4
+      ],
+      "result": 4,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 Unicode 规则将字符串转为大写（保留孤立 UTF-16 代理项）"
+    },
+    {
       "id": "tynel.text.trim",
       "params": [
         4
@@ -2069,6 +2382,53 @@
         "windows/amd64"
       ],
       "doc": "移除头部 ECMA-262 空白与行终结符"
+    },
+    {
+      "id": "tynel.text.utf16_offset_to_utf8",
+      "paramSpecs": [
+        "string",
+        "number"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:number}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将 UTF-16 码元偏移映射为 UTF-8 字节偏移（禁止切分代理对）"
+    },
+    {
+      "id": "tynel.text.utf8_byte_len",
+      "params": [
+        4
+      ],
+      "result": 1,
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "计算将 UTF-16 字符串编码为 UTF-8 后的精确字节长度"
+    },
+    {
+      "id": "tynel.text.utf8_offset_to_utf16",
+      "paramSpecs": [
+        "string",
+        "number"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:number}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将 UTF-8 字节偏移映射为 UTF-16 码元偏移（禁止切分多字节序列）"
     },
     {
       "id": "tynel.time.format_utc_iso",

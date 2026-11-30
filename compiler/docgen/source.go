@@ -341,6 +341,8 @@ func formatTypeDepth(t *frontend.Type, depth int) string {
 			return "Set<unknown>"
 		}
 		return "Set<" + formatTypeDepth(t.Element, depth+1) + ">"
+	case frontend.KindStringBuilder:
+		return "StringBuilder"
 	case frontend.KindTuple:
 		parts := make([]string, len(t.Elements))
 		for i := range t.Elements {

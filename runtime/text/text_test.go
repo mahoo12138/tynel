@@ -84,3 +84,160 @@ func TestTextRepeatAndDataErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestTextFormatAndParse(t *testing.T) {
+	if FormatNumber(math.Copysign(0, -1)).ToUTF8() != "0" || FormatNumber(math.NaN()).ToUTF8() != "NaN" ||
+		FormatNumber(math.Inf(1)).ToUTF8() != "Infinity" || FormatNumber(math.Inf(-1)).ToUTF8() != "-Infinity" ||
+		FormatNumber(42.5).ToUTF8() != "42.5" {
+		t.Fatal("FormatNumber 语义异常")
+	}
+	if FormatBool(true).ToUTF8() != "true" || FormatBool(false).ToUTF8() != "false" {
+		t.Fatal("FormatBool 语义异常")
+	}
+
+	ok, v, errMsg := ParseNumber(str("  -12.5e2\u3000"))
+	if !ok || v != -1250 || errMsg.Len() != 0 {
+		t.Fatalf("ParseNumber 失败：ok=%v v=%v err=%q", ok, v, errMsg.ToUTF8())
+	}
+	if ok, v, _ := ParseNumber(str("+Infinity")); !ok || !math.IsInf(v, 1) {
+		t.Fatalf("ParseNumber(+Infinity) 失败：ok=%v v=%v", ok, v)
+	}
+	for _, bad := range []string{"", "   ", "NaN", "0x10", "1_000", "12abc", "inf", "."} {
+		if ok, _, msg := ParseNumber(str(bad)); ok || msg.Len() == 0 {
+			t.Errorf("ParseNumber(%q) 应返回 ok=false，实际 ok=%v", bad, ok)
+		}
+	}
+
+	if ok, v, _ := ParseIntRadix(str("  -0xFF "), 16); !ok || v != -255 {
+		t.Fatalf("ParseIntRadix(-0xFF, 16) 失败：ok=%v v=%v", ok, v)
+	}
+	if ok, v, _ := ParseIntRadix(str("101101"), 2); !ok || v != 45 {
+		t.Fatalf("ParseIntRadix(101101, 2) 失败：ok=%v v=%v", ok, v)
+	}
+	if ok, v, _ := ParseIntRadix(str("zz"), 36); !ok || v != 1295 {
+		t.Fatalf("ParseIntRadix(zz, 36) 失败：ok=%v v=%v", ok, v)
+	}
+	if ok, v, _ := ParseIntRadix(str("9007199254740991"), 10); !ok || v != 9007199254740991 {
+		t.Fatalf("ParseIntRadix(MAX_SAFE_INTEGER) 失败：ok=%v v=%v", ok, v)
+	}
+	for _, tc := range []struct {
+		s     string
+		radix float64
+	}{
+		{"9007199254740992", 10}, // 超过安全整数上限
+		{"123", 1},
+		{"123", 37},
+		{"123", 10.5},
+		{"123", math.NaN()},
+		{"", 10},
+		{"0x", 16},
+		{"12g", 16},
+		{"12 3", 10},
+	} {
+		if ok, _, msg := ParseIntRadix(str(tc.s), tc.radix); ok || msg.Len() == 0 {
+			t.Errorf("ParseIntRadix(%q, %v) 应返回 ok=false", tc.s, tc.radix)
+		}
+	}
+}
+
+func TestTextEngineeringAlgorithms(t *testing.T) {
+	parts := Split(str("a,,b,c"), str(","))
+	if len(parts) != 4 || parts[0].ToUTF8() != "a" || parts[1].ToUTF8() != "" || parts[3].ToUTF8() != "c" {
+		t.Fatalf("Split 异常：len=%d", len(parts))
+	}
+	chars := Split(str("A😀"), str(""))
+	if len(chars) != 3 || chars[0].ToUTF8() != "A" || chars[1].Units()[0] != 0xD83D || chars[2].Units()[0] != 0xDE00 {
+		t.Fatalf("Split 空分隔符应按 UTF-16 code unit 拆分：len=%d", len(chars))
+	}
+	if empty := Split(str(""), str("")); len(empty) != 0 {
+		t.Fatalf("Split(\"\", \"\") 应返回空数组，实际 %d", len(empty))
+	}
+	lim := SplitN(str("a,b,c,d"), str(","), 2)
+	if len(lim) != 2 || lim[0].ToUTF8() != "a" || lim[1].ToUTF8() != "b" {
+		t.Fatalf("SplitN 异常：%v", lim)
+	}
+	if z := SplitN(str("a,b"), str(","), 0); len(z) != 0 {
+		t.Fatalf("SplitN(0) 应返回空数组")
+	}
+	if _, trapped := tynelrt.CatchDataError(func() { _ = SplitN(str("a,b"), str(","), -1) }); !trapped {
+		t.Fatal("SplitN(-1) 应触发 DataError")
+	}
+	if got := Join(parts, str("-")).ToUTF8(); got != "a--b-c" {
+		t.Fatalf("Join=%q", got)
+	}
+	if got := Replace(str("foo foo"), str("foo"), str("$&")).ToUTF8(); got != "$& foo" {
+		t.Fatalf("Replace 不应解释 $&：%q", got)
+	}
+	if got := ReplaceAll(str("foo foo"), str("foo"), str("$1")).ToUTF8(); got != "$1 $1" {
+		t.Fatalf("ReplaceAll 不应解释 $1：%q", got)
+	}
+	if got := ReplaceAll(str("ab"), str(""), str("-")).ToUTF8(); got != "-a-b-" {
+		t.Fatalf("ReplaceAll 空搜索串结果 %q", got)
+	}
+	// 大小写变换保留孤立代理项。
+	withLone := tynelrt.StringFromUnits([]uint16{'a', 0xD800, 'Z', 0x00E9})
+	up := ToUpperCase(withLone)
+	if !tynelrt.UnitsEqual(up.Units(), []uint16{'A', 0xD800, 'Z', 0x00C9}) {
+		t.Fatalf("ToUpperCase 异常：%x", up.Units())
+	}
+	low := ToLowerCase(up)
+	if !tynelrt.UnitsEqual(low.Units(), []uint16{'a', 0xD800, 'z', 0x00E9}) {
+		t.Fatalf("ToLowerCase 异常：%x", low.Units())
+	}
+	if got := PadStart(str("7"), 4, str("0")).ToUTF8(); got != "0007" {
+		t.Fatalf("PadStart=%q", got)
+	}
+	if got := PadEnd(str("ab"), 5, str("12")).ToUTF8(); got != "ab121" {
+		t.Fatalf("PadEnd=%q", got)
+	}
+	if got := PadStart(str("ab"), 5, str("")).ToUTF8(); got != "ab" {
+		t.Fatalf("PadStart 空 padString 应返回原串：%q", got)
+	}
+}
+
+func TestTextStringBuilderAndUTF8Bridge(t *testing.T) {
+	sb := SbWithCapacity(8)
+	SbAppend(sb, str("hi "))
+	SbAppendChar(sb, '!')
+	if SbLen(sb) != 4 {
+		t.Fatalf("SbLen=%v", SbLen(sb))
+	}
+	snap := SbToString(sb)
+	SbAppend(sb, str(" more"))
+	if snap.ToUTF8() != "hi !" {
+		t.Fatalf("SbToString 快照应与后续追加隔离：%q", snap.ToUTF8())
+	}
+	SbClear(sb)
+	if SbLen(sb) != 0 || SbToString(sb).ToUTF8() != "" {
+		t.Fatal("SbClear 失败")
+	}
+	if _, trapped := tynelrt.CatchDataError(func() { _ = SbWithCapacity(-1) }); !trapped {
+		t.Fatal("SbWithCapacity(-1) 应触发 DataError")
+	}
+
+	// "A" (1B, 1u) + "é" (2B, 1u) + "中" (3B, 1u) + "😀" (4B, 2u) + lone 0xD800 (3B, 1u) = 13B, 6u
+	mixed := tynelrt.StringFromUnits([]uint16{'A', 0x00E9, 0x4E2D, 0xD83D, 0xDE00, 0xD800})
+	if got := Utf8ByteLen(mixed); got != 13 {
+		t.Fatalf("Utf8ByteLen=%v，期望 13", got)
+	}
+	pairs := [][2]float64{{0, 0}, {1, 1}, {3, 2}, {6, 3}, {10, 5}, {13, 6}}
+	for _, p := range pairs {
+		if ok, uOff, _ := Utf8OffsetToUtf16(mixed, p[0]); !ok || uOff != p[1] {
+			t.Errorf("Utf8OffsetToUtf16(%v) = (%v, %v)，期望 (true, %v)", p[0], ok, uOff, p[1])
+		}
+		if ok, bOff, _ := Utf16OffsetToUtf8(mixed, p[1]); !ok || bOff != p[0] {
+			t.Errorf("Utf16OffsetToUtf8(%v) = (%v, %v)，期望 (true, %v)", p[1], ok, bOff, p[0])
+		}
+	}
+	// 切分多字节 UTF-8 或切分 UTF-16 代理对必须返回 ok=false。
+	for _, badB := range []float64{-1, 1.5, 2, 4, 7, 8, 9, 11, 14} {
+		if ok, _, _ := Utf8OffsetToUtf16(mixed, badB); ok {
+			t.Errorf("Utf8OffsetToUtf16(%v) 应返回 ok=false", badB)
+		}
+	}
+	for _, badU := range []float64{-1, 1.5, 4, 7} {
+		if ok, _, _ := Utf16OffsetToUtf8(mixed, badU); ok {
+			t.Errorf("Utf16OffsetToUtf8(%v) 应返回 ok=false", badU)
+		}
+	}
+}

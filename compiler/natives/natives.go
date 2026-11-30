@@ -178,7 +178,9 @@ func buildRegistry() map[string]Binding {
 	strNum := []int{TypeString, TypeNumber}
 	strNum2 := []int{TypeString, TypeNumber, TypeNumber}
 	str2 := []int{TypeString, TypeString}
+	str3 := []int{TypeString, TypeString, TypeString}
 	str2Num := []int{TypeString, TypeString, TypeNumber}
+	strNumStr := []int{TypeString, TypeNumber, TypeString}
 
 	pureSpecs := []bindingSpec{
 		// @tynel/math (22)
@@ -205,11 +207,13 @@ func buildRegistry() map[string]Binding {
 		{"tynel.math.min", num2, TypeNumber, "双参数较小值（处理 ±0 与 NaN）"},
 		{"tynel.math.pow", num2, TypeNumber, "ECMA-262 幂运算（base^exponent）"},
 
-		// @tynel/text (21)
+		// @tynel/text scalar bindings (30; composite/StringBuilder/TextResult bindings in specBindings)
 		{"tynel.text.char_at", strNum, TypeString, "返回指定 UTF-16 code unit 下标的单码元字符串；越界返回空串"},
 		{"tynel.text.char_code_at", strNum, TypeNumber, "返回指定 UTF-16 code unit 的 16 位编码；越界返回 NaN"},
 		{"tynel.text.ends_with", str2, TypeBool, "判定字符串是否以指定 UTF-16 子串结尾"},
 		{"tynel.text.ends_with_at", str2Num, TypeBool, "在指定终止 UTF-16 长度处判定前缀结尾匹配"},
+		{"tynel.text.format_bool", bool1, TypeString, "将布尔值格式化为 \"true\" 或 \"false\""},
+		{"tynel.text.format_number", num1, TypeString, "按 ECMA-262 Number::toString 规则将数字格式化为字符串"},
 		{"tynel.text.from_char_code", num1, TypeString, "按 ECMA-262 ToUint16 构造单 UTF-16 code unit 字符串"},
 		{"tynel.text.includes", str2, TypeBool, "判定字符串是否包含指定 UTF-16 子串"},
 		{"tynel.text.includes_from", str2Num, TypeBool, "从指定 UTF-16 起始下标判定是否包含子串"},
@@ -217,16 +221,23 @@ func buildRegistry() map[string]Binding {
 		{"tynel.text.index_of_from", str2Num, TypeNumber, "从指定 UTF-16 起始下标正向查找子串"},
 		{"tynel.text.last_index_of", str2, TypeNumber, "从末尾反向查找子串并按 UTF-16 下标返回"},
 		{"tynel.text.last_index_of_from", str2Num, TypeNumber, "从指定 UTF-16 下标反向查找子串（NaN 视为末尾）"},
+		{"tynel.text.pad_end", strNumStr, TypeString, "按 ECMA-262 UTF-16 码元长度在字符串末尾补齐"},
+		{"tynel.text.pad_start", strNumStr, TypeString, "按 ECMA-262 UTF-16 码元长度在字符串开头补齐"},
 		{"tynel.text.repeat", strNum, TypeString, "按整数次数重复字符串；负数或 +Inf 按运行时数据错误退出 6"},
+		{"tynel.text.replace", str3, TypeString, "纯字面替换首次出现的子串（不解释正则替换模式）"},
+		{"tynel.text.replace_all", str3, TypeString, "纯字面替换全部非重叠出现的子串（不解释正则替换模式）"},
 		{"tynel.text.slice", strNum2, TypeString, "按 ECMA-262 slice 规则复制 UTF-16 子串（支持负下标）"},
 		{"tynel.text.slice_from", strNum, TypeString, "从指定 UTF-16 下标起复制到末尾（支持负下标）"},
 		{"tynel.text.starts_with", str2, TypeBool, "判定字符串是否以指定 UTF-16 子串开头"},
 		{"tynel.text.starts_with_at", str2Num, TypeBool, "从指定 UTF-16 起始下标判定前缀匹配"},
 		{"tynel.text.substring", strNum2, TypeString, "按 ECMA-262 substring 规则复制 UTF-16 子串（自动交换乱序端点）"},
 		{"tynel.text.substring_from", strNum, TypeString, "按 ECMA-262 substring 规则从起点复制到末尾"},
+		{"tynel.text.to_lower_case", str1, TypeString, "按 Unicode 规则将字符串转为小写（保留孤立 UTF-16 代理项）"},
+		{"tynel.text.to_upper_case", str1, TypeString, "按 Unicode 规则将字符串转为大写（保留孤立 UTF-16 代理项）"},
 		{"tynel.text.trim", str1, TypeString, "移除首尾 ECMA-262 空白与行终结符"},
 		{"tynel.text.trim_end", str1, TypeString, "移除尾部 ECMA-262 空白与行终结符"},
 		{"tynel.text.trim_start", str1, TypeString, "移除头部 ECMA-262 空白与行终结符"},
+		{"tynel.text.utf8_byte_len", str1, TypeNumber, "计算将 UTF-16 字符串编码为 UTF-8 后的精确字节长度"},
 
 		// @tynel/path (9 scalar bindings; join_all / parse / format in specBindings)
 		{"tynel.path.basename", str1, TypeString, "按 POSIX 规则返回路径末段文件名"},
@@ -286,6 +297,9 @@ func buildRegistry() map[string]Binding {
 		return "object{code:string,error:string,ok:bool,value:" + valSpec + "}"
 	}
 	timeResultSpec := func(valSpec string) string {
+		return "object{error:string,ok:bool,value:" + valSpec + "}"
+	}
+	textResultSpec := func(valSpec string) string {
 		return "object{error:string,ok:bool,value:" + valSpec + "}"
 	}
 
@@ -356,6 +370,22 @@ func buildRegistry() map[string]Binding {
 		{"tynel.fs.rename", nil, []string{"string", "string"}, fsStatusSpec, EffectIO, "移动或重命名文件/目录，返回显式 FsStatus"},
 		{"tynel.fs.stat", nil, []string{"string"}, fsResultSpec(fsStatSpec), EffectIO, "读取文件或目录基础元数据，返回 FsResult<FsStat>"},
 		{"tynel.fs.write_text_file", nil, []string{"string", "string"}, fsStatusSpec, EffectIO, "以 UTF-8 覆写文本文件（按需创建），返回显式 FsStatus"},
+
+		// @tynel/text composite, TextResult & StringBuilder bindings (14)
+		{"tynel.text.join", nil, []string{"array<string>", "string"}, "string", EffectPure, "按 UTF-16 code unit 精确拼接字符串数组"},
+		{"tynel.text.parse_int_radix", nil, []string{"string", "number"}, textResultSpec("number"), EffectPure, "按 [2, 36] 进制严格解析安全整数字符串，失败返回 ok=false"},
+		{"tynel.text.parse_number", nil, []string{"string"}, textResultSpec("number"), EffectPure, "严格解析十进制/科学计数法数字或 ±Infinity，失败返回 ok=false"},
+		{"tynel.text.sb_append", nil, []string{"stringBuilder", "string"}, "void", EffectMutate, "向 StringBuilder 末尾追加 UTF-16 字符串内容"},
+		{"tynel.text.sb_append_char", nil, []string{"stringBuilder", "number"}, "void", EffectMutate, "按 ECMA-262 ToUint16 向 StringBuilder 追加单个 UTF-16 码元"},
+		{"tynel.text.sb_clear", nil, []string{"stringBuilder"}, "void", EffectMutate, "清空 StringBuilder 缓冲区内容（保留底层容量）"},
+		{"tynel.text.sb_len", nil, []string{"stringBuilder"}, "number", EffectRead, "返回 StringBuilder 当前缓冲的 UTF-16 码元个数"},
+		{"tynel.text.sb_new", nil, []string{}, "stringBuilder", EffectAlloc, "新建空的可变字符串构造器 StringBuilder"},
+		{"tynel.text.sb_to_string", nil, []string{"stringBuilder"}, "string", EffectRead, "将 StringBuilder 当前内容复制为独立不可变字符串"},
+		{"tynel.text.sb_with_capacity", nil, []string{"number"}, "stringBuilder", EffectAlloc, "按非负整数容量预分配空 StringBuilder（非法或越限退出 6）"},
+		{"tynel.text.split", nil, []string{"string", "string"}, "array<string>", EffectPure, "按字面分隔符拆分字符串（空分隔符按 UTF-16 码元逐个拆分）"},
+		{"tynel.text.split_n", nil, []string{"string", "string", "number"}, "array<string>", EffectPure, "按字面分隔符最多拆分为 limit 段（负数或非整数退出 6）"},
+		{"tynel.text.utf16_offset_to_utf8", nil, []string{"string", "number"}, textResultSpec("number"), EffectPure, "将 UTF-16 码元偏移映射为 UTF-8 字节偏移（禁止切分代理对）"},
+		{"tynel.text.utf8_offset_to_utf16", nil, []string{"string", "number"}, textResultSpec("number"), EffectPure, "将 UTF-8 字节偏移映射为 UTF-16 码元偏移（禁止切分多字节序列）"},
 
 		// @tynel/time pure UTC calendar & ISO-8601 bindings (4)
 		{"tynel.time.format_utc_iso", nil, []string{"number"}, timeResultSpec("string"), EffectPure, "将 [0000..9999] 年范围内的 Unix 毫秒时间戳格式化为 RFC 3339 / ISO-8601 UTC 字符串"},

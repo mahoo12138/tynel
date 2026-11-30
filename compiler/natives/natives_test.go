@@ -23,8 +23,8 @@ func TestSnapshotMatchesFixture(t *testing.T) {
 
 func TestAllBindingsWellFormed(t *testing.T) {
 	all := All()
-	if len(all) != 132 {
-		t.Fatalf("原生绑定总数应为 132（22 math + 21 text + 3 process + 4 io + 38 collections + 12 path + 13 fs + 9 time + 10 test），实际 %d", len(all))
+	if len(all) != 155 {
+		t.Fatalf("原生绑定总数应为 155（22 math + 44 text + 3 process + 4 io + 38 collections + 12 path + 13 fs + 9 time + 10 test），实际 %d", len(all))
 	}
 	seen := make(map[string]bool, len(all))
 	for _, b := range all {

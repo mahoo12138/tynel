@@ -179,7 +179,38 @@ func buildCatalog() map[string]*Module {
 		{"charCodeAt", "tynel.text.char_code_at"},
 		{"fromCharCode", "tynel.text.from_char_code"},
 		{"repeat", "tynel.text.repeat"},
+		{"formatNumber", "tynel.text.format_number"},
+		{"formatBool", "tynel.text.format_bool"},
+		{"parseNumber", "tynel.text.parse_number"},
+		{"parseIntRadix", "tynel.text.parse_int_radix"},
+		{"split", "tynel.text.split"},
+		{"splitN", "tynel.text.split_n"},
+		{"join", "tynel.text.join"},
+		{"replace", "tynel.text.replace"},
+		{"replaceAll", "tynel.text.replace_all"},
+		{"toLowerCase", "tynel.text.to_lower_case"},
+		{"toUpperCase", "tynel.text.to_upper_case"},
+		{"padStart", "tynel.text.pad_start"},
+		{"padEnd", "tynel.text.pad_end"},
+		{"sbNew", "tynel.text.sb_new"},
+		{"sbWithCapacity", "tynel.text.sb_with_capacity"},
+		{"sbAppend", "tynel.text.sb_append"},
+		{"sbAppendChar", "tynel.text.sb_append_char"},
+		{"sbLen", "tynel.text.sb_len"},
+		{"sbClear", "tynel.text.sb_clear"},
+		{"sbToString", "tynel.text.sb_to_string"},
+		{"utf8ByteLen", "tynel.text.utf8_byte_len"},
+		{"utf8OffsetToUtf16", "tynel.text.utf8_offset_to_utf16"},
+		{"utf16OffsetToUtf8", "tynel.text.utf16_offset_to_utf8"},
 	})
+	for _, typeName := range []string{"TextResult", "StringBuilder"} {
+		textMod.Exports[typeName] = Export{
+			Name:     typeName,
+			Kind:     ExportType,
+			TypeOnly: true,
+		}
+	}
+	textMod.SHA256 = hashModule(textMod)
 
 	processMod := buildNativeModule("@tynel/process", "/__tynel__/stdlib/process.d.ts", processDeclaration, []struct {
 		name     string

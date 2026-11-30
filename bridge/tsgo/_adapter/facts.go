@@ -1135,11 +1135,27 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 }
 
 func (b *factTypeBuilder) stdlibCollectionType(t *checker.Type, depth int) (factType, bool) {
-	if t.ObjectFlags()&checker.ObjectFlagsReference == 0 || len(b.stdlibByFile) == 0 {
+	if len(b.stdlibByFile) == 0 {
 		return factType{}, false
 	}
 	sym := t.Symbol()
-	if sym == nil || (sym.Name != "List" && sym.Name != "Map" && sym.Name != "Set") {
+	if sym == nil {
+		return factType{}, false
+	}
+	if sym.Name == "StringBuilder" {
+		for _, decl := range sym.Declarations {
+			if file := ast.GetSourceFileOfNode(decl); file != nil {
+				if b.stdlibByFile[file.FileName()] == "@tynel/text" {
+					return factType{Kind: "stringBuilder"}, true
+				}
+			}
+		}
+		return factType{}, false
+	}
+	if t.ObjectFlags()&checker.ObjectFlagsReference == 0 {
+		return factType{}, false
+	}
+	if sym.Name != "List" && sym.Name != "Map" && sym.Name != "Set" {
 		return factType{}, false
 	}
 	fromCollections := false

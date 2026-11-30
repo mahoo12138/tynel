@@ -260,6 +260,11 @@
     {"name": "cap-destructure-array", "file": "errors/cap-destructure-array.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "动态数组 T[] 解构按能力限制拒绝"},
     {"name": "cap-export-star", "file": "errors/cap-export-star.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "export * from 按能力限制拒绝"},
     {"name": "cap-namespace-value", "file": "errors/cap-namespace-value.ts", "kind": "capability", "code": "cap.unsupported-syntax", "note": "命名空间标识符作为一等值按能力限制拒绝"},
+    {"name": "text-engineering", "file": "text-engineering.ts", "kind": "program", "stdout": "0\n0\n42.5\nInfinity\n-Infinity\nNaN\ntrue\nfalse\nok:42.5\nok:-1000\nok:0.5\nok:Infinity\nok:-Infinity\nerr:true\nerr:true\nerr:true\nerr:true\nok:255\nok:255\nok:-10\nok:35\nerr:true\nerr:true\nerr:true\ntrue\nerr:true\n4\na|b||c\n4\nA-\ufffd-\ufffd-B\n2\na/b\n0\n\n$& bar foo\n$1 bar $1\n!ab\n!a!b!\nhello 世界 äöü\nHELLO 世界 ÄÖÜ\n3\n65\n55296\n66\n00042\nhi...\n121abc\nabc\nx\ntrue\nfalse\ntrue\n8\nx=7,世界😀\n0\n\nx=7,世界😀\nreused\n9\nok:0\nok:1\nok:4\nok:8\nok:9\nerr:true\nok:0\nok:1\nok:2\nok:4\nok:5\nerr:true\nerr:true\nerr:true\n5\nok:4\nok:2\n", "note": "@tynel/text 23 项工程化函数、StringBuilder 品牌身份、TextResult<number> 与 UTF-8/UTF-16 偏移互转"},
+    {"name": "text-forge-sb", "file": "errors/text-forge-sb.ts", "kind": "source-error", "code": "2741", "note": "用户用 {} 伪造 StringBuilder 缺少唯一符号私有品牌，被 TS2741 拒绝"},
+    {"name": "text-print-sb", "file": "errors/text-print-sb.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "console.log 直接打印 StringBuilder 按 cap.bad-console-call 拒绝"},
+    {"name": "text-sb-method", "file": "errors/text-sb-method.ts", "kind": "source-error", "code": "2339", "note": "StringBuilder 拒绝方法语法 .append(...) 按 TS2339 拒绝"},
+    {"name": "text-split-method", "file": "errors/text-split-method.ts", "kind": "capability", "code": "cap.unknown-callee", "note": "字符串原型方法 .split(...) 继续按 cap.unknown-callee 拒绝"},
     {"name": "missing-file", "file": "errors/missing.ts", "kind": "environment", "note": "文件不存在"}
   ]
 }

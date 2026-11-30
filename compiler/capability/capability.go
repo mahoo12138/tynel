@@ -101,6 +101,7 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 			if reason := c.setProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "集合类型 %q 的%s", alias.Name, reason)
 			}
+		case frontend.KindStringBuilder:
 		case frontend.KindTuple:
 			if reason := c.tupleProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "元组类型 %q 的%s", alias.Name, reason)
@@ -239,7 +240,7 @@ func (c *checker) declaration(d *frontend.Declaration) {
 			c.report(d.Start, "cap.unsupported-declaration", "函数 %q 只有声明没有实现（ambient 或重载签名），本阶段不支持", d.Name)
 			return
 		}
-		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
+		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
 	case frontend.DeclParameter:
 		if d.HasDefault && c.genericParams[d.ID] {
 			c.report(d.Start, "cap.unsupported-parameter", "泛型函数的默认参数 %q 本阶段不支持", d.Name)
@@ -269,19 +270,19 @@ func (c *checker) declaration(d *frontend.Declaration) {
 				return
 			}
 		}
-		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	case frontend.DeclConst:
 		if d.Body == nil {
 			// declare const 只有类型声明，没有初始化表达式；入口降低需要值。
 			c.report(d.Start, "cap.unsupported-declaration", "常量 %q 没有初始化表达式（ambient 声明），本阶段不支持", d.Name)
 			return
 		}
-		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 		if d.Body.Type != nil && d.Body.Type.Kind == frontend.KindVoid {
 			c.report(d.Body.Start, "cap.void-value", "常量 %q 的初始值是 void 调用，没有可用的值", d.Name)
 		}
 	case frontend.DeclLocal, frontend.DeclLet:
-		c.declaredType(d.Type, d.Start, "局部值 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "局部值 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	case frontend.DeclModuleLet:
 		c.report(d.Start, "cap.module-let", "模块级 let %q 不在本阶段子集内；模块体只接受 const", d.Name)
 	case frontend.DeclVar:
@@ -595,7 +596,7 @@ func (c *checker) node(n *frontend.Node) {
 				c.report(n.Start, "cap.bad-type", "严格相等 %q 需要两侧同类型，实际为 %s 与 %s", n.Op, describeType(leftType), describeType(rightType))
 				return
 			}
-			if !isValueKind(leftType.Kind) && leftType.Kind != frontend.KindObject && leftType.Kind != frontend.KindList && leftType.Kind != frontend.KindMap && leftType.Kind != frontend.KindSet {
+			if !isValueKind(leftType.Kind) && leftType.Kind != frontend.KindObject && leftType.Kind != frontend.KindList && leftType.Kind != frontend.KindMap && leftType.Kind != frontend.KindSet && leftType.Kind != frontend.KindStringBuilder {
 				c.report(n.Start, "cap.bad-type", "严格相等 %q 只支持标量、对象引用或集合引用；数组和元组尚未实现身份比较，实际为 %s", n.Op, describeType(leftType))
 				return
 			}
@@ -1924,7 +1925,7 @@ func (c *checker) checkArrayLiteralShape(value *frontend.Node, want *frontend.Ty
 // 的类别核对负责，这里不重复。
 func expectComposite(k frontend.Kind) frontend.Kind {
 	switch k {
-	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindTuple:
+	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindTuple:
 		return k
 	}
 	return ""
@@ -2297,6 +2298,8 @@ func (c *checker) checkValue(t *frontend.Type, st *typeCheckState) string {
 		return c.checkMap(resolved, st)
 	case frontend.KindSet:
 		return c.checkSet(resolved, st)
+	case frontend.KindStringBuilder:
+		return ""
 	case frontend.KindTuple:
 		return c.checkTuple(resolved, st)
 	case frontend.KindUnion:

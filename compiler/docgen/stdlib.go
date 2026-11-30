@@ -101,6 +101,8 @@ func extractStdlibModule(mod *stdlib.Module) Module {
 			var sig string
 			if mod.Specifier == "@tynel/collections" && name == "List" {
 				sig = "export interface List<T>"
+			} else if mod.Specifier == "@tynel/text" && name == "StringBuilder" {
+				sig = "export interface StringBuilder"
 			} else {
 				sig = buildStdlibInterfaceSignature(name, parsed.typeParams, parsed.fields)
 			}
@@ -482,6 +484,8 @@ var stdlibTypeSummaries = map[string]string{
 	"@tynel/fs#FsStatus":        "无返回值文件系统操作的显式成功/错误状态对象。",
 	"@tynel/fs#FsStat":          "文件或目录的基础元数据快照。",
 	"@tynel/fs#FsResult":        "带泛型返回值与显式错误码的文件系统操作结果对象。",
+	"@tynel/text#StringBuilder": "带独立引用身份的可变 UTF-16 字符串构造器（仅存在于编译器类型空间，通过 sb* 原语操作）。",
+	"@tynel/text#TextResult":    "带泛型返回值与显式错误描述的文本解析与偏移映射结果对象。",
 	"@tynel/time#UtcDateTime":   "公历 UTC 日期时间分量分解结果。",
 	"@tynel/time#TimeResult":    "带泛型返回值与显式错误描述的时间解析/格式化结果对象。",
 }
@@ -519,6 +523,11 @@ var stdlibTypeFieldDocs = map[string]map[string]string{
 		"second":      "秒（0..59）",
 		"millisecond": "毫秒（0..999）",
 		"weekday":     "星期（0 表示星期日，6 表示星期六）",
+	},
+	"@tynel/text#TextResult": {
+		"ok":    "操作是否成功",
+		"value": "成功时的结果值",
+		"error": "失败时的错误原因（成功时为空串）",
 	},
 	"@tynel/time#TimeResult": {
 		"ok":    "操作是否成功",

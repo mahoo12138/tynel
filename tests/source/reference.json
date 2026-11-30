@@ -132,6 +132,10 @@
     "collections-complete": {
       "comparison": "tynel-stdlib",
       "note": "通过 Node 22 ESM loader 将 @tynel/collections 映射到原生 Map/Set 与 Array.prototype.sort 后与原生产物逐字节一致"
+    },
+    "text-engineering": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 将 @tynel/text 23 项新增函数、StringBuilder 与 UTF-8/UTF-16 偏移桥接映射后与原生产物逐字节一致"
     }
   }
 }

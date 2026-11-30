@@ -175,13 +175,16 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 			}
 			return natives.TypePattern{Kind: natives.PatternSet, Element: &elem}, nil
 		}
+		if s == "StringBuilder" {
+			return natives.TypePattern{Kind: natives.PatternStringBuilder}, nil
+		}
 		baseName := s
 		var argStr string
 		if open := strings.IndexByte(s, '<'); open > 0 && strings.HasSuffix(s, ">") {
 			baseName = strings.TrimSpace(s[:open])
 			argStr = s[open+1 : len(s)-1]
 		}
-		if def, ok := ifaces[baseName]; ok && baseName != "List" && baseName != "Map" && baseName != "Set" {
+		if def, ok := ifaces[baseName]; ok && baseName != "List" && baseName != "Map" && baseName != "Set" && baseName != "StringBuilder" {
 			var nextSubst map[string]natives.TypePattern
 			if len(def.typeParams) > 0 {
 				rawArgs, err := natives.SplitTopLevelArgs(argStr)
@@ -305,7 +308,7 @@ func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 		t.Fatalf("标准库版本标识应为 tynel-stdlib/1，实际 %q", VersionString())
 	}
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/math", 30)
-	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/text", 21)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/text", 46)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/process", 3)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/io", 4)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/collections", 41)

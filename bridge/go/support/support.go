@@ -24,6 +24,9 @@ import (
 // tynelString 与 tynelrt.String 共享完全相同的 Runtime ABI v1 结构体物理布局。
 type tynelString = tynelrt.String
 
+// tynelStringBuilder 与 rttext.Builder 共享同一 GC 可见结构体物理布局。
+type tynelStringBuilder = rttext.Builder
+
 // 核心字符串、数值与边界检查支持（runtime/tynelrt）。
 func tynelStringFromUTF8(v string) tynelString       { return tynelrt.StringFromUTF8(v) }
 func tynelStringConcat(a, b tynelString) tynelString { return tynelrt.StringConcat(a, b) }
@@ -120,6 +123,47 @@ func tynelTextCharAt(s tynelString, i float64) tynelString { return rttext.CharA
 func tynelTextCharCodeAt(s tynelString, i float64) float64 { return rttext.CharCodeAt(s, i) }
 func tynelTextFromCharCode(code float64) tynelString       { return rttext.FromCharCode(code) }
 func tynelTextRepeat(s tynelString, n float64) tynelString { return rttext.Repeat(s, n) }
+func tynelTextFormatNumber(v float64) tynelString          { return rttext.FormatNumber(v) }
+func tynelTextFormatBool(v bool) tynelString               { return rttext.FormatBool(v) }
+func tynelTextParseNumber(s tynelString) (bool, float64, tynelString) {
+	return rttext.ParseNumber(s)
+}
+func tynelTextParseIntRadix(s tynelString, radix float64) (bool, float64, tynelString) {
+	return rttext.ParseIntRadix(s, radix)
+}
+func tynelTextSplit(s, sep tynelString) []tynelString { return rttext.Split(s, sep) }
+func tynelTextSplitN(s, sep tynelString, limit float64) []tynelString {
+	return rttext.SplitN(s, sep, limit)
+}
+func tynelTextJoin(parts []tynelString, sep tynelString) tynelString { return rttext.Join(parts, sep) }
+func tynelTextReplace(s, search, replacement tynelString) tynelString {
+	return rttext.Replace(s, search, replacement)
+}
+func tynelTextReplaceAll(s, search, replacement tynelString) tynelString {
+	return rttext.ReplaceAll(s, search, replacement)
+}
+func tynelTextToLowerCase(s tynelString) tynelString { return rttext.ToLowerCase(s) }
+func tynelTextToUpperCase(s tynelString) tynelString { return rttext.ToUpperCase(s) }
+func tynelTextPadStart(s tynelString, targetLength float64, padString tynelString) tynelString {
+	return rttext.PadStart(s, targetLength, padString)
+}
+func tynelTextPadEnd(s tynelString, targetLength float64, padString tynelString) tynelString {
+	return rttext.PadEnd(s, targetLength, padString)
+}
+func tynelTextSbNew() *tynelStringBuilder                      { return rttext.SbNew() }
+func tynelTextSbWithCapacity(cap float64) *tynelStringBuilder  { return rttext.SbWithCapacity(cap) }
+func tynelTextSbAppend(sb *tynelStringBuilder, s tynelString)  { rttext.SbAppend(sb, s) }
+func tynelTextSbAppendChar(sb *tynelStringBuilder, c float64)  { rttext.SbAppendChar(sb, c) }
+func tynelTextSbLen(sb *tynelStringBuilder) float64            { return rttext.SbLen(sb) }
+func tynelTextSbClear(sb *tynelStringBuilder)                  { rttext.SbClear(sb) }
+func tynelTextSbToString(sb *tynelStringBuilder) tynelString   { return rttext.SbToString(sb) }
+func tynelTextUtf8ByteLen(s tynelString) float64               { return rttext.Utf8ByteLen(s) }
+func tynelTextUtf8OffsetToUtf16(s tynelString, off float64) (bool, float64, tynelString) {
+	return rttext.Utf8OffsetToUtf16(s, off)
+}
+func tynelTextUtf16OffsetToUtf8(s tynelString, off float64) (bool, float64, tynelString) {
+	return rttext.Utf16OffsetToUtf8(s, off)
+}
 
 // Native ABI v1: @tynel/process 与 @tynel/io（runtime/process、runtime/io）。
 func tynelProcessArgCount() float64           { return rtprocess.ArgCount() }
