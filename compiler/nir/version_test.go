@@ -15,10 +15,10 @@ func TestCanReadSupportedVersions(t *testing.T) {
 	if !CanRead(SchemaVersion) {
 		t.Fatalf("当前版本 %d 应可读", SchemaVersion)
 	}
-	if !CanRead(1) || !CanRead(2) {
-		t.Fatal("版本 1 与 2 应可迁移")
+	if !CanRead(1) || !CanRead(2) || !CanRead(3) {
+		t.Fatal("版本 1、2 与 3 应可迁移")
 	}
-	for _, version := range []int{-1, 0, 4, 99} {
+	for _, version := range []int{-1, 0, SchemaVersion + 1, 99} {
 		if CanRead(version) {
 			t.Errorf("版本 %d 不应被接受", version)
 		}
@@ -88,6 +88,18 @@ func TestMigrateRecordsOriginalVersion(t *testing.T) {
 	}
 	if v2.Types == nil || len(v2.Types) != 0 {
 		t.Fatalf("v2 迁移应得到空类型表，实际 %#v", v2.Types)
+	}
+
+	v3 := module("main", mainWith())
+	v3.SchemaVersion = 3
+	if err := Migrate(v3); err != nil {
+		t.Fatal(err)
+	}
+	if v3.SchemaVersion != SchemaVersion || v3.OriginalSchemaVersion != 3 {
+		t.Fatalf("v3 应升级到 %d 并记录原始版本 3，实际 %d / %d", SchemaVersion, v3.SchemaVersion, v3.OriginalSchemaVersion)
+	}
+	if v3.Types == nil || len(v3.Types) != 0 {
+		t.Fatalf("v3 迁移应得到空类型表，实际 %#v", v3.Types)
 	}
 }
 
@@ -162,5 +174,36 @@ func TestReplayV2DebugFixture(t *testing.T) {
 	}
 	if !equalModules(decoded, again) {
 		t.Fatal("调试回放文件的编解码结构不一致")
+	}
+}
+
+func TestReplayV3Fixture(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "replay-v3.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeBytes(data, DefaultLimits())
+	if err != nil {
+		t.Fatalf("v3 回放文件应能解码：%v", err)
+	}
+	if decoded.SchemaVersion != SchemaVersion || decoded.OriginalSchemaVersion != 3 {
+		t.Fatalf("v3 回放文件应迁移到 %d 并记录原始版本 3，实际 %d / %d", SchemaVersion, decoded.SchemaVersion, decoded.OriginalSchemaVersion)
+	}
+	if len(decoded.Types) != 1 || decoded.Types[0].Kind != TypeKindObject {
+		t.Fatalf("v3 类型表应完整保留：%+v", decoded.Types)
+	}
+	if err := Verify(decoded); err != nil {
+		t.Fatalf("v3 回放文件应通过验证：%v", err)
+	}
+	encoded, err := EncodeBytes(decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := DecodeBytes(encoded, DefaultLimits())
+	if err != nil {
+		t.Fatalf("重新编码的 v3 文件应能解码：%v", err)
+	}
+	if !equalModules(decoded, again) {
+		t.Fatal("v3 回放文件的编解码结构不一致")
 	}
 }

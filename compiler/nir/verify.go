@@ -307,6 +307,45 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 			if got != want {
 				return failAt("nir.assign-type", s.Pos, "set 的目标 %q 是 %s，右值是 %s", s.Name, typeName(want), typeName(got))
 			}
+		case OpSetField:
+			base, err := c.exprType(s.Object, sc)
+			if err != nil {
+				return err
+			}
+			prop, ok := objectProperty(c.types, base, s.Name)
+			if !ok {
+				return failAt("nir.unknown-field", s.Pos, "类型 %s 没有属性 %q", typeName(base), s.Name)
+			}
+			got, err := c.exprType(s.Value, sc)
+			if err != nil {
+				return err
+			}
+			if got != prop.Type {
+				return failAt("nir.assign-type", s.Pos, "setField 的字段 %q 需要 %s，右值是 %s", s.Name, typeName(prop.Type), typeName(got))
+			}
+		case OpSetIndex:
+			base, err := c.exprType(s.Object, sc)
+			if err != nil {
+				return err
+			}
+			def, ok := c.types[base]
+			if !ok || def.Kind != TypeKindArray {
+				return failAt("nir.index-type", s.Pos, "setIndex 的目标必须是 array，实际为 %s", typeName(base))
+			}
+			index, err := c.exprType(s.Index, sc)
+			if err != nil {
+				return err
+			}
+			if index != TypeNumber {
+				return failAt("nir.index-type", s.Pos, "setIndex 的索引必须是 number，实际为 %s", typeName(index))
+			}
+			got, err := c.exprType(s.Value, sc)
+			if err != nil {
+				return err
+			}
+			if got != def.Element {
+				return failAt("nir.assign-type", s.Pos, "setIndex 的元素类型是 %s，右值是 %s", typeName(def.Element), typeName(got))
+			}
 		case OpWhile:
 			for _, id := range c.loops {
 				if id == s.ID {

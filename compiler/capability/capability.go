@@ -730,17 +730,33 @@ func nullableUnion(t *frontend.Type) (*frontend.Type, frontend.Kind, bool) {
 	return payload, nullish, true
 }
 
-// storageType 返回标识符声明的存储类型。引用位置的类型可能已被前端缩窄；
+// storageType 返回标识符或对象属性的存储类型。引用位置的类型可能已被前端缩窄；
 // 需要判断运行时标签的检查必须看存储类型。
 func (c *checker) storageType(n *frontend.Node) *frontend.Type {
-	if n == nil || n.Kind != "Identifier" || n.Target == 0 {
+	if n == nil {
 		return nil
 	}
-	decl, ok := c.facts.Declaration(n.Target)
-	if !ok || decl.Type == nil {
-		return nil
+	if n.Kind == "Identifier" && n.Target != 0 {
+		decl, ok := c.facts.Declaration(n.Target)
+		if !ok || decl.Type == nil {
+			return nil
+		}
+		return c.facts.ResolveType(decl.Type)
 	}
-	return c.facts.ResolveType(decl.Type)
+	if n.Kind == "PropertyAccessExpression" && n.Op != "?." && n.Name != "" && len(n.Children) == 1 {
+		base := &n.Children[0]
+		if base.Type == nil {
+			return nil
+		}
+		baseType := c.facts.ResolveType(base.Type)
+		if baseType.Kind != frontend.KindObject {
+			return nil
+		}
+		if prop := propertyNamed(baseType, n.Name); prop != nil {
+			return c.facts.ResolveType(&prop.Type)
+		}
+	}
+	return nil
 }
 
 // nullishKind 报告节点是不是 null / undefined 值。
@@ -858,27 +874,98 @@ func (c *checker) children(n *frontend.Node) {
 	}
 }
 
-// assignment 检查一条独立的 `x = value;`。赋值只支持这种语句形式；目标必须
-// 是已初始化的 let，右值与目标同类型。
+// assignment 检查一条独立的 `target = value;`。目标可以是可变的局部 let、
+// 静态对象字段或同质数组元素。
 func (c *checker) assignment(n *frontend.Node) {
 	if len(n.Children) != 2 {
 		c.report(n.Start, "cap.bad-arity", "赋值有 %d 个子节点", len(n.Children))
 		return
 	}
 	target, rhs := &n.Children[0], &n.Children[1]
-	decl, ok := c.mutableTarget(target)
+	targetType, ok := c.assignTarget(target)
 	if !ok {
 		return
 	}
-	if rhs.Type == nil || !c.assignableTo(rhs.Type, decl.Type) {
-		c.report(rhs.Start, "cap.bad-type", "赋值目标 %q 是 %s，右值不是同一类型", target.Name, describeType(decl.Type))
-		return
-	}
-	c.valueNode(rhs, "赋值右侧")
+	c.typedValue(rhs, targetType, "赋值右侧")
 }
 
-// mutableTarget 检查赋值、复合赋值和自增自减的左值目标：必须是直接标识符，
-// 且指向本文件里可变的局部 let。
+// assignTarget 检查赋值、复合赋值和自增自减的左值目标：接受局部可变 let、
+// 静态对象属性（非 ?.）或同质数组元素（非 ?.），返回目标存储类型。
+func (c *checker) assignTarget(target *frontend.Node) (*frontend.Type, bool) {
+	if target == nil {
+		c.report(0, "cap.assign-target", "赋值目标缺失")
+		return nil, false
+	}
+	switch target.Kind {
+	case "Identifier":
+		decl, ok := c.mutableTarget(target)
+		if !ok {
+			return nil, false
+		}
+		return decl.Type, true
+	case "PropertyAccessExpression":
+		if target.Op == "?." {
+			c.report(target.Start, "cap.assign-target", "可选链属性不能作为赋值目标")
+			return nil, false
+		}
+		if target.Name == "" || len(target.Children) != 1 {
+			c.report(target.Start, "cap.unsupported-syntax", "属性写入 %q 缺少对象或名字", target.Name)
+			return nil, false
+		}
+		base := &target.Children[0]
+		if base.Type == nil {
+			c.report(base.Start, "cap.bad-type", "属性写入的对象缺少类型摘要")
+			return nil, false
+		}
+		baseType := c.facts.ResolveType(base.Type)
+		if baseType.Kind != frontend.KindObject {
+			c.report(target.Start, "cap.assign-target", "赋值目标只支持局部 let、对象字段或数组元素；不支持写入 %s 的属性 %q", describeType(baseType), target.Name)
+			return nil, false
+		}
+		if reason := c.objectProblem(baseType, 0); reason != "" {
+			c.report(base.Start, "cap.bad-type", "属性写入对象的%s", reason)
+			return nil, false
+		}
+		prop := propertyNamed(baseType, target.Name)
+		if prop == nil {
+			c.report(target.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(baseType), target.Name)
+			return nil, false
+		}
+		c.valueNode(base, "属性写入的对象")
+		return &prop.Type, true
+	case "ElementAccessExpression":
+		if target.Op == "?." {
+			c.report(target.Start, "cap.assign-target", "可选链索引不能作为赋值目标")
+			return nil, false
+		}
+		if len(target.Children) != 2 {
+			c.report(target.Start, "cap.unsupported-syntax", "索引写入缺少对象或下标")
+			return nil, false
+		}
+		base, index := &target.Children[0], &target.Children[1]
+		if base.Type == nil {
+			c.report(base.Start, "cap.bad-type", "索引写入的对象缺少类型摘要")
+			return nil, false
+		}
+		baseType := c.facts.ResolveType(base.Type)
+		if baseType.Kind != frontend.KindArray {
+			c.report(target.Start, "cap.assign-target", "赋值目标只支持局部 let、对象字段或数组元素；不支持写入 %s 的索引", describeType(baseType))
+			return nil, false
+		}
+		if reason := c.arrayProblem(baseType, 0); reason != "" {
+			c.report(base.Start, "cap.bad-type", "数组写入对象的%s", reason)
+			return nil, false
+		}
+		c.valueNode(base, "数组写入的对象")
+		c.numberOperand(index, "数组写入下标")
+		return baseType.Element, true
+	default:
+		c.report(target.Start, "cap.assign-target", "赋值目标必须是局部 let、对象字段或数组元素")
+		return nil, false
+	}
+}
+
+// mutableTarget 检查标识符左值目标：必须是直接标识符，且指向本文件里可变的局部 let。
 func (c *checker) mutableTarget(target *frontend.Node) (*frontend.Declaration, bool) {
 	if target == nil || target.Kind != "Identifier" {
 		offset := 0
@@ -912,14 +999,14 @@ func (c *checker) compoundAssignment(n *frontend.Node) {
 		return
 	}
 	target, rhs := &n.Children[0], &n.Children[1]
-	decl, ok := c.mutableTarget(target)
+	rawType, ok := c.assignTarget(target)
 	if !ok {
 		return
 	}
-	targetType := c.facts.ResolveType(decl.Type)
+	targetType := c.facts.ResolveType(rawType)
 	if n.Op == "+=" {
 		if targetType.Kind != frontend.KindNumber && targetType.Kind != frontend.KindString {
-			c.report(target.Start, "cap.bad-type", "复合赋值 \"+=\" 只支持 number 或 string 的 let 变量，实际为 %s", describeType(targetType))
+			c.report(target.Start, "cap.bad-type", "复合赋值 \"+=\" 只支持 number 或 string 目标，实际为 %s", describeType(targetType))
 			return
 		}
 		if rhs.Type != nil && rhs.Type.Kind == frontend.KindVoid {
@@ -934,27 +1021,27 @@ func (c *checker) compoundAssignment(n *frontend.Node) {
 		return
 	}
 	if targetType.Kind != frontend.KindNumber {
-		c.report(target.Start, "cap.bad-type", "复合赋值 %q 只支持 number 的 let 变量，实际为 %s", n.Op, describeType(targetType))
+		c.report(target.Start, "cap.bad-type", "复合赋值 %q 只支持 number 目标，实际为 %s", n.Op, describeType(targetType))
 		return
 	}
 	c.numberOperand(rhs, "复合赋值 "+n.Op+" 的右侧")
 }
 
 // incDecStatement 检查独立语句或 for 更新里的 `x++`、`++x`、`x--`、`--x`。
-// 目标必须是 number 类型的可变局部 let。
+// 目标必须是 number 类型的局部 let、对象字段或数组元素。
 func (c *checker) incDecStatement(n *frontend.Node) {
 	if len(n.Children) != 1 {
 		c.report(n.Start, "cap.unsupported-syntax", "自增自减 %q 有 %d 个操作数", n.Op, len(n.Children))
 		return
 	}
 	target := &n.Children[0]
-	decl, ok := c.mutableTarget(target)
+	rawType, ok := c.assignTarget(target)
 	if !ok {
 		return
 	}
-	targetType := c.facts.ResolveType(decl.Type)
+	targetType := c.facts.ResolveType(rawType)
 	if targetType.Kind != frontend.KindNumber {
-		c.report(target.Start, "cap.bad-type", "自增自减 %q 只支持 number 的 let 变量，实际为 %s", n.Op, describeType(targetType))
+		c.report(target.Start, "cap.bad-type", "自增自减 %q 只支持 number 目标，实际为 %s", n.Op, describeType(targetType))
 	}
 }
 
@@ -1759,9 +1846,19 @@ func (c *checker) objectField(n *frontend.Node) {
 		c.report(n.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(baseType), n.Name)
 		return
 	}
-	if n.Type == nil || !frontend.SameType(c.facts.ResolveType(n.Type), c.facts.ResolveType(&prop.Type)) {
+	propType := c.facts.ResolveType(&prop.Type)
+	if n.Type == nil {
 		c.report(n.Start, "cap.bad-type", "属性 %q 的类型与静态布局不一致", n.Name)
 		return
+	}
+	nodeType := c.facts.ResolveType(n.Type)
+	if !frontend.SameType(nodeType, propType) {
+		// 可空或可选属性在赋值或判空后会被前端缩窄成成员类型（T、null 或 undefined）。
+		payload, nullish, ok := nullableUnion(propType)
+		if !ok || (nodeType.Kind != nullish && !frontend.SameType(nodeType, c.facts.ResolveType(payload))) {
+			c.report(n.Start, "cap.bad-type", "属性 %q 的类型与静态布局不一致", n.Name)
+			return
+		}
 	}
 	c.node(base)
 }

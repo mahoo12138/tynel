@@ -80,7 +80,7 @@ func DecodeBytes(data []byte, limits Limits) (*Module, error) {
 	}
 
 	var module *Module
-	if header.SchemaVersion == SchemaVersion {
+	if header.SchemaVersion == 3 || header.SchemaVersion == SchemaVersion {
 		dec := json.NewDecoder(bytes.NewReader(data))
 		dec.DisallowUnknownFields()
 		var current Module
@@ -263,10 +263,13 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 		if s.Op != OpObject && len(s.Fields) > 0 {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 fields", spath, s.Op)
 		}
+		if s.Op != OpSetField && s.Op != OpSetIndex && s.Object != nil {
+			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 object", spath, s.Op)
+		}
 		if s.Op != OpArray && s.Op != OpTuple && len(s.Items) > 0 {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 items", spath, s.Op)
 		}
-		if s.Op != OpIndex && s.Index != nil {
+		if s.Op != OpIndex && s.Op != OpSetIndex && s.Index != nil {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 index", spath, s.Op)
 		}
 		if s.Mutable && s.Op != OpLet {
@@ -457,6 +460,49 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 			if err := checkExpr(s.Value, spath+".value", 1, nodes, limits); err != nil {
 				return err
 			}
+		case OpSetField:
+			if s.Object == nil {
+				return badf("nir.missing", "%s 的 setField 缺少 object", spath)
+			}
+			if s.Name == "" {
+				return badf("nir.missing", "%s 的 setField 缺少 name", spath)
+			}
+			if s.Value == nil {
+				return badf("nir.missing", "%s 的 setField 缺少 value", spath)
+			}
+			if s.Cond != nil || len(s.Then) > 0 || len(s.Else) > 0 || s.ThenValue != nil || s.ElseValue != nil ||
+				s.Operator != "" || s.Left != nil || len(s.Right) > 0 || s.Type != 0 {
+				return badf("nir.unexpected-field", "%s（op=setField）只接受 object、name、value 与 pos", spath)
+			}
+			if err := checkExpr(s.Object, spath+".object", 1, nodes, limits); err != nil {
+				return err
+			}
+			if err := checkExpr(s.Value, spath+".value", 1, nodes, limits); err != nil {
+				return err
+			}
+		case OpSetIndex:
+			if s.Object == nil {
+				return badf("nir.missing", "%s 的 setIndex 缺少 object", spath)
+			}
+			if s.Index == nil {
+				return badf("nir.missing", "%s 的 setIndex 缺少 index", spath)
+			}
+			if s.Value == nil {
+				return badf("nir.missing", "%s 的 setIndex 缺少 value", spath)
+			}
+			if s.Name != "" || s.Cond != nil || len(s.Then) > 0 || len(s.Else) > 0 || s.ThenValue != nil || s.ElseValue != nil ||
+				s.Operator != "" || s.Left != nil || len(s.Right) > 0 || s.Type != 0 {
+				return badf("nir.unexpected-field", "%s（op=setIndex）只接受 object、index、value 与 pos", spath)
+			}
+			if err := checkExpr(s.Object, spath+".object", 1, nodes, limits); err != nil {
+				return err
+			}
+			if err := checkExpr(s.Index, spath+".index", 1, nodes, limits); err != nil {
+				return err
+			}
+			if err := checkExpr(s.Value, spath+".value", 1, nodes, limits); err != nil {
+				return err
+			}
 		case OpArray, OpTuple:
 			if s.Name == "" {
 				return badf("nir.missing", "%s 的 %s 缺少 name", spath, s.Op)
@@ -573,7 +619,7 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 		case "":
 			return badf("nir.missing", "%s 缺少 op", spath)
 		default:
-			return badf("nir.bad-op", "%s.op 为 %q，只接受 return、print、let、discard、if、short、select、set、object、array、tuple、index、wrap、unwrap、while、break 或 continue", spath, s.Op)
+			return badf("nir.bad-op", "%s.op 为 %q，只接受 return、print、let、discard、if、short、select、set、setField、setIndex、object、array、tuple、index、wrap、unwrap、while、break 或 continue", spath, s.Op)
 		}
 	}
 	return nil

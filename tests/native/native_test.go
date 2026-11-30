@@ -706,3 +706,58 @@ func TestRuntimeBoundaries(t *testing.T) {
 		}
 	}
 }
+
+// TestSetIndexBoundsExitsWithDataError 验证 OpSetIndex 对越界、负数、小数与 NaN 下标
+// 严格以运行时数据错误退出状态 6，且不泄漏 Go panic 栈。
+func TestSetIndexBoundsExitsWithDataError(t *testing.T) {
+	root := repoRoot(t)
+	tmp := t.TempDir()
+
+	cases := []struct {
+		name    string
+		idxBits string
+	}{
+		{"上越界", "0x4000000000000000"},   // 2
+		{"负下标", "0xbff0000000000000"},   // -1
+		{"小数下标", "0x3ff8000000000000"},  // 1.5
+		{"NaN下标", "0x7ff8000000000000"}, // NaN
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			content := `{
+  "schemaVersion": 4,
+  "types": [{"id": 8, "kind": "array", "element": 1}],
+  "entry": "main",
+  "functions": [{
+    "name": "main",
+    "params": [],
+    "result": 3,
+    "body": [
+      {"op": "array", "name": "a", "type": 8, "items": [{"op": "number", "bits": "0x3ff0000000000000"}]},
+      {"op": "setIndex", "object": {"op": "local", "name": "a"}, "index": {"op": "number", "bits": "` + c.idxBits + `"}, "value": {"op": "number", "bits": "0x4045000000000000"}},
+      {"op": "print", "value": {"op": "number", "bits": "0x3ff0000000000000"}},
+      {"op": "return"}
+    ]
+  }]
+}`
+			nirPath := filepath.Join(tmp, "setidx-"+c.name+".nir.json")
+			if err := os.WriteFile(nirPath, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Join(tmp, "setidx-"+c.name)
+			if _, err := build.Run(build.Options{Root: root, Input: nirPath, Output: bin}, toolchain.Exec{}); err != nil {
+				t.Fatalf("构建失败：%v", err)
+			}
+			stdout, stderr, code := runBinaryWithEnv(t, bin, nil, 5*time.Second)
+			if code != 6 {
+				t.Fatalf("期望退出 6，实际 %d (stderr=%q)", code, stderr)
+			}
+			if stdout != "" {
+				t.Fatalf("越界写入不应继续执行打印，实际 stdout=%q", stdout)
+			}
+			if !strings.Contains(stderr, "tynel: 数据错误：") || strings.Contains(stderr, "panic:") || strings.Contains(stderr, "goroutine ") {
+				t.Fatalf("数据错误输出格式异常：%q", stderr)
+			}
+		})
+	}
+}

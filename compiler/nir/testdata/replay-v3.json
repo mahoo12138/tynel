@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 3,
+  "types": [
+    {
+      "id": 8,
+      "kind": "object",
+      "name": "Point",
+      "properties": [
+        { "name": "x", "type": 1 },
+        { "name": "y", "type": 1 }
+      ]
+    }
+  ],
+  "entry": "main",
+  "functions": [
+    {
+      "name": "main",
+      "params": [],
+      "result": 3,
+      "body": [
+        {
+          "op": "object",
+          "name": "p",
+          "type": 8,
+          "fields": [
+            { "name": "x", "value": { "op": "number", "bits": "0x3ff0000000000000" } },
+            { "name": "y", "value": { "op": "number", "bits": "0x4000000000000000" } }
+          ]
+        },
+        {
+          "op": "print",
+          "value": { "op": "field", "name": "x", "operand": { "op": "local", "name": "p" } }
+        },
+        { "op": "return" }
+      ]
+    }
+  ]
+}

@@ -40,8 +40,8 @@ func decodeModule(data []byte) (*module, error) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, err
 	}
-	if m.SchemaVersion != 1 && m.SchemaVersion != 2 && m.SchemaVersion != 3 {
-		return nil, fmt.Errorf("NIR schemaVersion 为 %d，只接受 1、2 或 3", m.SchemaVersion)
+	if m.SchemaVersion < 1 || m.SchemaVersion > 4 {
+		return nil, fmt.Errorf("NIR schemaVersion 为 %d，只接受 1..4", m.SchemaVersion)
 	}
 	if len(m.Functions) == 0 {
 		return nil, fmt.Errorf("NIR 没有函数")
@@ -141,6 +141,7 @@ type param struct {
 type stmt struct {
 	Op        string        `json:"op"`
 	Name      string        `json:"name,omitempty"`
+	Object    *expr         `json:"object"`
 	Value     *expr         `json:"value"`
 	Cond      *expr         `json:"cond"`
 	Then      []stmt        `json:"then"`

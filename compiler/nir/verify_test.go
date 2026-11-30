@@ -781,3 +781,89 @@ func TestNativeTypeAlignmentAndVerify(t *testing.T) {
 		t.Fatalf("错误对象返回形状应报 nir.result-type，实际 %v", err)
 	}
 }
+
+func TestVerifySetFieldAndSetIndex(t *testing.T) {
+	pointType := TypeDef{
+		ID:   8,
+		Kind: TypeKindObject,
+		Name: "Point",
+		Properties: []TypeProperty{
+			{Name: "x", Type: TypeNumber},
+			{Name: "opt", Type: 10, Optional: true},
+		},
+	}
+	arrType := TypeDef{ID: 9, Kind: TypeKindArray, Element: TypeNumber}
+	optNumType := TypeDef{ID: 10, Kind: TypeKindUnion, Members: []int{TypeNumber, TypeUndefined}}
+	tupleType := TypeDef{ID: 11, Kind: TypeKindTuple, Elements: []int{TypeNumber, TypeString}}
+
+	valid := &Module{
+		SchemaVersion: SchemaVersion,
+		Entry:         "main",
+		Types:         []TypeDef{pointType, arrType, optNumType, tupleType},
+		Functions: []Function{
+			mainWith(
+				Stmt{Op: OpWrap, Name: "u", Type: 10, Value: ptrExpr(Expr{Op: OpUndefined})},
+				Stmt{Op: OpObject, Name: "p", Type: 8, Fields: []ObjectField{
+					{Name: "x", Value: num(1)},
+					{Name: "opt", Value: local("u")},
+				}},
+				Stmt{Op: OpSetField, Object: ptrExpr(local("p")), Name: "x", Value: ptrExpr(num(2))},
+				Stmt{Op: OpWrap, Name: "v", Type: 10, Value: ptrExpr(num(9))},
+				Stmt{Op: OpSetField, Object: ptrExpr(local("p")), Name: "opt", Value: ptrExpr(local("v"))},
+				Stmt{Op: OpArray, Name: "xs", Type: 9, Items: []Expr{num(1), num(2)}},
+				Stmt{Op: OpSetIndex, Object: ptrExpr(local("xs")), Index: ptrExpr(num(0)), Value: ptrExpr(num(42))},
+				retVoid(),
+			),
+		},
+	}
+	if err := Verify(valid); err != nil {
+		t.Fatalf("合法的 setField/setIndex 应通过验证：%v", err)
+	}
+	data, err := EncodeBytes(valid)
+	if err != nil {
+		t.Fatalf("编码 setField/setIndex 失败：%v", err)
+	}
+	if _, err := DecodeBytes(data, DefaultLimits()); err != nil {
+		t.Fatalf("解码 setField/setIndex 失败：%v", err)
+	}
+
+	makeMod := func(body ...Stmt) *Module {
+		return &Module{
+			SchemaVersion: SchemaVersion,
+			Entry:         "main",
+			Types:         []TypeDef{pointType, arrType, optNumType, tupleType},
+			Functions:     []Function{mainWith(body...)},
+		}
+	}
+	setup := []Stmt{
+		{Op: OpWrap, Name: "u", Type: 10, Value: ptrExpr(Expr{Op: OpUndefined})},
+		{Op: OpObject, Name: "p", Type: 8, Fields: []ObjectField{{Name: "x", Value: num(1)}, {Name: "opt", Value: local("u")}}},
+		{Op: OpArray, Name: "xs", Type: 9, Items: []Expr{num(1)}},
+		{Op: OpTuple, Name: "tp", Type: 11, Items: []Expr{num(1), String("a")}},
+	}
+	badCases := []struct {
+		name string
+		stmt Stmt
+		code string
+	}{
+		{"setField 缺少 object", Stmt{Op: OpSetField, Name: "x", Value: ptrExpr(num(1))}, "nir.missing"},
+		{"setField 缺少 name", Stmt{Op: OpSetField, Object: ptrExpr(local("p")), Value: ptrExpr(num(1))}, "nir.missing"},
+		{"setField 缺少 value", Stmt{Op: OpSetField, Object: ptrExpr(local("p")), Name: "x"}, "nir.missing"},
+		{"setField 目标非对象", Stmt{Op: OpSetField, Object: ptrExpr(local("xs")), Name: "x", Value: ptrExpr(num(1))}, "nir.unknown-field"},
+		{"setField 未知字段", Stmt{Op: OpSetField, Object: ptrExpr(local("p")), Name: "nope", Value: ptrExpr(num(1))}, "nir.unknown-field"},
+		{"setField 值类型不符", Stmt{Op: OpSetField, Object: ptrExpr(local("p")), Name: "x", Value: ptrExpr(boolLit(true))}, "nir.assign-type"},
+		{"setIndex 缺少 object", Stmt{Op: OpSetIndex, Index: ptrExpr(num(0)), Value: ptrExpr(num(1))}, "nir.missing"},
+		{"setIndex 缺少 index", Stmt{Op: OpSetIndex, Object: ptrExpr(local("xs")), Value: ptrExpr(num(1))}, "nir.missing"},
+		{"setIndex 缺少 value", Stmt{Op: OpSetIndex, Object: ptrExpr(local("xs")), Index: ptrExpr(num(0))}, "nir.missing"},
+		{"setIndex 目标是元组", Stmt{Op: OpSetIndex, Object: ptrExpr(local("tp")), Index: ptrExpr(num(0)), Value: ptrExpr(num(1))}, "nir.index-type"},
+		{"setIndex 下标不是 number", Stmt{Op: OpSetIndex, Object: ptrExpr(local("xs")), Index: ptrExpr(boolLit(true)), Value: ptrExpr(num(1))}, "nir.index-type"},
+		{"setIndex 值类型不符", Stmt{Op: OpSetIndex, Object: ptrExpr(local("xs")), Index: ptrExpr(num(0)), Value: ptrExpr(String("a"))}, "nir.assign-type"},
+	}
+	for _, c := range badCases {
+		body := append(append([]Stmt{}, setup...), c.stmt, retVoid())
+		err := Verify(makeMod(body...))
+		if err == nil || !strings.Contains(err.Error(), c.code) {
+			t.Errorf("%s：期望 %s，实际 %v", c.name, c.code, err)
+		}
+	}
+}

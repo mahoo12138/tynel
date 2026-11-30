@@ -1,6 +1,6 @@
 # 0006 自举前置：语言完备化与工程级标准库边界
 
-> 状态：提议中（2026-11-28，Stage 6B 基线决策，待确认）
+> 状态：已采纳（2026-11-30，Stage 6B 基线决策已确认，按 `S6B.1`–`S6B.13` 推进）
 > 关联：[ROADMAP.md](../../ROADMAP.md) 阶段 6B、[LANGUAGE.md](../../LANGUAGE.md)、[Stage 6B 实施计划](../plans/stage-6b.md)、[ADR 0002](0002-language-and-compatibility-policy.md)、[ADR 0003](0003-stage-2-value-model.md)、[ADR 0004](0004-go-toolchain-fork-boundary.md)、[ADR 0005](0005-developer-tooling-and-package-boundary.md)
 
 ## 背景

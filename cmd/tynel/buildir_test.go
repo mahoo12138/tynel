@@ -23,7 +23,7 @@ func TestBuildIRRejectsBadNIR(t *testing.T) {
 	}{
 		{
 			name: "未知协议",
-			body: `{"schemaVersion":4,"entry":"main","functions":[]}`,
+			body: `{"schemaVersion":99,"entry":"main","functions":[]}`,
 			code: "nir.version",
 		},
 		{

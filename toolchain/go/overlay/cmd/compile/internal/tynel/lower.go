@@ -513,6 +513,43 @@ func (b *bodyBuilder) stmt(s stmt, sc *localScope) (irNode, error) {
 			return nil, errAt(spos, err)
 		}
 		return irNewAssign(spos, local, value), nil
+	case "setField":
+		if s.Object == nil || s.Name == "" || s.Value == nil {
+			return nil, errAtf(spos, "setField 缺少 object、name 或 value")
+		}
+		baseType, err := b.exprType(s.Object, sc)
+		if err != nil {
+			return nil, errAt(spos, err)
+		}
+		info, ok := b.support.byPointer[baseType]
+		if !ok {
+			return nil, errAtf(spos, "setField 的对象不是已知对象类型")
+		}
+		sym, ok := info.fields[s.Name]
+		if !ok {
+			return nil, errAtf(spos, "对象类型 id %d 没有字段 %q", info.id, s.Name)
+		}
+		base, err := b.expr(s.Object, sc, spos)
+		if err != nil {
+			return nil, errAt(spos, err)
+		}
+		value, err := b.expr(s.Value, sc, spos)
+		if err != nil {
+			return nil, errAt(spos, err)
+		}
+		return irNewAssign(spos, irNewSelector(spos, base, sym), value), nil
+	case "setIndex":
+		if s.Object == nil || s.Index == nil || s.Value == nil {
+			return nil, errAtf(spos, "setIndex 缺少 object、index 或 value")
+		}
+		baseType, err := b.exprType(s.Object, sc)
+		if err != nil {
+			return nil, errAt(spos, err)
+		}
+		if !irIsSliceType(baseType) {
+			return nil, errAtf(spos, "setIndex 的对象不是数组")
+		}
+		return b.arraySetIndex(s, sc, baseType, spos)
 	case "while":
 		if s.Cond == nil {
 			return nil, errAtf(spos, "while 缺少 cond")
@@ -595,6 +632,50 @@ func (b *bodyBuilder) arrayIndex(s stmt, sc *localScope, sliceType *irType, spos
 		irNewIf(spos, negative, []irNode{report()}, nil),
 		irNewIf(spos, tooLarge, []irNode{report()}, nil),
 		irNewAssign(spos, local, elem),
+	}), nil
+}
+
+// arraySetIndex 生成带运行时边界检查的数组元素写入。先求值基址、下标与右值，
+// 再通过支持函数把下标转成 int 并做边界检查（越界或非整数以退出状态 6 终止，
+// 不发生部分写入），最后就地写入切片元素。
+func (b *bodyBuilder) arraySetIndex(s stmt, sc *localScope, sliceType *irType, spos irPos) (irNode, error) {
+	base, err := b.expr(s.Object, sc, spos)
+	if err != nil {
+		return nil, errAt(spos, err)
+	}
+	index, err := b.expr(s.Index, sc, spos)
+	if err != nil {
+		return nil, errAt(spos, err)
+	}
+	value, err := b.expr(s.Value, sc, spos)
+	if err != nil {
+		return nil, errAt(spos, err)
+	}
+	baseLocal := b.newLocal("_tmp_setidx_base", sliceType, spos)
+	indexFloat := b.newLocal("_tmp_setidx_number", irTypeFloat64(), spos)
+	valueLocal := b.newLocal("_tmp_setidx_value", sliceType.Elem(), spos)
+	indexInt := b.newLocal("_tmp_setidx_int", irTypeInt(), spos)
+	length := b.newLocal("_tmp_setidx_len", irTypeInt(), spos)
+
+	toInt := irNewCall(spos, b.support.indexToInt, []irNode{indexFloat})
+	lenExpr := irNewLen(spos, baseLocal)
+	zero := irLitInt(spos, 0)
+	negative := irNewBinary(spos, irOpLT, indexInt, zero)
+	tooLarge := irNewBinary(spos, irOpGE, indexInt, length)
+	report := func() irNode {
+		return irNewCall(spos, b.support.bounds, []irNode{indexInt, length})
+	}
+	elem := irNewIndex(spos, baseLocal, indexInt)
+
+	return irNewBlock(spos, []irNode{
+		irNewAssign(spos, baseLocal, base),
+		irNewAssign(spos, indexFloat, index),
+		irNewAssign(spos, valueLocal, value),
+		irNewAssign(spos, indexInt, toInt),
+		irNewAssign(spos, length, lenExpr),
+		irNewIf(spos, negative, []irNode{report()}, nil),
+		irNewIf(spos, tooLarge, []irNode{report()}, nil),
+		irNewAssign(spos, elem, valueLocal),
 	}), nil
 }
 

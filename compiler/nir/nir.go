@@ -24,8 +24,8 @@ import (
 
 // SchemaVersion 是当前文件格式版本。格式不兼容时递增，旧文件必须被拒绝，
 // 不能靠缺省值兼容。版本 2 增加可选的 debug 段；版本 3 把类型字段从类型名
-// 改成模块级类型表里的整数 ID。
-const SchemaVersion = 3
+// 改成模块级类型表里的整数 ID；版本 4 增加对象字段/数组元素写入等 Stage 6B 节点。
+const SchemaVersion = 4
 
 // 内置类型 ID。它们由格式保留，不需要在 types 表里重复声明，也不能被覆盖。
 // 复合类型从 FirstComposite 开始由模块的 types 表定义。
@@ -82,6 +82,8 @@ const (
 	OpShort    = "short"
 	OpSelect   = "select"
 	OpSet      = "set"
+	OpSetField = "setField"
+	OpSetIndex = "setIndex"
 	OpObject   = "object"
 	OpArray    = "array"
 	OpTuple    = "tuple"
@@ -150,7 +152,8 @@ type Pos struct {
 // Index 与 Value 属于 index 语句。
 type Stmt struct {
 	Op        string        `json:"op"`
-	Name      string        `json:"name,omitempty"` // let、short、select、object、array、tuple 或 index 的结果名
+	Name      string        `json:"name,omitempty"`   // let、short、select、object、array、tuple、index 的结果名，或 setField 的字段名
+	Object    *Expr         `json:"object,omitempty"` // 仅 setField 或 setIndex 使用：写入目标对象或数组
 	Value     *Expr         `json:"value,omitempty"`
 	Cond      *Expr         `json:"cond,omitempty"` // if 或 select 使用
 	Then      []Stmt        `json:"then,omitempty"`

@@ -19,6 +19,7 @@
     "do-while": {"comparison": "shared"},
     "labeled-loop": {"comparison": "shared"},
     "compound-assign": {"comparison": "shared"},
+    "field-index-write": {"comparison": "shared"},
     "optional": {"comparison": "shared"},
     "optional-chain": {"comparison": "shared"},
     "optional-index": {"comparison": "shared"},

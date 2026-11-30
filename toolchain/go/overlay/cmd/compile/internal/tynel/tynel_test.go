@@ -42,6 +42,30 @@ func TestDecodeModuleVersionsAndLegacyTypeIDs(t *testing.T) {
 		t.Fatalf("schema 3 整数类型 ID 映射错误：%+v", m3.Functions[0])
 	}
 
+	v4 := []byte(`{
+		"schemaVersion": 4,
+		"entry": "main",
+		"functions": [
+			{
+				"name": "main",
+				"params": [],
+				"result": 3,
+				"body": [
+					{"op": "setField", "object": {"op": "local", "name": "p"}, "name": "x", "value": {"op": "number", "bits": "0x3ff0000000000000"}},
+					{"op": "setIndex", "object": {"op": "local", "name": "xs"}, "index": {"op": "number", "bits": "0x0000000000000000"}, "value": {"op": "number", "bits": "0x4000000000000000"}},
+					{"op": "return"}
+				]
+			}
+		]
+	}`)
+	m4, err := decodeModule(v4)
+	if err != nil {
+		t.Fatalf("schema 4 解码失败：%v", err)
+	}
+	if len(m4.Functions[0].Body) != 3 || m4.Functions[0].Body[0].Object == nil || m4.Functions[0].Body[1].Index == nil {
+		t.Fatalf("schema 4 setField/setIndex 字段解析错误：%+v", m4.Functions[0].Body)
+	}
+
 	// 非法 schemaVersion 与空函数列表必须拒绝。
 	if _, err := decodeModule([]byte(`{"schemaVersion": 99, "entry": "main", "functions": [{"name": "main"}]}`)); err == nil {
 		t.Fatal("不支持的 schemaVersion 应被拒绝")
