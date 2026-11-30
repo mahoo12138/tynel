@@ -215,6 +215,8 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 	if !irIsStructType(s.stringType) {
 		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportStringType)
 	}
+	irDeferCheckSize()
+	defer irResumeCheckSize()
 	for _, def := range defs {
 		switch def.Kind {
 		case "object":
@@ -238,9 +240,9 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 	return s, nil
 }
 
-// object 为一个 NIR object 类型构造 Go 结构体和指针类型。字段类型可以是
-// 标量、string 或另一个对象；递归对象目前直接拒绝，避免在 Go 类型尚未完成
-// 时建立自引用。
+// object 为一个 NIR object 类型采用两阶段具名类型构造 Go 结构体和指针类型：
+// 先注册具名 TFORW 类型及其指针，再递归解析字段并调用 SetUnderlying 填充
+// 底层 struct，从而原生支持自引用与互递归对象且全部指针保持 GC 可见。
 func (s *supportSymbols) object(id typeID) (*objectInfo, error) {
 	if info, ok := s.objects[int(id)]; ok {
 		return info, nil
@@ -249,17 +251,18 @@ func (s *supportSymbols) object(id typeID) (*objectInfo, error) {
 	if !ok || def.Kind != "object" {
 		return nil, fmt.Errorf("类型 id %d 不是 object 类型", id)
 	}
-	if s.building[int(id)] {
-		return nil, fmt.Errorf("递归对象类型 id %d 还没有实现", id)
-	}
-	s.building[int(id)] = true
-	defer delete(s.building, int(id))
-
+	named := irNewNamedType(irDefaultPos(), irLookupLocalSym(fmt.Sprintf("_tynel_obj_%d", def.ID)))
+	ptrType := irNewPtr(named)
 	info := &objectInfo{
 		id:         def.ID,
+		structType: named,
+		ptrType:    ptrType,
 		fields:     make(map[string]*irSym, len(def.Properties)),
 		fieldTypes: make(map[string]*irType, len(def.Properties)),
 	}
+	s.objects[int(id)] = info
+	s.byPointer[ptrType] = info
+
 	fields := make([]*irField, 0, len(def.Properties))
 	for _, prop := range def.Properties {
 		fieldType, err := s.typeFor(prop.Type)
@@ -271,10 +274,7 @@ func (s *supportSymbols) object(id typeID) (*objectInfo, error) {
 		info.fields[prop.Name] = sym
 		info.fieldTypes[prop.Name] = fieldType
 	}
-	info.structType = irNewStruct(fields)
-	info.ptrType = irNewPtr(info.structType)
-	s.objects[int(id)] = info
-	s.byPointer[info.ptrType] = info
+	irSetUnderlying(named, irNewStruct(fields))
 	return info, nil
 }
 
@@ -333,7 +333,7 @@ func (s *supportSymbols) typeFor(id typeID) (*irType, error) {
 	return nil, fmt.Errorf("类型 id %d 的 kind %q 还没有 Go 表示", id, def.Kind)
 }
 
-// list 为动态列表 List<T> 构造 Go 指针包装类型，底层元素 ID 相同者复用同一布局。
+// list 为动态列表 List<T> 采用两阶段具名类型构造 Go 指针包装类型，底层元素 ID 相同者复用同一布局。
 func (s *supportSymbols) list(id typeID) (*listInfo, error) {
 	if info, ok := s.lists[int(id)]; ok {
 		return info, nil
@@ -342,35 +342,31 @@ func (s *supportSymbols) list(id typeID) (*listInfo, error) {
 	if !ok || def.Kind != "list" {
 		return nil, fmt.Errorf("类型 id %d 不是 list 类型", id)
 	}
-	if s.building[int(id)] {
-		return nil, fmt.Errorf("递归列表类型 id %d 还没有实现", id)
-	}
-	s.building[int(id)] = true
-	defer delete(s.building, int(id))
-
 	if existing, ok := s.listByElem[int(def.Element)]; ok {
 		s.lists[int(id)] = existing
 		return existing, nil
 	}
-	elemType, err := s.typeFor(def.Element)
-	if err != nil {
-		return nil, fmt.Errorf("列表类型 id %d 的元素：%w", id, err)
-	}
+	named := irNewNamedType(irDefaultPos(), irLookupLocalSym(fmt.Sprintf("_tynel_list_%d", def.ID)))
+	ptrType := irNewPtr(named)
 	itemsSym := irLookupLocalSym("items")
-	sliceType := irNewSlice(elemType)
-	structType := irNewStruct([]*irField{irNewField(irDefaultPos(), itemsSym, sliceType)})
-	ptrType := irNewPtr(structType)
 	info := &listInfo{
 		id:         def.ID,
 		elemID:     int(def.Element),
-		structType: structType,
+		structType: named,
 		ptrType:    ptrType,
-		sliceType:  sliceType,
-		elemType:   elemType,
 		itemsField: itemsSym,
 	}
 	s.lists[int(id)] = info
 	s.listByElem[int(def.Element)] = info
+
+	elemType, err := s.typeFor(def.Element)
+	if err != nil {
+		return nil, fmt.Errorf("列表类型 id %d 的元素：%w", id, err)
+	}
+	sliceType := irNewSlice(elemType)
+	info.sliceType = sliceType
+	info.elemType = elemType
+	irSetUnderlying(named, irNewStruct([]*irField{irNewField(irDefaultPos(), itemsSym, sliceType)}))
 	return info, nil
 }
 
@@ -381,8 +377,8 @@ func (s *supportSymbols) listForElem(elemID typeID) (*listInfo, error) {
 	return nil, fmt.Errorf("元素类型 %d 缺少对应的 list 类型定义", elemID)
 }
 
-// tuple 为定长元组构造 Go 结构体。字段名是位置名 f0、f1，索引越界在 NIR
-// 验证阶段已经拒绝，后端只按位置选择字段。
+// tuple 为定长元组采用两阶段具名类型构造 Go 结构体。字段名是位置名 f0、f1，
+// 索引越界在 NIR 验证阶段已经拒绝，后端只按位置选择字段。
 func (s *supportSymbols) tuple(id typeID) (*tupleInfo, error) {
 	if info, ok := s.tuples[int(id)]; ok {
 		return info, nil
@@ -394,13 +390,16 @@ func (s *supportSymbols) tuple(id typeID) (*tupleInfo, error) {
 	if len(def.Elements) == 0 {
 		return nil, fmt.Errorf("元组类型 id %d 没有元素", id)
 	}
-	if s.building[int(id)] {
-		return nil, fmt.Errorf("递归元组类型 id %d 还没有实现", id)
+	named := irNewNamedType(irDefaultPos(), irLookupLocalSym(fmt.Sprintf("_tynel_tuple_%d", def.ID)))
+	ptrType := irNewPtr(named)
+	info := &tupleInfo{
+		id:         def.ID,
+		structType: named,
+		ptrType:    ptrType,
 	}
-	s.building[int(id)] = true
-	defer delete(s.building, int(id))
+	s.tuples[int(id)] = info
+	s.tupleByPtr[ptrType] = info
 
-	info := &tupleInfo{id: def.ID}
 	fields := make([]*irField, 0, len(def.Elements))
 	for index, element := range def.Elements {
 		fieldType, err := s.typeFor(element)
@@ -412,10 +411,7 @@ func (s *supportSymbols) tuple(id typeID) (*tupleInfo, error) {
 		info.fields = append(info.fields, sym)
 		info.fieldTypes = append(info.fieldTypes, fieldType)
 	}
-	info.structType = irNewStruct(fields)
-	info.ptrType = irNewPtr(info.structType)
-	s.tuples[int(id)] = info
-	s.tupleByPtr[info.ptrType] = info
+	irSetUnderlying(named, irNewStruct(fields))
 	return info, nil
 }
 
@@ -452,8 +448,8 @@ func (s *supportSymbols) functionType(id typeID, def typeDef) (*irType, error) {
 	return sig, nil
 }
 
-// union 为带标签联合构造 Go 结构体。空值成员只写标签，非空成员各有一个
-// payload 字段；标签编号就是成员在类型表里的位置。
+// union 为带标签联合采用两阶段具名类型构造 Go 结构体。空值成员只写标签，
+// 非空成员各有一个 payload 字段；标签编号就是成员在类型表里的位置。
 func (s *supportSymbols) union(id typeID) (*unionInfo, error) {
 	if info, ok := s.unions[int(id)]; ok {
 		return info, nil
@@ -465,21 +461,22 @@ func (s *supportSymbols) union(id typeID) (*unionInfo, error) {
 	if len(def.Members) < 2 {
 		return nil, fmt.Errorf("联合类型 id %d 少于两个成员", id)
 	}
-	if s.building[int(id)] {
-		return nil, fmt.Errorf("递归联合类型 id %d 还没有实现", id)
-	}
-	s.building[int(id)] = true
-	defer delete(s.building, int(id))
-
+	named := irNewNamedType(irDefaultPos(), irLookupLocalSym(fmt.Sprintf("_tynel_union_%d", def.ID)))
+	ptrType := irNewPtr(named)
+	tag := irLookupLocalSym("tag")
 	info := &unionInfo{
 		id:           def.ID,
+		structType:   named,
+		ptrType:      ptrType,
+		tagField:     tag,
 		members:      def.Members,
 		tags:         make(map[typeID]int, len(def.Members)),
 		payloadField: make(map[typeID]*irSym),
 		payloadType:  make(map[typeID]*irType),
 	}
-	tag := irLookupLocalSym("tag")
-	info.tagField = tag
+	s.unions[int(id)] = info
+	s.unionByPtr[ptrType] = info
+
 	fields := []*irField{irNewField(irDefaultPos(), tag, irTypeInt32())}
 	for index, member := range def.Members {
 		info.tags[member] = index
@@ -495,10 +492,7 @@ func (s *supportSymbols) union(id typeID) (*unionInfo, error) {
 		info.payloadField[member] = sym
 		info.payloadType[member] = fieldType
 	}
-	info.structType = irNewStruct(fields)
-	info.ptrType = irNewPtr(info.structType)
-	s.unions[int(id)] = info
-	s.unionByPtr[info.ptrType] = info
+	irSetUnderlying(named, irNewStruct(fields))
 	return info, nil
 }
 

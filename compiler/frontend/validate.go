@@ -1,6 +1,7 @@
 package frontend
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
@@ -29,6 +30,25 @@ func (f *Facts) Validate() error {
 		return diagnostic.New(diagnostic.Internal, "facts.no-file", "事实缺少文件路径")
 	}
 
+	typeTableIDs := make(map[int]bool, len(f.TypeTable))
+	for i := range f.TypeTable {
+		entry := &f.TypeTable[i]
+		if entry.ID <= 0 {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "类型表第 %d 项的 ID 是 %d，必须为正数", i, entry.ID)
+		}
+		if typeTableIDs[entry.ID] {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "类型表 ID %d 出现了两次", entry.ID)
+		}
+		typeTableIDs[entry.ID] = true
+	}
+	for i := range f.TypeTable {
+		entry := &f.TypeTable[i]
+		nodes := 0
+		if err := f.validateType(&entry.Type, fmt.Sprintf("typeTable[%d]", entry.ID), 0, &nodes, typeTableIDs); err != nil {
+			return err
+		}
+	}
+
 	byID := make(map[int]*Declaration, len(f.Declarations))
 	for i := range f.Declarations {
 		d := &f.Declarations[i]
@@ -49,7 +69,7 @@ func (f *Facts) Validate() error {
 		}
 		switch d.Kind {
 		case DeclFunction:
-			if err := requireType("函数 "+d.Name, d.Result, d.Type); err != nil {
+			if err := f.requireType("函数 "+d.Name, d.Result, d.Type, typeTableIDs); err != nil {
 				return err
 			}
 		case DeclStdlib:
@@ -61,18 +81,18 @@ func (f *Facts) Validate() error {
 			}
 			if d.Type != nil {
 				nodes := 0
-				if err := validateType(d.Type, "标准库 "+d.Name, 0, &nodes); err != nil {
+				if err := f.validateType(d.Type, "标准库 "+d.Name, 0, &nodes, typeTableIDs); err != nil {
 					return err
 				}
 			}
 			if d.Result != nil {
 				nodes := 0
-				if err := validateType(d.Result, "标准库 "+d.Name, 0, &nodes); err != nil {
+				if err := f.validateType(d.Result, "标准库 "+d.Name, 0, &nodes, typeTableIDs); err != nil {
 					return err
 				}
 			}
 		case DeclParameter, DeclConst, DeclLocal, DeclLet, DeclModuleLet, DeclVar:
-			if err := requireType(d.Kind.String()+" "+d.Name, d.Type, d.Result); err != nil {
+			if err := f.requireType(d.Kind.String()+" "+d.Name, d.Type, d.Result, typeTableIDs); err != nil {
 				return err
 			}
 			if len(d.Parameters) > 0 {
@@ -117,7 +137,7 @@ func (f *Facts) Validate() error {
 		}
 		if alias.Type != nil {
 			nodes := 0
-			if err := validateType(alias.Type, "类型别名 "+alias.Name, 0, &nodes); err != nil {
+			if err := f.validateType(alias.Type, "类型别名 "+alias.Name, 0, &nodes, typeTableIDs); err != nil {
 				return err
 			}
 		}
@@ -170,11 +190,11 @@ func (f *Facts) Validate() error {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-position", "调用位置 %d+%d 不合法", call.Start, call.Length)
 		}
 		nodes := 0
-		if err := validateType(&call.Result, "调用的返回类型", 0, &nodes); err != nil {
+		if err := f.validateType(&call.Result, "调用的返回类型", 0, &nodes, typeTableIDs); err != nil {
 			return err
 		}
 		for i := range call.Arguments {
-			if err := validateType(&call.Arguments[i], "调用实参", 0, &nodes); err != nil {
+			if err := f.validateType(&call.Arguments[i], "调用实参", 0, &nodes, typeTableIDs); err != nil {
 				return err
 			}
 		}
@@ -187,15 +207,15 @@ func (f *Facts) Validate() error {
 		}
 		if callee.Kind != DeclFunction {
 			if callee.Kind == DeclStdlib && callee.Result != nil {
-				if ContainsTypeParameter(callee.Result) {
+				if f.ContainsTypeParameter(callee.Result) {
 					continue
 				}
-				if call.Result.Kind != callee.Result.Kind {
+				if f.ResolveType(&call.Result).Kind != f.ResolveType(callee.Result).Kind {
 					return diagnostic.New(diagnostic.Internal, "facts.result-type", "调用 %q 的返回类型摘要与标准库声明不一致", callee.Name)
 				}
 				continue
 			}
-			if callee.Type != nil && callee.Type.Kind == KindFunction {
+			if callee.Type != nil && f.ResolveType(callee.Type).Kind == KindFunction {
 				if err := f.validateIndirectCall(call, callee); err != nil {
 					return err
 				}
@@ -222,8 +242,9 @@ func (f *Facts) Validate() error {
 			if i >= len(call.Arguments) {
 				continue // 省略的尾部参数没有实参可比。
 			}
-			got := call.Arguments[i].Kind
-			if got != param.Type.Kind {
+			got := f.ResolveType(&call.Arguments[i]).Kind
+			want := f.ResolveType(param.Type)
+			if got != want.Kind {
 				// 带默认值或 ? 的位置允许显式传 undefined。适配层把 undefined
 				// 记成独立类别；KindOther 是旧适配层和手写事实的粗粒度写法，
 				// 两者都在可省略位置上放行。
@@ -231,13 +252,13 @@ func (f *Facts) Validate() error {
 					continue
 				}
 				// 可空联合的成员可以直接作为实参；降低器会负责装箱。
-				if memberOfNullable(got, param.Type) {
+				if f.memberOfNullable(got, want) {
 					continue
 				}
-				return diagnostic.New(diagnostic.Internal, "facts.arg-type", "调用 %q 的第 %d 个实参是 %s，形参是 %s", callee.Name, i+1, got, param.Type.Kind)
+				return diagnostic.New(diagnostic.Internal, "facts.arg-type", "调用 %q 的第 %d 个实参是 %s，形参是 %s", callee.Name, i+1, got, want.Kind)
 			}
 		}
-		if callee.Result == nil || call.Result.Kind != callee.Result.Kind {
+		if callee.Result == nil || f.ResolveType(&call.Result).Kind != f.ResolveType(callee.Result).Kind {
 			return diagnostic.New(diagnostic.Internal, "facts.result-type", "调用 %q 的返回类型摘要与函数声明不一致", callee.Name)
 		}
 	}
@@ -247,7 +268,7 @@ func (f *Facts) Validate() error {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-node", "模块体的种类是 %q，应为 Block", f.Module.Kind)
 		}
 		nodes := 0
-		if err := f.validateNode(f.Module, 1, &nodes); err != nil {
+		if err := f.validateNode(f.Module, 1, &nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}
@@ -261,7 +282,7 @@ func (f *Facts) Validate() error {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-body", "参数 %q 不应带语法骨架", d.Name)
 		}
 		nodes := 0
-		if err := f.validateNode(d.Body, 1, &nodes); err != nil {
+		if err := f.validateNode(d.Body, 1, &nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}
@@ -271,7 +292,7 @@ func (f *Facts) Validate() error {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-position", "表达式位置 %d+%d 或类别 %q 不合法", expr.Start, expr.Length, expr.Kind)
 		}
 		nodes := 0
-		if err := validateType(&expr.Type, "表达式 "+expr.Kind, 0, &nodes); err != nil {
+		if err := f.validateType(&expr.Type, "表达式 "+expr.Kind, 0, &nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}
@@ -281,19 +302,19 @@ func (f *Facts) Validate() error {
 // validateIndirectCall 校验通过函数值发起的调用：实参个数必须与函数类型的
 // 参数表一致，类型按摘要核对，返回值摘要必须与函数类型一致。
 func (f *Facts) validateIndirectCall(call Call, callee *Declaration) error {
-	fn := callee.Type
+	fn := f.ResolveType(callee.Type)
 	if len(call.Arguments) != len(fn.Params) {
 		return diagnostic.New(diagnostic.Internal, "facts.arg-count", "间接调用 %q 给了 %d 个实参，函数类型需要 %d 个", callee.Name, len(call.Arguments), len(fn.Params))
 	}
 	for i := range call.Arguments {
-		got := call.Arguments[i].Kind
-		want := &fn.Params[i].Type
+		got := f.ResolveType(&call.Arguments[i]).Kind
+		want := f.ResolveType(&fn.Params[i].Type)
 		// 函数值类型里可能还带未实例化的类型参数；具体类型留给能力检查和
 		// 单态化，事实层只保证形状和个数。
-		if ContainsTypeParameter(want) {
+		if f.ContainsTypeParameter(want) {
 			continue
 		}
-		if got == want.Kind || memberOfNullable(got, want) {
+		if got == want.Kind || f.memberOfNullable(got, want) {
 			continue
 		}
 		return diagnostic.New(diagnostic.Internal, "facts.arg-type", "间接调用 %q 的第 %d 个实参是 %s，形参是 %s", callee.Name, i+1, got, want.Kind)
@@ -301,10 +322,10 @@ func (f *Facts) validateIndirectCall(call Call, callee *Declaration) error {
 	if fn.Result == nil {
 		return diagnostic.New(diagnostic.Internal, "facts.result-type", "间接调用 %q 的函数类型没有返回类型", callee.Name)
 	}
-	if ContainsTypeParameter(fn.Result) {
+	if f.ContainsTypeParameter(fn.Result) {
 		return nil
 	}
-	if call.Result.Kind != fn.Result.Kind {
+	if f.ResolveType(&call.Result).Kind != f.ResolveType(fn.Result).Kind {
 		return diagnostic.New(diagnostic.Internal, "facts.result-type", "间接调用 %q 的返回类型摘要与函数类型不一致", callee.Name)
 	}
 	return nil
@@ -312,7 +333,7 @@ func (f *Facts) validateIndirectCall(call Call, callee *Declaration) error {
 
 // memberOfNullable 报告 got 是否是可空联合里的成员类型：非空成员本身，或
 // 联合携带的那个 null / undefined。
-func memberOfNullable(got Kind, want *Type) bool {
+func (f *Facts) memberOfNullable(got Kind, want *Type) bool {
 	if want == nil || want.Kind != KindUnion || len(want.Members) != 2 {
 		return false
 	}
@@ -335,12 +356,12 @@ func memberOfNullable(got Kind, want *Type) bool {
 	if got == KindNull || got == KindUndefined {
 		return got == nullishKind
 	}
-	return payload.Kind == got
+	return f.ResolveType(payload).Kind == got
 }
 
 // validateNode 检查语法骨架的形状：种类非空、位置合法、引用的声明存在，
 // 并且深度与节点数在预算内。
-func (f *Facts) validateNode(n *Node, depth int, nodes *int) error {
+func (f *Facts) validateNode(n *Node, depth int, nodes *int, typeTableIDs map[int]bool) error {
 	if depth > maxBodyDepth {
 		return diagnostic.New(diagnostic.Internal, "facts.body-too-deep", "语法骨架超过 %d 层", maxBodyDepth)
 	}
@@ -356,7 +377,7 @@ func (f *Facts) validateNode(n *Node, depth int, nodes *int) error {
 	}
 	if n.Type != nil {
 		nodes := 0
-		if err := validateType(n.Type, n.Kind, 0, &nodes); err != nil {
+		if err := f.validateType(n.Type, n.Kind, 0, &nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}
@@ -386,7 +407,7 @@ func (f *Facts) validateNode(n *Node, depth int, nodes *int) error {
 		}
 	}
 	for i := range n.Children {
-		if err := f.validateNode(&n.Children[i], depth+1, nodes); err != nil {
+		if err := f.validateNode(&n.Children[i], depth+1, nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}
@@ -395,12 +416,12 @@ func (f *Facts) validateNode(n *Node, depth int, nodes *int) error {
 
 // requireType 要求 want 存在，且 forbid 不存在。函数有返回类型、没有自身类型；
 // 参数与 const 相反。
-func requireType(what string, want, forbid *Type) error {
+func (f *Facts) requireType(what string, want, forbid *Type, typeTableIDs map[int]bool) error {
 	if want == nil {
 		return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 缺少类型摘要", what)
 	}
 	nodes := 0
-	if err := validateType(want, what, 0, &nodes); err != nil {
+	if err := f.validateType(want, what, 0, &nodes, typeTableIDs); err != nil {
 		return err
 	}
 	if forbid != nil {

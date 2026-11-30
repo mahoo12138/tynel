@@ -3010,7 +3010,7 @@ func (l *lowerer) genericDirectCall(n *frontend.Node, decl *frontend.Declaration
 		if !ok || param.Type == nil {
 			return nil, nil, l.fail(n.Start, "lower.unknown-param", "泛型函数 %q 的参数没有类型摘要", decl.Name)
 		}
-		resolved, err := l.substituteWith(l.facts.ResolveType(param.Type), paramSubst)
+		resolved, err := l.substituteWith(param.Type, paramSubst)
 		if err != nil {
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "泛型函数 %q 的参数：%v", decl.Name, err)
 		}
@@ -3021,13 +3021,13 @@ func (l *lowerer) genericDirectCall(n *frontend.Node, decl *frontend.Declaration
 		if args[i].Type == nil {
 			return nil, nil, l.fail(args[i].Start, "lower.bad-type", "泛型调用 %q 的实参缺少类型摘要", decl.Name)
 		}
-		resolved, err := l.substituteCurrent(l.facts.ResolveType(args[i].Type))
+		resolved, err := l.substituteCurrent(args[i].Type)
 		if err != nil {
 			return nil, nil, l.fail(args[i].Start, "lower.bad-type", "泛型调用 %q 的实参：%v", decl.Name, err)
 		}
 		actuals[i] = *resolved
 	}
-	subst, ok := frontend.InferTypeParams(params, actuals)
+	subst, ok := l.facts.InferTypeParams(params, actuals)
 	if !ok {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "无法从实参推断泛型函数 %q 的类型实参", decl.Name)
 	}

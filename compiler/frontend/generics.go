@@ -14,10 +14,21 @@ func (f *Facts) TypeParametersOf(d *Declaration) []string {
 		return nil
 	}
 	seen := make(map[string]bool)
+	seenRef := make(map[int]bool)
 	var names []string
 	var collect func(*Type)
 	collect = func(t *Type) {
 		if t == nil {
+			return
+		}
+		if t.Kind == KindRef {
+			if f == nil || t.Ref <= 0 || seenRef[t.Ref] {
+				return
+			}
+			seenRef[t.Ref] = true
+			if entry, ok := f.TypeByRef(t.Ref); ok {
+				collect(entry)
+			}
 			return
 		}
 		if t.Kind == KindTypeParameter {
@@ -54,85 +65,194 @@ func (f *Facts) TypeParametersOf(d *Declaration) []string {
 	return names
 }
 
-// InferTypeParams 从实参类型推断类型参数。它只做结构直接匹配：类型参数可以
-// 出现在顶层、数组元素、元组位置、对象属性和函数类型里；联合与泛型别名不
-// 参与推断，调用点会按能力限制拒绝。
+// TypeParametersInType 返回单个类型摘要里出现的所有类型参数名（含 TypeTable 递归引用）。
+func (f *Facts) TypeParametersInType(t *Type) []string {
+	if t == nil {
+		return nil
+	}
+	seen := make(map[string]bool)
+	seenRef := make(map[int]bool)
+	var names []string
+	var collect func(*Type)
+	collect = func(cur *Type) {
+		if cur == nil {
+			return
+		}
+		if cur.Kind == KindRef {
+			if f == nil || cur.Ref <= 0 || seenRef[cur.Ref] {
+				return
+			}
+			seenRef[cur.Ref] = true
+			if entry, ok := f.TypeByRef(cur.Ref); ok {
+				collect(entry)
+			}
+			return
+		}
+		if cur.Kind == KindTypeParameter {
+			if cur.Name != "" && !seen[cur.Name] {
+				seen[cur.Name] = true
+				names = append(names, cur.Name)
+			}
+			return
+		}
+		collect(cur.Element)
+		for i := range cur.Elements {
+			collect(&cur.Elements[i])
+		}
+		for i := range cur.Members {
+			collect(&cur.Members[i])
+		}
+		for i := range cur.TypeArgs {
+			collect(&cur.TypeArgs[i])
+		}
+		for i := range cur.Properties {
+			collect(&cur.Properties[i].Type)
+		}
+		for i := range cur.Params {
+			collect(&cur.Params[i].Type)
+		}
+		collect(cur.Result)
+	}
+	collect(t)
+	return names
+}
+
+// InferTypeParams 从实参类型推断类型参数（无 TypeTable 上下文版本）。
 func InferTypeParams(params, args []Type) (map[string]Type, bool) {
+	return (*Facts)(nil).InferTypeParams(params, args)
+}
+
+// InferTypeParams 在 Facts.TypeTable 上下文中从实参类型推断类型参数。
+// 支持顶层、数组/List 元素、元组位置、对象属性、函数类型、两成员可空联合以及
+// 递归泛型接口（如 TreeNode<T>）。
+func (f *Facts) InferTypeParams(params, args []Type) (map[string]Type, bool) {
 	if len(params) != len(args) {
 		return nil, false
 	}
 	subst := make(map[string]Type)
+	seen := make(map[samePair]bool)
 	for i := range params {
-		if !unifyType(&params[i], &args[i], subst, 0) {
+		if !f.unifyType(&params[i], &args[i], subst, seen, 0) {
 			return nil, false
 		}
 	}
 	return subst, true
 }
 
-func unifyType(param, actual *Type, subst map[string]Type, depth int) bool {
+func (f *Facts) unifyType(param, actual *Type, subst map[string]Type, seen map[samePair]bool, depth int) bool {
 	if param == nil || actual == nil {
 		return param == actual
 	}
-	if depth > maxTypeDepth {
+	if depth > maxTypeDepth*2 {
 		return false
 	}
-	if param.Kind == KindTypeParameter {
-		if param.Name == "" {
+	up, _, _ := f.unwrapForSame(param, nil)
+	ua, _, _ := f.unwrapForSame(actual, nil)
+	if up == nil || ua == nil {
+		return up == ua
+	}
+	if up.Kind == KindTypeParameter {
+		if up.Name == "" {
 			return false
 		}
-		if bound, ok := subst[param.Name]; ok {
-			return SameType(&bound, actual)
+		if bound, ok := subst[up.Name]; ok {
+			return f.SameType(&bound, actual)
 		}
-		subst[param.Name] = *actual
+		subst[up.Name] = *actual
 		return true
 	}
-	if param.Kind != actual.Kind {
+	key := samePair{ptrA: up, ptrB: ua}
+	if seen[key] {
+		return true
+	}
+	seen[key] = true
+	if up.Kind == KindUnion && ua.Kind != KindUnion && ua.Kind != KindNull && ua.Kind != KindUndefined {
+		if pPayload, _, pOK := splitNullableUnion(up); pOK && f.ResolveType(pPayload).Kind != KindTypeParameter {
+			return f.unifyType(pPayload, actual, subst, seen, depth+1)
+		}
 		return false
 	}
-	switch param.Kind {
+	if up.Kind != ua.Kind {
+		return false
+	}
+	switch up.Kind {
 	case KindArray, KindList:
-		return unifyType(param.Element, actual.Element, subst, depth+1)
+		return f.unifyType(up.Element, ua.Element, subst, seen, depth+1)
 	case KindTuple:
-		if len(param.Elements) != len(actual.Elements) {
+		if len(up.Elements) != len(ua.Elements) {
 			return false
 		}
-		for i := range param.Elements {
-			if !unifyType(&param.Elements[i], &actual.Elements[i], subst, depth+1) {
+		for i := range up.Elements {
+			if !f.unifyType(&up.Elements[i], &ua.Elements[i], subst, seen, depth+1) {
 				return false
 			}
 		}
 		return true
 	case KindObject:
-		for i := range param.Properties {
-			prop := &param.Properties[i]
-			other, ok := propertyOf(actual, prop.Name)
+		for i := range up.Properties {
+			prop := &up.Properties[i]
+			other, ok := propertyOf(ua, prop.Name)
 			if !ok {
 				return false
 			}
-			if !unifyType(&prop.Type, &other.Type, subst, depth+1) {
+			if !f.unifyType(&prop.Type, &other.Type, subst, seen, depth+1) {
 				return false
 			}
 		}
 		return true
 	case KindFunction:
-		if len(param.Params) != len(actual.Params) {
+		if len(up.Params) != len(ua.Params) {
 			return false
 		}
-		for i := range param.Params {
-			if !unifyType(&param.Params[i].Type, &actual.Params[i].Type, subst, depth+1) {
+		for i := range up.Params {
+			if !f.unifyType(&up.Params[i].Type, &ua.Params[i].Type, subst, seen, depth+1) {
 				return false
 			}
 		}
-		return unifyType(param.Result, actual.Result, subst, depth+1)
-	case KindUnion, KindIntersection:
+		return f.unifyType(up.Result, ua.Result, subst, seen, depth+1)
+	case KindUnion:
+		pPayload, pNull, pOK := splitNullableUnion(up)
+		aPayload, aNull, aOK := splitNullableUnion(ua)
+		if pOK && aOK && pNull == aNull {
+			return f.unifyType(pPayload, aPayload, subst, seen, depth+1)
+		}
+		return false
+	case KindIntersection:
 		return false
 	}
-	return SameType(param, actual)
+	return f.SameType(param, actual)
+}
+
+func splitNullableUnion(t *Type) (*Type, Kind, bool) {
+	if t == nil || t.Kind != KindUnion || len(t.Members) != 2 {
+		return nil, "", false
+	}
+	var payload *Type
+	var nullish Kind
+	for i := range t.Members {
+		m := &t.Members[i]
+		switch m.Kind {
+		case KindNull, KindUndefined:
+			if nullish != "" {
+				return nil, "", false
+			}
+			nullish = m.Kind
+		default:
+			if payload != nil {
+				return nil, "", false
+			}
+			payload = m
+		}
+	}
+	if payload == nil || nullish == "" {
+		return nil, "", false
+	}
+	return payload, nullish, true
 }
 
 // SubstituteType 把类型参数替换成推断出的具体类型。遇到没有对应实参的类型
 // 参数会返回错误，而不是留下一个 NIR 无法表示的类型。
+// KindRef 保持引用原样，由支持 TypeTable 的比较器与降低器在解引用时动态应用 subst。
 func SubstituteType(t *Type, subst map[string]Type) (*Type, error) {
 	return substituteType(t, subst, 0)
 }
@@ -151,6 +271,10 @@ func substituteType(t *Type, subst map[string]Type, depth int) (*Type, error) {
 		}
 		value := bound
 		return &value, nil
+	}
+	if t.Kind == KindRef {
+		out := *t
+		return &out, nil
 	}
 	out := *t
 	var err error
@@ -219,43 +343,62 @@ func substituteType(t *Type, subst map[string]Type, depth int) (*Type, error) {
 	return &out, nil
 }
 
-// ContainsTypeParameter 报告一个类型摘要是否含未实例化的类型参数。
+// ContainsTypeParameter 报告一个类型摘要是否含未实例化的类型参数（无 TypeTable 上下文版本）。
 func ContainsTypeParameter(t *Type) bool {
+	return (*Facts)(nil).ContainsTypeParameter(t)
+}
+
+// ContainsTypeParameter 在 Facts.TypeTable 上下文中报告一个类型摘要是否含未实例化的类型参数。
+func (f *Facts) ContainsTypeParameter(t *Type) bool {
+	return f.containsTypeParameter(t, make(map[int]bool))
+}
+
+func (f *Facts) containsTypeParameter(t *Type, seenRef map[int]bool) bool {
 	if t == nil {
+		return false
+	}
+	if t.Kind == KindRef {
+		if f == nil || t.Ref <= 0 || seenRef[t.Ref] {
+			return false
+		}
+		seenRef[t.Ref] = true
+		if entry, ok := f.TypeByRef(t.Ref); ok {
+			return f.containsTypeParameter(entry, seenRef)
+		}
 		return false
 	}
 	if t.Kind == KindTypeParameter {
 		return true
 	}
-	if ContainsTypeParameter(t.Element) {
+	if f.containsTypeParameter(t.Element, seenRef) {
 		return true
 	}
 	for i := range t.Elements {
-		if ContainsTypeParameter(&t.Elements[i]) {
+		if f.containsTypeParameter(&t.Elements[i], seenRef) {
 			return true
 		}
 	}
 	for i := range t.Members {
-		if ContainsTypeParameter(&t.Members[i]) {
+		if f.containsTypeParameter(&t.Members[i], seenRef) {
 			return true
 		}
 	}
 	for i := range t.TypeArgs {
-		if ContainsTypeParameter(&t.TypeArgs[i]) {
+		if f.containsTypeParameter(&t.TypeArgs[i], seenRef) {
 			return true
 		}
 	}
 	for i := range t.Properties {
-		if ContainsTypeParameter(&t.Properties[i].Type) {
+		if f.containsTypeParameter(&t.Properties[i].Type, seenRef) {
 			return true
 		}
 	}
 	for i := range t.Params {
-		if ContainsTypeParameter(&t.Params[i].Type) {
+		if f.containsTypeParameter(&t.Params[i].Type, seenRef) {
 			return true
 		}
 	}
-	return ContainsTypeParameter(t.Result)
+	return f.containsTypeParameter(t.Result, seenRef)
 }
 
 // InferNativeTypeParams 根据原生绑定声明的模式（paramPats、resultPat）与调用点
@@ -304,13 +447,19 @@ func bindNativePattern(facts *Facts, pat natives.TypePattern, actual *Type, subs
 	if depth > maxTypeDepth || actual == nil {
 		return false
 	}
+	raw := actual
 	actual = facts.ResolveType(actual)
 	switch pat.Kind {
 	case natives.PatternBuiltin:
 		return actual.Kind == nativePatternKind(pat.Builtin)
 	case natives.PatternTypeParam:
 		if _, exists := subst[pat.Name]; !exists {
-			subst[pat.Name] = *actual
+			// 保留原始 KindRef（若为递归类型），便于后续类型表查表与单态化。
+			if raw.Kind == KindRef {
+				subst[pat.Name] = *raw
+			} else {
+				subst[pat.Name] = *actual
+			}
 		}
 		return true
 	case natives.PatternArray:

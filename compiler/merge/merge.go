@@ -146,8 +146,19 @@ func Build(units []Unit, order []string) (*Merged, error) {
 		return decl.ID, true
 	}
 
+	typeTableOffset := 0
 	for _, unit := range units {
 		path := unit.Facts.ModulePath
+		maxUnitRef := 0
+		for _, entry := range unit.Facts.TypeTable {
+			if entry.ID > maxUnitRef {
+				maxUnitRef = entry.ID
+			}
+			merged.TypeTable = append(merged.TypeTable, frontend.TypeEntry{
+				ID:   entry.ID + typeTableOffset,
+				Type: frontend.RemapTypeRefs(entry.Type, typeTableOffset),
+			})
+		}
 		unitStdlib := map[stdlibKey]map[string]bool{}
 		for _, imp := range unit.Facts.Imports {
 			if imp.TypeOnly {
@@ -189,7 +200,7 @@ func Build(units []Unit, order []string) (*Merged, error) {
 				callTargets[call.Start] = remapID(call.Callee, ids[path])
 			}
 		}
-		m.Bodies[path] = remapNode(unit.Facts.Module, ids[path], callTargets, refTargets)
+		m.Bodies[path] = remapNode(unit.Facts.Module, ids[path], callTargets, refTargets, typeTableOffset)
 		for _, decl := range unit.Facts.Declarations {
 			copy := decl
 			copy.ID = ids[path][decl.ID]
@@ -197,8 +208,10 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			if copy.Kind == frontend.DeclFunction {
 				copy.Name = m.FunctionName[copy.ID]
 			}
+			copy.Type = frontend.RemapTypePtrRefs(decl.Type, typeTableOffset)
+			copy.Result = frontend.RemapTypePtrRefs(decl.Result, typeTableOffset)
 			copy.Parameters = remapIDs(decl.Parameters, ids[path])
-			copy.Body = remapNode(decl.Body, ids[path], callTargets, refTargets)
+			copy.Body = remapNode(decl.Body, ids[path], callTargets, refTargets, typeTableOffset)
 			merged.Declarations = append(merged.Declarations, copy)
 		}
 		for _, ref := range unit.Facts.References {
@@ -208,6 +221,13 @@ func Build(units []Unit, order []string) (*Merged, error) {
 		}
 		for _, call := range unit.Facts.Calls {
 			copy := call
+			copy.Result = frontend.RemapTypeRefs(call.Result, typeTableOffset)
+			if len(call.Arguments) > 0 {
+				copy.Arguments = make([]frontend.Type, len(call.Arguments))
+				for i := range call.Arguments {
+					copy.Arguments[i] = frontend.RemapTypeRefs(call.Arguments[i], typeTableOffset)
+				}
+			}
 			if call.CalleeModule != "" && call.CalleeModule != path {
 				if id, ok := exports[call.CalleeModule][call.CalleeName]; ok {
 					copy.Callee = id
@@ -219,14 +239,22 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			}
 			merged.Calls = append(merged.Calls, copy)
 		}
+		for _, expr := range unit.Facts.Expressions {
+			copy := expr
+			copy.Type = frontend.RemapTypeRefs(expr.Type, typeTableOffset)
+			merged.Expressions = append(merged.Expressions, copy)
+		}
 		for _, alias := range unit.Facts.Aliases {
-			merged.Aliases = append(merged.Aliases, alias)
+			copy := alias
+			copy.Type = frontend.RemapTypePtrRefs(alias.Type, typeTableOffset)
+			merged.Aliases = append(merged.Aliases, copy)
 		}
 		for _, exp := range unit.Facts.Exports {
 			copy := exp
 			copy.ID = remapID(exp.ID, ids[path])
 			merged.Exports = append(merged.Exports, copy)
 		}
+		typeTableOffset += maxUnitRef
 	}
 	merged.Declarations = append(merged.Declarations, extraDecls...)
 	m.Facts = merged
@@ -295,13 +323,14 @@ func remapIDs(in []int, ids map[int]int) []int {
 	return out
 }
 
-func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[int]int) *frontend.Node {
+func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[int]int, typeOffset int) *frontend.Node {
 	if n == nil {
 		return nil
 	}
 	out := *n
 	out.Decl = remapID(n.Decl, ids)
 	out.Target = remapID(n.Target, ids)
+	out.Type = frontend.RemapTypePtrRefs(n.Type, typeOffset)
 	if n.Kind == "Identifier" {
 		if target, ok := refTargets[n.Start]; ok && target != 0 {
 			out.Target = target
@@ -309,7 +338,7 @@ func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[in
 	}
 	out.Children = make([]frontend.Node, len(n.Children))
 	for i := range n.Children {
-		child := remapNode(&n.Children[i], ids, callTargets, refTargets)
+		child := remapNode(&n.Children[i], ids, callTargets, refTargets, typeOffset)
 		if child != nil {
 			out.Children[i] = *child
 		}

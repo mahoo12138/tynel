@@ -55,48 +55,68 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 		}
 	}
 	for _, alias := range facts.Aliases {
-		if frontend.ContainsTypeParameter(alias.Type) {
-			c.report(alias.Start, "cap.unsupported-syntax", "泛型类型别名 %q 不在本阶段子集内；先支持泛型函数", alias.Name)
-			continue
+		// 泛型接口与泛型类型别名允许在声明体内引用自身的类型参数；
+		// 校验期间临时绑定其类型参数名，结束后恢复作用域。
+		var addedParams []string
+		paramNames := alias.TypeParams
+		if len(paramNames) == 0 && alias.Type != nil {
+			paramNames = facts.TypeParametersInType(alias.Type)
+		}
+		for _, tp := range paramNames {
+			if !c.typeParams[tp] {
+				c.typeParams[tp] = true
+				addedParams = append(addedParams, tp)
+			}
+		}
+		restoreParams := func() {
+			for _, tp := range addedParams {
+				delete(c.typeParams, tp)
+			}
 		}
 		switch alias.Kind {
 		case frontend.KindNumber, frontend.KindBoolean, frontend.KindString:
 			// 基础别名只活在类型空间，不产生运行时值。
+		case frontend.KindTypeParameter:
+			if alias.Type == nil || !c.typeParams[alias.Type.Name] {
+				c.report(alias.Start, "cap.bad-type", "类型别名 %q 是未绑定的类型参数", alias.Name)
+			}
 		case frontend.KindObject:
-			if reason := c.objectProblem(c.facts.ResolveType(alias.Type), 0); reason != "" {
+			if reason := c.objectProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "对象类型 %q 的%s", alias.Name, reason)
 			}
 		case frontend.KindArray:
-			if reason := c.arrayProblem(c.facts.ResolveType(alias.Type), 0); reason != "" {
+			if reason := c.arrayProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "数组类型 %q 的%s", alias.Name, reason)
 			}
 		case frontend.KindList:
-			if reason := c.listProblem(c.facts.ResolveType(alias.Type), 0); reason != "" {
+			if reason := c.listProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "列表类型 %q 的%s", alias.Name, reason)
 			}
 		case frontend.KindTuple:
-			if reason := c.tupleProblem(c.facts.ResolveType(alias.Type), 0); reason != "" {
+			if reason := c.tupleProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "元组类型 %q 的%s", alias.Name, reason)
 			}
 		case frontend.KindUnion:
-			if reason := c.unionProblem(c.facts.ResolveType(alias.Type), 0); reason != "" {
+			if reason := c.unionProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "联合类型 %q 的%s", alias.Name, reason)
 			}
 		case frontend.KindFunction:
-			if reason := c.functionProblem(c.facts.ResolveType(alias.Type), 0); reason != "" {
+			if reason := c.functionProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "函数类型 %q 的%s", alias.Name, reason)
 			}
 		case "interface":
 			if alias.Type == nil {
 				c.report(alias.Start, "cap.interface", "接口 %q 没有可读取的结构摘要", alias.Name)
+				restoreParams()
 				continue
 			}
 			resolved := c.facts.ResolveType(alias.Type)
 			if resolved.Kind != frontend.KindObject {
 				c.report(alias.Start, "cap.interface", "接口 %q 最终是 %s，本阶段只支持对象形状", alias.Name, describeType(resolved))
+				restoreParams()
 				continue
 			}
-			if reason := c.objectProblem(resolved, 0); reason != "" {
+			if reason := c.objectProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "接口 %q 的%s", alias.Name, reason)
 			}
 		case frontend.KindAny:
@@ -108,6 +128,7 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 			}
 			c.report(alias.Start, "cap.bad-type", "类型别名 %q 最终是 %s，本阶段只支持标量与对象类型", alias.Name, description)
 		}
+		restoreParams()
 	}
 	for i := range facts.Declarations {
 		decl := &facts.Declarations[i]
@@ -432,7 +453,7 @@ func (c *checker) node(n *frontend.Node) {
 		}
 		thenType := c.facts.ResolveType(thenNode.Type)
 		elseType := c.facts.ResolveType(elseNode.Type)
-		if !frontend.SameType(thenType, elseType) {
+		if !c.facts.SameType(thenType, elseType) {
 			c.report(n.Start, "cap.bad-type", "三元式两条分支类型不同：%s 与 %s", describeType(thenType), describeType(elseType))
 			return
 		}
@@ -494,7 +515,7 @@ func (c *checker) node(n *frontend.Node) {
 			}
 			leftType := c.facts.ResolveType(left.Type)
 			rightType := c.facts.ResolveType(right.Type)
-			if !frontend.SameType(leftType, rightType) {
+			if !c.facts.SameType(leftType, rightType) {
 				c.report(n.Start, "cap.bad-type", "严格相等 %q 需要两侧同类型，实际为 %s 与 %s", n.Op, describeType(leftType), describeType(rightType))
 				return
 			}
@@ -683,23 +704,26 @@ func (c *checker) typedValue(n *frontend.Node, want *frontend.Type, what string)
 // assignableTo 判断当前子集是否允许把 got 放进 want。它只处理同一形状和
 // 「成员 -> 可空联合」两种情况；其他兼容规则留给 TypeScript。
 func (c *checker) assignableTo(got, want *frontend.Type) bool {
+	return c.assignableToSubst(got, want, nil)
+}
+
+func (c *checker) assignableToSubst(got, want *frontend.Type, subst map[string]frontend.Type) bool {
 	if got == nil || want == nil {
 		return false
 	}
-	g := c.facts.ResolveType(got)
-	w := c.facts.ResolveType(want)
-	if frontend.SameType(g, w) {
+	if c.facts.SameTypeSubst(got, nil, want, subst) {
 		return true
 	}
+	g := c.facts.ResolveType(got)
+	w := c.facts.ResolveType(want)
 	payload, nullish, ok := nullableUnion(w)
 	if !ok {
 		return false
 	}
-	payload = c.facts.ResolveType(payload)
 	if g.Kind == nullish {
 		return true
 	}
-	return frontend.SameType(g, payload)
+	return c.facts.SameTypeSubst(got, nil, payload, subst)
 }
 
 // nullableUnion 识别本阶段支持的两成员联合：一个可执行成员加 null 或
@@ -852,7 +876,7 @@ func (c *checker) nullishCoalesce(n *frontend.Node) {
 		c.report(right.Start, "cap.bad-type", "?? 的右操作数是 %s，需要 %s", describeType(right.Type), describeType(payload))
 		return
 	}
-	if n.Type != nil && !frontend.SameType(c.facts.ResolveType(n.Type), payload) {
+	if n.Type != nil && !c.facts.SameType(c.facts.ResolveType(n.Type), payload) {
 		c.report(n.Start, "cap.bad-type", "?? 的结果类型是 %s，期望 %s", describeType(n.Type), describeType(payload))
 		return
 	}
@@ -1196,7 +1220,7 @@ func (c *checker) forOfStatement(n *frontend.Node) {
 		c.report(iterable.Start, "cap.bad-type", "for...of 的数组缺少元素类型")
 		return
 	}
-	if decl.Type == nil || !frontend.SameType(c.facts.ResolveType(decl.Type), c.facts.ResolveType(typ.Element)) {
+	if decl.Type == nil || !c.facts.SameType(c.facts.ResolveType(decl.Type), c.facts.ResolveType(typ.Element)) {
 		c.report(declNode.Start, "cap.bad-type", "for...of 的循环变量类型 %s 与数组元素类型 %s 不一致", describeType(decl.Type), describeType(typ.Element))
 		return
 	}
@@ -1509,7 +1533,7 @@ func (c *checker) optionalCall(n *frontend.Node) {
 		return
 	}
 	resultPayload = c.facts.ResolveType(resultPayload)
-	if !frontend.SameType(resultPayload, c.facts.ResolveType(payload.Result)) {
+	if !c.facts.SameType(resultPayload, c.facts.ResolveType(payload.Result)) {
 		c.report(n.Start, "cap.bad-type", "可选调用的结果是 %s，函数返回 %s", describeType(resultPayload), describeType(payload.Result))
 		return
 	}
@@ -1533,7 +1557,7 @@ func (c *checker) genericCall(n *frontend.Node, decl *frontend.Declaration, args
 			c.report(decl.Start, "cap.bad-type", "泛型函数 %q 的参数缺少类型摘要", decl.Name)
 			return
 		}
-		params = append(params, *c.facts.ResolveType(param.Type))
+		params = append(params, *param.Type)
 	}
 	actuals := make([]frontend.Type, len(args))
 	for i := range args {
@@ -1541,9 +1565,9 @@ func (c *checker) genericCall(n *frontend.Node, decl *frontend.Declaration, args
 			c.report(args[i].Start, "cap.bad-type", "泛型调用 %q 的实参缺少类型摘要", decl.Name)
 			return
 		}
-		actuals[i] = *c.facts.ResolveType(args[i].Type)
+		actuals[i] = *args[i].Type
 	}
-	subst, ok := frontend.InferTypeParams(params, actuals)
+	subst, ok := c.facts.InferTypeParams(params, actuals)
 	if !ok {
 		c.report(decl.Start, "cap.bad-type", "无法从实参推断泛型函数 %q 的类型实参", decl.Name)
 		return
@@ -1558,22 +1582,20 @@ func (c *checker) genericCall(n *frontend.Node, decl *frontend.Declaration, args
 		c.report(decl.Start, "cap.bad-type", "泛型函数 %q 缺少返回类型摘要", decl.Name)
 		return
 	}
-	want, err := frontend.SubstituteType(decl.Result, subst)
-	if err != nil {
-		c.report(decl.Start, "cap.bad-type", "泛型函数 %q 的类型实参：%v", decl.Name, err)
-		return
-	}
-	if !frontend.SameType(c.facts.ResolveType(n.Type), want) {
-		c.report(n.Start, "cap.bad-type", "泛型调用 %q 的结果类型是 %s，推断实例返回 %s", decl.Name, describeType(c.facts.ResolveType(n.Type)), describeType(want))
+	if !c.facts.SameTypeSubst(n.Type, nil, decl.Result, subst) {
+		c.report(n.Start, "cap.bad-type", "泛型调用 %q 的结果类型是 %s，与推断实例返回类型不一致", decl.Name, describeType(c.facts.ResolveType(n.Type)))
 		return
 	}
 	for i := range args {
-		param, err := frontend.SubstituteType(&params[i], subst)
-		if err != nil {
-			c.report(decl.Start, "cap.bad-type", "泛型函数 %q 的类型实参：%v", decl.Name, err)
+		if args[i].Kind == "ObjectLiteralExpression" || args[i].Kind == "ArrayLiteralExpression" {
+			c.node(&args[i])
+			continue
+		}
+		if !c.assignableToSubst(args[i].Type, &params[i], subst) {
+			c.report(args[i].Start, "cap.bad-type", "调用 %s 的实参是 %s，需要 %s", decl.Name, describeType(args[i].Type), describeType(&params[i]))
 			return
 		}
-		c.typedValue(&args[i], param, "调用 "+decl.Name+" 的实参")
+		c.node(&args[i])
 	}
 }
 
@@ -1657,7 +1679,7 @@ func (c *checker) checkSameShape(value *frontend.Node, want *frontend.Type, what
 	}
 	gotType := c.facts.ResolveType(value.Type)
 	wantType := c.facts.ResolveType(want)
-	if frontend.SameType(gotType, wantType) {
+	if c.facts.SameType(gotType, wantType) {
 		return
 	}
 	if payload, nullish, ok := nullableUnion(wantType); ok {
@@ -1679,7 +1701,7 @@ func (c *checker) checkSameShape(value *frontend.Node, want *frontend.Type, what
 	if expectComposite(gotType.Kind) == "" && expectComposite(wantType.Kind) == "" {
 		return
 	}
-	if frontend.SameType(gotType, wantType) {
+	if c.facts.SameType(gotType, wantType) {
 		return
 	}
 	if gotType.Kind == frontend.KindObject || wantType.Kind == frontend.KindObject {
@@ -1849,10 +1871,10 @@ func (c *checker) objectField(n *frontend.Node) {
 		return
 	}
 	nodeType := c.facts.ResolveType(n.Type)
-	if !frontend.SameType(nodeType, propType) {
+	if !c.facts.SameType(nodeType, propType) {
 		// 可空或可选属性在赋值或判空后会被前端缩窄成成员类型（T、null 或 undefined）。
 		payload, nullish, ok := nullableUnion(propType)
-		if !ok || (nodeType.Kind != nullish && !frontend.SameType(nodeType, c.facts.ResolveType(payload))) {
+		if !ok || (nodeType.Kind != nullish && !c.facts.SameType(nodeType, c.facts.ResolveType(payload))) {
 			c.report(n.Start, "cap.bad-type", "属性 %q 的类型与静态布局不一致", n.Name)
 			return
 		}
@@ -1929,34 +1951,55 @@ func (c *checker) optionalAccess(n *frontend.Node) {
 			c.report(n.Start, "cap.bad-type", "可选属性 %q 的类型需要 T | undefined", n.Name)
 			return
 		}
-		if !frontend.SameType(c.facts.ResolveType(propPayload), resultPayload) {
+		if !c.facts.SameType(c.facts.ResolveType(propPayload), resultPayload) {
 			c.report(n.Start, "cap.bad-type", "可选属性 %q 的类型是 %s，可选访问结果需要 %s", n.Name, describeType(&prop.Type), describeType(resultPayload))
 			return
 		}
 		c.valueNode(base, "可选属性访问的对象")
 		return
 	}
-	if !frontend.SameType(c.facts.ResolveType(&prop.Type), resultPayload) {
+	if !c.facts.SameType(c.facts.ResolveType(&prop.Type), resultPayload) {
 		c.report(n.Start, "cap.bad-type", "属性 %q 的类型是 %s，可选访问结果需要 %s", n.Name, describeType(&prop.Type), describeType(resultPayload))
 		return
 	}
 	c.valueNode(base, "可选属性访问的对象")
 }
 
+// typeCheckState 跟踪类型递归校验中的活跃 TypeTable 引用栈与可终止阻断层数。
+// 当环回边经过至少一个阻断边界（可选属性、可空联合、数组、List 或函数）时，
+// 递归类型具备构造基例（可终止），予以放行；否则为无基例直接值环，予以拒绝。
+type typeCheckState struct {
+	activeRef    map[int]int
+	guardedDepth int
+	depth        int
+}
+
+func newTypeCheckState() *typeCheckState {
+	return &typeCheckState{activeRef: make(map[int]int)}
+}
+
 // objectProblem 返回对象类型不能进入当前切片的原因；空串表示可以。
-func (c *checker) objectProblem(t *frontend.Type, depth int) string {
+func (c *checker) objectProblem(t *frontend.Type, _ int) string {
+	return c.checkObject(t, newTypeCheckState())
+}
+
+func (c *checker) checkObject(t *frontend.Type, st *typeCheckState) string {
 	if t == nil {
 		return "缺少类型摘要"
 	}
-	if depth > 16 {
+	if t.Kind == frontend.KindRef {
+		return c.checkRef(t, st, frontend.KindObject)
+	}
+	if st.depth > 64 {
 		return "超过类型嵌套预算"
 	}
-	if t.Kind != frontend.KindObject {
+	resolved := c.facts.ResolveType(t)
+	if resolved.Kind != frontend.KindObject {
 		return "不是 object 类型"
 	}
-	seen := make(map[string]bool, len(t.Properties))
-	for i := range t.Properties {
-		prop := &t.Properties[i]
+	seen := make(map[string]bool, len(resolved.Properties))
+	for i := range resolved.Properties {
+		prop := &resolved.Properties[i]
 		if prop.Name == "" {
 			return "有属性缺少名字"
 		}
@@ -1966,31 +2009,86 @@ func (c *checker) objectProblem(t *frontend.Type, depth int) string {
 		seen[prop.Name] = true
 		if prop.Optional {
 			// 可选属性的存储是 T | undefined；布局仍是固定字段，缺失由
-			// 降低器装箱 undefined。payload 仍要落在可执行子集内。
-			resolved := c.facts.ResolveType(&prop.Type)
-			payload, nullish, ok := nullableUnion(resolved)
+			// 降低器装箱 undefined。可选属性自身提供可终止阻断边界。
+			// 若 prop.Type 是 KindRef（例如 TreeNode<T> | undefined 入表），
+			// 必须先经过 activeRef 环检测，避免 ResolveType 绕过环栈。
+			if prop.Type.Kind == frontend.KindRef {
+				if enteredGuarded, active := st.activeRef[prop.Type.Ref]; active {
+					if st.guardedDepth+1 > enteredGuarded {
+						continue
+					}
+					return "可选属性 " + prop.Name + " 包含无终止基例的直接递归循环"
+				}
+				st.activeRef[prop.Type.Ref] = st.guardedDepth
+			}
+			propResolved := c.facts.ResolveType(&prop.Type)
+			payload, nullish, ok := nullableUnion(propResolved)
 			if !ok || nullish != frontend.KindUndefined {
+				if prop.Type.Kind == frontend.KindRef {
+					delete(st.activeRef, prop.Type.Ref)
+				}
 				return "可选属性 " + prop.Name + " 需要 T | undefined"
 			}
-			if reason := c.valueProblem(payload, depth+1); reason != "" {
+			st.guardedDepth++
+			st.depth++
+			reason := c.checkValue(payload, st)
+			st.depth--
+			st.guardedDepth--
+			if prop.Type.Kind == frontend.KindRef {
+				delete(st.activeRef, prop.Type.Ref)
+			}
+			if reason != "" {
 				return "可选属性 " + prop.Name + " 的" + reason
 			}
 			continue
 		}
-		if reason := c.valueProblem(&prop.Type, depth+1); reason != "" {
+		st.depth++
+		reason := c.checkValue(&prop.Type, st)
+		st.depth--
+		if reason != "" {
 			return "属性 " + prop.Name + " 的" + reason
 		}
 	}
 	return ""
 }
 
+func (c *checker) checkRef(t *frontend.Type, st *typeCheckState, expectKind frontend.Kind) string {
+	if t.Ref <= 0 {
+		return "引用了无效的类型表编号"
+	}
+	if enteredGuarded, active := st.activeRef[t.Ref]; active {
+		if st.guardedDepth > enteredGuarded {
+			return ""
+		}
+		return "包含无终止基例的直接递归循环"
+	}
+	target, ok := c.facts.TypeByRef(t.Ref)
+	if !ok {
+		return "引用了不存在的类型表条目"
+	}
+	if expectKind != "" && c.facts.ResolveType(target).Kind != expectKind {
+		return "不是 " + string(expectKind) + " 类型"
+	}
+	st.activeRef[t.Ref] = st.guardedDepth
+	reason := c.checkValue(target, st)
+	delete(st.activeRef, t.Ref)
+	return reason
+}
+
 // valueProblem 返回一个类型不能进入当前执行子集的原因；空串表示可以。
-// 标量、静态对象、同质数组和定长元组递归检查，其余类型仍然拒绝。
-func (c *checker) valueProblem(t *frontend.Type, depth int) string {
+// 标量、静态对象、同质数组、List、元组、可空联合与函数递归检查，支持带基例的合法递归类型。
+func (c *checker) valueProblem(t *frontend.Type, _ int) string {
+	return c.checkValue(t, newTypeCheckState())
+}
+
+func (c *checker) checkValue(t *frontend.Type, st *typeCheckState) string {
 	if t == nil {
 		return "缺少类型摘要"
 	}
-	if depth > 16 {
+	if t.Kind == frontend.KindRef {
+		return c.checkRef(t, st, "")
+	}
+	if st.depth > 64 {
 		return "超过类型嵌套预算"
 	}
 	resolved := c.facts.ResolveType(t)
@@ -1998,17 +2096,17 @@ func (c *checker) valueProblem(t *frontend.Type, depth int) string {
 	case frontend.KindNumber, frontend.KindBoolean, frontend.KindString:
 		return ""
 	case frontend.KindObject:
-		return c.objectProblem(resolved, depth)
+		return c.checkObject(resolved, st)
 	case frontend.KindArray:
-		return c.arrayProblem(resolved, depth)
+		return c.checkArray(resolved, st)
 	case frontend.KindList:
-		return c.listProblem(resolved, depth)
+		return c.checkList(resolved, st)
 	case frontend.KindTuple:
-		return c.tupleProblem(resolved, depth)
+		return c.checkTuple(resolved, st)
 	case frontend.KindUnion:
-		return c.unionProblem(resolved, depth)
+		return c.checkUnion(resolved, st)
 	case frontend.KindFunction:
-		return c.functionProblem(resolved, depth)
+		return c.checkFunction(resolved, st)
 	case frontend.KindTypeParameter:
 		if resolved.Name != "" && c.typeParams[resolved.Name] {
 			return ""
@@ -2021,30 +2119,62 @@ func (c *checker) valueProblem(t *frontend.Type, depth int) string {
 }
 
 // arrayProblem 检查同质数组。元素必须是能执行的值类型；数组本身在 bridge
-// 里是 GC 可见的切片，元素中的指针保持可见。
-func (c *checker) arrayProblem(t *frontend.Type, depth int) string {
-	if t.Kind != frontend.KindArray {
+// 里是 GC 可见的切片，元素中的指针保持可见，同时提供空数组基例。
+func (c *checker) arrayProblem(t *frontend.Type, _ int) string {
+	return c.checkArray(t, newTypeCheckState())
+}
+
+func (c *checker) checkArray(t *frontend.Type, st *typeCheckState) string {
+	if t == nil {
+		return "缺少类型摘要"
+	}
+	if t.Kind == frontend.KindRef {
+		return c.checkRef(t, st, frontend.KindArray)
+	}
+	resolved := c.facts.ResolveType(t)
+	if resolved.Kind != frontend.KindArray {
 		return "不是 array 类型"
 	}
-	if t.Element == nil {
+	if resolved.Element == nil {
 		return "缺少元素类型"
 	}
-	if reason := c.valueProblem(t.Element, depth+1); reason != "" {
+	st.guardedDepth++
+	st.depth++
+	reason := c.checkValue(resolved.Element, st)
+	st.depth--
+	st.guardedDepth--
+	if reason != "" {
 		return "元素" + reason
 	}
 	return ""
 }
 
 // listProblem 检查可变引用列表 List<T>。元素必须是能执行的值类型，且不能是
-// any / unknown / never / void。
-func (c *checker) listProblem(t *frontend.Type, depth int) string {
-	if t.Kind != frontend.KindList {
+// any / unknown / never / void；List 自身提供空列表基例。
+func (c *checker) listProblem(t *frontend.Type, _ int) string {
+	return c.checkList(t, newTypeCheckState())
+}
+
+func (c *checker) checkList(t *frontend.Type, st *typeCheckState) string {
+	if t == nil {
+		return "缺少类型摘要"
+	}
+	if t.Kind == frontend.KindRef {
+		return c.checkRef(t, st, frontend.KindList)
+	}
+	resolved := c.facts.ResolveType(t)
+	if resolved.Kind != frontend.KindList {
 		return "不是 List 类型"
 	}
-	if t.Element == nil {
+	if resolved.Element == nil {
 		return "缺少元素类型"
 	}
-	if reason := c.valueProblem(t.Element, depth+1); reason != "" {
+	st.guardedDepth++
+	st.depth++
+	reason := c.checkValue(resolved.Element, st)
+	st.depth--
+	st.guardedDepth--
+	if reason != "" {
 		return "元素" + reason
 	}
 	return ""
@@ -2052,15 +2182,29 @@ func (c *checker) listProblem(t *frontend.Type, depth int) string {
 
 // tupleProblem 检查定长元组。每个位置都要有可执行的元素类型；空元组没有
 // 布局，当前子集明确拒绝。
-func (c *checker) tupleProblem(t *frontend.Type, depth int) string {
-	if t.Kind != frontend.KindTuple {
+func (c *checker) tupleProblem(t *frontend.Type, _ int) string {
+	return c.checkTuple(t, newTypeCheckState())
+}
+
+func (c *checker) checkTuple(t *frontend.Type, st *typeCheckState) string {
+	if t == nil {
+		return "缺少类型摘要"
+	}
+	if t.Kind == frontend.KindRef {
+		return c.checkRef(t, st, frontend.KindTuple)
+	}
+	resolved := c.facts.ResolveType(t)
+	if resolved.Kind != frontend.KindTuple {
 		return "不是 tuple 类型"
 	}
-	if len(t.Elements) == 0 {
+	if len(resolved.Elements) == 0 {
 		return "是空元组，没有可执行布局"
 	}
-	for i := range t.Elements {
-		if reason := c.valueProblem(&t.Elements[i], depth+1); reason != "" {
+	for i := range resolved.Elements {
+		st.depth++
+		reason := c.checkValue(&resolved.Elements[i], st)
+		st.depth--
+		if reason != "" {
 			return fmt.Sprintf("第 %d 个元素%s", i+1, reason)
 		}
 	}
@@ -2068,39 +2212,75 @@ func (c *checker) tupleProblem(t *frontend.Type, depth int) string {
 }
 
 // unionProblem 检查首版联合：恰好一个可执行成员和一个 null/undefined。
-func (c *checker) unionProblem(t *frontend.Type, depth int) string {
-	payload, _, ok := nullableUnion(t)
+// 可空联合提供 null/undefined 终止基例。
+func (c *checker) unionProblem(t *frontend.Type, _ int) string {
+	return c.checkUnion(t, newTypeCheckState())
+}
+
+func (c *checker) checkUnion(t *frontend.Type, st *typeCheckState) string {
+	if t == nil {
+		return "缺少类型摘要"
+	}
+	if t.Kind == frontend.KindRef {
+		return c.checkRef(t, st, frontend.KindUnion)
+	}
+	resolved := c.facts.ResolveType(t)
+	payload, _, ok := nullableUnion(resolved)
 	if !ok {
 		return "不在本阶段子集内；只支持一个成员加 null 或 undefined 的两成员联合"
 	}
-	if payload.Kind == frontend.KindUnion {
+	if c.facts.ResolveType(payload).Kind == frontend.KindUnion {
 		return "的成员仍是联合类型，本阶段只支持一层联合"
 	}
-	if reason := c.valueProblem(payload, depth+1); reason != "" {
+	st.guardedDepth++
+	st.depth++
+	reason := c.checkValue(payload, st)
+	st.depth--
+	st.guardedDepth--
+	if reason != "" {
 		return "的可执行成员" + reason
 	}
 	return ""
 }
 
 // functionProblem 检查函数值类型：参数不能可选或为 void，返回值可以是 void，
-// 其余参数和返回值必须是当前子集能表示的类型。
-func (c *checker) functionProblem(t *frontend.Type, depth int) string {
-	if t == nil || t.Kind != frontend.KindFunction {
+// 其余参数和返回值必须是当前子集能表示的类型。函数边界阻断直接值环。
+func (c *checker) functionProblem(t *frontend.Type, _ int) string {
+	return c.checkFunction(t, newTypeCheckState())
+}
+
+func (c *checker) checkFunction(t *frontend.Type, st *typeCheckState) string {
+	if t == nil {
+		return "缺少类型摘要"
+	}
+	if t.Kind == frontend.KindRef {
+		return c.checkRef(t, st, frontend.KindFunction)
+	}
+	resolved := c.facts.ResolveType(t)
+	if resolved.Kind != frontend.KindFunction {
 		return "不是函数类型"
 	}
-	if t.Result == nil {
+	if resolved.Result == nil {
 		return "缺少返回类型"
 	}
-	for i := range t.Params {
-		if t.Params[i].Optional {
+	st.guardedDepth++
+	defer func() { st.guardedDepth-- }()
+	for i := range resolved.Params {
+		if resolved.Params[i].Optional {
 			return "有可选参数，函数值调用不支持省略实参"
 		}
-		if reason := c.valueProblem(&t.Params[i].Type, depth+1); reason != "" {
+		st.depth++
+		reason := c.checkValue(&resolved.Params[i].Type, st)
+		st.depth--
+		if reason != "" {
 			return fmt.Sprintf("第 %d 个参数%s", i+1, reason)
 		}
 	}
-	if t.Result.Kind != frontend.KindVoid {
-		if reason := c.valueProblem(t.Result, depth+1); reason != "" {
+	if resolved.Result.Kind != frontend.KindVoid {
+		st.depth++
+		reason := c.checkValue(resolved.Result, st)
+		st.depth--
+		if reason != "" {
 			return "返回类型" + reason
 		}
 	}
@@ -2298,7 +2478,7 @@ func (c *checker) indexAccess(n *frontend.Node) {
 			return
 		}
 		c.numberOperand(index, "数组索引")
-		if !frontend.SameType(c.facts.ResolveType(n.Type), c.facts.ResolveType(baseType.Element)) {
+		if !c.facts.SameType(c.facts.ResolveType(n.Type), c.facts.ResolveType(baseType.Element)) {
 			c.report(n.Start, "cap.bad-type", "数组索引结果是 %s，元素类型是 %s", describeType(n.Type), describeType(baseType.Element))
 			return
 		}
@@ -2318,7 +2498,7 @@ func (c *checker) indexAccess(n *frontend.Node) {
 			c.report(index.Start, "cap.index-bounds", "元组索引 %d 越界；长度是 %d", slot, len(baseType.Elements))
 			return
 		}
-		if !frontend.SameType(c.facts.ResolveType(n.Type), c.facts.ResolveType(&baseType.Elements[slot])) {
+		if !c.facts.SameType(c.facts.ResolveType(n.Type), c.facts.ResolveType(&baseType.Elements[slot])) {
 			c.report(n.Start, "cap.bad-type", "元组索引结果是 %s，第 %d 个元素是 %s", describeType(n.Type), slot, describeType(&baseType.Elements[slot]))
 			return
 		}
@@ -2363,7 +2543,7 @@ func (c *checker) optionalIndex(n *frontend.Node) {
 		c.report(n.Start, "cap.bad-type", "可选元素访问的结果需要 T | undefined，实际为 %s", describeType(n.Type))
 		return
 	}
-	if !frontend.SameType(c.facts.ResolveType(resultPayload), c.facts.ResolveType(payload.Element)) {
+	if !c.facts.SameType(c.facts.ResolveType(resultPayload), c.facts.ResolveType(payload.Element)) {
 		c.report(n.Start, "cap.bad-type", "可选元素访问结果是 %s，数组元素是 %s", describeType(resultPayload), describeType(payload.Element))
 		return
 	}

@@ -25,6 +25,7 @@ import (
 type factType struct {
 	Kind       string         `json:"kind"`
 	Name       string         `json:"name,omitempty"`
+	Ref        int            `json:"ref,omitempty"`
 	TypeArgs   []factType     `json:"typeArgs,omitempty"`
 	Members    []factType     `json:"members,omitempty"`
 	Element    *factType      `json:"element,omitempty"`
@@ -32,6 +33,11 @@ type factType struct {
 	Properties []factProperty `json:"properties,omitempty"`
 	Params     []factField    `json:"params,omitempty"`
 	Result     *factType      `json:"result,omitempty"`
+}
+
+type factTypeEntry struct {
+	ID   int      `json:"id"`
+	Type factType `json:"type"`
 }
 
 // factProperty 是对象类型的一个属性。
@@ -129,11 +135,12 @@ type factCall struct {
 }
 
 type factAlias struct {
-	Name   string    `json:"name"`
-	Start  int       `json:"start"`
-	Length int       `json:"length"`
-	Kind   string    `json:"kind"`
-	Type   *factType `json:"type,omitempty"`
+	Name       string    `json:"name"`
+	Start      int       `json:"start"`
+	Length     int       `json:"length"`
+	Kind       string    `json:"kind"`
+	TypeParams []string  `json:"typeParams,omitempty"`
+	Type       *factType `json:"type,omitempty"`
 }
 
 type factExpression struct {
@@ -157,6 +164,7 @@ type factsPayload struct {
 	Calls         []factCall        `json:"calls"`
 	Expressions   []factExpression  `json:"expressions"`
 	Aliases       []factAlias       `json:"aliases,omitempty"`
+	TypeTable     []factTypeEntry   `json:"typeTable,omitempty"`
 }
 
 // Facts 把这次检查的事实导出为 JSON。
@@ -175,12 +183,13 @@ func (s *Session) Facts() ([]byte, error) {
 	defer release()
 
 	b := &factBuilder{
-		file:          s.file,
-		program:       s.program,
-		checker:       chk,
-		stdlibByFile:  s.stdlibByFile,
-		ids:           make(map[*ast.Symbol]int),
-		declNameNodes: make(map[*ast.Node]bool),
+		file:           s.file,
+		program:        s.program,
+		checker:        chk,
+		stdlibByFile:   s.stdlibByFile,
+		ids:            make(map[*ast.Symbol]int),
+		declNameNodes:  make(map[*ast.Node]bool),
+		typeTableByPtr: make(map[*checker.Type]int),
 		payload: factsPayload{
 			SchemaVersion: 1,
 			Session:       s.id,
@@ -196,15 +205,35 @@ func (s *Session) Facts() ([]byte, error) {
 }
 
 type factBuilder struct {
-	err           error
-	file          *ast.SourceFile
-	program       *compiler.Program
-	checker       *checker.Checker
-	stdlibByFile  map[string]string
-	ids           map[*ast.Symbol]int
-	declNameNodes map[*ast.Node]bool
-	nextID        int
-	payload       factsPayload
+	err            error
+	file           *ast.SourceFile
+	program        *compiler.Program
+	checker        *checker.Checker
+	stdlibByFile   map[string]string
+	ids            map[*ast.Symbol]int
+	declNameNodes  map[*ast.Node]bool
+	nextID         int
+	typeTableByPtr map[*checker.Type]int
+	payload        factsPayload
+}
+
+func (b *factBuilder) allocTypeID() int {
+	id := len(b.payload.TypeTable) + 1
+	b.payload.TypeTable = append(b.payload.TypeTable, factTypeEntry{ID: id})
+	return id
+}
+
+func (b *factBuilder) setTypeEntry(id int, typ factType) {
+	if id >= 1 && id <= len(b.payload.TypeTable) {
+		b.payload.TypeTable[id-1] = factTypeEntry{ID: id, Type: typ}
+	}
+}
+
+func (b *factBuilder) underlyingKind(typ factType) string {
+	if typ.Kind == "ref" && typ.Ref >= 1 && typ.Ref <= len(b.payload.TypeTable) {
+		return b.payload.TypeTable[typ.Ref-1].Type.Kind
+	}
+	return typ.Kind
 }
 
 func (b *factBuilder) normalizeModule(fileName string) string {
@@ -401,6 +430,11 @@ func (b *factBuilder) declareAlias(node *ast.Node) {
 		Start:  b.startOf(node),
 		Length: node.End() - b.startOf(node),
 	}
+	for _, tp := range node.TypeParameters() {
+		if name := tp.Name(); name != nil && name.Text() != "" {
+			alias.TypeParams = append(alias.TypeParams, name.Text())
+		}
+	}
 	if ast.IsInterfaceDeclaration(node) {
 		alias.Kind = "interface"
 		if sym := b.checker.GetSymbolAtLocation(node.Name()); sym != nil {
@@ -418,7 +452,7 @@ func (b *factBuilder) declareAlias(node *ast.Node) {
 			alias.Kind = "any"
 		default:
 			typ := b.typeOf(b.checker.GetTypeAtLocation(typeNode))
-			alias.Kind = typ.Kind
+			alias.Kind = b.underlyingKind(typ)
 			alias.Type = &typ
 		}
 		if typeNode != nil && alias.Type == nil {
@@ -709,23 +743,25 @@ func (b *factBuilder) expression(node *ast.Node, kind string) {
 // 增长。上游 *checker.Type 只在本次调用内使用，不会进入返回的 JSON。
 func (b *factBuilder) typeOf(t *checker.Type) factType {
 	tb := &factTypeBuilder{
+		parent:       b,
 		checker:      b.checker,
 		stdlibByFile: b.stdlibByFile,
-		seen:         make(map[*checker.Type]bool),
+		active:       make(map[*checker.Type]bool),
 	}
 	return tb.build(t, 0)
 }
 
 type factTypeBuilder struct {
+	parent       *factBuilder
 	checker      *checker.Checker
 	stdlibByFile map[string]string
-	seen         map[*checker.Type]bool
+	active       map[*checker.Type]bool
 	nodes        int
 }
 
 const (
-	maxFactTypeDepth      = 8
-	maxFactTypeNodes      = 96
+	maxFactTypeDepth      = 32
+	maxFactTypeNodes      = 512
 	maxFactTypeProperties = 32
 )
 
@@ -733,15 +769,36 @@ func (b *factTypeBuilder) build(t *checker.Type, depth int) factType {
 	if t == nil {
 		return factType{Kind: "other"}
 	}
+	isObj := t.Flags()&checker.TypeFlagsObject != 0
+	if isObj {
+		if id, ok := b.parent.typeTableByPtr[t]; ok {
+			return factType{Kind: "ref", Ref: id, Name: b.symbolName(t)}
+		}
+		if b.active[t] {
+			id := b.parent.allocTypeID()
+			b.parent.typeTableByPtr[t] = id
+			return factType{Kind: "ref", Ref: id, Name: b.symbolName(t)}
+		}
+	}
 	if depth > maxFactTypeDepth || b.nodes >= maxFactTypeNodes {
 		return b.fallback(t)
 	}
-	if b.seen[t] {
-		return b.fallback(t)
+	if isObj {
+		b.active[t] = true
 	}
-	b.seen[t] = true
-	defer delete(b.seen, t)
 	b.nodes++
+	out := b.buildInner(t, depth)
+	if isObj {
+		delete(b.active, t)
+		if id, cyclic := b.parent.typeTableByPtr[t]; cyclic {
+			b.parent.setTypeEntry(id, out)
+			return factType{Kind: "ref", Ref: id, Name: b.symbolName(t)}
+		}
+	}
+	return out
+}
+
+func (b *factTypeBuilder) buildInner(t *checker.Type, depth int) factType {
 
 	flags := t.Flags()
 	if flags&checker.TypeFlagsUnion != 0 {

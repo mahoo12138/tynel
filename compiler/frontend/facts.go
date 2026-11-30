@@ -118,11 +118,18 @@ type Declaration struct {
 // interface、union、any 或 other。Type 在适配层能给出结构化描述时附带；
 // 它只是类型空间的数据，不产生运行时值。
 type Alias struct {
-	Name   string `json:"name"`
-	Start  int    `json:"start"`
-	Length int    `json:"length"`
-	Kind   Kind   `json:"kind"`
-	Type   *Type  `json:"type,omitempty"`
+	Name       string   `json:"name"`
+	Start      int      `json:"start"`
+	Length     int      `json:"length"`
+	Kind       Kind     `json:"kind"`
+	TypeParams []string `json:"typeParams,omitempty"`
+	Type       *Type    `json:"type,omitempty"`
+}
+
+// TypeEntry 是类型表中的一条递归类型定义。ID 从 1 开始，由 KindRef 的 Type.Ref 指向。
+type TypeEntry struct {
+	ID   int  `json:"id"`
+	Type Type `json:"type"`
 }
 
 // Reference 是一次名称引用。Target 为 0 表示没有解析到本文件内的声明。
@@ -169,6 +176,7 @@ type Facts struct {
 	Calls         []Call        `json:"calls"`
 	Expressions   []Expression  `json:"expressions"`
 	Aliases       []Alias       `json:"aliases,omitempty"`
+	TypeTable     []TypeEntry   `json:"typeTable,omitempty"`
 }
 
 // Decode 解析适配层输出的事实。未知字段直接拒绝：字段名对不上说明适配层
@@ -201,6 +209,22 @@ func (f *Facts) Declaration(id int) (*Declaration, bool) {
 	return nil, false
 }
 
+// TypeByRef 按 1-based Ref ID 从类型表中取出递归类型定义。
+func (f *Facts) TypeByRef(ref int) (*Type, bool) {
+	if f == nil || ref <= 0 {
+		return nil, false
+	}
+	if ref <= len(f.TypeTable) && f.TypeTable[ref-1].ID == ref {
+		return &f.TypeTable[ref-1].Type, true
+	}
+	for i := range f.TypeTable {
+		if f.TypeTable[i].ID == ref {
+			return &f.TypeTable[i].Type, true
+		}
+	}
+	return nil, false
+}
+
 // Combine 把两份事实合并成一份。
 //
 // 只有来自同一个会话的事实才能合并。不同会话的声明 ID 各自从 1 开始，混在
@@ -212,6 +236,59 @@ func Combine(a, b *Facts) (*Facts, error) {
 	if a.File != b.File {
 		return nil, diagnostic.New(diagnostic.Internal, "facts.file-mismatch", "两份事实来自不同文件（%s 与 %s）", a.File, b.File)
 	}
+	offset := 0
+	for _, entry := range a.TypeTable {
+		if entry.ID > offset {
+			offset = entry.ID
+		}
+	}
+	typeTable := append([]TypeEntry{}, a.TypeTable...)
+	for _, entry := range b.TypeTable {
+		typeTable = append(typeTable, TypeEntry{
+			ID:   entry.ID + offset,
+			Type: RemapTypeRefs(entry.Type, offset),
+		})
+	}
+	decls := append([]Declaration{}, a.Declarations...)
+	for _, d := range b.Declarations {
+		cp := d
+		if offset > 0 {
+			cp.Type = RemapTypePtrRefs(d.Type, offset)
+			cp.Result = RemapTypePtrRefs(d.Result, offset)
+			cp.Body = remapNodeTypeRefs(d.Body, offset)
+		}
+		decls = append(decls, cp)
+	}
+	calls := append([]Call{}, a.Calls...)
+	for _, c := range b.Calls {
+		cp := c
+		if offset > 0 {
+			cp.Result = RemapTypeRefs(c.Result, offset)
+			if len(c.Arguments) > 0 {
+				cp.Arguments = make([]Type, len(c.Arguments))
+				for i := range c.Arguments {
+					cp.Arguments[i] = RemapTypeRefs(c.Arguments[i], offset)
+				}
+			}
+		}
+		calls = append(calls, cp)
+	}
+	exprs := append([]Expression{}, a.Expressions...)
+	for _, e := range b.Expressions {
+		cp := e
+		if offset > 0 {
+			cp.Type = RemapTypeRefs(e.Type, offset)
+		}
+		exprs = append(exprs, cp)
+	}
+	aliases := append([]Alias{}, a.Aliases...)
+	for _, al := range b.Aliases {
+		cp := al
+		if offset > 0 {
+			cp.Type = RemapTypePtrRefs(al.Type, offset)
+		}
+		aliases = append(aliases, cp)
+	}
 	merged := &Facts{
 		SchemaVersion: a.SchemaVersion,
 		Session:       a.Session,
@@ -220,14 +297,30 @@ func Combine(a, b *Facts) (*Facts, error) {
 		Dependencies:  append(append([]Dependency{}, a.Dependencies...), b.Dependencies...),
 		Imports:       append(append([]Import{}, a.Imports...), b.Imports...),
 		Exports:       append(append([]Export{}, a.Exports...), b.Exports...),
-		Declarations:  append(append([]Declaration{}, a.Declarations...), b.Declarations...),
+		Declarations:  decls,
 		References:    append(append([]Reference{}, a.References...), b.References...),
-		Calls:         append(append([]Call{}, a.Calls...), b.Calls...),
-		Expressions:   append(append([]Expression{}, a.Expressions...), b.Expressions...),
-		Aliases:       append(append([]Alias{}, a.Aliases...), b.Aliases...),
+		Calls:         calls,
+		Expressions:   exprs,
+		Aliases:       aliases,
+		TypeTable:     typeTable,
 	}
 	if err := merged.Validate(); err != nil {
 		return nil, err
 	}
 	return merged, nil
+}
+
+func remapNodeTypeRefs(n *Node, offset int) *Node {
+	if n == nil || offset == 0 {
+		return n
+	}
+	out := *n
+	out.Type = RemapTypePtrRefs(n.Type, offset)
+	if len(n.Children) > 0 {
+		out.Children = make([]Node, len(n.Children))
+		for i := range n.Children {
+			out.Children[i] = *remapNodeTypeRefs(&n.Children[i], offset)
+		}
+	}
+	return &out
 }

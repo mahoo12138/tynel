@@ -79,6 +79,20 @@ func irNewStruct(fields []*irField) *irType { return types.NewStruct(fields) }
 func irNewPtr(elem *irType) *irType         { return types.NewPtr(elem) }
 func irNewSlice(elem *irType) *irType       { return types.NewSlice(elem) }
 
+func irNewNamedType(pos irPos, sym *irSym) *irType {
+	name := ir.NewDeclNameAt(pos, ir.OTYPE, sym)
+	name.Class = ir.PEXTERN
+	sym.Def = name
+	typ := types.NewNamed(name)
+	name.SetType(typ)
+	name.SetTypecheck(1)
+	return typ
+}
+
+func irSetUnderlying(named, underlying *irType) { named.SetUnderlying(underlying) }
+func irDeferCheckSize()                         { types.DeferCheckSize() }
+func irResumeCheckSize()                        { types.ResumeCheckSize() }
+
 func irNewSignature(params, results []*irField) *irType {
 	return types.NewSignature(nil, params, results)
 }

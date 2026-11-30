@@ -389,6 +389,39 @@ func TestGCVisiblePointers(t *testing.T) {
 	}
 }
 
+// TestGCVisibleRecursive 在激进 GC（GOGC=1 GOMAXPROCS=1）下反复构造深度 80 的
+// 递归链表与泛型递归二叉树，确认两阶段具名结构体中的全部自引用指针均对 GC 可见。
+func TestGCVisibleRecursive(t *testing.T) {
+	root := repoRoot(t)
+	h := ensureHost(t, root)
+	spec := caseSpec{Name: "gc-visible-recursive", File: "gc-visible-recursive.ts", Kind: "program"}
+	record, _ := buildCase(t, root, h, spec, t.TempDir())
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, record.Output.Path)
+	cmd.Env = []string{"GOGC=1", "GOMAXPROCS=1"}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("GC 递归压力程序超过 %s 未结束", runTimeout)
+	}
+	if err != nil {
+		t.Fatalf("GC 递归压力程序运行失败：%v\n%s", err, stderr.String())
+	}
+	// 每轮:
+	//   sumChain(80) = (1..80 sum = 3240) + 79*3 + 1*4 = 3481
+	//   sumTree(depth=5, base=r): 63 节点, sum(val) = 63*r + (0+3+12+36+96+240) = 63*r + 387
+	//   junk.val = 19
+	//   40 轮 (r=0..39): 40*(3481 + 387 + 19) + 63*(39*40/2) = 155480 + 49140 = 204620
+	const want = "204620\n"
+	if stdout.String() != want {
+		t.Fatalf("GC 递归压力程序输出为 %q，参考为 %q", stdout.String(), want)
+	}
+}
+
 // TestErrors 检查源码错误、能力限制与环境缺失的退出状态和错误码。
 func TestErrors(t *testing.T) {
 	root := repoRoot(t)

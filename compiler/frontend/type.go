@@ -1,13 +1,14 @@
 package frontend
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 )
 
 // Kind 是类型摘要的类别。标量直接对应值类型；object、array、tuple、function、
-// named 等结构化类别描述类型之间的关系，不代表后端已经能表示它们。尚未归类
+// named、ref 等结构化类别描述类型之间的关系，不代表后端已经能表示它们。尚未归类
 // 的类型统一为 other。
 type Kind string
 
@@ -23,6 +24,7 @@ const (
 	KindTuple         Kind = "tuple"
 	KindFunction      Kind = "function"
 	KindNamed         Kind = "named"
+	KindRef           Kind = "ref"
 	KindUnion         Kind = "union"
 	KindIntersection  Kind = "intersection"
 	KindNull          Kind = "null"
@@ -39,7 +41,7 @@ const (
 func (k Kind) valid() bool {
 	switch k {
 	case KindNumber, KindBoolean, KindString, KindVoid, KindAny,
-		KindObject, KindArray, KindList, KindTuple, KindFunction, KindNamed,
+		KindObject, KindArray, KindList, KindTuple, KindFunction, KindNamed, KindRef,
 		KindUnion, KindIntersection, KindNull, KindUndefined, KindNever,
 		KindBigInt, KindSymbol, KindTypeParameter, KindInterface, KindOther:
 		return true
@@ -51,11 +53,12 @@ func (k Kind) valid() bool {
 //
 // 它不是 TypeScript 类型系统的完整复刻：只保存能力检查、诊断和后续语义设计
 // 需要的结构。例如 object 保存属性名与可选性，array 保存元素类型，function
-// 保存参数与返回值，named 保存类型名与类型实参。上游 *checker.Type 不会出现
-// 在这里，所以事实在会话关闭后仍然可读。
+// 保存参数与返回值，named 保存类型名与类型实参，ref 指向 Facts.TypeTable 中的
+// 递归类型条目。上游 *checker.Type 不会出现在这里，所以事实在会话关闭后仍然可读。
 type Type struct {
 	Kind       Kind       `json:"kind"`
 	Name       string     `json:"name,omitempty"`
+	Ref        int        `json:"ref,omitempty"`
 	TypeArgs   []Type     `json:"typeArgs,omitempty"`
 	Members    []Type     `json:"members,omitempty"`
 	Element    *Type      `json:"element,omitempty"`
@@ -91,6 +94,11 @@ func typeString(t *Type, depth int) string {
 		return string(t.Kind)
 	}
 	switch t.Kind {
+	case KindRef:
+		if t.Name != "" {
+			return t.Name
+		}
+		return fmt.Sprintf("#%d", t.Ref)
 	case KindNamed:
 		if len(t.TypeArgs) == 0 {
 			if t.Name == "" {
@@ -157,15 +165,31 @@ func joinFields(items []Field, depth int) string {
 	return strings.Join(parts, ", ")
 }
 
-// ResolveType 沿命名类型找到结构化摘要。接口和类型别名只活在类型空间，
-// 属性访问、结构比较和 NIR 类型表都需要看到它们背后的对象、数组或函数形状。
-// 解析有深度预算；环或缺失别名时返回原类型，由调用方按不支持处理。
+// ResolveType 沿 KindRef（类型表引用）和 KindNamed（别名/接口）找到结构化摘要。
+// 接口和类型别名只活在类型空间，属性访问、结构比较和 NIR 类型表都需要看到它们
+// 背后的对象、数组或函数形状。解析有环与深度保护；退化环或缺失条目时返回原类型。
 func (f *Facts) ResolveType(t *Type) *Type {
-	return f.resolveType(t, 0)
+	return f.resolveType(t, 0, nil)
 }
 
-func (f *Facts) resolveType(t *Type, depth int) *Type {
-	if t == nil || t.Kind != KindNamed || t.Name == "" || depth >= maxTypeDepth {
+func (f *Facts) resolveType(t *Type, depth int, seenRef map[int]bool) *Type {
+	if t == nil || depth >= maxTypeDepth {
+		return t
+	}
+	if t.Kind == KindRef {
+		if f == nil || t.Ref <= 0 || seenRef[t.Ref] {
+			return t
+		}
+		if seenRef == nil {
+			seenRef = make(map[int]bool)
+		}
+		seenRef[t.Ref] = true
+		if entry, ok := f.TypeByRef(t.Ref); ok {
+			return f.resolveType(entry, depth+1, seenRef)
+		}
+		return t
+	}
+	if t.Kind != KindNamed || t.Name == "" || f == nil {
 		return t
 	}
 	for i := range f.Aliases {
@@ -173,69 +197,160 @@ func (f *Facts) resolveType(t *Type, depth int) *Type {
 		if alias.Name != t.Name || alias.Type == nil {
 			continue
 		}
-		return f.resolveType(alias.Type, depth+1)
+		return f.resolveType(alias.Type, depth+1, seenRef)
 	}
 	return t
 }
 
-// SameType 按结构比较两个类型摘要，忽略命名类型的名字。它只回答「这两个
-// 摘要描述的形状是否相同」，不重复 TypeScript 的赋值兼容规则；调用方应先
-// 用 Facts.ResolveType 把命名类型展开。
+// SameType 按结构比较两个类型摘要，忽略命名类型的名字。不含 TypeTable 上下文，
+// 仅适用于无 KindRef 的非递归类型；带递归类型时请使用 Facts.SameType。
 func SameType(a, b *Type) bool {
-	return sameType(a, b, 0)
+	return (*Facts)(nil).SameTypeSubst(a, nil, b, nil)
 }
 
-func sameType(a, b *Type, depth int) bool {
+// SameType 在 Facts.TypeTable 上下文中以协归纳方式比较两个类型摘要是否结构等价。
+// 支持跨模块合并后不同 Ref ID 的同构递归类型。
+func (f *Facts) SameType(a, b *Type) bool {
+	return f.SameTypeSubst(a, nil, b, nil)
+}
+
+type samePair struct {
+	ptrA   *Type
+	ptrB   *Type
+	substA bool
+	substB bool
+}
+
+// SameTypeSubst 在可选类型参数替换下以协归纳方式比较两个类型摘要是否结构等价。
+// 用于泛型函数内递归泛型类型（如 TreeNode<T>[T=number]）与具体递归类型（TreeNode<number>）的等价判定。
+func (f *Facts) SameTypeSubst(a *Type, substA map[string]Type, b *Type, substB map[string]Type) bool {
+	return f.sameTypeSubst(a, substA, b, substB, make(map[samePair]bool), 0)
+}
+
+func (f *Facts) unwrapForSame(t *Type, subst map[string]Type) (*Type, map[string]Type, int) {
+	ref := 0
+	var seenRef map[int]bool
+	for steps := 0; steps < maxTypeDepth && t != nil; steps++ {
+		if t.Kind == KindTypeParameter && len(subst) > 0 {
+			if bound, ok := subst[t.Name]; ok {
+				cp := bound
+				t = &cp
+				subst = nil
+				continue
+			}
+			break
+		}
+		if t.Kind == KindRef {
+			if f == nil || t.Ref <= 0 || seenRef[t.Ref] {
+				break
+			}
+			if ref == 0 {
+				ref = t.Ref
+			}
+			if seenRef == nil {
+				seenRef = make(map[int]bool)
+			}
+			seenRef[t.Ref] = true
+			if entry, ok := f.TypeByRef(t.Ref); ok {
+				t = entry
+				continue
+			}
+			break
+		}
+		if t.Kind == KindNamed && t.Name != "" && f != nil {
+			resolved := f.resolveType(t, 0, seenRef)
+			if resolved != t {
+				t = resolved
+				continue
+			}
+		}
+		break
+	}
+	return t, subst, ref
+}
+
+func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB map[string]Type, seen map[samePair]bool, depth int) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if depth > maxTypeDepth {
-		return a.Kind == b.Kind
-	}
-	if a.Kind != b.Kind {
+	if depth > maxTypeDepth*2 {
 		return false
 	}
-	switch a.Kind {
+	ua, sa, _ := f.unwrapForSame(a, substA)
+	ub, sb, _ := f.unwrapForSame(b, substB)
+	if ua == nil || ub == nil {
+		return ua == ub
+	}
+	if ua.Kind != ub.Kind {
+		return false
+	}
+	switch ua.Kind {
+	case KindObject, KindArray, KindList, KindTuple, KindUnion, KindIntersection, KindFunction:
+		key := samePair{ptrA: ua, ptrB: ub, substA: len(sa) > 0, substB: len(sb) > 0}
+		if seen[key] {
+			return true
+		}
+		seen[key] = true
+	}
+	if ua.Kind != ub.Kind {
+		return false
+	}
+	switch ua.Kind {
 	case KindObject:
-		if len(a.Properties) != len(b.Properties) {
+		if len(ua.Properties) != len(ub.Properties) {
 			return false
 		}
-		for i := range a.Properties {
-			prop := &a.Properties[i]
-			other, ok := propertyOf(b, prop.Name)
-			if !ok || prop.Optional != other.Optional || !sameType(&prop.Type, &other.Type, depth+1) {
+		for i := range ua.Properties {
+			prop := &ua.Properties[i]
+			other, ok := propertyOf(ub, prop.Name)
+			if !ok || prop.Optional != other.Optional || !f.sameTypeSubst(&prop.Type, sa, &other.Type, sb, seen, depth+1) {
 				return false
 			}
 		}
 		return true
 	case KindArray, KindList:
-		return sameType(a.Element, b.Element, depth+1)
+		return f.sameTypeSubst(ua.Element, sa, ub.Element, sb, seen, depth+1)
 	case KindTuple:
-		return sameTypeList(a.Elements, b.Elements, depth)
-	case KindUnion, KindIntersection:
-		return sameTypeList(a.Members, b.Members, depth)
-	case KindFunction:
-		if !sameType(a.Result, b.Result, depth+1) || len(a.Params) != len(b.Params) {
+		return f.sameTypeListSubst(ua.Elements, sa, ub.Elements, sb, seen, depth)
+	case KindUnion:
+		if len(ua.Members) != len(ub.Members) {
 			return false
 		}
-		for i := range a.Params {
-			if a.Params[i].Optional != b.Params[i].Optional || !sameType(&a.Params[i].Type, &b.Params[i].Type, depth+1) {
+		if f.sameTypeListSubst(ua.Members, sa, ub.Members, sb, seen, depth) {
+			return true
+		}
+		// 两成员可空联合在成员顺序不同时也视为结构等价。
+		if len(ua.Members) == 2 {
+			return f.sameTypeSubst(&ua.Members[0], sa, &ub.Members[1], sb, seen, depth+1) &&
+				f.sameTypeSubst(&ua.Members[1], sa, &ub.Members[0], sb, seen, depth+1)
+		}
+		return false
+	case KindIntersection:
+		return f.sameTypeListSubst(ua.Members, sa, ub.Members, sb, seen, depth)
+	case KindFunction:
+		if !f.sameTypeSubst(ua.Result, sa, ub.Result, sb, seen, depth+1) || len(ua.Params) != len(ub.Params) {
+			return false
+		}
+		for i := range ua.Params {
+			if ua.Params[i].Optional != ub.Params[i].Optional || !f.sameTypeSubst(&ua.Params[i].Type, sa, &ub.Params[i].Type, sb, seen, depth+1) {
 				return false
 			}
 		}
 		return true
-	case KindNamed:
-		return a.Name == b.Name
+	case KindNamed, KindTypeParameter:
+		return ua.Name == ub.Name
+	case KindRef:
+		return ua.Ref == ub.Ref
 	}
 	return true
 }
 
-func sameTypeList(a, b []Type, depth int) bool {
+func (f *Facts) sameTypeListSubst(a []Type, substA map[string]Type, b []Type, substB map[string]Type, seen map[samePair]bool, depth int) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for i := range a {
-		if !sameType(&a[i], &b[i], depth+1) {
+		if !f.sameTypeSubst(&a[i], substA, &b[i], substB, seen, depth+1) {
 			return false
 		}
 	}
@@ -251,17 +366,78 @@ func propertyOf(t *Type, name string) (*Property, bool) {
 	return nil, false
 }
 
+// RemapTypeRefs 将类型摘要中所有 KindRef 的 Ref ID 平移 offset，返回新副本。
+func RemapTypeRefs(t Type, offset int) Type {
+	if offset == 0 {
+		return t
+	}
+	out := t
+	if out.Kind == KindRef && out.Ref > 0 {
+		out.Ref += offset
+	}
+	if t.Element != nil {
+		el := RemapTypeRefs(*t.Element, offset)
+		out.Element = &el
+	}
+	if len(t.TypeArgs) > 0 {
+		out.TypeArgs = make([]Type, len(t.TypeArgs))
+		for i := range t.TypeArgs {
+			out.TypeArgs[i] = RemapTypeRefs(t.TypeArgs[i], offset)
+		}
+	}
+	if len(t.Members) > 0 {
+		out.Members = make([]Type, len(t.Members))
+		for i := range t.Members {
+			out.Members[i] = RemapTypeRefs(t.Members[i], offset)
+		}
+	}
+	if len(t.Elements) > 0 {
+		out.Elements = make([]Type, len(t.Elements))
+		for i := range t.Elements {
+			out.Elements[i] = RemapTypeRefs(t.Elements[i], offset)
+		}
+	}
+	if len(t.Properties) > 0 {
+		out.Properties = make([]Property, len(t.Properties))
+		for i := range t.Properties {
+			out.Properties[i] = t.Properties[i]
+			out.Properties[i].Type = RemapTypeRefs(t.Properties[i].Type, offset)
+		}
+	}
+	if len(t.Params) > 0 {
+		out.Params = make([]Field, len(t.Params))
+		for i := range t.Params {
+			out.Params[i] = t.Params[i]
+			out.Params[i].Type = RemapTypeRefs(t.Params[i].Type, offset)
+		}
+	}
+	if t.Result != nil {
+		res := RemapTypeRefs(*t.Result, offset)
+		out.Result = &res
+	}
+	return out
+}
+
+// RemapTypePtrRefs 是 RemapTypeRefs 的指针便捷版本。
+func RemapTypePtrRefs(t *Type, offset int) *Type {
+	if t == nil || offset == 0 {
+		return t
+	}
+	cp := RemapTypeRefs(*t, offset)
+	return &cp
+}
+
 // 类型摘要的递归预算。事实来自前端，深度和节点数必须由调用方兜底，避免一段
 // 异常深的类型让校验或诊断爆栈。
 const (
-	maxTypeDepth = 16
-	maxTypeNodes = 512
+	maxTypeDepth = 32
+	maxTypeNodes = 1024
 )
 
 // validateType 检查类型摘要的结构完整性。它不做类型检查，只回答「这份摘要
-// 自己讲得通吗」：类别是否认识、结构化类别要求的关键字段是否存在、子类型是否
-// 也在预算内。
-func validateType(t *Type, path string, depth int, nodes *int) error {
+// 自己讲得通吗」：类别是否认识、结构化类别要求的关键字段是否存在、KindRef 是否
+// 指向合法的类型表条目、子类型是否也在预算内。
+func (f *Facts) validateType(t *Type, path string, depth int, nodes *int, typeTableIDs map[int]bool) error {
 	if t == nil {
 		return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 缺少类型摘要", path)
 	}
@@ -277,6 +453,14 @@ func validateType(t *Type, path string, depth int, nodes *int) error {
 	}
 
 	switch t.Kind {
+	case KindRef:
+		if t.Ref <= 0 {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的 ref 类型缺少有效编号 %d", path, t.Ref)
+		}
+		if !typeTableIDs[t.Ref] {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的 ref 类型指向不存在的类型表条目 %d", path, t.Ref)
+		}
+		return nil
 	case KindNamed, KindTypeParameter:
 		if t.Name == "" {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的 %s 类型缺少名字", path, t.Kind)
@@ -304,22 +488,22 @@ func validateType(t *Type, path string, depth int, nodes *int) error {
 	}
 
 	if t.Element != nil {
-		if err := validateType(t.Element, path+".element", depth+1, nodes); err != nil {
+		if err := f.validateType(t.Element, path+".element", depth+1, nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}
 	for i := range t.TypeArgs {
-		if err := validateType(&t.TypeArgs[i], path+".typeArgs[]", depth+1, nodes); err != nil {
+		if err := f.validateType(&t.TypeArgs[i], path+".typeArgs[]", depth+1, nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}
 	for i := range t.Members {
-		if err := validateType(&t.Members[i], path+".members[]", depth+1, nodes); err != nil {
+		if err := f.validateType(&t.Members[i], path+".members[]", depth+1, nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}
 	for i := range t.Elements {
-		if err := validateType(&t.Elements[i], path+".elements[]", depth+1, nodes); err != nil {
+		if err := f.validateType(&t.Elements[i], path+".elements[]", depth+1, nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}
@@ -328,17 +512,17 @@ func validateType(t *Type, path string, depth int, nodes *int) error {
 		if prop.Name == "" {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s.properties[] 缺少属性名", path)
 		}
-		if err := validateType(&prop.Type, path+".properties."+prop.Name, depth+1, nodes); err != nil {
+		if err := f.validateType(&prop.Type, path+".properties."+prop.Name, depth+1, nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}
 	for i := range t.Params {
-		if err := validateType(&t.Params[i].Type, path+".params[]", depth+1, nodes); err != nil {
+		if err := f.validateType(&t.Params[i].Type, path+".params[]", depth+1, nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}
 	if t.Result != nil {
-		if err := validateType(t.Result, path+".result", depth+1, nodes); err != nil {
+		if err := f.validateType(t.Result, path+".result", depth+1, nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}

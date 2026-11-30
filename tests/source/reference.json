@@ -32,6 +32,11 @@
     "function-value": {"comparison": "shared"},
     "function-block": {"comparison": "shared"},
     "generic": {"comparison": "shared"},
+    "generic-alias": {"comparison": "shared"},
+    "recursive-and-generic-types": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 映射 @tynel/collections，验证递归链表、泛型二叉树、互递归 AST、泛型接口/别名输出逐字节一致"
+    },
     "let-string": {"comparison": "shared"},
     "order": {"comparison": "shared"},
     "nested": {"comparison": "shared"},

@@ -40,8 +40,8 @@ func ExtractSourceModule(moduleName string, snap *source.Snapshot, facts *fronte
 				typeParams := extractHeaderTypeParams(header)
 				fieldMeta := ExtractInterfaceFieldMeta([]byte(rawDecl))
 				var fields []FieldDoc
-				if alias.Type != nil {
-					for _, prop := range alias.Type.Properties {
+				if resolved := facts.ResolveType(alias.Type); resolved != nil {
+					for _, prop := range resolved.Properties {
 						meta := fieldMeta[prop.Name]
 						fields = append(fields, FieldDoc{
 							Name:        prop.Name,
@@ -300,6 +300,11 @@ func formatTypeDepth(t *frontend.Type, depth int) string {
 		return string(t.Kind)
 	}
 	switch t.Kind {
+	case frontend.KindRef:
+		if t.Name != "" {
+			return t.Name
+		}
+		return fmt.Sprintf("#%d", t.Ref)
 	case frontend.KindNamed:
 		if len(t.TypeArgs) == 0 {
 			if t.Name == "" {
