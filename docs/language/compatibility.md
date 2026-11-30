@@ -1,8 +1,8 @@
 # TypeScript 兼容性矩阵
 
-> 文档版本：0.2
-> 修订日期：2026-11-28
-> 当前里程碑：Stage 6 工具链与开发者体验已完成（`64d12a9`，2026-11-28）；下一阶段为 Stage 6B（自举前置，见 [Stage 6B 实施计划](../plans/stage-6b.md)）
+> 文档版本：0.3
+> 修订日期：2026-11-30
+> 当前里程碑：Stage 6B 自举前置已完成（`S6B.0`–`S6B.13`，2026-11-30，见 [Stage 6B 综合验收报告](../validation/stage-6b-bootstrap-readiness.md)）；下一阶段为 Stage 7（编译器核心自举）
 > 语法基线：`microsoft/typescript-go` 标签 `typescript/v7.0.2`，提交 `2bd066d8…`  
 > 关联文档：[语言宪章](../../LANGUAGE.md)、[长期路线图](../../ROADMAP.md)、[ADR 0006](../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[操作支持表](../reference/support.md)
 

@@ -1,6 +1,6 @@
 # 操作支持表
 
-这张表描述当前已实现的支持范围，起点是 `mvp/06-compiler-mvp`（Tynel Language Preview 0），并包含 Stage 2 已经落地的字符串最小闭环、静态对象、数组/元组、可空联合、函数值、泛型函数第一个切片、Runtime ABI v1 布局快照，Stage 3 的空值合并 `??`、经典 `for` 循环、`for...of` 数组迭代、`do...while`、循环标签、复合赋值与自增自减、尾部可选参数、块体匿名函数、可选链 `?.`、可选元素访问 `?.[]`、可选调用 `?.()` 与可选属性，Stage 4 的 8 个标准库模块，Stage 5 的自主 Go Fork 工具链（`tynel-toolchain/1`）与真实源码行号映射，以及 Stage 6（`64d12a9`）交付的 `init` / `pkg` / `fmt` / `test`（`@tynel/test`，`9` 模块共 `111` 项原生绑定）/ `doc` / `lsp` / `debug` / `profile` 与四目标分层交叉构建。长期方向、三层兼容状态与 Stage 6B 规划见[语言宪章](../../LANGUAGE.md)、[TypeScript 兼容性矩阵](../language/compatibility.md)与 [Stage 6B 实施计划](../plans/stage-6b.md)。`支持` 表示有源码夹具和验证记录；`拒绝` 表示能力检查或 TypeScript 会明确报错；`计划` 表示尚未实现，不能靠推测当成可用。完整能力矩阵见[06.07 验收记录](../validation/06-07-mvp.md)，命令入口见[命令行参考](cli.md)。
+这张表描述当前已实现的支持范围，现已覆盖 Stage 0–6 以及 **Stage 6B（`S6B.0`–`S6B.13`，2026-11-30）** 的全部语言完备化与工程级标准库能力：NIR schema 4、对象/数组写入、变量 `-x`/`%`/32 位位运算、模块 `const` 读取、递归对象与泛型接口/别名、字面量/判别联合与 `switch`、模板插值/默认与剩余参数/解构/再导出与命名空间导入、`void` 匿名函数与词法闭包，以及 `tynel-stdlib/1` **12 个内置模块 / 196 项 Native ABI 绑定**（含 `Map`/`Set`/排序、`StringBuilder`/UTF-8 换算、`@tynel/bytes`、`@tynel/crypto`、`@tynel/json`、stdin 与受控 `exec`）。详见 [Stage 6B 综合验收报告](../validation/stage-6b-bootstrap-readiness.md)、[TypeScript 兼容性矩阵](../language/compatibility.md)与 [Stage 6B 实施计划](../plans/stage-6b.md)。
 
 ## 值
 
