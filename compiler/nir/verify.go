@@ -309,6 +309,37 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 			if err := c.bindAggregate(s, sc, f); err != nil {
 				return err
 			}
+		case OpClosure:
+			def, ok := c.types[s.Type]
+			if !ok || def.Kind != TypeKindFunction {
+				return failAt("nir.type-kind", s.Pos, "closure 的 type 不是 function 类型：%s", typeName(s.Type))
+			}
+			target, ok := c.funcs[s.Function]
+			if !ok {
+				return failAt("nir.unknown-function", s.Pos, "closure 引用了不存在的函数 %q", s.Function)
+			}
+			if len(s.Items)+len(def.Params) != len(target.Params) || def.Result != target.Result {
+				return failAt("nir.function-signature", s.Pos, "函数 %q 的签名与 closure 的捕获项和函数类型不一致", s.Function)
+			}
+			for i := range s.Items {
+				got, err := c.exprType(&s.Items[i], sc)
+				if err != nil {
+					return err
+				}
+				if want := target.Params[i].Type; got != want {
+					return failAt("nir.arg-type", argPos(&s.Items[i], s.Pos),
+						"closure %q 的第 %d 个捕获项需要 %s，实际为 %s", s.Function, i+1, typeName(want), typeName(got))
+				}
+			}
+			for i := range def.Params {
+				if def.Params[i] != target.Params[len(s.Items)+i].Type {
+					return failAt("nir.function-signature", s.Pos,
+						"函数 %q 的第 %d 个参数与 closure 的类型不一致", s.Function, i+1)
+				}
+			}
+			if err := c.bindAggregate(s, sc, f); err != nil {
+				return err
+			}
 		case OpSet:
 			got, err := c.exprType(s.Value, sc)
 			if err != nil {

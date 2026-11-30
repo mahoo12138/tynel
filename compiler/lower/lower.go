@@ -236,11 +236,13 @@ type lowerer struct {
 	debug              *nir.DebugInfo  // 整个模块的调试段
 	debugFn            *nir.DebugFunction
 	nextScope          int                         // 当前函数内下一个作用域 id
-	lifted             []nir.Function              // 由箭头函数提升出的合成函数
-	nextArrow          int                         // 下一个箭头函数名序号
-	arrowParams        []map[string]bool           // 正在降低的箭头函数的参数名栈
-	arrowParamLocals   []map[string]string         // 箭头函数默认参数名 → 局部值名
-	genericInstances   map[string]*genericInstance // 单态化实例缓存
+	lifted             []nir.Function                 // 由箭头函数提升出的合成函数
+	nextArrow          int                            // 下一个箭头函数名序号
+	arrowParams        []map[string]bool              // 正在降低的箭头函数的参数名栈
+	arrowParamLocals   []map[string]string            // 箭头函数默认参数名 → 局部值名
+	arrowParamBindings []map[string]arrowParamBinding // 箭头函数形参（含捕获的外层箭头形参）绑定栈
+	boxedDecls         map[int]bool                   // 被内层匿名函数捕获的可变 DeclLet ID 集合
+	genericInstances   map[string]*genericInstance    // 单态化实例缓存
 }
 
 // loopFrame 是当前函数里的一个循环。while 没有更新表达式；for 记录更新，
@@ -248,12 +250,15 @@ type lowerer struct {
 // continues 保存隐藏下标的递增语句。do...while 用 check 保存尾部条件，
 // continue 跳转前要先检查条件。
 type loopFrame struct {
-	id        int
-	labels    []string
-	update    *frontend.Node
-	continues []nir.Stmt
-	check     *frontend.Node
-	isSwitch  bool
+	id         int
+	labels     []string
+	update     *frontend.Node
+	continues  []nir.Stmt
+	check      *frontend.Node
+	isSwitch   bool
+	boxedFor   string // 若经典 for 的循环变量被闭包捕获，记录其堆单元指针局部名
+	boxedCell  int    // 对应堆单元类型 ID
+	boxedElem  int    // 对应循环变量值类型 ID
 }
 
 // takeLabels 取走悬挂在循环语句上的标签。标签语句在降低内层语句之前登记，
@@ -281,6 +286,7 @@ type scope struct {
 	params  map[int]string
 	locals  map[int]string
 	mutable map[int]bool
+	boxed   map[int]boxedBinding
 }
 
 func (s *scope) lookup(id int) (string, bool) {
@@ -290,6 +296,32 @@ func (s *scope) lookup(id int) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func (s *scope) lookupBoxed(id int) (boxedBinding, bool) {
+	for cur := s; cur != nil; cur = cur.parent {
+		if cur.boxed == nil {
+			continue
+		}
+		if b, ok := cur.boxed[id]; ok {
+			return b, true
+		}
+	}
+	return boxedBinding{}, false
+}
+
+func (s *scope) defineBoxed(id int, b boxedBinding) bool {
+	if s.boxed == nil {
+		s.boxed = make(map[int]boxedBinding)
+	}
+	if _, exists := s.boxed[id]; exists {
+		return false
+	}
+	if _, exists := s.locals[id]; exists {
+		return false
+	}
+	s.boxed[id] = b
+	return true
 }
 
 func (s *scope) lookupParam(id int) (string, bool) {
@@ -430,6 +462,7 @@ func (l *lowerer) function(decl *frontend.Declaration) (*nir.Function, error) {
 	if decl.Result == nil {
 		return nil, l.fail(decl.Start, "lower.bad-type", "函数 %q 缺少返回类型摘要", decl.Name)
 	}
+	l.collectBoxedDecls(decl.Body)
 	resultID, err := l.types.id(decl.Result)
 	if err != nil {
 		return nil, l.fail(decl.Start, "lower.bad-type", "函数 %q 的返回类型：%v", decl.Name, err)
@@ -594,6 +627,7 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 	if body == nil {
 		return nil, nil
 	}
+	l.collectBoxedDecls(body)
 	var out []nir.Stmt
 	for i := range body.Children {
 		stmt := &body.Children[i]
@@ -622,6 +656,7 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 			if err != nil {
 				return nil, l.fail(stmt.Start, "lower.bad-type", "常量 %q：%v", decl.Name, err)
 			}
+			l.collectBoxedDecls(decl.Body)
 			value, pre, err := l.valueAs(decl.Body, wantID, "常量 "+decl.Name+" ", sc, 1)
 			if err != nil {
 				return nil, err
@@ -896,7 +931,7 @@ func (l *lowerer) forStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, erro
 		return nil, err
 	}
 	headerScope := l.childScope(sc, nir.DebugScopeBranch, stmt)
-	init, err := l.forInit(initNode, headerScope)
+	init, boxedFor, boxedCell, boxedElem, err := l.forInit(initNode, headerScope)
 	if err != nil {
 		return nil, err
 	}
@@ -907,13 +942,25 @@ func (l *lowerer) forStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, erro
 	}
 	id := l.nextLoop + 1
 	l.nextLoop = id
-	l.loops = append(l.loops, loopFrame{id: id, labels: labels, update: update})
+	l.loops = append(l.loops, loopFrame{
+		id:        id,
+		labels:    labels,
+		update:    update,
+		boxedFor:  boxedFor,
+		boxedCell: boxedCell,
+		boxedElem: boxedElem,
+	})
 	bodyScope := l.childScope(headerScope, nir.DebugScopeLoop, bodyNode)
 	body, err := l.branchStmts(bodyNode, bodyScope)
-	if err == nil && update != nil {
-		var updateStmts []nir.Stmt
-		updateStmts, err = l.forUpdate(update, bodyScope)
-		body = append(body, updateStmts...)
+	if err == nil {
+		if boxedFor != "" {
+			body = append(body, l.cloneBoxedForVar(boxedFor, boxedCell, boxedElem, bodyScope, stmt.Start)...)
+		}
+		if update != nil {
+			var updateStmts []nir.Stmt
+			updateStmts, err = l.forUpdate(update, bodyScope)
+			body = append(body, updateStmts...)
+		}
 	}
 	l.loops = l.loops[:len(l.loops)-1]
 	if err != nil {
@@ -931,36 +978,44 @@ func (l *lowerer) forStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, erro
 
 // forInit 降低 for 的初始化声明。循环变量只在 for 头部和循环体内可见；NIR
 // 没有语句级的块作用域包住初始化，所以使用带 $forN 后缀的唯一名字，循环
-// 结束后同名局部值不会与它冲突。
-func (l *lowerer) forInit(list *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+// 结束后同名局部值不会与它冲突。若循环变量被闭包捕获，则装箱为堆单元并
+// 返回其指针槽位与类型信息，供每轮迭代更新前复制独立环境。
+func (l *lowerer) forInit(list *frontend.Node, sc *scope) ([]nir.Stmt, string, int, int, error) {
 	if list.Kind != "VariableDeclarationList" || len(list.Children) != 1 {
-		return nil, l.fail(list.Start, "lower.bad-declaration", "for 的初始化只支持一个 let 声明")
+		return nil, "", 0, 0, l.fail(list.Start, "lower.bad-declaration", "for 的初始化只支持一个 let 声明")
 	}
 	declNode := &list.Children[0]
 	if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
-		return nil, l.fail(declNode.Start, "lower.bad-declaration", "for 的初始化缺少声明身份")
+		return nil, "", 0, 0, l.fail(declNode.Start, "lower.bad-declaration", "for 的初始化缺少声明身份")
 	}
 	decl, ok := l.facts.Declaration(declNode.Decl)
 	if !ok || decl.Kind != frontend.DeclLet {
-		return nil, l.fail(declNode.Start, "lower.bad-declaration", "for 的循环变量必须是 let")
+		return nil, "", 0, 0, l.fail(declNode.Start, "lower.bad-declaration", "for 的循环变量必须是 let")
 	}
 	wantID, err := l.valueTypeID(decl.Type)
 	if err != nil {
-		return nil, l.fail(decl.Start, "lower.bad-type", "for 的循环变量 %q：%v", decl.Name, err)
+		return nil, "", 0, 0, l.fail(decl.Start, "lower.bad-type", "for 的循环变量 %q：%v", decl.Name, err)
 	}
 	if len(declNode.Children) != 1 {
-		return nil, l.fail(declNode.Start, "lower.missing-value", "for 的循环变量 %q 缺少初始值", decl.Name)
+		return nil, "", 0, 0, l.fail(declNode.Start, "lower.missing-value", "for 的循环变量 %q 缺少初始值", decl.Name)
 	}
 	value, pre, err := l.valueAs(&declNode.Children[0], wantID, "for 的循环变量 "+decl.Name, sc, 1)
 	if err != nil {
-		return nil, err
+		return nil, "", 0, 0, err
 	}
 	l.nextFor++
 	name := fmt.Sprintf("%s$for%d", decl.Name, l.nextFor)
-	if !sc.define(decl.ID, name, true) {
-		return nil, l.fail(decl.Start, "lower.duplicate-name", "for 的循环变量 %q 重复定义", decl.Name)
+	if l.boxedDecls[decl.ID] {
+		boxStmts, err := l.emitBoxedDecl(sc, decl, name, value, wantID, declNode.Start, true)
+		if err != nil {
+			return nil, "", 0, 0, err
+		}
+		return append(pre, boxStmts...), name, l.types.cellType(wantID), wantID, nil
 	}
-	return append(pre, l.emitLet(sc, name, value, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, wantID, true)), nil
+	if !sc.define(decl.ID, name, true) {
+		return nil, "", 0, 0, l.fail(decl.Start, "lower.duplicate-name", "for 的循环变量 %q 重复定义", decl.Name)
+	}
+	return append(pre, l.emitLet(sc, name, value, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, wantID, true)), "", 0, 0, nil
 }
 
 // forUpdate 降低 for 的更新表达式。支持简单赋值、+= / -= / *= / /= 和 ++ / --，
@@ -1046,13 +1101,10 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 	bodyScope := l.childScope(sc, nir.DebugScopeLoop, bodyNode)
 	l.nextFor++
 	name := fmt.Sprintf("%s$for%d", decl.Name, l.nextFor)
-	if !bodyScope.define(decl.ID, name, decl.Mutable) {
-		return nil, l.fail(decl.Start, "lower.duplicate-name", "for...of 的循环变量 %q 重复定义", decl.Name)
-	}
 	elementName := l.tempName()
 	l.addTempBinding(bodyScope, elementName, array.Element, l.pos(declNode.Start))
-	// index 绑定的是只读元素；循环变量另建成普通 let，let x 才能在循环体里
-	// 重新赋值，const 仍保持只读。
+	// index 绑定的是只读元素；循环变量另建成普通 let（若被闭包捕获则每轮
+	// 分配独立堆单元），let x 才能在循环体里重新赋值，const 仍保持只读。
 	body := []nir.Stmt{{
 		Op:    nir.OpIndex,
 		Name:  elementName,
@@ -1061,7 +1113,18 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 		Index: localExpr(indexName, l.pos(stmt.Start)),
 		Pos:   l.pos(declNode.Start),
 	}}
-	body = append(body, l.emitLet(bodyScope, name, localExpr(elementName, l.pos(declNode.Start)), l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, array.Element, decl.Mutable))
+	if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
+		boxStmts, err := l.emitBoxedDecl(bodyScope, decl, name, localExpr(elementName, l.pos(declNode.Start)), array.Element, declNode.Start, false)
+		if err != nil {
+			return nil, err
+		}
+		body = append(body, boxStmts...)
+	} else {
+		if !bodyScope.define(decl.ID, name, decl.Mutable) {
+			return nil, l.fail(decl.Start, "lower.duplicate-name", "for...of 的循环变量 %q 重复定义", decl.Name)
+		}
+		body = append(body, l.emitLet(bodyScope, name, localExpr(elementName, l.pos(declNode.Start)), l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, array.Element, decl.Mutable))
+	}
 	l.loops = append(l.loops, loopFrame{id: id, labels: labels, continues: []nir.Stmt{indexNext}})
 	stmts, err := l.branchStmts(bodyNode, bodyScope)
 	l.loops = l.loops[:len(l.loops)-1]
@@ -1174,6 +1237,9 @@ func (l *lowerer) jumpTarget(stmt *frontend.Node) (loopFrame, error) {
 // 与正常路径的更新冲突。
 func (l *lowerer) continueSteps(frame loopFrame, sc *scope, offset int) ([]nir.Stmt, error) {
 	var out []nir.Stmt
+	if frame.boxedFor != "" {
+		out = append(out, l.cloneBoxedForVar(frame.boxedFor, frame.boxedCell, frame.boxedElem, sc, offset)...)
+	}
 	if frame.update != nil {
 		update, err := l.forUpdate(frame.update, sc)
 		if err != nil {
@@ -1211,6 +1277,19 @@ func (l *lowerer) assignment(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 	target, rhs := &n.Children[0], &n.Children[1]
 	switch target.Kind {
 	case "Identifier":
+		if boxed, ok := l.mutableBoxedTarget(target, sc); ok {
+			value, pre, err := l.valueAs(rhs, boxed.elemType, "赋值右侧", sc, 1)
+			if err != nil {
+				return nil, err
+			}
+			return append(pre, nir.Stmt{
+				Op:     nir.OpSetField,
+				Object: boxed.cellExpr(l.pos(target.Start)),
+				Name:   "v",
+				Value:  value,
+				Pos:    l.pos(n.Start),
+			}), nil
+		}
 		name, wantID, err := l.mutableTarget(target, sc)
 		if err != nil {
 			return nil, err
@@ -1415,6 +1494,20 @@ func (l *lowerer) compoundAssignment(n *frontend.Node, sc *scope) ([]nir.Stmt, e
 	target, rhs := &n.Children[0], &n.Children[1]
 	switch target.Kind {
 	case "Identifier":
+		if boxed, ok := l.mutableBoxedTarget(target, sc); ok {
+			oldExpr := &nir.Expr{Op: nir.OpField, Name: "v", Operand: boxed.cellExpr(l.pos(target.Start)), Pos: l.pos(target.Start)}
+			value, pre, err := l.compoundOpExpr(n, op, boxed.elemType, oldExpr, rhs, sc)
+			if err != nil {
+				return nil, err
+			}
+			return append(pre, nir.Stmt{
+				Op:     nir.OpSetField,
+				Object: boxed.cellExpr(l.pos(target.Start)),
+				Name:   "v",
+				Value:  value,
+				Pos:    l.pos(n.Start),
+			}), nil
+		}
 		name, wantID, err := l.mutableTarget(target, sc)
 		if err != nil {
 			return nil, err
@@ -1500,6 +1593,25 @@ func (l *lowerer) incDecStatement(n *frontend.Node, sc *scope) ([]nir.Stmt, erro
 	target := &n.Children[0]
 	switch target.Kind {
 	case "Identifier":
+		if boxed, ok := l.mutableBoxedTarget(target, sc); ok {
+			if boxed.elemType != nir.TypeNumber {
+				return nil, l.fail(target.Start, "lower.bad-type", "自增自减 %q 只支持 number，实际为 %s", n.Op, l.typeLabel(boxed.elemType))
+			}
+			value := &nir.Expr{
+				Op:       nir.OpBinary,
+				Operator: op,
+				Left:     &nir.Expr{Op: nir.OpField, Name: "v", Operand: boxed.cellExpr(l.pos(target.Start)), Pos: l.pos(target.Start)},
+				Right:    numberExpr(1, l.pos(n.Start)),
+				Pos:      l.pos(n.Start),
+			}
+			return []nir.Stmt{{
+				Op:     nir.OpSetField,
+				Object: boxed.cellExpr(l.pos(target.Start)),
+				Name:   "v",
+				Value:  value,
+				Pos:    l.pos(n.Start),
+			}}, nil
+		}
 		name, wantID, err := l.mutableTarget(target, sc)
 		if err != nil {
 			return nil, err
@@ -1613,6 +1725,13 @@ func (l *lowerer) localDeclaration(stmt *frontend.Node, sc *scope) ([]nir.Stmt, 
 	if err != nil {
 		return nil, err
 	}
+	if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
+		boxStmts, err := l.emitBoxedDecl(sc, decl, decl.Name, value, wantID, stmt.Start, false)
+		if err != nil {
+			return nil, err
+		}
+		return append(pre, boxStmts...), nil
+	}
 	if !sc.define(decl.ID, decl.Name, decl.Mutable) {
 		return nil, l.fail(decl.Start, "lower.duplicate-name", "局部值 %q 在同一个块里重复定义", decl.Name)
 	}
@@ -1682,7 +1801,7 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 	case "UndefinedKeyword":
 		return &nir.Expr{Op: nir.OpUndefined, Pos: l.pos(n.Start)}, nil, nil
 	case "ArrowFunction", "FunctionExpression":
-		return l.liftArrow(n, depth)
+		return l.liftArrow(n, sc, depth)
 	case "StringLiteral", "NoSubstitutionTemplateLiteral":
 		if n.Type == nil || n.Type.Kind != frontend.KindString {
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "字符串字面量缺少 string 类型摘要")
@@ -1779,6 +1898,11 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 
 func (l *lowerer) identifier(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	if n.Target == 0 {
+		if len(l.arrowParamBindings) > 0 {
+			if b, ok := l.arrowParamBindings[len(l.arrowParamBindings)-1][n.Name]; ok {
+				return b.expr(l.pos(n.Start)), nil, nil
+			}
+		}
 		if len(l.arrowParamLocals) > 0 {
 			if localName, ok := l.arrowParamLocals[len(l.arrowParamLocals)-1][n.Name]; ok {
 				return localExpr(localName, l.pos(n.Start)), nil, nil
@@ -1833,11 +1957,17 @@ func (l *lowerer) identifier(n *frontend.Node, sc *scope, depth int) (*nir.Expr,
 		}
 		return l.narrowedRead(n, decl, &nir.Expr{Op: nir.OpGlobal, Name: name, Pos: l.pos(n.Start)}, sc)
 	case frontend.DeclLocal, frontend.DeclLet:
-		name, ok := sc.lookup(decl.ID)
-		if !ok {
-			return nil, nil, l.fail(n.Start, "lower.unknown-name", "局部值 %q 不在当前作用域内", n.Name)
+		if boxed, ok := sc.lookupBoxed(decl.ID); ok {
+			cellRead := &nir.Expr{Op: nir.OpField, Name: "v", Operand: boxed.cellExpr(l.pos(n.Start)), Pos: l.pos(n.Start)}
+			return l.narrowedRead(n, decl, cellRead, sc)
 		}
-		return l.narrowedRead(n, decl, &nir.Expr{Op: nir.OpLocal, Name: name, Pos: l.pos(n.Start)}, sc)
+		if name, ok := sc.lookup(decl.ID); ok {
+			return l.narrowedRead(n, decl, &nir.Expr{Op: nir.OpLocal, Name: name, Pos: l.pos(n.Start)}, sc)
+		}
+		if name, ok := sc.lookupParam(decl.ID); ok {
+			return l.narrowedRead(n, decl, &nir.Expr{Op: nir.OpParam, Name: name, Pos: l.pos(n.Start)}, sc)
+		}
+		return nil, nil, l.fail(n.Start, "lower.unknown-name", "局部值 %q 不在当前作用域内", n.Name)
 	case frontend.DeclFunction:
 		if len(l.facts.TypeParametersOf(decl)) > 0 {
 			return nil, nil, l.fail(n.Start, "lower.function-value", "泛型函数 %q 必须先实例化后才能作为值", n.Name)
@@ -2755,11 +2885,16 @@ func (l *lowerer) storageValue(n *frontend.Node, sc *scope, depth int) (*nir.Exp
 		}
 		return &nir.Expr{Op: nir.OpGlobal, Name: name, Pos: l.pos(n.Start)}, nil, nil
 	case frontend.DeclLocal, frontend.DeclLet:
-		name, ok := sc.lookup(decl.ID)
-		if !ok {
-			return nil, nil, l.fail(n.Start, "lower.unknown-name", "局部值 %q 不在当前作用域内", n.Name)
+		if boxed, ok := sc.lookupBoxed(decl.ID); ok {
+			return &nir.Expr{Op: nir.OpField, Name: "v", Operand: boxed.cellExpr(l.pos(n.Start)), Pos: l.pos(n.Start)}, nil, nil
 		}
-		return localExpr(name, l.pos(n.Start)), nil, nil
+		if name, ok := sc.lookup(decl.ID); ok {
+			return localExpr(name, l.pos(n.Start)), nil, nil
+		}
+		if name, ok := sc.lookupParam(decl.ID); ok {
+			return &nir.Expr{Op: nir.OpParam, Name: name, Pos: l.pos(n.Start)}, nil, nil
+		}
+		return nil, nil, l.fail(n.Start, "lower.unknown-name", "局部值 %q 不在当前作用域内", n.Name)
 	default:
 		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "?? 的左侧存储不支持声明种类 %s", decl.Kind)
 	}
@@ -3206,21 +3341,24 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 
 	savedResult, savedDebug, savedScope, savedLoops, savedLabels := l.result, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels
 	savedSnapshot, savedModule, savedInit := l.snapshot, l.currentModule, l.inInit
-	savedSubst, savedArrows := l.types.subst, l.arrowParams
+	savedSubst, savedArrows, savedArrowLocals, savedArrowBindings := l.types.subst, l.arrowParams, l.arrowParamLocals, l.arrowParamBindings
 	restore := func() {
 		l.result, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels = savedResult, savedDebug, savedScope, savedLoops, savedLabels
 		l.snapshot, l.currentModule, l.inInit = savedSnapshot, savedModule, savedInit
-		l.types.subst, l.arrowParams = savedSubst, savedArrows
+		l.types.subst, l.arrowParams, l.arrowParamLocals, l.arrowParamBindings = savedSubst, savedArrows, savedArrowLocals, savedArrowBindings
 	}
 	l.loops = nil
 	l.nextLoopLabels = nil
 	l.inInit = false
 	l.arrowParams = nil
+	l.arrowParamLocals = nil
+	l.arrowParamBindings = nil
 	if snapshot := l.snapshots[decl.Module]; snapshot != nil {
 		l.snapshot = snapshot
 	}
 	l.currentModule = decl.Module
 	l.types.subst = subst
+	l.collectBoxedDecls(decl.Body)
 	l.beginDebugFunction(name)
 	if decl.Body == nil {
 		l.finishDebugFunction()
@@ -3503,9 +3641,9 @@ func (l *lowerer) callArguments(args []frontend.Node, paramIDs []int, sc *scope,
 	return exprs, pre, nil
 }
 
-// liftArrow 把无捕获的箭头函数或匿名函数表达式提升成合成具名函数，并返回
-// 一个函数值表达式。NIR 没有匿名函数节点：函数体必须先有名字才能被间接调用。
-func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt, error) {
+// liftArrow 把箭头函数或匿名函数表达式提升成合成具名函数：无捕获时返回 OpFunc，
+// 有捕获时把捕获变量作为提升函数的前置形参并通过 OpClosure 打包成原生函数值。
+func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	label := "箭头函数"
 	if n.Kind == "FunctionExpression" {
 		label = "函数表达式"
@@ -3531,6 +3669,22 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 	}
 	extraParams := n.Children[1:]
 
+	params := make(map[string]bool, len(resolved.Params))
+	for i := range resolved.Params {
+		paramName := resolved.Params[i].Name
+		if paramName == "" {
+			paramName = fmt.Sprintf("p%d", i)
+		}
+		if params[paramName] {
+			return nil, nil, l.fail(n.Start, "lower.duplicate-name", "%s参数 %q 重复", label, paramName)
+		}
+		params[paramName] = true
+	}
+	captures, err := l.analyzeCaptures(n, params, outerSc)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	name := l.arrowName()
 	savedResult, savedDebug, savedScope, savedLoops, savedLabels := l.result, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels
 	l.loops = nil
@@ -3539,8 +3693,29 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 	fn := &nir.Function{Name: name, Result: def.Result, Pos: l.pos(n.Start)}
 	sc := l.rootScope(n.Start, n.Length)
 	sc.params = map[int]string{}
-	params := make(map[string]bool, len(resolved.Params))
 	paramLocals := make(map[string]string)
+	paramBindings := make(map[string]arrowParamBinding, len(resolved.Params)+len(captures))
+
+	// 捕获参数置于提升函数形参列表前端。
+	for _, capItem := range captures {
+		fn.Params = append(fn.Params, nir.Param{Name: capItem.paramName, Type: capItem.typeID, Pos: capItem.pos})
+		l.addDebugLocal(sc, capItem.paramName, capItem.paramName, nir.DebugLocalParameter, capItem.typeID, capItem.pos, false)
+		if capItem.declID != 0 {
+			if capItem.boxed {
+				sc.defineBoxed(capItem.declID, boxedBinding{
+					name:     capItem.paramName,
+					isParam:  true,
+					cellType: capItem.typeID,
+					elemType: capItem.elemTypeID,
+				})
+			} else {
+				sc.params[capItem.declID] = capItem.paramName
+			}
+		} else if capItem.arrowName != "" {
+			paramBindings[capItem.arrowName] = arrowParamBinding{name: capItem.paramName, isLocal: false, typeID: capItem.typeID}
+		}
+	}
+
 	type arrowParamEntry struct {
 		name    string
 		rawName string
@@ -3555,11 +3730,6 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 		paramName := resolved.Params[i].Name
 		if paramName == "" {
 			paramName = fmt.Sprintf("p%d", i)
-		}
-		if params[paramName] {
-			l.finishDebugFunction()
-			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
-			return nil, nil, l.fail(n.Start, "lower.duplicate-name", "%s参数 %q 重复", label, paramName)
 		}
 		valTypeID, err := l.types.id(&resolved.Params[i].Type)
 		if err != nil {
@@ -3591,9 +3761,9 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 			rawName = l.uniqueRawParamName(paramName)
 			rawTypeID = l.types.unionWithUndefined(valTypeID)
 		}
-		params[paramName] = true
 		fn.Params = append(fn.Params, nir.Param{Name: rawName, Type: rawTypeID, Pos: l.pos(offset)})
 		l.addDebugLocal(sc, rawName, paramName, nir.DebugLocalParameter, rawTypeID, l.pos(offset), false)
+		paramBindings[paramName] = arrowParamBinding{name: rawName, isLocal: false, typeID: valTypeID}
 		entries = append(entries, arrowParamEntry{
 			name:    paramName,
 			rawName: rawName,
@@ -3606,6 +3776,12 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 	}
 	l.arrowParams = append(l.arrowParams, params)
 	l.arrowParamLocals = append(l.arrowParamLocals, paramLocals)
+	l.arrowParamBindings = append(l.arrowParamBindings, paramBindings)
+	popArrow := func() {
+		l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
+		l.arrowParamLocals = l.arrowParamLocals[:len(l.arrowParamLocals)-1]
+		l.arrowParamBindings = l.arrowParamBindings[:len(l.arrowParamBindings)-1]
+	}
 	l.result = def.Result
 	var prologue []nir.Stmt
 	for _, pe := range entries {
@@ -3617,8 +3793,7 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 			}
 			stmts, err := l.lowerDefaultParamPrologue(pe.rawName, pe.rawType, pe.valType, pe.init, targetName, pe.name, sc, pe.offset)
 			if err != nil {
-				l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
-				l.arrowParamLocals = l.arrowParamLocals[:len(l.arrowParamLocals)-1]
+				popArrow()
 				l.finishDebugFunction()
 				l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 				return nil, nil, err
@@ -3626,6 +3801,7 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 			prologue = append(prologue, stmts...)
 			if pe.pattern == nil {
 				paramLocals[pe.name] = targetName
+				paramBindings[pe.name] = arrowParamBinding{name: targetName, isLocal: true, typeID: pe.valType}
 			}
 			valExpr = localExpr(targetName, l.pos(pe.offset))
 		} else {
@@ -3634,8 +3810,7 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 		if pe.pattern != nil {
 			bindStmts, err := l.lowerBindingPattern(pe.pattern, valExpr, pe.valType, sc)
 			if err != nil {
-				l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
-				l.arrowParamLocals = l.arrowParamLocals[:len(l.arrowParamLocals)-1]
+				popArrow()
 				l.finishDebugFunction()
 				l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 				return nil, nil, err
@@ -3645,37 +3820,80 @@ func (l *lowerer) liftArrow(n *frontend.Node, depth int) (*nir.Expr, []nir.Stmt,
 	}
 	if bodyNode.Kind == "Block" {
 		body, err := l.block(bodyNode, sc, def.Result)
-		l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
-		l.arrowParamLocals = l.arrowParamLocals[:len(l.arrowParamLocals)-1]
+		popArrow()
 		if err != nil {
 			l.finishDebugFunction()
 			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, err
 		}
 		fn.Body = append(prologue, body...)
+	} else if def.Result == nir.TypeVoid {
+		arg, isLog, err := l.consoleLog(bodyNode)
+		if err != nil {
+			popArrow()
+			l.finishDebugFunction()
+			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+			return nil, nil, err
+		}
+		if isLog {
+			value, pre, err := l.expr(arg, sc, depth+1)
+			popArrow()
+			if err != nil {
+				l.finishDebugFunction()
+				l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+				return nil, nil, err
+			}
+			fn.Body = append(prologue, pre...)
+			fn.Body = append(fn.Body,
+				nir.Stmt{Op: nir.OpPrint, Value: value, Pos: l.pos(bodyNode.Start)},
+				nir.Stmt{Op: nir.OpReturn, Pos: l.pos(n.Start)},
+			)
+		} else {
+			value, pre, err := l.expr(bodyNode, sc, depth+1)
+			popArrow()
+			if err != nil {
+				l.finishDebugFunction()
+				l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+				return nil, nil, err
+			}
+			fn.Body = append(prologue, pre...)
+			fn.Body = append(fn.Body,
+				nir.Stmt{Op: nir.OpDiscard, Value: value, Pos: l.pos(bodyNode.Start)},
+				nir.Stmt{Op: nir.OpReturn, Pos: l.pos(n.Start)},
+			)
+		}
 	} else {
 		value, pre, err := l.valueAs(bodyNode, def.Result, label+"返回值", sc, depth+1)
-		l.arrowParams = l.arrowParams[:len(l.arrowParams)-1]
-		l.arrowParamLocals = l.arrowParamLocals[:len(l.arrowParamLocals)-1]
+		popArrow()
 		if err != nil {
 			l.finishDebugFunction()
 			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, err
 		}
 		fn.Body = append(prologue, pre...)
-		if def.Result == nir.TypeVoid {
-			fn.Body = append(fn.Body,
-				nir.Stmt{Op: nir.OpDiscard, Value: value, Pos: l.pos(bodyNode.Start)},
-				nir.Stmt{Op: nir.OpReturn, Pos: l.pos(n.Start)},
-			)
-		} else {
-			fn.Body = append(fn.Body, nir.Stmt{Op: nir.OpReturn, Value: value, Pos: l.pos(bodyNode.Start)})
-		}
+		fn.Body = append(fn.Body, nir.Stmt{Op: nir.OpReturn, Value: value, Pos: l.pos(bodyNode.Start)})
 	}
 	l.finishDebugFunction()
 	l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
 	l.lifted = append(l.lifted, *fn)
-	return &nir.Expr{Op: nir.OpFunc, Function: name, Type: funcID, Pos: l.pos(n.Start)}, nil, nil
+	if len(captures) == 0 {
+		return &nir.Expr{Op: nir.OpFunc, Function: name, Type: funcID, Pos: l.pos(n.Start)}, nil, nil
+	}
+	items := make([]nir.Expr, len(captures))
+	for i, capItem := range captures {
+		items[i] = *capItem.valueExpr
+	}
+	cloName := l.tempName()
+	l.addTempBinding(outerSc, cloName, funcID, l.pos(n.Start))
+	pre := []nir.Stmt{{
+		Op:       nir.OpClosure,
+		Name:     cloName,
+		Function: name,
+		Type:     funcID,
+		Items:    items,
+		Pos:      l.pos(n.Start),
+	}}
+	return localExpr(cloName, l.pos(n.Start)), pre, nil
 }
 
 func (l *lowerer) restoreFunctionState(result int, debug *nir.DebugFunction, scope int, loops []loopFrame, labels []string) {

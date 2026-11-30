@@ -121,6 +121,13 @@
     "time": {
       "comparison": "tynel-stdlib",
       "note": "通过 Node 22 ESM loader 将 @tynel/time 纯 UTC 历法与 ISO-8601 映射到 Date.prototype.toISOString 与严格公历校验后与原生产物逐字节一致"
+    },
+    "function-capture": {"comparison": "shared"},
+    "function-block-arrow": {"comparison": "shared"},
+    "function-expression-capture": {"comparison": "shared"},
+    "closures-and-void-fn": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 映射 @tynel/collections，验证 void 匿名函数、词法闭包、可变 let 堆单元与 for/for...of 每轮独立捕获与 Node 22 逐字节一致"
     }
   }
 }

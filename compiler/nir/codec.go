@@ -271,8 +271,8 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 		seen[s] = true
 		*nodes++
 		if prelude && s.Op != OpLet && s.Op != OpShort && s.Op != OpSelect && s.Op != OpObject &&
-			s.Op != OpArray && s.Op != OpTuple && s.Op != OpIndex && s.Op != OpWrap && s.Op != OpUnwrap {
-			return badf("nir.bad-op", "%s（表达式准备块）只接受 let、short、select、object、array、tuple、index、wrap 或 unwrap", spath)
+			s.Op != OpArray && s.Op != OpTuple && s.Op != OpIndex && s.Op != OpWrap && s.Op != OpUnwrap && s.Op != OpClosure {
+			return badf("nir.bad-op", "%s（表达式准备块）只接受 let、short、select、object、array、tuple、index、wrap、unwrap 或 closure", spath)
 		}
 		if s.Op != OpObject && len(s.Fields) > 0 {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 fields", spath, s.Op)
@@ -280,8 +280,11 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 		if s.Op != OpSetField && s.Op != OpSetIndex && s.Object != nil {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 object", spath, s.Op)
 		}
-		if s.Op != OpArray && s.Op != OpTuple && len(s.Items) > 0 {
+		if s.Op != OpArray && s.Op != OpTuple && s.Op != OpClosure && len(s.Items) > 0 {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 items", spath, s.Op)
+		}
+		if s.Op != OpClosure && s.Function != "" {
+			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 function", spath, s.Op)
 		}
 		if s.Op != OpIndex && s.Op != OpSetIndex && s.Index != nil {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 index", spath, s.Op)
@@ -599,6 +602,33 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 			}
 			if err := checkExpr(s.Value, spath+".value", 1, nodes, limits); err != nil {
 				return err
+			}
+		case OpClosure:
+			if s.Name == "" {
+				return badf("nir.missing", "%s 的 closure 缺少 name", spath)
+			}
+			if s.Function == "" {
+				return badf("nir.missing", "%s 的 closure 缺少 function", spath)
+			}
+			if s.Type == 0 {
+				return badf("nir.missing", "%s 的 closure 缺少 type", spath)
+			}
+			if len(s.Items) == 0 {
+				return badf("nir.missing", "%s 的 closure 至少需要一个捕获项", spath)
+			}
+			def, ok := types[s.Type]
+			if !ok || def.Kind != TypeKindFunction {
+				return badf("nir.type-kind", "%s 的 closure.type 必须指向 function 类型，实际为 id %d", spath, s.Type)
+			}
+			if s.Value != nil || s.Cond != nil || len(s.Then) > 0 || len(s.Else) > 0 ||
+				s.ThenValue != nil || s.ElseValue != nil || s.Operator != "" || s.Left != nil || len(s.Right) > 0 ||
+				s.Mutable || len(s.CondPre) > 0 || len(s.Body) > 0 || s.ID != 0 || s.Target != 0 || s.Index != nil {
+				return badf("nir.unexpected-field", "%s（op=closure）只接受 name、function、type、items 与 pos", spath)
+			}
+			for j := range s.Items {
+				if err := checkExpr(&s.Items[j], fmt.Sprintf("%s.items[%d]", spath, j), 1, nodes, limits); err != nil {
+					return err
+				}
 			}
 		case OpWhile:
 			if s.Cond == nil {

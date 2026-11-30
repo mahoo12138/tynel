@@ -319,6 +319,16 @@ func (t *typeTable) unionWithUndefined(id int) int {
 	return t.intern(nir.TypeDef{Kind: nir.TypeKindUnion, Members: members}, key.String())
 }
 
+// cellType 返回用于装箱可变捕获 let 的单字段堆单元对象类型 `{ v: elemID }`。
+func (t *typeTable) cellType(elemID int) int {
+	key := fmt.Sprintf("cell{%d}", elemID)
+	return t.intern(nir.TypeDef{
+		Kind:       nir.TypeKindObject,
+		Name:       fmt.Sprintf("$cell_%d", elemID),
+		Properties: []nir.TypeProperty{{Name: "v", Type: elemID}},
+	}, key)
+}
+
 // collapseRef 在递归联合去重后坍缩为单一成员时，把已生成的占位 ID 统一重写为
 // 目标类型 ID，并移除空占位定义，避免 NIR 出现单成员或空 TypeDef。
 func (t *typeTable) collapseRef(oldID, newID int) {

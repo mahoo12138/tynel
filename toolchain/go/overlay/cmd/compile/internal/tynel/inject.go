@@ -120,7 +120,7 @@ func inject(target *irPkg, path string) error {
 	for _, f := range m.Functions {
 		fnPos := fnPosMap[f.Name]
 		fn := funcs[f.Name]
-		if err := buildBody(fn, f, funcs, globals, support, pm, fnPos, fn.Endlineno); err != nil {
+		if err := buildBody(target, fn, f, funcs, globals, support, pm, fnPos, fn.Endlineno); err != nil {
 			return errAt(fnPos, err)
 		}
 	}

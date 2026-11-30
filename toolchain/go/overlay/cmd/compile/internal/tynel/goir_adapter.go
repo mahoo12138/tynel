@@ -180,10 +180,29 @@ func irNewLocal(fn *irFunc, pos irPos, sym *irSym, t *irType) *irName {
 	return fn.NewLocal(pos, sym, t)
 }
 
+func irNewDecl(pos irPos, name *irName) irNode {
+	return ir.NewDecl(pos, ir.ODCL, name)
+}
+
 func irFinalizeFunc(target *irPkg, fn *irFunc) {
 	ir.WithFunc(fn, func() { typecheck.Stmts(fn.Body) })
 	fn.Nname.Defn = fn
 	target.Funcs = append(target.Funcs, fn)
+}
+
+func irNewClosureFunc(pos irPos, sig *irType, outer *irFunc, target *irPkg) *irFunc {
+	clo := ir.NewClosureFunc(pos, pos, ir.OCLOSURE, sig, outer, target, 0)
+	clo.DeclareParams(true)
+	return clo
+}
+
+func irNewClosureVar(pos irPos, clo *irFunc, outerVar *irName) *irName {
+	return ir.NewClosureVar(pos, clo, outerVar)
+}
+
+func irTypecheckClosure(clo *irFunc) irNode {
+	ir.WithFunc(clo, func() { typecheck.Stmts(clo.Body) })
+	return clo.OClosure
 }
 
 // ---- 字面量节点 ----

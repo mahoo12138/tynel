@@ -35,6 +35,7 @@ func (s *localScope) define(name string, n *irName) {
 // bodyBuilder 把一次函数体的构造状态集中在一起：函数、被调函数表、支持函数、
 // 位置映射器、参数表和已经用掉的 Go 局部变量名。
 type bodyBuilder struct {
+	target      *irPkg
 	fn          *irFunc
 	funcs       map[string]*irFunc
 	globals     map[string]*irName
@@ -49,8 +50,9 @@ type bodyBuilder struct {
 	jumpTargets map[int]bool // 被 break / continue 指向的循环 id
 }
 
-func buildBody(fn *irFunc, f function, funcs map[string]*irFunc, globals map[string]*irName, support *supportSymbols, pm *posMapper, pos, endPos irPos) error {
+func buildBody(target *irPkg, fn *irFunc, f function, funcs map[string]*irFunc, globals map[string]*irName, support *supportSymbols, pm *posMapper, pos, endPos irPos) error {
 	b := &bodyBuilder{
+		target:      target,
 		fn:          fn,
 		funcs:       funcs,
 		globals:     globals,
@@ -366,6 +368,8 @@ func (b *bodyBuilder) stmt(s stmt, sc *localScope) (irNode, error) {
 				irNewSelector(spos, unionLocal, sym)),
 		}
 		return irNewBlock(spos, body), nil
+	case "closure":
+		return b.closureStmt(s, sc, spos)
 	case "discard":
 		v, err := b.expr(s.Value, sc, spos)
 		if err != nil {
@@ -1107,4 +1111,82 @@ func (b *bodyBuilder) isVoidCall(e *expr) bool {
 		return false
 	}
 	return len(callee.Type().Results()) == 0
+}
+
+// closureStmt 构造 Go 原生闭包函数值：先将每个捕获项物化为当前函数的独立局部值，
+// 再通过 irNewClosureFunc / irNewClosureVar 包装对底层提升函数的调用，保持与
+// 普通 Go func 完全一致的调用约定与 GC 指针可见性。
+func (b *bodyBuilder) closureStmt(s stmt, sc *localScope, spos irPos) (irNode, error) {
+	if s.Name == "" || s.Function == "" || len(s.Items) == 0 {
+		return nil, errAtf(spos, "closure 缺少 name、function 或 items")
+	}
+	callee, ok := b.funcs[s.Function]
+	if !ok {
+		return nil, errAtf(spos, "closure 引用了不存在的函数 %q", s.Function)
+	}
+	def, ok := b.support.defs[int(s.Type)]
+	if !ok || def.Kind != "function" {
+		return nil, errAtf(spos, "closure 的类型 id %d 不是 function", s.Type)
+	}
+	funcType, err := b.support.typeFor(s.Type)
+	if err != nil {
+		return nil, errAtf(spos, "closure 的函数类型：%w", err)
+	}
+
+	// 为闭包构造独立的签名副本，避免 DeclareParams 写回共享 funcType 的 Field.Nname。
+	params := make([]*irField, 0, len(def.Params))
+	for i, pid := range def.Params {
+		pt, err := b.support.typeFor(pid)
+		if err != nil {
+			return nil, errAtf(spos, "closure 第 %d 个参数类型：%w", i+1, err)
+		}
+		params = append(params, irNewField(spos, irNewLocalSym(fmt.Sprintf("p%d", i)), pt))
+	}
+	var results []*irField
+	if def.Result != typeVoid {
+		rt, err := b.support.typeFor(def.Result)
+		if err != nil {
+			return nil, errAtf(spos, "closure 返回类型：%w", err)
+		}
+		results = []*irField{irNewField(spos, nil, rt)}
+	}
+	sig := irNewSignature(params, results)
+
+	body := make([]irNode, 0, len(s.Items)+1)
+	capLocals := make([]*irName, 0, len(s.Items))
+	for i := range s.Items {
+		ipos := b.resolvePos(s.Items[i].Pos, spos)
+		val, err := b.expr(&s.Items[i], sc, ipos)
+		if err != nil {
+			return nil, errAt(ipos, err)
+		}
+		typ, err := b.exprType(&s.Items[i], sc)
+		if err != nil {
+			return nil, errAt(ipos, err)
+		}
+		capLocal := b.newLocal(fmt.Sprintf("_cap_%d", i), typ, ipos)
+		body = append(body, irNewDecl(ipos, capLocal), irNewAssign(ipos, capLocal, val))
+		capLocals = append(capLocals, capLocal)
+	}
+
+	clo := irNewClosureFunc(spos, sig, b.fn, b.target)
+	callArgs := make([]irNode, 0, len(capLocals)+len(def.Params))
+	for _, capLocal := range capLocals {
+		callArgs = append(callArgs, irNewClosureVar(spos, clo, capLocal))
+	}
+	for i := 0; i < len(def.Params); i++ {
+		callArgs = append(callArgs, clo.Dcl[i])
+	}
+	call := irNewCall(spos, callee.Nname, callArgs)
+	if def.Result == typeVoid {
+		clo.Body = []irNode{call, irNewReturn(spos, nil)}
+	} else {
+		clo.Body = []irNode{irNewReturn(spos, []irNode{call})}
+	}
+	cloExpr := irTypecheckClosure(clo)
+
+	local := b.newLocal(s.Name, funcType, spos)
+	sc.define(s.Name, local)
+	body = append(body, irNewAssign(spos, local, cloExpr))
+	return irNewBlock(spos, body), nil
 }

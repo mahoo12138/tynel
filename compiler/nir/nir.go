@@ -94,6 +94,7 @@ const (
 	OpIndex     = "index"
 	OpWrap      = "wrap"
 	OpUnwrap    = "unwrap"
+	OpClosure   = "closure"
 	OpWhile     = "while"
 	OpBreak     = "break"
 	OpContinue  = "continue"
@@ -168,7 +169,8 @@ type Pos struct {
 // Index 与 Value 属于 index 语句。
 type Stmt struct {
 	Op        string        `json:"op"`
-	Name      string        `json:"name,omitempty"`   // let、short、select、object、array、tuple、index 的结果名，或 setField 的字段名
+	Name      string        `json:"name,omitempty"`     // let、short、select、object、array、tuple、index、closure 的结果名，或 setField 的字段名
+	Function  string        `json:"function,omitempty"` // 仅 closure 使用：底层提升函数名
 	Object    *Expr         `json:"object,omitempty"` // 仅 setField 或 setIndex 使用：写入目标对象或数组
 	Value     *Expr         `json:"value,omitempty"`
 	Cond      *Expr         `json:"cond,omitempty"` // if 或 select 使用

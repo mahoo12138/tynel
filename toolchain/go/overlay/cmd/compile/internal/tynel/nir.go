@@ -148,6 +148,7 @@ type param struct {
 type stmt struct {
 	Op        string        `json:"op"`
 	Name      string        `json:"name,omitempty"`
+	Function  string        `json:"function,omitempty"`
 	Object    *expr         `json:"object"`
 	Value     *expr         `json:"value"`
 	Cond      *expr         `json:"cond"`

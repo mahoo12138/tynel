@@ -2481,10 +2481,6 @@ func (c *checker) anonymousFunction(n *frontend.Node) {
 		c.report(n.Start, "cap.bad-type", "%s的%s", label, reason)
 		return
 	}
-	if resolved.Result != nil && resolved.Result.Kind == frontend.KindVoid {
-		c.report(n.Start, "cap.unsupported-syntax", "void %s不在本阶段子集内", label)
-		return
-	}
 	if len(n.Children) < 1 {
 		c.report(n.Start, "cap.unsupported-syntax", "%s有 %d 个子节点", label, len(n.Children))
 		return
@@ -2507,10 +2503,6 @@ func (c *checker) anonymousFunction(n *frontend.Node) {
 			name = fmt.Sprintf("p%d", i)
 		}
 		params[name] = true
-	}
-	if c.anonymousCapture(n, params) {
-		c.report(n.Start, "cap.closure", "%s捕获外层值不在本阶段子集内", label)
-		return
 	}
 	c.arrowParams = append(c.arrowParams, params)
 	defer func() { c.arrowParams = c.arrowParams[:len(c.arrowParams)-1] }()
@@ -2539,6 +2531,10 @@ func (c *checker) anonymousFunction(n *frontend.Node) {
 		c.labels = nil
 		c.node(body)
 		c.resultType, c.inFunction, c.loopDepth, c.switchDepth, c.labels = savedResult, savedInFunction, savedLoopDepth, savedSwitchDepth, savedLabels
+		return
+	}
+	if resolved.Result != nil && resolved.Result.Kind == frontend.KindVoid {
+		c.node(body)
 		return
 	}
 	c.typedValue(body, resolved.Result, label+"返回值")

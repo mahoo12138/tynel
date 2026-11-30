@@ -1019,3 +1019,81 @@ func TestVerifyGlobals(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifyClosure(t *testing.T) {
+	fnType := TypeDef{
+		ID:     8,
+		Kind:   TypeKindFunction,
+		Params: []int{TypeNumber},
+		Result: TypeNumber,
+	}
+	voidFnType := TypeDef{
+		ID:     9,
+		Kind:   TypeKindFunction,
+		Params: []int{},
+		Result: TypeVoid,
+	}
+	addCap := Function{
+		Name:   "_arrow_1",
+		Result: TypeNumber,
+		Params: []Param{{Name: "$cap_base", Type: TypeNumber}, {Name: "x", Type: TypeNumber}},
+		Body:   []Stmt{ret(binary("+", param("$cap_base"), param("x")))},
+	}
+	logCap := Function{
+		Name:   "_arrow_2",
+		Result: TypeVoid,
+		Params: []Param{{Name: "$cap_msg", Type: TypeString}},
+		Body:   []Stmt{printStmt(param("$cap_msg")), retVoid()},
+	}
+	valid := &Module{
+		SchemaVersion: SchemaVersion,
+		Entry:         "main",
+		Types:         []TypeDef{fnType, voidFnType},
+		Functions: []Function{
+			addCap,
+			logCap,
+			mainWith(
+				Stmt{Op: OpClosure, Name: "f", Function: "_arrow_1", Type: 8, Items: []Expr{num(10)}},
+				printStmt(Expr{Op: OpInvoke, Callee: ptrExpr(local("f")), Args: []Expr{num(5)}, Type: TypeNumber}),
+				Stmt{Op: OpClosure, Name: "g", Function: "_arrow_2", Type: 9, Items: []Expr{String("hi")}},
+				discard(Expr{Op: OpInvoke, Callee: ptrExpr(local("g")), Type: TypeVoid}),
+				retVoid(),
+			),
+		},
+	}
+	if err := Verify(valid); err != nil {
+		t.Fatalf("合法的 closure 应通过验证：%v", err)
+	}
+	data, err := EncodeBytes(valid)
+	if err != nil {
+		t.Fatalf("编码 closure 失败：%v", err)
+	}
+	if _, err := DecodeBytes(data, DefaultLimits()); err != nil {
+		t.Fatalf("解码 closure 失败：%v", err)
+	}
+
+	badCases := []struct {
+		name string
+		stmt Stmt
+		code string
+	}{
+		{"缺少 name", Stmt{Op: OpClosure, Function: "_arrow_1", Type: 8, Items: []Expr{num(1)}}, "nir.missing"},
+		{"缺少 function", Stmt{Op: OpClosure, Name: "f", Type: 8, Items: []Expr{num(1)}}, "nir.missing"},
+		{"未知目标函数", Stmt{Op: OpClosure, Name: "f", Function: "nope", Type: 8, Items: []Expr{num(1)}}, "nir.unknown-function"},
+		{"类型不是 function", Stmt{Op: OpClosure, Name: "f", Function: "_arrow_1", Type: TypeNumber, Items: []Expr{num(1)}}, "nir.type-kind"},
+		{"捕获数量不对", Stmt{Op: OpClosure, Name: "f", Function: "_arrow_1", Type: 8, Items: []Expr{}}, "nir.missing"},
+		{"捕获类型不符", Stmt{Op: OpClosure, Name: "f", Function: "_arrow_1", Type: 8, Items: []Expr{boolLit(true)}}, "nir.arg-type"},
+		{"返回类型不匹配", Stmt{Op: OpClosure, Name: "f", Function: "_arrow_2", Type: 8, Items: []Expr{String("x")}}, "nir.function-signature"},
+	}
+	for _, c := range badCases {
+		bad := &Module{
+			SchemaVersion: SchemaVersion,
+			Entry:         "main",
+			Types:         []TypeDef{fnType, voidFnType},
+			Functions:     []Function{addCap, logCap, mainWith(c.stmt, retVoid())},
+		}
+		if err := Verify(bad); err == nil || !strings.Contains(err.Error(), c.code) {
+			t.Errorf("%s：期望 %s，实际 %v", c.name, c.code, err)
+		}
+	}
+}

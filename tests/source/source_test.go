@@ -450,6 +450,34 @@ func TestGCVisibleUnion(t *testing.T) {
 	}
 }
 
+// TestGCVisibleClosures 在激进 GC（GOGC=1 GOMAXPROCS=1）下反复构造并调用数百个
+// 捕获对象、字符串与可变 let 堆单元的闭包，验证 Go 原生闭包环境与堆单元均对 GC 可见。
+func TestGCVisibleClosures(t *testing.T) {
+	root := repoRoot(t)
+	h := ensureHost(t, root)
+	spec := caseSpec{Name: "gc-visible-closures", File: "gc-visible-closures.ts", Kind: "program"}
+	record, _ := buildCase(t, root, h, spec, t.TempDir())
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, record.Output.Path)
+	cmd.Env = []string{"GOGC=1", "GOMAXPROCS=1"}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("GC 闭包压力程序超过 %s 未结束", runTimeout)
+	}
+	if err != nil {
+		t.Fatalf("GC 闭包压力程序运行失败：%v\n%s", err, stderr.String())
+	}
+	const want = "269122\n"
+	if stdout.String() != want {
+		t.Fatalf("GC 闭包压力程序输出为 %q，参考为 %q", stdout.String(), want)
+	}
+}
+
 // TestErrors 检查源码错误、能力限制与环境缺失的退出状态和错误码。
 func TestErrors(t *testing.T) {
 	root := repoRoot(t)
