@@ -5,8 +5,8 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "c1c52919adbc64c12e490edf547736f601f868222099f404685daab04c222bce",
-  "digest": "640f7a955e05d79dd83e6482ced522bc1b6518d32580b3bb9a047c577029304d",
+  "nativeDigest": "21dccfae9c4500562b1ff23c115454151e740ebe80eaf3b62946bcaea81fc807",
+  "digest": "91ce3996d0ea0e93213337a36d203d0b3c69293f45513e7caa545b1d7fd4b95a",
   "modules": [
     {
       "specifier": "@tynel/bytes",
@@ -553,7 +553,7 @@
     {
       "specifier": "@tynel/io",
       "virtualPath": "/__tynel__/stdlib/io.d.ts",
-      "sha256": "faa1980a0a07d6d38232bd72e1c374b4a64cd721d6a43a033fe792931ac94f61",
+      "sha256": "8d45422704c9ca8521d141c1d0b0f78eaf316a8d334fb306b5236fe8e1794bd9",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -561,6 +561,29 @@
         "windows/amd64"
       ],
       "exports": [
+        {
+          "name": "IoResult",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "readStdinAll",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.io.read_stdin_all"
+        },
+        {
+          "name": "readStdinBytes",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.io.read_stdin_bytes"
+        },
+        {
+          "name": "readStdinLine",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.io.read_stdin_line"
+        },
         {
           "name": "writeStderr",
           "kind": "native",
@@ -982,7 +1005,7 @@
     {
       "specifier": "@tynel/process",
       "virtualPath": "/__tynel__/stdlib/process.d.ts",
-      "sha256": "3cac6021bb10a27ef027e55dd0f8b1a3420e8bcae761ffd3af932148b8bd065e",
+      "sha256": "a8cb9aca87e97bb62669518b597ddb4b6d7fa59f3b55b6fdeb9e681eddc6c0a0",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -990,6 +1013,21 @@
         "windows/amd64"
       ],
       "exports": [
+        {
+          "name": "ExecOptions",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "ExecResult",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "ProcessResult",
+          "kind": "type",
+          "typeOnly": true
+        },
         {
           "name": "argAt",
           "kind": "native",
@@ -1003,10 +1041,40 @@
           "nativeId": "tynel.process.arg_count"
         },
         {
+          "name": "args",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.process.args"
+        },
+        {
+          "name": "cwd",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.process.cwd"
+        },
+        {
+          "name": "envKeys",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.process.env_keys"
+        },
+        {
+          "name": "exec",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.process.exec"
+        },
+        {
           "name": "exit",
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.process.exit"
+        },
+        {
+          "name": "getEnv",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.process.get_env"
         }
       ]
     },

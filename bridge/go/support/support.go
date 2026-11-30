@@ -183,6 +183,22 @@ func tynelIOWriteStdout(s tynelString)        { rtio.WriteStdout(s) }
 func tynelIOWriteStdoutLine(s tynelString)    { rtio.WriteStdoutLine(s) }
 func tynelIOWriteStderr(s tynelString)        { rtio.WriteStderr(s) }
 func tynelIOWriteStderrLine(s tynelString)    { rtio.WriteStderrLine(s) }
+func tynelIOReadStdinAll() (bool, tynelString, bool, tynelString) {
+	return rtio.ReadStdinAll()
+}
+func tynelIOReadStdinLine() (bool, tynelString, bool, tynelString) {
+	return rtio.ReadStdinLine()
+}
+func tynelIOReadStdinBytes() (bool, *tynelBytes, bool, tynelString) {
+	return rtio.ReadStdinBytes()
+}
+func tynelProcessArgs() []tynelString                         { return rtprocess.Args() }
+func tynelProcessGetEnv(name tynelString) (tynelString, bool) { return rtprocess.GetEnv(name) }
+func tynelProcessEnvKeys() []tynelString                      { return rtprocess.EnvKeys() }
+func tynelProcessCwd() (bool, tynelString, tynelString)       { return rtprocess.Cwd() }
+func tynelProcessExec(program tynelString, args []tynelString, cwd tynelString, env []tynelString, clearEnv bool, stdin tynelString, timeoutMs float64) (bool, float64, tynelString, tynelString, bool, tynelString) {
+	return rtprocess.Exec(program, args, cwd, env, clearEnv, stdin, timeoutMs)
+}
 
 // Native ABI v1: @tynel/collections（runtime/collections）。
 func tynelCollectionCap(v float64) int   { return rtcollections.Cap(v) }

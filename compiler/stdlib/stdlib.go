@@ -227,8 +227,21 @@ func buildCatalog() map[string]*Module {
 	}{
 		{"argCount", "tynel.process.arg_count"},
 		{"argAt", "tynel.process.arg_at"},
+		{"args", "tynel.process.args"},
+		{"getEnv", "tynel.process.get_env"},
+		{"envKeys", "tynel.process.env_keys"},
+		{"cwd", "tynel.process.cwd"},
+		{"exec", "tynel.process.exec"},
 		{"exit", "tynel.process.exit"},
 	})
+	for _, typeName := range []string{"ProcessResult", "ExecOptions", "ExecResult"} {
+		processMod.Exports[typeName] = Export{
+			Name:     typeName,
+			Kind:     ExportType,
+			TypeOnly: true,
+		}
+	}
+	processMod.SHA256 = hashModule(processMod)
 
 	ioMod := buildNativeModule("@tynel/io", "/__tynel__/stdlib/io.d.ts", ioDeclaration, []struct {
 		name     string
@@ -238,7 +251,16 @@ func buildCatalog() map[string]*Module {
 		{"writeStdoutLine", "tynel.io.write_stdout_line"},
 		{"writeStderr", "tynel.io.write_stderr"},
 		{"writeStderrLine", "tynel.io.write_stderr_line"},
+		{"readStdinAll", "tynel.io.read_stdin_all"},
+		{"readStdinLine", "tynel.io.read_stdin_line"},
+		{"readStdinBytes", "tynel.io.read_stdin_bytes"},
 	})
+	ioMod.Exports["IoResult"] = Export{
+		Name:     "IoResult",
+		Kind:     ExportType,
+		TypeOnly: true,
+	}
+	ioMod.SHA256 = hashModule(ioMod)
 
 	collectionsMod := buildNativeModule("@tynel/collections", "/__tynel__/stdlib/collections.d.ts", collectionsDeclaration, []struct {
 		name     string

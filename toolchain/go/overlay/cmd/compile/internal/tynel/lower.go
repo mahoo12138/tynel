@@ -958,9 +958,24 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 			}
 			return irNewCall(epos, target.Nname, args), nil
 		}
+		if e.Function == "tynel.process.get_env" {
+			target, err := b.support.optionalStringNativeHelper(e.Function, e.Type, irDefaultPos())
+			if err != nil {
+				return nil, errAt(epos, err)
+			}
+			args := make([]irNode, 0, len(e.Args))
+			for i := range e.Args {
+				a, err := b.expr(&e.Args[i], sc, epos)
+				if err != nil {
+					return nil, errAt(epos, err)
+				}
+				args = append(args, a)
+			}
+			return irNewCall(epos, target.Nname, args), nil
+		}
 		if _, isObjWrap := objectNativeSupportMap[e.Function]; isObjWrap {
 			var paramObjTypeID, resultObjTypeID typeID
-			if e.Function == "tynel.path.format" || e.Function == "tynel.time.from_utc_date_time" {
+			if e.Function == "tynel.path.format" || e.Function == "tynel.time.from_utc_date_time" || e.Function == "tynel.process.exec" {
 				if len(e.Args) != 1 {
 					return nil, errAtf(epos, "%s 缺少参数", e.Function)
 				}

@@ -1328,6 +1328,45 @@
       "doc": "以 UTF-8 覆写文本文件（按需创建），返回显式 FsStatus"
     },
     {
+      "id": "tynel.io.read_stdin_all",
+      "paramSpecs": [],
+      "resultSpec": "object{eof:bool,error:string,ok:bool,value:string}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "读取标准输入剩余全部字节并按 UTF-8 解码，返回 IoResult<string>"
+    },
+    {
+      "id": "tynel.io.read_stdin_bytes",
+      "paramSpecs": [],
+      "resultSpec": "object{eof:bool,error:string,ok:bool,value:bytes}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "读取标准输入剩余全部原始字节，返回 IoResult<Bytes>"
+    },
+    {
+      "id": "tynel.io.read_stdin_line",
+      "paramSpecs": [],
+      "resultSpec": "object{eof:bool,error:string,ok:bool,value:string}",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按行读取标准输入（去除行尾 \r\n 或 \n），EOF 时返回 eof=true 的 IoResult<string>"
+    },
+    {
       "id": "tynel.io.write_stderr",
       "params": [
         4
@@ -2069,6 +2108,60 @@
       "doc": "返回用户命令行参数个数（os.Args[1:] 长度）"
     },
     {
+      "id": "tynel.process.args",
+      "paramSpecs": [],
+      "resultSpec": "array<string>",
+      "effect": "process",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回用户命令行参数数组的新副本（不含 argv[0]）"
+    },
+    {
+      "id": "tynel.process.cwd",
+      "paramSpecs": [],
+      "resultSpec": "object{error:string,ok:bool,value:string}",
+      "effect": "process",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "读取当前进程工作目录，返回 ProcessResult<string>"
+    },
+    {
+      "id": "tynel.process.env_keys",
+      "paramSpecs": [],
+      "resultSpec": "array<string>",
+      "effect": "process",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回当前进程环境变量键名的去重字典序数组"
+    },
+    {
+      "id": "tynel.process.exec",
+      "paramSpecs": [
+        "object{args:array<string>,clearEnv:bool,cwd:string,env:array<string>,program:string,stdin:string,timeoutMs:number}"
+      ],
+      "resultSpec": "object{errorMessage:string,exitCode:number,ok:bool,stderr:string,stdout:string,timedOut:bool}",
+      "effect": "process",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "以受控参数、工作目录、环境与超时同步执行子进程，返回扁平 ExecResult"
+    },
+    {
       "id": "tynel.process.exit",
       "params": [
         1
@@ -2082,6 +2175,21 @@
         "windows/amd64"
       ],
       "doc": "以受控整数退出码 [0, 255] 结束当前进程（非法退出码按状态 6 退出）"
+    },
+    {
+      "id": "tynel.process.get_env",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "optional<string>",
+      "effect": "process",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "读取指定名称的环境变量；未设置返回 undefined，空值返回空串"
     },
     {
       "id": "tynel.test.assert",

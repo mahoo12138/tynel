@@ -292,6 +292,8 @@ func buildRegistry() map[string]Binding {
 		fsStatusSpec    = "object{code:string,error:string,ok:bool}"
 		fsStatSpec      = "object{isDir:bool,isFile:bool,size:number}"
 		utcDateTimeSpec = "object{day:number,hour:number,millisecond:number,minute:number,month:number,second:number,weekday:number,year:number}"
+		execOptionsSpec = "object{args:array<string>,clearEnv:bool,cwd:string,env:array<string>,program:string,stdin:string,timeoutMs:number}"
+		execResultSpec  = "object{errorMessage:string,exitCode:number,ok:bool,stderr:string,stdout:string,timedOut:bool}"
 	)
 	fsResultSpec := func(valSpec string) string {
 		return "object{code:string,error:string,ok:bool,value:" + valSpec + "}"
@@ -307,6 +309,12 @@ func buildRegistry() map[string]Binding {
 	}
 	jsonResultSpec := func(valSpec string) string {
 		return "object{column:number,errorMessage:string,line:number,offset:number,ok:bool,value:" + valSpec + "}"
+	}
+	ioResultSpec := func(valSpec string) string {
+		return "object{eof:bool,error:string,ok:bool,value:" + valSpec + "}"
+	}
+	processResultSpec := func(valSpec string) string {
+		return "object{error:string,ok:bool,value:" + valSpec + "}"
 	}
 
 	specBindings := []struct {
@@ -437,6 +445,18 @@ func buildRegistry() map[string]Binding {
 		{"tynel.json.string", nil, []string{"string"}, "jsonValue", EffectAlloc, "构造 JsonString 判别联合值"},
 		{"tynel.json.stringify", nil, []string{"jsonValue"}, jsonResultSpec("string"), EffectRead, "将 JsonValue 确定性序列化为紧凑 JSON（对象键按字典序，不转义 <>&，NaN/Infinity/超深返回 ok=false）"},
 		{"tynel.json.stringify_pretty", nil, []string{"jsonValue", "number"}, jsonResultSpec("string"), EffectRead, "将 JsonValue 按缩进空格数 [0, 16] 确定性格式化为缩进 JSON（对象键按字典序，失败返回 ok=false）"},
+
+		// @tynel/io stdin bindings (3)
+		{"tynel.io.read_stdin_all", nil, []string{}, ioResultSpec("string"), EffectIO, "读取标准输入剩余全部字节并按 UTF-8 解码，返回 IoResult<string>"},
+		{"tynel.io.read_stdin_line", nil, []string{}, ioResultSpec("string"), EffectIO, "按行读取标准输入（去除行尾 \r\n 或 \n），EOF 时返回 eof=true 的 IoResult<string>"},
+		{"tynel.io.read_stdin_bytes", nil, []string{}, ioResultSpec("bytes"), EffectIO, "读取标准输入剩余全部原始字节，返回 IoResult<Bytes>"},
+
+		// @tynel/process extended bindings (5)
+		{"tynel.process.args", nil, []string{}, "array<string>", EffectProcess, "返回用户命令行参数数组的新副本（不含 argv[0]）"},
+		{"tynel.process.get_env", nil, []string{"string"}, "optional<string>", EffectProcess, "读取指定名称的环境变量；未设置返回 undefined，空值返回空串"},
+		{"tynel.process.env_keys", nil, []string{}, "array<string>", EffectProcess, "返回当前进程环境变量键名的去重字典序数组"},
+		{"tynel.process.cwd", nil, []string{}, processResultSpec("string"), EffectProcess, "读取当前进程工作目录，返回 ProcessResult<string>"},
+		{"tynel.process.exec", nil, []string{execOptionsSpec}, execResultSpec, EffectProcess, "以受控参数、工作目录、环境与超时同步执行子进程，返回扁平 ExecResult"},
 	}
 
 	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(clockSpecs)+len(specBindings))

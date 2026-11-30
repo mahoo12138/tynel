@@ -75,6 +75,8 @@ var nativeSupportMap = map[string]string{
 
 	"tynel.process.arg_count": "tynelProcessArgCount",
 	"tynel.process.arg_at":    "tynelProcessArgAt",
+	"tynel.process.args":      "tynelProcessArgs",
+	"tynel.process.env_keys":  "tynelProcessEnvKeys",
 	"tynel.process.exit":      "tynelProcessExit",
 
 	"tynel.io.write_stdout":      "tynelIOWriteStdout",
@@ -167,6 +169,12 @@ var objectNativeSupportMap = map[string]string{
 	"tynel.json.parse":                "tynelJsonParse",
 	"tynel.json.stringify":            "tynelJsonStringify",
 	"tynel.json.stringify_pretty":     "tynelJsonStringifyPretty",
+	"tynel.io.read_stdin_all":         "tynelIOReadStdinAll",
+	"tynel.io.read_stdin_line":        "tynelIOReadStdinLine",
+	"tynel.io.read_stdin_bytes":       "tynelIOReadStdinBytes",
+	"tynel.process.get_env":           "tynelProcessGetEnv",
+	"tynel.process.cwd":               "tynelProcessCwd",
+	"tynel.process.exec":              "tynelProcessExec",
 }
 
 // jsonFactoryNatives 列出由 Go Fork 直接构造 JsonValue 判别联合的 6 项工厂原语。
@@ -273,8 +281,10 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 		paramTypes, resultType = []*irType{strType}, info.ptrType
 	case "tynel.text.parse_int_radix", "tynel.text.utf8_offset_to_utf16", "tynel.text.utf16_offset_to_utf8":
 		paramTypes, resultType = []*irType{strType, floatType}, info.ptrType
-	case "tynel.time.from_utc_date_time":
+	case "tynel.time.from_utc_date_time", "tynel.process.exec":
 		paramTypes, resultType = []*irType{paramInfo.ptrType}, info.ptrType
+	case "tynel.io.read_stdin_all", "tynel.io.read_stdin_line", "tynel.io.read_stdin_bytes", "tynel.process.cwd":
+		resultType = info.ptrType
 	default:
 		return nil, fmt.Errorf("未支持的对象原生包装 %q", nativeID)
 	}
@@ -339,6 +349,15 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 				}
 				callArgs = append(callArgs, sel)
 			}
+		} else if nativeID == "tynel.process.exec" {
+			callArgs = make([]irNode, 0, 7)
+			for _, fname := range []string{"program", "args", "cwd", "env", "clearEnv", "stdin", "timeoutMs"} {
+				sel, err := dotField(fn.Dcl[0], paramInfo, fname)
+				if err != nil {
+					return nil, err
+				}
+				callArgs = append(callArgs, sel)
+			}
 		}
 
 		type retSlot struct {
@@ -364,8 +383,14 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 				{"ok", boolType}, {"isFile", boolType}, {"isDir", boolType}, {"size", floatType},
 				{"code", strType}, {"err", strType},
 			}
-		case "tynel.time.format_utc_iso", "tynel.bytes.bytes_to_utf8":
+		case "tynel.time.format_utc_iso", "tynel.bytes.bytes_to_utf8", "tynel.process.cwd":
 			slots = []retSlot{{"ok", boolType}, {"val", strType}, {"err", strType}}
+		case "tynel.io.read_stdin_all", "tynel.io.read_stdin_line":
+			slots = []retSlot{{"ok", boolType}, {"val", strType}, {"eof", boolType}, {"err", strType}}
+		case "tynel.io.read_stdin_bytes":
+			slots = []retSlot{{"ok", boolType}, {"val", bytesPtrType}, {"eof", boolType}, {"err", strType}}
+		case "tynel.process.exec":
+			slots = []retSlot{{"ok", boolType}, {"exitCode", floatType}, {"stdout", strType}, {"stderr", strType}, {"timedOut", boolType}, {"errorMessage", strType}}
 		case "tynel.bytes.bytes_from_hex":
 			slots = []retSlot{{"ok", boolType}, {"val", bytesPtrType}, {"err", strType}}
 		case "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time",
@@ -451,10 +476,32 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 				return nil, err
 			}
 			body = append(body, assigns...)
+		case "tynel.io.read_stdin_all", "tynel.io.read_stdin_line", "tynel.io.read_stdin_bytes":
+			assigns, err := assignFields(res, info, []struct {
+				name string
+				val  irNode
+			}{
+				{"ok", vars[0]}, {"value", vars[1]}, {"eof", vars[2]}, {"error", vars[3]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, assigns...)
+		case "tynel.process.exec":
+			assigns, err := assignFields(res, info, []struct {
+				name string
+				val  irNode
+			}{
+				{"ok", vars[0]}, {"exitCode", vars[1]}, {"stdout", vars[2]}, {"stderr", vars[3]}, {"timedOut", vars[4]}, {"errorMessage", vars[5]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, assigns...)
 		case "tynel.time.format_utc_iso", "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time",
 			"tynel.text.parse_number", "tynel.text.parse_int_radix",
 			"tynel.text.utf8_offset_to_utf16", "tynel.text.utf16_offset_to_utf8",
-			"tynel.bytes.bytes_to_utf8", "tynel.bytes.bytes_from_hex":
+			"tynel.bytes.bytes_to_utf8", "tynel.bytes.bytes_from_hex", "tynel.process.cwd":
 			assigns, err := assignFields(res, info, []struct {
 				name string
 				val  irNode
@@ -945,6 +992,46 @@ func (s *supportSymbols) jsonObjectNativeHelper(nativeID string, paramUnionID, r
 		irNewAssign(pos, irNewSelector(pos, res, info.fields["line"]), lineV),
 		irNewAssign(pos, irNewSelector(pos, res, info.fields["column"]), colV),
 		irNewReturn(pos, []irNode{res}),
+	}
+	s.collFuncs[key] = fn
+	s.collOrder = append(s.collOrder, fn)
+	return fn, nil
+}
+
+func (s *supportSymbols) optionalStringNativeHelper(nativeID string, resultUnionID typeID, pos irPos) (*irFunc, error) {
+	key := fmt.Sprintf("%s#u%d", nativeID, resultUnionID)
+	if fn, ok := s.collFuncs[key]; ok {
+		return fn, nil
+	}
+	supportSym, ok := s.objectNatives[nativeID]
+	if !ok {
+		return nil, fmt.Errorf("未知的可选字符串原生绑定 %q", nativeID)
+	}
+	uInfo, err := s.union(resultUnionID)
+	if err != nil {
+		return nil, fmt.Errorf("%s 返回联合类型：%w", nativeID, err)
+	}
+	strTag, hasStr := uInfo.tags[typeString]
+	strSym, hasStrSym := uInfo.payloadField[typeString]
+	undefTag, hasUndef := uInfo.tags[typeUndefined]
+	if !hasStr || !hasStrSym || !hasUndef {
+		return nil, fmt.Errorf("%s 返回联合 %d 缺少 string 或 undefined 成员", nativeID, resultUnionID)
+	}
+	shortOp := strings.NewReplacer(".", "_").Replace(nativeID)
+	fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_wrap_%s$u%d", shortOp, resultUnionID), []*irType{s.stringType}, []*irType{uInfo.ptrType}, pos)
+	valV := irNewLocal(fn, pos, irNewLocalSym("_val"), s.stringType)
+	okV := irNewLocal(fn, pos, irNewLocalSym("_ok"), irTypeBool())
+	u := irNewLocal(fn, pos, irNewLocalSym("_u"), uInfo.ptrType)
+	fn.Body = []irNode{
+		irNewAssignMulti(pos, []irNode{valV, okV}, irNewCall(pos, supportSym, []irNode{fn.Dcl[0]})),
+		irNewAssign(pos, u, irNewAlloc(pos, uInfo.structType)),
+		irNewIf(pos, okV, []irNode{
+			irNewAssign(pos, irNewSelector(pos, u, uInfo.tagField), irLitInt32(pos, strTag)),
+			irNewAssign(pos, irNewSelector(pos, u, strSym), valV),
+			irNewReturn(pos, []irNode{u}),
+		}, nil),
+		irNewAssign(pos, irNewSelector(pos, u, uInfo.tagField), irLitInt32(pos, undefTag)),
+		irNewReturn(pos, []irNode{u}),
 	}
 	s.collFuncs[key] = fn
 	s.collOrder = append(s.collOrder, fn)

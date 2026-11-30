@@ -144,6 +144,10 @@
     "json": {
       "comparison": "tynel-stdlib",
       "note": "通过 Node 22 ESM loader 将 @tynel/json 映射到严格 RFC 8259 解析与确定性键排序序列化后与原生产物逐字节一致"
+    },
+    "io-process": {
+      "comparison": "tynel-stdlib",
+      "note": "通过 Node 22 ESM loader 将 @tynel/io 与 @tynel/process 新增输入与子进程能力映射后与原生产物逐字节一致"
     }
   }
 }

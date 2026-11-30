@@ -272,6 +272,9 @@
     {"name": "json", "file": "json.ts", "kind": "program", "stdout": "null\nbool:T\nnum:42.5\nstr:中文🚀\narr:4\nobj:3\ntrue\n{\"a\":[null,true,0,\"a<b&c>\\\"d\\\"\"],\"m\":false,\"z\":1}\ntrue\n{\n  \"a\": [\n    null,\n    true,\n    0,\n    \"a<b&c>\\\"d\\\"\"\n  ],\n  \"m\": false,\n  \"z\": 1\n}\ntrue\nfalse\nfalse\nfalse\ntrue\nnum:9\ntrue\n{\"a\":[null,true,0,\"a<b&c>\\\"d\\\"\"],\"m\":false,\"z\":9}\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nnum:10\nstr:hi\nobj:1\n", "note": "@tynel/json 6 项构造工厂、判别联合缩窄、严格 RFC 8259 解析、确定性序列化、行列报错与循环/NaN 保护"},
     {"name": "json-print", "file": "errors/json-print.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "console.log 直接打印 JsonValue 按 cap.bad-console-call 拒绝"},
     {"name": "json-bad-arg", "file": "errors/json-bad-arg.ts", "kind": "source-error", "code": "2345", "note": "@tynel/json.parseJson 收到非 string 实参按 TS2345 拒绝"},
+    {"name": "io-process", "file": "io-process.ts", "kind": "program", "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\n0\nhello|世界|from-stdin\ntrue\ntrue\ntrue\ntrue\ntrue\n", "note": "@tynel/io 标准输入与 @tynel/process args/getEnv/envKeys/cwd/exec 完整端到端验证"},
+    {"name": "process-print-cwd", "file": "errors/process-print-cwd.ts", "kind": "capability", "code": "cap.bad-console-call", "note": "console.log 直接打印 ProcessResult<string> 按 cap.bad-console-call 拒绝"},
+    {"name": "process-bad-exec", "file": "errors/process-bad-exec.ts", "kind": "source-error", "code": "2345", "note": "@tynel/process.exec 收到非 ExecOptions 实参按 TS2345 拒绝"},
     {"name": "missing-file", "file": "errors/missing.ts", "kind": "environment", "note": "文件不存在"}
   ]
 }

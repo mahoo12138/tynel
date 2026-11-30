@@ -594,6 +594,35 @@ func TestGCVisibleJson(t *testing.T) {
 	}
 }
 
+// TestGCVisibleIoProcess 在激进 GC（GOGC=1 GOMAXPROCS=1）下验证管道 stdin 逐行与字节读取、
+// args/envKeys/getEnv/cwd 以及受控子进程 exec 的结果对象对 GC 完全可见。
+func TestGCVisibleIoProcess(t *testing.T) {
+	root := repoRoot(t)
+	h := ensureHost(t, root)
+	spec := caseSpec{Name: "gc-visible-io-process", File: "gc-visible-io-process.ts", Kind: "program"}
+	record, _ := buildCase(t, root, h, spec, t.TempDir())
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, record.Output.Path, "p1", "p2")
+	cmd.Env = []string{"GOGC=1", "GOMAXPROCS=1", "TYNEL_GC_TEST_ENV=ok-val"}
+	cmd.Stdin = strings.NewReader("hello\r\n中文\n---\nabc")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("GC io-process 压力程序超过 %s 未结束", runTimeout)
+	}
+	if err != nil {
+		t.Fatalf("GC io-process 压力程序运行失败：%v\n%s", err, stderr.String())
+	}
+	const want = "270\n"
+	if stdout.String() != want {
+		t.Fatalf("GC io-process 压力程序输出为 %q，参考为 %q", stdout.String(), want)
+	}
+}
+
 // TestErrors 检查源码错误、能力限制与环境缺失的退出状态和错误码。
 func TestErrors(t *testing.T) {
 	root := repoRoot(t)
@@ -964,10 +993,14 @@ export async function load(url, context, nextLoad) {
       format: "module",
       shortCircuit: true,
       source: [
+        "import fs from 'node:fs';",
         "export const writeStdout = (s) => { process.stdout.write(s); };",
         "export const writeStdoutLine = (s) => { process.stdout.write(s + \"\\n\"); };",
         "export const writeStderr = (s) => { process.stderr.write(s); };",
         "export const writeStderrLine = (s) => { process.stderr.write(s + \"\\n\"); };",
+        "export const readStdinAll = () => { try { return { ok: true, value: fs.readFileSync(0, 'utf8'), eof: true, error: '' }; } catch (e) { return { ok: false, value: '', eof: false, error: String(e) }; } };",
+        "export const readStdinLine = () => { const all = readStdinAll(); return all; };",
+        "export const readStdinBytes = () => { try { return { ok: true, value: { buf: fs.readFileSync(0) }, eof: true, error: '' }; } catch (e) { return { ok: false, value: { buf: Buffer.alloc(0) }, eof: false, error: String(e) }; } };",
       ].join("\n"),
     };
   }
@@ -976,8 +1009,14 @@ export async function load(url, context, nextLoad) {
       format: "module",
       shortCircuit: true,
       source: [
+        "import { spawnSync } from 'node:child_process';",
         "export const argCount = () => process.argv.length > 2 ? process.argv.length - 2 : 0;",
         "export const argAt = (i) => { const idx = Math.trunc(i); if (!Number.isInteger(i) || idx < 0 || idx >= argCount()) process.exit(6); return process.argv[2 + idx]; };",
+        "export const args = () => process.argv.slice(2);",
+        "export const getEnv = (k) => Object.prototype.hasOwnProperty.call(process.env, k) ? process.env[k] : undefined;",
+        "export const envKeys = () => Object.keys(process.env).sort();",
+        "export const cwd = () => { try { return { ok: true, value: process.cwd(), error: '' }; } catch (e) { return { ok: false, value: '', error: String(e) }; } };",
+        "export const exec = (opts) => { if (!opts.program) return { ok: false, exitCode: -1, stdout: '', stderr: '', timedOut: false, errorMessage: 'empty' }; const envObj = opts.clearEnv ? {} : { ...process.env }; for (const item of opts.env) { const idx = item.indexOf('='); if (idx <= 0) return { ok: false, exitCode: -1, stdout: '', stderr: '', timedOut: false, errorMessage: 'bad env' }; envObj[item.slice(0, idx)] = item.slice(idx + 1); } const r = spawnSync(opts.program, opts.args, { cwd: opts.cwd || undefined, env: envObj, input: opts.stdin || undefined, timeout: opts.timeoutMs > 0 ? opts.timeoutMs : undefined, encoding: 'utf8' }); const timedOut = !!(r.error && r.error.code === 'ETIMEDOUT'); if (timedOut) return { ok: false, exitCode: -1, stdout: r.stdout || '', stderr: r.stderr || '', timedOut: true, errorMessage: 'timeout' }; if (r.error) return { ok: false, exitCode: -1, stdout: r.stdout || '', stderr: r.stderr || '', timedOut: false, errorMessage: String(r.error) }; return { ok: r.status === 0, exitCode: r.status ?? -1, stdout: r.stdout || '', stderr: r.stderr || '', timedOut: false, errorMessage: r.status === 0 ? '' : 'exit ' + r.status }; };",
         "export const exit = (code) => { process.exit(code); };",
       ].join("\n"),
     };

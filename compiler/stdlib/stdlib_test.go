@@ -324,8 +324,8 @@ func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 	}
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/math", 30)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/text", 46)
-	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/process", 3)
-	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/io", 4)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/process", 11)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/io", 8)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/collections", 41)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/path", 15)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/fs", 21)
