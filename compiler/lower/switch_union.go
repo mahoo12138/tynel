@@ -720,6 +720,23 @@ func (l *lowerer) matchUnionObjectTarget(n *frontend.Node, want int) (int, *nir.
 			if len(c.Children) == 1 {
 				if lit, ok := nodeLiteralValue(&c.Children[0]); ok {
 					writtenLits[c.Name] = lit
+				} else {
+					delete(writtenLits, c.Name)
+				}
+			}
+		} else if c.Kind == "SpreadAssignment" && len(c.Children) == 1 && c.Children[0].Type != nil {
+			src := l.facts.ResolveType(c.Children[0].Type)
+			if src.Kind == frontend.KindObject {
+				for j := range src.Properties {
+					p := &src.Properties[j]
+					if !p.Optional {
+						written[p.Name] = true
+					}
+					if p.Type.Literal != "" {
+						writtenLits[p.Name] = p.Type.Literal
+					} else if !p.Optional {
+						delete(writtenLits, p.Name)
+					}
 				}
 			}
 		}

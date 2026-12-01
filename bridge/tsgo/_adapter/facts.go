@@ -146,6 +146,7 @@ type factCall struct {
 	Callee       int        `json:"callee"`
 	CalleeModule string     `json:"calleeModule,omitempty"`
 	CalleeName   string     `json:"calleeName,omitempty"`
+	HasSpread    bool       `json:"hasSpread,omitempty"`
 	Arguments    []factType `json:"arguments"`
 	Result       factType   `json:"result"`
 }
@@ -1323,6 +1324,9 @@ func (b *factBuilder) call(node *ast.Node) {
 	}
 	if call.Arguments != nil {
 		for _, arg := range call.Arguments.Nodes {
+			if arg.Kind == ast.KindSpreadElement {
+				item.HasSpread = true
+			}
 			item.Arguments = append(item.Arguments, b.typeOf(b.checker.GetTypeAtLocation(arg)))
 		}
 	}
@@ -1891,6 +1895,13 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		out.Name = node.Name().Text()
 		out.Op = "shorthand"
 		return out
+	case node.Kind == ast.KindSpreadAssignment:
+		if expr := node.AsSpreadAssignment().Expression; expr != nil {
+			if child := b.bodyNode(expr); child != nil {
+				out.Children = append(out.Children, *child)
+			}
+		}
+		return out
 	case ast.IsNumericLiteral(node):
 		bits, err := numericBits(node.Text())
 		if err != nil {
@@ -2052,7 +2063,7 @@ func refineBinaryType(op string, left, right *factType) *factType {
 		if left.Kind == "number" && right.Kind == "number" {
 			return &factType{Kind: "number"}
 		}
-	case "===", "!==", "<", "<=", ">", ">=", "&&", "||", "instanceof":
+	case "===", "!==", "<", "<=", ">", ">=", "&&", "||", "instanceof", "in":
 		return &factType{Kind: "boolean"}
 	case "=":
 		if right.Kind != "any" {
@@ -2081,7 +2092,7 @@ func isStructure(node *ast.Node) bool {
 	switch node.Kind {
 	case ast.KindSuperKeyword,
 		ast.KindVariableDeclaration, ast.KindVariableDeclarationList,
-		ast.KindPropertyAssignment, ast.KindShorthandPropertyAssignment,
+		ast.KindPropertyAssignment, ast.KindShorthandPropertyAssignment, ast.KindSpreadAssignment,
 		ast.KindCaseBlock, ast.KindCaseClause, ast.KindDefaultClause,
 		ast.KindCatchClause,
 		ast.KindObjectBindingPattern, ast.KindArrayBindingPattern,
@@ -2204,6 +2215,8 @@ func operatorText(k ast.Kind) string {
 		return "--"
 	case ast.KindInstanceOfKeyword:
 		return "instanceof"
+	case ast.KindInKeyword:
+		return "in"
 	}
 	return kindName(k)
 }

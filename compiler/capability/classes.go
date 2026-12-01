@@ -331,9 +331,6 @@ func (c *checker) checkClassDecl(d *frontend.Declaration) {
 func (c *checker) classNewExpression(n *frontend.Node) {
 	callee := &n.Children[0]
 	args := n.Children[1:]
-	if !c.checkNoSpreadArgs(args) {
-		return
-	}
 
 	// 本地类构造调用
 	if callee.Kind == "Identifier" && callee.Target != 0 {
@@ -345,6 +342,9 @@ func (c *checker) classNewExpression(n *frontend.Node) {
 			ctor := c.findClassConstructorChain(cls.ID)
 			if ctor == nil {
 				if c.isErrorSubclass(cls.ID) {
+					if !c.checkNoSpreadArgs(args) {
+						return
+					}
 					if len(args) > 1 {
 						c.report(n.Start, "cap.arg-count", "new %s 最多接受 1 个参数，收到 %d 个", cls.Name, len(args))
 						return
@@ -356,9 +356,7 @@ func (c *checker) classNewExpression(n *frontend.Node) {
 				}
 				// 跨模块父类可能带构造器参数
 				if cls.BaseClass == 0 && cls.BaseModule != "" && !strings.HasPrefix(cls.BaseModule, "bundled:") {
-					for i := range args {
-						c.valueNode(&args[i], "new "+cls.Name+" 的实参")
-					}
+					c.checkCrossModuleArgsWithSpread(args, "new "+cls.Name)
 					return
 				}
 				if len(args) != 0 {
@@ -372,16 +370,12 @@ func (c *checker) classNewExpression(n *frontend.Node) {
 	}
 	// 跨模块导入类或命名空间导入类（单文件能力检查阶段）
 	if callee.Kind == "Identifier" && callee.Target == 0 && c.crossModuleUse(callee, callee.Name) {
-		for i := range args {
-			c.valueNode(&args[i], "new "+callee.Name+" 的实参")
-		}
+		c.checkCrossModuleArgsWithSpread(args, "new "+callee.Name)
 		return
 	}
 	if callee.Kind == "PropertyAccessExpression" && len(callee.Children) == 1 &&
 		callee.Children[0].Kind == "Identifier" && c.namespaces[callee.Children[0].Name] != "" {
-		for i := range args {
-			c.valueNode(&args[i], "new "+callee.Name+" 的实参")
-		}
+		c.checkCrossModuleArgsWithSpread(args, "new "+callee.Name)
 		return
 	}
 
@@ -399,10 +393,10 @@ func (c *checker) superCall(n *frontend.Node, args []frontend.Node) {
 		c.report(n.Start, "cap.unsupported-syntax", "当前类没有基类，不能调用 super(...)")
 		return
 	}
-	if !c.checkNoSpreadArgs(args) {
-		return
-	}
 	if c.isBuiltinErrorBase(cls) {
+		if !c.checkNoSpreadArgs(args) {
+			return
+		}
 		if len(args) > 1 {
 			c.report(n.Start, "cap.arg-count", "super(...) 对内置 %s 最多接受 1 个参数，收到 %d 个", cls.BaseName, len(args))
 			return
@@ -484,6 +478,30 @@ func (c *checker) instanceofExpr(n *frontend.Node) {
 
 // checkCallableArgs 按声明参数表（含可选、默认与剩余参数）核对构造器或方法调用的实参。
 func (c *checker) checkCallableArgs(n *frontend.Node, decl *frontend.Declaration, label string, args []frontend.Node) {
+	if hasSpreadArg(args) {
+		paramTypes := make([]*frontend.Type, len(decl.Parameters))
+		hasDefault := make([]bool, len(decl.Parameters))
+		optional := make([]bool, len(decl.Parameters))
+		restIdx := -1
+		var restElem *frontend.Type
+		for i, pid := range decl.Parameters {
+			if p, ok := c.facts.Declaration(pid); ok {
+				paramTypes[i] = p.Type
+				hasDefault[i] = p.HasDefault
+				optional[i] = p.Optional
+				if p.Rest {
+					restIdx = i
+					if p.Type != nil {
+						if rt := c.facts.ResolveType(p.Type); rt.Kind == frontend.KindArray {
+							restElem = rt.Element
+						}
+					}
+				}
+			}
+		}
+		c.checkCallArgsWithSpread(n, paramTypes, hasDefault, optional, restIdx, restElem, label, args)
+		return
+	}
 	arity := c.facts.ArityOf(decl)
 	if !arity.Allows(len(args)) {
 		if arity.Variadic {
@@ -577,18 +595,13 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 			c.report(n.Start, "cap.unsupported-syntax", "当前类没有基类，不能调用 super.%s(...)", callee.Name)
 			return true
 		}
-		if !c.checkNoSpreadArgs(args) {
-			return true
-		}
 		if cls.BaseClass != 0 {
 			m := c.findClassMethodChain(cls.BaseClass, callee.Name, false)
 			if m == nil {
 				// 父类可能继承自跨模块类
 				baseCls := c.classesByID[cls.BaseClass]
 				if baseCls != nil && baseCls.BaseClass == 0 && baseCls.BaseModule != "" && !strings.HasPrefix(baseCls.BaseModule, "bundled:") {
-					for i := range args {
-						c.valueNode(&args[i], "调用 super."+callee.Name+" 的实参")
-					}
+					c.checkCrossModuleArgsWithSpread(args, "super."+callee.Name)
 					return true
 				}
 				c.report(n.Start, "cap.unknown-callee", "基类没有实例方法 %q", callee.Name)
@@ -601,9 +614,7 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 			c.checkCallableArgs(n, m, "super."+callee.Name, args)
 			return true
 		}
-		for i := range args {
-			c.valueNode(&args[i], "调用 super."+callee.Name+" 的实参")
-		}
+		c.checkCrossModuleArgsWithSpread(args, "super."+callee.Name)
 		return true
 	}
 
@@ -614,9 +625,6 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 
 	// 2. 静态方法调用：Foo.sm(...) 或静态方法里的 this.sm(...)
 	if classID, isCross, ok := c.isClassRef(base); ok {
-		if !c.checkNoSpreadArgs(args) {
-			return true
-		}
 		if !isCross {
 			if m := c.findClassMethodChain(classID, callee.Name, true); m != nil {
 				c.checkCallableArgs(n, m, callee.Name, args)
@@ -629,9 +637,7 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 			c.report(n.Start, "cap.unknown-callee", "类没有静态方法 %q", callee.Name)
 			return true
 		}
-		for i := range args {
-			c.valueNode(&args[i], "调用 "+callee.Name+" 的实参")
-		}
+		c.checkCrossModuleArgsWithSpread(args, callee.Name)
 		return true
 	}
 
@@ -652,29 +658,18 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 	}
 	if base.Kind == "ThisKeyword" && c.currentClass != 0 && !c.inStaticMethod {
 		if m := c.findClassMethodChain(c.currentClass, callee.Name, false); m != nil {
-			if !c.checkNoSpreadArgs(args) {
-				return true
-			}
 			c.checkCallableArgs(n, m, callee.Name, args)
 			return true
 		}
 	}
 	if m := c.findInstanceMethodByType(baseType, callee.Name); m != nil {
-		if !c.checkNoSpreadArgs(args) {
-			return true
-		}
 		c.valueNode(base, "方法调用的接收者")
 		c.checkCallableArgs(n, m, callee.Name, args)
 		return true
 	}
 	if baseType.Name != "" && callee.Type != nil && c.facts.ResolveType(callee.Type).Kind == frontend.KindFunction && !c.isBundledGlobal(base) {
-		if !c.checkNoSpreadArgs(args) {
-			return true
-		}
 		c.valueNode(base, "方法调用的接收者")
-		for i := range args {
-			c.valueNode(&args[i], "调用 "+callee.Name+" 的实参")
-		}
+		c.checkCrossModuleArgsWithSpread(args, callee.Name)
 		return true
 	}
 	return false

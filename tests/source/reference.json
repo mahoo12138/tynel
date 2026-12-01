@@ -148,6 +148,9 @@
     "io-process": {
       "comparison": "tynel-stdlib",
       "note": "通过 Node 22 ESM loader 将 @tynel/io 与 @tynel/process 新增输入与子进程能力映射后与原生产物逐字节一致"
-    }
+    },
+    "cap-in-operator": {"comparison": "shared"},
+    "array-spread": {"comparison": "shared"},
+    "cap-call-spread": {"comparison": "shared"}
   }
 }

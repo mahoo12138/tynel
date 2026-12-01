@@ -1936,6 +1936,9 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		if n.Op == "instanceof" {
 			return l.lowerInstanceof(n, sc, depth)
 		}
+		if n.Op == "in" {
+			return l.lowerInExpr(n, sc, depth)
+		}
 		if n.Op == "&&" || n.Op == "||" {
 			return l.shortCircuit(n, sc, depth)
 		}
@@ -2172,6 +2175,9 @@ func (l *lowerer) objectLiteral(n *frontend.Node, sc *scope, depth int) (*nir.Ex
 // 这样对象字面量的自身类型可以只包含写出来的字段，而运行时布局仍是固定
 // 字段，读取可选属性总会得到 T | undefined。
 func (l *lowerer) objectLiteralAs(n *frontend.Node, typeID int, def *nir.TypeDef, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
+	if hasSpreadNode(n.Children) {
+		return l.objectLiteralSpreadAs(n, typeID, def, sc, depth)
+	}
 	props := make(map[string]*nir.TypeProperty, len(def.Properties))
 	for i := range def.Properties {
 		props[def.Properties[i].Name] = &def.Properties[i]
@@ -2576,6 +2582,9 @@ func (l *lowerer) arrayLiteral(n *frontend.Node, sc *scope, depth int) (*nir.Exp
 		if def == nil {
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "元组字面量的类型不是 tuple")
 		}
+		if hasSpreadNode(n.Children) {
+			return l.lowerTupleSpread(n, id, def, sc, depth)
+		}
 		if len(n.Children) != len(def.Elements) {
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "元组字面量有 %d 个元素，类型需要 %d 个", len(n.Children), len(def.Elements))
 		}
@@ -2608,6 +2617,9 @@ func (l *lowerer) arrayLiteral(n *frontend.Node, sc *scope, depth int) (*nir.Exp
 func (l *lowerer) arrayLiteralAs(n *frontend.Node, typeID, elementID int, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	if n.Kind != "ArrayLiteralExpression" {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "数组字面量节点是 %s", n.Kind)
+	}
+	if hasSpreadNode(n.Children) {
+		return l.lowerArraySpreadNodes(n.Children, typeID, elementID, sc, depth, n.Start)
 	}
 	var pre []nir.Stmt
 	items := make([]nir.Expr, 0, len(n.Children))
@@ -3400,8 +3412,10 @@ func (l *lowerer) directCall(n, callee *frontend.Node, decl *frontend.Declaratio
 		return l.genericDirectCall(n, decl, sc, depth)
 	}
 	args := n.Children[1:]
-	if arity := l.facts.ArityOf(decl); !arity.Allows(len(args)) {
-		return nil, nil, l.fail(n.Start, "lower.bad-arity", "调用 %q 给了 %d 个实参，声明需要 %d 到 %d 个", decl.Name, len(args), arity.Required, arity.Total)
+	if !hasSpreadNode(args) {
+		if arity := l.facts.ArityOf(decl); !arity.Allows(len(args)) {
+			return nil, nil, l.fail(n.Start, "lower.bad-arity", "调用 %q 给了 %d 个实参，声明需要 %d 到 %d 个", decl.Name, len(args), arity.Required, arity.Total)
+		}
 	}
 	paramIDs := make([]int, 0, len(decl.Parameters))
 	hasDefault := make([]bool, len(decl.Parameters))

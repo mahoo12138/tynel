@@ -268,17 +268,22 @@ func (f *Facts) Validate() error {
 			}
 			return diagnostic.New(diagnostic.Internal, "facts.call-target", "调用指向 %s %q，它不是函数", callee.Kind, callee.Name)
 		}
-		// 参数数量规则与能力检查共用：必填参数个数是下界，可省略的尾部参数
-		// 不要求有对应实参。少一个实参的 add(5) 因此是合法事实，不是内部故障。
-		arity := f.ArityOf(callee)
-		if !arity.Allows(len(call.Arguments)) {
-			return diagnostic.New(diagnostic.Internal, "facts.arg-count", "调用 %q 给了 %d 个实参，函数声明需要 %d 到 %d 个", callee.Name, len(call.Arguments), arity.Required, arity.Total)
+		// 含调用点展开（...args）时，实参按元组或数组动态展开，具体个数与类型
+		// 由能力检查与降低器在语法骨架上核对，这里只核对返回类型。
+		if !call.HasSpread {
+			// 参数数量规则与能力检查共用：必填参数个数是下界，可省略的尾部参数
+			// 不要求有对应实参。少一个实参的 add(5) 因此是合法事实，不是内部故障。
+			arity := f.ArityOf(callee)
+			if !arity.Allows(len(call.Arguments)) {
+				return diagnostic.New(diagnostic.Internal, "facts.arg-count", "调用 %q 给了 %d 个实参，函数声明需要 %d 到 %d 个", callee.Name, len(call.Arguments), arity.Required, arity.Total)
+			}
 		}
 		// 泛型函数的形参含类型参数，实参和返回值的具体类型由调用点推断；
 		// 这里只核对个数，类型匹配留给能力检查和单态化。
 		if len(f.TypeParametersOf(callee)) > 0 {
 			continue
 		}
+		if !call.HasSpread {
 		for i, pid := range callee.Parameters {
 			param, ok := byID[pid]
 			if !ok || param.Type == nil {
@@ -319,6 +324,7 @@ func (f *Facts) Validate() error {
 				}
 				return diagnostic.New(diagnostic.Internal, "facts.arg-type", "调用 %q 的第 %d 个实参是 %s，形参是 %s", callee.Name, i+1, got, want.Kind)
 			}
+		}
 		}
 		if callee.Result == nil || f.ResolveType(&call.Result).Kind != f.ResolveType(callee.Result).Kind {
 			return diagnostic.New(diagnostic.Internal, "facts.result-type", "调用 %q 的返回类型摘要与函数声明不一致", callee.Name)
@@ -382,33 +388,35 @@ func (f *Facts) validateIndirectCall(call Call, callee *Declaration) error {
 		}
 		required = i + 1
 	}
-	arity := Arity{Required: required, Total: len(fn.Params), Variadic: variadic}
-	if !arity.Allows(len(call.Arguments)) {
-		return diagnostic.New(diagnostic.Internal, "facts.arg-count", "间接调用 %q 给了 %d 个实参，函数类型需要 %d 到 %d 个", callee.Name, len(call.Arguments), arity.Required, arity.Total)
-	}
-	for i := range call.Arguments {
-		paramIdx := i
-		if paramIdx >= len(fn.Params) && variadic {
-			paramIdx = len(fn.Params) - 1
+	if !call.HasSpread {
+		arity := Arity{Required: required, Total: len(fn.Params), Variadic: variadic}
+		if !arity.Allows(len(call.Arguments)) {
+			return diagnostic.New(diagnostic.Internal, "facts.arg-count", "间接调用 %q 给了 %d 个实参，函数类型需要 %d 到 %d 个", callee.Name, len(call.Arguments), arity.Required, arity.Total)
 		}
-		p := fn.Params[paramIdx]
-		want := f.ResolveType(&p.Type)
-		if p.Rest && want.Kind == KindArray && want.Element != nil {
-			want = f.ResolveType(want.Element)
+		for i := range call.Arguments {
+			paramIdx := i
+			if paramIdx >= len(fn.Params) && variadic {
+				paramIdx = len(fn.Params) - 1
+			}
+			p := fn.Params[paramIdx]
+			want := f.ResolveType(&p.Type)
+			if p.Rest && want.Kind == KindArray && want.Element != nil {
+				want = f.ResolveType(want.Element)
+			}
+			got := f.ResolveType(&call.Arguments[i]).Kind
+			// 函数值类型里可能还带未实例化的类型参数；具体类型留给能力检查和
+			// 单态化，事实层只保证形状和个数。
+			if f.ContainsTypeParameter(want) {
+				continue
+			}
+			if (got == KindUndefined || got == KindOther) && (p.Optional || p.HasDefault) {
+				continue
+			}
+			if got == want.Kind || (got == KindObject && want.Kind == KindError) || f.memberOfUnion(&call.Arguments[i], want) {
+				continue
+			}
+			return diagnostic.New(diagnostic.Internal, "facts.arg-type", "间接调用 %q 的第 %d 个实参是 %s，形参是 %s", callee.Name, i+1, got, want.Kind)
 		}
-		got := f.ResolveType(&call.Arguments[i]).Kind
-		// 函数值类型里可能还带未实例化的类型参数；具体类型留给能力检查和
-		// 单态化，事实层只保证形状和个数。
-		if f.ContainsTypeParameter(want) {
-			continue
-		}
-		if (got == KindUndefined || got == KindOther) && (p.Optional || p.HasDefault) {
-			continue
-		}
-		if got == want.Kind || (got == KindObject && want.Kind == KindError) || f.memberOfUnion(&call.Arguments[i], want) {
-			continue
-		}
-		return diagnostic.New(diagnostic.Internal, "facts.arg-type", "间接调用 %q 的第 %d 个实参是 %s，形参是 %s", callee.Name, i+1, got, want.Kind)
 	}
 	if fn.Result == nil {
 		return diagnostic.New(diagnostic.Internal, "facts.result-type", "间接调用 %q 的函数类型没有返回类型", callee.Name)

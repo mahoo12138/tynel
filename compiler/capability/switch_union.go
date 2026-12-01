@@ -37,6 +37,14 @@ func (c *checker) matchUnionObjectMember(lit *frontend.Node, u *frontend.Type) *
 		f := &lit.Children[i]
 		if f.Kind == "PropertyAssignment" && f.Name != "" && len(f.Children) == 1 {
 			written[f.Name] = &f.Children[0]
+		} else if f.Kind == "SpreadAssignment" && len(f.Children) == 1 && f.Children[0].Type != nil {
+			srcType := c.facts.ResolveType(f.Children[0].Type)
+			if srcType.Kind == frontend.KindObject {
+				for j := range srcType.Properties {
+					p := &srcType.Properties[j]
+					written[p.Name] = &frontend.Node{Type: &p.Type}
+				}
+			}
 		}
 	}
 	var candidates []*frontend.Type

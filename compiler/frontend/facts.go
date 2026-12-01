@@ -166,6 +166,7 @@ type Call struct {
 	Callee       int    `json:"callee"`
 	CalleeModule string `json:"calleeModule,omitempty"`
 	CalleeName   string `json:"calleeName,omitempty"`
+	HasSpread    bool   `json:"hasSpread,omitempty"`
 	Arguments    []Type `json:"arguments"`
 	Result       Type   `json:"result"`
 }

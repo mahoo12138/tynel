@@ -629,6 +629,10 @@ func (c *checker) node(n *frontend.Node) {
 			c.instanceofExpr(n)
 			return
 		}
+		if n.Op == "in" {
+			c.inExpr(n)
+			return
+		}
 		switch {
 		case n.Op == "+" && (isStringOperand(&n.Children[0]) || isStringOperand(&n.Children[1])):
 			// string + string 是拼接；其余组合（"a" + 1）在 TypeScript 里合法
@@ -1704,11 +1708,7 @@ func (c *checker) call(n *frontend.Node) {
 				return
 			}
 			if c.crossModuleUse(n, callee.Name) {
-				if c.checkNoSpreadArgs(args) {
-					for i := range args {
-						c.valueNode(&args[i], "调用 "+callee.Name+" 的实参")
-					}
-				}
+				c.checkCrossModuleArgsWithSpread(args, callee.Name)
 				return
 			}
 		}
@@ -1861,9 +1861,6 @@ func (c *checker) genericCall(n *frontend.Node, decl *frontend.Declaration, args
 // indirectCall 检查通过函数值发起的调用：被调用者本身也要是合法值，实参
 // 个数和类型按函数类型的参数表核对。
 func (c *checker) indirectCall(n, callee *frontend.Node, args []frontend.Node) {
-	if !c.checkNoSpreadArgs(args) {
-		return
-	}
 	typ := c.facts.ResolveType(callee.Type)
 	if typ.Kind != frontend.KindFunction {
 		c.report(n.Start, "cap.unknown-callee", "调用目标不是函数值")
@@ -1876,8 +1873,14 @@ func (c *checker) indirectCall(n, callee *frontend.Node, args []frontend.Node) {
 	required := 0
 	variadic := false
 	var restElem *frontend.Type
+	paramTypes := make([]*frontend.Type, len(typ.Params))
+	hasDefault := make([]bool, len(typ.Params))
+	optional := make([]bool, len(typ.Params))
 	for i := range typ.Params {
 		p := &typ.Params[i]
+		paramTypes[i] = &p.Type
+		hasDefault[i] = p.HasDefault
+		optional[i] = p.Optional
 		if p.Rest {
 			variadic = true
 			if r := c.facts.ResolveType(&p.Type); r.Kind == frontend.KindArray {
@@ -1889,6 +1892,15 @@ func (c *checker) indirectCall(n, callee *frontend.Node, args []frontend.Node) {
 			required = i + 1
 		}
 	}
+	restIdx := -1
+	if variadic {
+		restIdx = len(typ.Params) - 1
+	}
+	if hasSpreadArg(args) {
+		c.node(callee)
+		c.checkCallArgsWithSpread(n, paramTypes, hasDefault, optional, restIdx, restElem, "间接调用", args)
+		return
+	}
 	if len(args) < required || (!variadic && len(args) > len(typ.Params)) {
 		if variadic {
 			c.report(n.Start, "cap.arg-count", "间接调用给了 %d 个实参，函数类型至少需要 %d 个", len(args), required)
@@ -1898,10 +1910,6 @@ func (c *checker) indirectCall(n, callee *frontend.Node, args []frontend.Node) {
 		return
 	}
 	c.node(callee)
-	restIdx := -1
-	if variadic {
-		restIdx = len(typ.Params) - 1
-	}
 	for i := range args {
 		if restIdx >= 0 && i >= restIdx {
 			c.typedValue(&args[i], restElem, "间接调用的剩余实参")
@@ -2026,6 +2034,10 @@ func (c *checker) checkSameShape(value *frontend.Node, want *frontend.Type, what
 // 存在且逐个匹配；缺失的字段只能是可选属性。字段值的可执行性仍由字面量
 // 自己的 objectLiteral 检查覆盖。
 func (c *checker) checkObjectLiteralShape(value *frontend.Node, want *frontend.Type, what string) {
+	if objectLiteralHasSpread(value) {
+		c.checkObjectLiteralWithSpread(value, want, what, false)
+		return
+	}
 	if reason := c.objectProblem(want, 0); reason != "" {
 		c.report(value.Start, "cap.bad-type", "%s需要 %s，但目标对象%s", what, describeType(want), reason)
 		return
@@ -2066,8 +2078,12 @@ func (c *checker) checkArrayLiteralShape(value *frontend.Node, want *frontend.Ty
 	}
 	for i := range value.Children {
 		child := &value.Children[i]
-		if child.Kind == "SpreadElement" || child.Kind == "OmittedExpression" {
-			c.report(child.Start, "cap.unsupported-syntax", "数组字面量只接受逐个列出的元素")
+		if child.Kind == "OmittedExpression" {
+			c.report(child.Start, "cap.unsupported-syntax", "数组字面量不支持空槽")
+			continue
+		}
+		if child.Kind == "SpreadElement" {
+			c.checkArraySpreadElem(child, want.Element, "数组展开元素")
 			continue
 		}
 		c.checkSameShape(child, want.Element, "数组元素")
@@ -2094,6 +2110,10 @@ func (c *checker) objectLiteral(n *frontend.Node) {
 	typ := c.facts.ResolveType(n.Type)
 	if typ.Kind != frontend.KindObject {
 		c.report(n.Start, "cap.bad-type", "对象字面量的类型是 %s，不是静态对象", describeType(typ))
+		return
+	}
+	if objectLiteralHasSpread(n) {
+		c.checkObjectLiteralWithSpread(n, typ, "对象字面量", true)
 		return
 	}
 	if reason := c.objectProblem(typ, 0); reason != "" {
@@ -2856,8 +2876,12 @@ func (c *checker) arrayLiteral(n *frontend.Node) {
 		}
 		for i := range n.Children {
 			child := &n.Children[i]
-			if child.Kind == "SpreadElement" || child.Kind == "OmittedExpression" {
-				c.report(child.Start, "cap.unsupported-syntax", "数组字面量只接受逐个列出的元素；展开与空槽不在本阶段子集内")
+			if child.Kind == "OmittedExpression" {
+				c.report(child.Start, "cap.unsupported-syntax", "数组字面量不支持空槽")
+				continue
+			}
+			if child.Kind == "SpreadElement" {
+				c.checkArraySpreadElem(child, typ.Element, "数组展开元素")
 				continue
 			}
 			c.checkSameShape(child, typ.Element, "数组元素")
@@ -2868,19 +2892,7 @@ func (c *checker) arrayLiteral(n *frontend.Node) {
 			c.report(n.Start, "cap.bad-type", "元组字面量的%s", reason)
 			return
 		}
-		if len(n.Children) != len(typ.Elements) {
-			c.report(n.Start, "cap.bad-type", "元组字面量有 %d 个元素，类型需要 %d 个", len(n.Children), len(typ.Elements))
-			return
-		}
-		for i := range n.Children {
-			child := &n.Children[i]
-			if child.Kind == "SpreadElement" || child.Kind == "OmittedExpression" {
-				c.report(child.Start, "cap.unsupported-syntax", "元组字面量只接受逐个列出的元素")
-				continue
-			}
-			c.checkSameShape(child, &typ.Elements[i], "元组元素")
-			c.valueNode(child, "元组元素")
-		}
+		c.checkTupleElemsWithSpread(n, typ.Elements)
 	default:
 		c.report(n.Start, "cap.bad-type", "数组字面量的类型是 %s，不是数组或元组", describeType(typ))
 	}

@@ -423,6 +423,9 @@ func (l *lowerer) packRestArgs(restArgs []frontend.Node, arrayTypeID int, sc *sc
 
 // lowerCallWithDefaultsAndRest 统一处理带可选/默认/剩余参数的实参降低（用于直接调用与间接调用）。
 func (l *lowerer) lowerCallWithDefaultsAndRest(args []frontend.Node, paramIDs []int, hasDefault []bool, optional []bool, restIdx int, sc *scope, depth int, offset int) ([]nir.Expr, []nir.Stmt, error) {
+	if hasSpreadNode(args) {
+		return l.lowerCallArgsWithSpread(args, paramIDs, hasDefault, optional, restIdx, sc, depth, offset)
+	}
 	fixedCount := len(paramIDs)
 	if restIdx >= 0 {
 		fixedCount = restIdx

@@ -189,14 +189,14 @@ func (c *checker) namespaceCall(n, callee *frontend.Node, args []frontend.Node) 
 		if !ok {
 			return false
 		}
-		if !c.checkNoSpreadArgs(args) {
-			return true
-		}
 		if decl.Kind == frontend.DeclFunction {
 			c.directFunctionCall(n, decl, args)
 			return true
 		}
 		if decl.Kind == frontend.DeclStdlib {
+			if !c.checkNoSpreadArgs(args) {
+				return true
+			}
 			if mod, exp, ok := stdlib.LookupExport(decl.Module, decl.Name); ok {
 				c.stdlibCall(n, mod, exp, args)
 				return true
@@ -211,10 +211,10 @@ func (c *checker) namespaceCall(n, callee *frontend.Node, args []frontend.Node) 
 	if !ok {
 		return false
 	}
-	if !c.checkNoSpreadArgs(args) {
-		return true
-	}
 	if mod, ok := stdlib.Lookup(modPath); ok {
+		if !c.checkNoSpreadArgs(args) {
+			return true
+		}
 		exp, found := mod.Export(callee.Name)
 		if !found {
 			c.report(n.Start, "cap.unknown-callee", "标准库模块 %s 没有导出 %q", mod.Specifier, callee.Name)
@@ -223,9 +223,7 @@ func (c *checker) namespaceCall(n, callee *frontend.Node, args []frontend.Node) 
 		c.stdlibCall(n, mod, exp, args)
 		return true
 	}
-	for i := range args {
-		c.valueNode(&args[i], "调用 "+callee.Children[0].Name+"."+callee.Name+" 的实参")
-	}
+	c.checkCrossModuleArgsWithSpread(args, callee.Children[0].Name+"."+callee.Name)
 	return true
 }
 
@@ -273,7 +271,15 @@ func (c *checker) namespaceField(n *frontend.Node) bool {
 
 // directFunctionCall 核对直接函数调用的参数个数、默认参数与剩余参数形状。
 func (c *checker) directFunctionCall(n *frontend.Node, decl *frontend.Declaration, args []frontend.Node) {
-	if !c.checkNoSpreadArgs(args) {
+	if len(c.facts.TypeParametersOf(decl)) > 0 {
+		if !c.checkNoSpreadArgs(args) {
+			return
+		}
+		c.genericCall(n, decl, args)
+		return
+	}
+	if hasSpreadArg(args) {
+		c.checkCallableArgs(n, decl, decl.Name, args)
 		return
 	}
 	arity := c.facts.ArityOf(decl)
@@ -283,10 +289,6 @@ func (c *checker) directFunctionCall(n *frontend.Node, decl *frontend.Declaratio
 		} else {
 			c.report(n.Start, "cap.arg-count", "调用 %q 给了 %d 个实参，函数声明需要 %d 到 %d 个", decl.Name, len(args), arity.Required, arity.Total)
 		}
-		return
-	}
-	if len(c.facts.TypeParametersOf(decl)) > 0 {
-		c.genericCall(n, decl, args)
 		return
 	}
 	var restElem *frontend.Type
