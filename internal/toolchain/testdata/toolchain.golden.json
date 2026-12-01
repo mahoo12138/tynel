@@ -49,7 +49,7 @@
   },
   "fork": {
     "manifest": "toolchain/go/patches/manifest.json",
-    "patchSetSha256": "4e329261464b5dae68f85d3db0a9c04842d7a644b3751b6f09a139a710904ad7",
+    "patchSetSha256": "3f89234a701093a851650cf4baf366ed4d4ca6792cdf276026ef0e4ee42a8e31",
     "buildTags": [
       "tynelgc"
     ],
@@ -105,13 +105,18 @@
         "source": "toolchain/go/overlay/cmd/compile/internal/tynel/lower.go",
         "target": "src/cmd/compile/internal/tynel/lower.go",
         "subsystem": "compile"
+      },
+      {
+        "source": "toolchain/go/overlay/cmd/compile/internal/tynel/errors.go",
+        "target": "src/cmd/compile/internal/tynel/errors.go",
+        "subsystem": "compile"
       }
     ]
   },
   "runtime": {
     "supportDir": "bridge/go/support",
     "runtimeDir": "runtime",
-    "sha256": "afe403cb6a256792cc2a1eefb269defd0e1c4cd8f7f5511a595ae243ed46945d",
+    "sha256": "a7d26ed22effc900dcd4e2d7a7f5ca4c747f4c8adf36291f726025224dd1e448",
     "abi": "tynel-runtime-abi/1"
   },
   "stdlib": {

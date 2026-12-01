@@ -17,7 +17,7 @@ func BlockReturns(stmts []Stmt) bool {
 
 func stmtReturns(s *Stmt) bool {
 	switch s.Op {
-	case OpReturn:
+	case OpReturn, OpThrow:
 		return true
 	case OpIf:
 		return len(s.Then) > 0 && len(s.Else) > 0 &&
@@ -27,6 +27,14 @@ func stmtReturns(s *Stmt) bool {
 		// break 跳出当前循环，这个循环本身也一定以 return 结束。源级返回路径由
 		// TypeScript 先行检查；这里补上降低后 while(true) 与 switch 的静态形状。
 		return conditionTrue(s.Cond) && BlockReturns(s.Body) && !blockBreaksTo(s.Body, s.ID)
+	case OpTry:
+		if s.HasFinally && BlockReturns(s.Finally) {
+			return true
+		}
+		if s.HasCatch {
+			return BlockReturns(s.Body) && BlockReturns(s.Catch)
+		}
+		return BlockReturns(s.Body)
 	}
 	return false
 }
@@ -54,6 +62,16 @@ func stmtBreaksTo(s *Stmt, target int) bool {
 		return blockBreaksTo(s.Then, target) || blockBreaksTo(s.Else, target)
 	case OpWhile:
 		return blockBreaksTo(s.Body, target)
+	case OpTry:
+		if blockBreaksTo(s.Body, target) {
+			return true
+		}
+		if s.HasCatch && blockBreaksTo(s.Catch, target) {
+			return true
+		}
+		if s.HasFinally && blockBreaksTo(s.Finally, target) {
+			return true
+		}
 	}
 	return false
 }
@@ -70,7 +88,7 @@ func FirstMissingReturn(stmts []Stmt) *Pos {
 	for i := range stmts {
 		s := &stmts[i]
 		switch s.Op {
-		case OpReturn:
+		case OpReturn, OpThrow:
 			return nil
 		case OpIf:
 			if len(s.Then) == 0 || len(s.Else) == 0 {
@@ -83,6 +101,22 @@ func FirstMissingReturn(stmts []Stmt) *Pos {
 				return p
 			}
 			return nil
+		case OpTry:
+			if stmtReturns(s) {
+				return nil
+			}
+			if !BlockReturns(s.Body) {
+				if p := FirstMissingReturn(s.Body); p != nil {
+					return p
+				}
+				return s.Pos
+			}
+			if s.HasCatch && !BlockReturns(s.Catch) {
+				if p := FirstMissingReturn(s.Catch); p != nil {
+					return p
+				}
+				return s.Pos
+			}
 		}
 	}
 	if len(stmts) > 0 {

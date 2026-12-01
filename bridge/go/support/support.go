@@ -37,6 +37,9 @@ type tynelBytes = rtbytes.Buffer
 // tynelJsonValue 与 rtjson.Value 共享同一 GC 可见结构体物理布局。
 type tynelJsonValue = rtjson.Value
 
+// tynelError 与 tynelrt.Error 共享同一 GC 可见结构体物理布局。
+type tynelError = tynelrt.Error
+
 // 核心字符串、数值与边界检查支持（runtime/tynelrt）。
 func tynelStringFromUTF8(v string) tynelString       { return tynelrt.StringFromUTF8(v) }
 func tynelStringConcat(a, b tynelString) tynelString { return tynelrt.StringConcat(a, b) }
@@ -58,6 +61,17 @@ func tynelBitXor(a, b float64) float64               { return tynelrt.BitXor(a, 
 func tynelShl(a, b float64) float64                  { return tynelrt.Shl(a, b) }
 func tynelShr(a, b float64) float64                  { return tynelrt.Shr(a, b) }
 func tynelUshr(a, b float64) float64                 { return tynelrt.Ushr(a, b) }
+
+// 语言级 Error 与结构化异常展开支持（runtime/tynelrt）。
+func tynelErrorNew(message tynelString) *tynelError { return tynelrt.ErrorNew(message) }
+func tynelErrorName(e *tynelError) tynelString      { return tynelrt.ErrorName(e) }
+func tynelErrorMessage(e *tynelError) tynelString   { return tynelrt.ErrorMessage(e) }
+func tynelErrorStack(e *tynelError) tynelString     { return tynelrt.ErrorStack(e) }
+func tynelErrorThrow(e *tynelError)                 { tynelrt.ErrorThrow(e) }
+func tynelErrorRunTry(body func(), hasCatch bool, catchFn func(*tynelError), hasFinally bool, finallyFn func() bool) {
+	tynelrt.ErrorRunTry(body, hasCatch, catchFn, hasFinally, finallyFn)
+}
+func tynelErrorRunMain(entry func()) { tynelrt.ErrorRunMain(entry) }
 
 // Native ABI v1: @tynel/math（runtime/math）。
 func tynelMathAbs(x float64) float64         { return rtmath.Abs(x) }

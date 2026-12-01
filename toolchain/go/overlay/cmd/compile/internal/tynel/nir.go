@@ -40,8 +40,8 @@ func decodeModule(data []byte) (*module, error) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, err
 	}
-	if m.SchemaVersion < 1 || m.SchemaVersion > 4 {
-		return nil, fmt.Errorf("NIR schemaVersion 为 %d，只接受 1..4", m.SchemaVersion)
+	if m.SchemaVersion < 1 || m.SchemaVersion > 5 {
+		return nil, fmt.Errorf("NIR schemaVersion 为 %d，只接受 1..5", m.SchemaVersion)
 	}
 	if len(m.Functions) == 0 {
 		return nil, fmt.Errorf("NIR 没有函数")
@@ -165,11 +165,16 @@ type stmt struct {
 	Items     []expr        `json:"items"`
 	Index     *expr         `json:"index"`
 	Mutable   bool          `json:"mutable"`
-	CondPre   []stmt        `json:"condPre"`
-	Body      []stmt        `json:"body"`
-	ID        int           `json:"id"`
-	Target    int           `json:"target"`
-	Pos       *nirPos       `json:"pos,omitempty"`
+	CondPre    []stmt        `json:"condPre"`
+	Body       []stmt        `json:"body"`
+	HasCatch   bool          `json:"hasCatch,omitempty"`
+	CatchName  string        `json:"catchName,omitempty"`
+	Catch      []stmt        `json:"catch,omitempty"`
+	HasFinally bool          `json:"hasFinally,omitempty"`
+	Finally    []stmt        `json:"finally,omitempty"`
+	ID         int           `json:"id"`
+	Target     int           `json:"target"`
+	Pos        *nirPos       `json:"pos,omitempty"`
 }
 
 type objectField struct {
@@ -255,7 +260,7 @@ func bridgeIndex(e *expr) (int, bool) {
 // 恒真 while 在循环体必然返回且无可达 break 跳出当前循环时也算结束。
 func stmtReturns(s stmt) bool {
 	switch s.Op {
-	case "return":
+	case "return", "throw":
 		return true
 	case "if":
 		return len(s.Then) > 0 && len(s.Else) > 0 &&
@@ -266,6 +271,14 @@ func stmtReturns(s stmt) bool {
 				return stmtsReturn(s.Body) && !blockBreaksTo(s.Body, s.ID)
 			}
 		}
+	case "try":
+		if s.HasFinally && stmtsReturn(s.Finally) {
+			return true
+		}
+		if s.HasCatch {
+			return stmtsReturn(s.Body) && stmtsReturn(s.Catch)
+		}
+		return stmtsReturn(s.Body)
 	}
 	return false
 }
@@ -283,6 +296,12 @@ func blockBreaksTo(stmts []stmt, target int) bool {
 			}
 		case "while":
 			if blockBreaksTo(s.Body, target) {
+				return true
+			}
+		case "try":
+			if blockBreaksTo(s.Body, target) ||
+				(s.HasCatch && blockBreaksTo(s.Catch, target)) ||
+				(s.HasFinally && blockBreaksTo(s.Finally, target)) {
 				return true
 			}
 		}
@@ -316,6 +335,56 @@ func collectJumpTargets(stmts []stmt, out map[int]bool) {
 		case "while":
 			collectJumpTargets(s.CondPre, out)
 			collectJumpTargets(s.Body, out)
+		case "try":
+			collectJumpTargets(s.Body, out)
+			if s.HasCatch {
+				collectJumpTargets(s.Catch, out)
+			}
+			if s.HasFinally {
+				collectJumpTargets(s.Finally, out)
+			}
 		}
 	}
+}
+
+func moduleHasThrow(m *module) bool {
+	if m == nil {
+		return false
+	}
+	for _, f := range m.Functions {
+		if stmtsHaveThrow(f.Body) {
+			return true
+		}
+	}
+	return false
+}
+
+func stmtsHaveThrow(stmts []stmt) bool {
+	for _, s := range stmts {
+		switch s.Op {
+		case "throw":
+			return true
+		case "if":
+			if stmtsHaveThrow(s.Then) || stmtsHaveThrow(s.Else) {
+				return true
+			}
+		case "while":
+			if stmtsHaveThrow(s.CondPre) || stmtsHaveThrow(s.Body) {
+				return true
+			}
+		case "short":
+			if stmtsHaveThrow(s.Right) {
+				return true
+			}
+		case "select":
+			if stmtsHaveThrow(s.Then) || stmtsHaveThrow(s.Else) {
+				return true
+			}
+		case "try":
+			if stmtsHaveThrow(s.Body) || (s.HasCatch && stmtsHaveThrow(s.Catch)) || (s.HasFinally && stmtsHaveThrow(s.Finally)) {
+				return true
+			}
+		}
+	}
+	return false
 }

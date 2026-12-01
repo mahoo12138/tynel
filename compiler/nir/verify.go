@@ -449,6 +449,36 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 			if !inLoop {
 				return failAt("nir.loop-target", s.Pos, "%s 的目标 %d 不是外层循环", s.Op, s.Target)
 			}
+		case OpThrow:
+			got, err := c.exprType(s.Value, sc)
+			if err != nil {
+				return err
+			}
+			if !isErrorType(c.types, got) {
+				return failAt("nir.throw-type", s.Pos, "throw 的值必须是 error 类型，实际为 %s", typeName(got))
+			}
+		case OpTry:
+			if err := c.stmts(s.Body, sc.child(), f); err != nil {
+				return err
+			}
+			if s.HasCatch {
+				catchScope := sc.child()
+				if s.CatchName != "" {
+					if !isErrorType(c.types, s.Type) {
+						return failAt("nir.type-kind", s.Pos, "try 的 catch 绑定类型必须是 error，实际为 %s", typeName(s.Type))
+					}
+					catchScope.names[s.CatchName] = s.Type
+					catchScope.mutable[s.CatchName] = false
+				}
+				if err := c.stmts(s.Catch, catchScope, f); err != nil {
+					return err
+				}
+			}
+			if s.HasFinally {
+				if err := c.stmts(s.Finally, sc.child(), f); err != nil {
+					return err
+				}
+			}
 		case OpIf:
 			got, err := c.exprType(s.Cond, sc)
 			if err != nil {
@@ -550,7 +580,7 @@ func (c *checker) valueType(id int) bool {
 		return false
 	}
 	switch def.Kind {
-	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindTuple, TypeKindUnion, TypeKindFunction:
+	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindError, TypeKindTuple, TypeKindUnion, TypeKindFunction:
 		return true
 	}
 	return false
@@ -698,6 +728,21 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.operand-type", e.Operand.Pos, "一元运算符 %q 的操作数必须是 number，实际为 %s", e.Operator, typeName(got))
 		}
 		return TypeNumber, nil
+	case OpNewError:
+		if e.Type == 0 || e.Operand == nil {
+			return 0, failAt("nir.missing", e.Pos, "newError 缺少 type 或 operand")
+		}
+		if !isErrorType(c.types, e.Type) {
+			return 0, failAt("nir.type-kind", e.Pos, "newError 的 type 必须是 error 类型，实际为 %s", typeName(e.Type))
+		}
+		got, err := c.exprType(e.Operand, sc)
+		if err != nil {
+			return 0, err
+		}
+		if got != TypeString {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "newError 的 message 必须是 string，实际为 %s", typeName(got))
+		}
+		return e.Type, nil
 	case OpCall:
 		target, ok := c.funcs[e.Function]
 		if !ok {
@@ -821,6 +866,14 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		if isErrorType(c.types, base) {
+			switch e.Name {
+			case "name", "message", "stack":
+				return TypeString, nil
+			default:
+				return 0, failAt("nir.unknown-field", e.Pos, "error 类型没有属性 %q", e.Name)
+			}
+		}
 		prop, ok := objectProperty(c.types, base, e.Name)
 		if !ok {
 			return 0, failAt("nir.unknown-field", e.Pos, "类型 %s 没有属性 %q", typeName(base), e.Name)
@@ -934,7 +987,7 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.operand-type", e.Pos,
 				"严格相等 %q 需要两侧同类型，实际为 %s 与 %s", e.Operator, typeName(left), typeName(right))
 		}
-		if left != TypeNumber && left != TypeBool && left != TypeString && !isObjectType(c.types, left) && !isListType(c.types, left) && !isMapType(c.types, left) && !isSetType(c.types, left) && !isStringBuilderType(c.types, left) && !isBytesType(c.types, left) {
+		if left != TypeNumber && left != TypeBool && left != TypeString && !isObjectType(c.types, left) && !isListType(c.types, left) && !isMapType(c.types, left) && !isSetType(c.types, left) && !isStringBuilderType(c.types, left) && !isBytesType(c.types, left) && !isErrorType(c.types, left) {
 			return 0, failAt("nir.operand-type", e.Pos,
 				"严格相等 %q 只接受标量、对象引用或集合引用，实际为 %s", e.Operator, typeName(left))
 		}

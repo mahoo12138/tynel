@@ -777,6 +777,10 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 		return l.ifStatement(stmt, sc)
 	case "SwitchStatement":
 		return l.switchStatement(stmt, sc)
+	case "ThrowStatement":
+		return l.throwStatement(stmt, sc)
+	case "TryStatement":
+		return l.tryStatement(stmt, sc)
 	case "WhileStatement":
 		return l.whileStatement(stmt, sc)
 	case "ForStatement":
@@ -1864,6 +1868,8 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		return l.conditional(n, sc, depth)
 	case "CallExpression":
 		return l.call(n, sc, depth)
+	case "NewExpression":
+		return l.newExpression(n, sc, depth)
 	case "ObjectLiteralExpression":
 		return l.objectLiteral(n, sc, depth)
 	case "ArrayLiteralExpression":
@@ -2108,8 +2114,11 @@ func (l *lowerer) objectField(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "属性访问的对象缺少类型摘要")
 	}
 	baseType := l.facts.ResolveType(base.Type)
+	if baseType.Kind == frontend.KindError {
+		return l.errorField(n, base, sc, depth)
+	}
 	if baseType.Kind != frontend.KindObject && baseType.Kind != frontend.KindUnion {
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "属性访问只支持对象或对象联合，实际为 %s", baseType.Kind)
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "属性访问只支持对象、Error 或对象联合，实际为 %s", baseType.Kind)
 	}
 	baseID, err := l.types.id(baseType)
 	if err != nil {
@@ -4288,6 +4297,8 @@ func (l *lowerer) typeLabel(id int) string {
 				return "StringBuilder"
 			case nir.TypeKindBytes:
 				return "Bytes"
+			case nir.TypeKindError:
+				return "Error"
 			case nir.TypeKindTuple:
 				return fmt.Sprintf("tuple#%d", id)
 			case nir.TypeKindUnion:

@@ -24,8 +24,9 @@ import (
 
 // SchemaVersion 是当前文件格式版本。格式不兼容时递增，旧文件必须被拒绝，
 // 不能靠缺省值兼容。版本 2 增加可选的 debug 段；版本 3 把类型字段从类型名
-// 改成模块级类型表里的整数 ID；版本 4 增加对象字段/数组元素写入等 Stage 6B 节点。
-const SchemaVersion = 4
+// 改成模块级类型表里的整数 ID；版本 4 增加对象字段/数组元素写入等 Stage 6B 节点；
+// 版本 5 增加内置错误类型与 newError/throw/try 异常控制流节点。
+const SchemaVersion = 5
 
 // 内置类型 ID。它们由格式保留，不需要在 types 表里重复声明，也不能被覆盖。
 // 复合类型从 FirstComposite 开始由模块的 types 表定义。
@@ -65,6 +66,7 @@ const (
 	OpCompare   = "compare"
 	OpNot       = "not"
 	OpUnary     = "unary"
+	OpNewError  = "newError"
 )
 
 // 语句操作。
@@ -98,6 +100,8 @@ const (
 	OpWhile     = "while"
 	OpBreak     = "break"
 	OpContinue  = "continue"
+	OpThrow     = "throw"
+	OpTry       = "try"
 )
 
 // BinaryOperators 是允许的数值二元运算符（算术、取余与 32 位位运算），顺序用于报错提示。
@@ -186,11 +190,16 @@ type Stmt struct {
 	Items     []Expr        `json:"items,omitempty"`     // 仅 array/tuple 使用，按源码顺序求值
 	Index     *Expr         `json:"index,omitempty"`     // 仅 index 使用
 	Mutable   bool          `json:"mutable,omitempty"`   // 仅 let 使用：是否为可变的 let
-	CondPre   []Stmt        `json:"condPre,omitempty"`   // 仅 while 使用：每轮条件准备
-	Body      []Stmt        `json:"body,omitempty"`      // 仅 while 使用：循环体
-	ID        int           `json:"id,omitempty"`        // 仅 while 使用：循环身份
-	Target    int           `json:"target,omitempty"`    // 仅 break / continue 使用
-	Pos       *Pos          `json:"pos,omitempty"`
+	CondPre    []Stmt        `json:"condPre,omitempty"`    // 仅 while 使用：每轮条件准备
+	Body       []Stmt        `json:"body,omitempty"`       // while 循环体或 try 主体
+	HasCatch   bool          `json:"hasCatch,omitempty"`   // 仅 try 使用：是否存在 catch 子句
+	CatchName  string        `json:"catchName,omitempty"`  // 仅 try 使用：可选 catch 绑定变量名
+	Catch      []Stmt        `json:"catch,omitempty"`      // 仅 try 使用：catch 语句块
+	HasFinally bool          `json:"hasFinally,omitempty"` // 仅 try 使用：是否存在 finally 子句
+	Finally    []Stmt        `json:"finally,omitempty"`    // 仅 try 使用：finally 语句块
+	ID         int           `json:"id,omitempty"`         // 仅 while 使用：循环身份
+	Target     int           `json:"target,omitempty"`     // 仅 break / continue 使用
+	Pos        *Pos          `json:"pos,omitempty"`
 }
 
 // ObjectField 是 object 语句里的一个字段初始化。name 必须在目标对象类型里

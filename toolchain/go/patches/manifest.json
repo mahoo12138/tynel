@@ -77,6 +77,12 @@
       "target": "src/cmd/compile/internal/tynel/lower.go",
       "subsystem": "compile",
       "reason": "函数体作用域、语句与表达式降低及表达式类型推导。"
+    },
+    {
+      "source": "toolchain/go/overlay/cmd/compile/internal/tynel/errors.go",
+      "target": "src/cmd/compile/internal/tynel/errors.go",
+      "subsystem": "compile",
+      "reason": "S7.1 内置 Error 字段访问、throw 与 try/catch/finally 闭包捕获及跨闭包控制流调度降级。"
     }
   ]
 }

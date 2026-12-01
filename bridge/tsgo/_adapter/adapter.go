@@ -167,6 +167,7 @@ func Open(opts Options) (*Session, error) {
 	options := &core.CompilerOptions{
 		Target:                     core.ScriptTargetESNext,
 		Strict:                     core.TSTrue,
+		UseUnknownInCatchVariables: core.TSFalse,
 		NoEmit:                     core.TSTrue,
 		AllowImportingTsExtensions: core.TSTrue,
 	}

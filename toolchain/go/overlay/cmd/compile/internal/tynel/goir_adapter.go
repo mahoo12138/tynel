@@ -202,6 +202,13 @@ func irNewClosureVar(pos irPos, clo *irFunc, outerVar *irName) *irName {
 	return ir.NewClosureVar(pos, clo, outerVar)
 }
 
+func irNameCurfn(n *irName) *irFunc {
+	if n == nil {
+		return nil
+	}
+	return n.Curfn
+}
+
 func irTypecheckClosure(clo *irFunc) irNode {
 	ir.WithFunc(clo, func() { typecheck.Stmts(clo.Body) })
 	return clo.OClosure

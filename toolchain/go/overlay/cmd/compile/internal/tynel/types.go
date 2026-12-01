@@ -63,6 +63,15 @@ const (
 	supportJsonObjLen     = "tynelJsonObjLen"
 	supportJsonObjKey     = "tynelJsonObjKey"
 	supportJsonObjVal     = "tynelJsonObjVal"
+
+	supportErrorType    = "tynelError"
+	supportErrorNew     = "tynelErrorNew"
+	supportErrorName    = "tynelErrorName"
+	supportErrorMessage = "tynelErrorMessage"
+	supportErrorStack   = "tynelErrorStack"
+	supportErrorThrow   = "tynelErrorThrow"
+	supportErrorRunTry  = "tynelErrorRunTry"
+	supportErrorRunMain = "tynelErrorRunMain"
 )
 
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
@@ -122,6 +131,15 @@ type supportSymbols struct {
 	jsonObjLen        *irName
 	jsonObjKey        *irName
 	jsonObjVal        *irName
+	errorType         *irType
+	errorPtrType      *irType
+	errorNew          *irName
+	errorName         *irName
+	errorMessage      *irName
+	errorStack        *irName
+	errorThrow        *irName
+	errorRunTry       *irName
+	errorRunMain      *irName
 	defs           map[int]typeDef
 	objects        map[int]*objectInfo
 	byPointer      map[*irType]*objectInfo
@@ -313,6 +331,13 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportJsonObjLen, &s.jsonObjLen},
 		{supportJsonObjKey, &s.jsonObjKey},
 		{supportJsonObjVal, &s.jsonObjVal},
+		{supportErrorNew, &s.errorNew},
+		{supportErrorName, &s.errorName},
+		{supportErrorMessage, &s.errorMessage},
+		{supportErrorStack, &s.errorStack},
+		{supportErrorThrow, &s.errorThrow},
+		{supportErrorRunTry, &s.errorRunTry},
+		{supportErrorRunMain, &s.errorRunMain},
 	} {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err
@@ -364,6 +389,15 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 	if !irIsStructType(s.jsonValueType) {
 		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportJsonValueType)
 	}
+	errTypeName, err := lookup(supportErrorType)
+	if err != nil {
+		return nil, err
+	}
+	s.errorType = errTypeName.Type()
+	if !irIsStructType(s.errorType) {
+		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportErrorType)
+	}
+	s.errorPtrType = irNewPtr(s.errorType)
 	irDeferCheckSize()
 	defer irResumeCheckSize()
 	for _, def := range defs {
@@ -488,6 +522,8 @@ func (s *supportSymbols) typeFor(id typeID) (*irType, error) {
 		return irNewPtr(s.stringBuilderType), nil
 	case "bytes":
 		return irNewPtr(s.bytesType), nil
+	case "error":
+		return s.errorPtrType, nil
 	case "tuple":
 		info, err := s.tuple(id)
 		if err != nil {

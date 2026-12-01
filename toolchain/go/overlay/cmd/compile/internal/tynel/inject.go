@@ -54,6 +54,7 @@ func inject(target *irPkg, path string) error {
 		return err
 	}
 	profEnabled := profBegin != nil && profEnd != nil
+	needsMainWrapper := m.Entry != "main" || profEnabled || moduleHasThrow(m)
 
 	// 先建全部包级全局常量槽位（由入口或 __init 按拓扑顺序初始化一次）。
 	globals := make(map[string]*irName, len(m.Globals))
@@ -86,8 +87,8 @@ func inject(target *irPkg, path string) error {
 			return errAtf(fnPos, "NIR 函数 %q 重复", f.Name)
 		}
 		goName := f.Name
-		if profEnabled && f.Name == "main" && m.Entry == "main" {
-			// 开启 --profile 时保留 Go main 作为采样启停包装入口，NIR 原 main 迁至内部入口名。
+		if needsMainWrapper && f.Name == "main" && m.Entry == "main" {
+			// 需要顶层异常拦截或采样启停包装时，保留 Go main 作为包装入口，NIR 原 main 迁至内部入口名。
 			goName = "_tynel_entry_main"
 		}
 		sym := irLookupLocalSym(goName)
@@ -132,10 +133,11 @@ func inject(target *irPkg, path string) error {
 		irFinalizeFunc(target, fn)
 	}
 
-	// Go 可执行程序从 main.main 开始。NIR 入口不叫 main 或启用采样包装时生成
-	// main 入口包装转发调用，entry 字段因此真正决定程序从哪里开始。
-	if m.Entry != "main" || profEnabled {
-		if err := injectMain(target, entry, m.Entry, defaultPos, profBegin, profEnd); err != nil {
+	// Go 可执行程序从 main.main 开始。当 NIR 入口不叫 main、启用采样或模块包含 throw 时，
+	// 生成 main 入口包装转发调用并通过 tynelErrorRunMain 拦截未捕获语言级 Error（退出码 8）；
+	// 不含 throw 的普通程序保持零包装开销，保留原始 main.main 源码位置映射。
+	if needsMainWrapper {
+		if err := injectMain(target, entry, m.Entry, defaultPos, support, profBegin, profEnd); err != nil {
 			return err
 		}
 	}
@@ -154,10 +156,10 @@ func lookupProfileHooks() (begin, end *irName, err error) {
 	return b, e, nil
 }
 
-// injectMain 生成 main.main：没有参数、没有返回；默认只包含对 NIR 入口的
-// 一次调用，启用采样支持时在前后包裹 tynelProfBegin / tynelProfEnd。它和
+// injectMain 生成 main.main：没有参数、没有返回；通过 tynelErrorRunMain 包裹
+// NIR 入口函数，启用采样支持时在前后包裹 tynelProfBegin / tynelProfEnd。它和
 // 用户函数一样直接建成 ir.Func，不生成 Go 源码。
-func injectMain(target *irPkg, entry *irFunc, entryName string, pos irPos, profBegin, profEnd *irName) error {
+func injectMain(target *irPkg, entry *irFunc, entryName string, pos irPos, support *supportSymbols, profBegin, profEnd *irName) error {
 	sym := irLookupLocalSym("main")
 	if sym.Def != nil {
 		return fmt.Errorf("NIR 入口是 %q，但包内已有 main 声明，无法生成入口包装", entryName)
@@ -167,7 +169,7 @@ func injectMain(target *irPkg, entry *irFunc, entryName string, pos irPos, profB
 	if profBegin != nil {
 		body = append(body, irNewCall(pos, profBegin, nil))
 	}
-	body = append(body, irNewCall(pos, entry.Nname, nil))
+	body = append(body, irNewCall(pos, support.errorRunMain, []irNode{entry.Nname}))
 	if profEnd != nil {
 		body = append(body, irNewCall(pos, profEnd, nil))
 	}

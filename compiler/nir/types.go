@@ -15,7 +15,8 @@ const (
 	TypeKindSet           = "set"
 	TypeKindStringBuilder = "stringBuilder"
 	TypeKindBytes         = "bytes"
-	TypeKindTuple     = "tuple"
+	TypeKindError         = "error"
+	TypeKindTuple         = "tuple"
 	TypeKindUnion     = "union"
 	TypeKindIntersect = "intersection"
 	TypeKindFunction  = "function"
@@ -76,7 +77,7 @@ func typeName(id int) string {
 // validTypeKind 报告类型定义种类是否认识。
 func validTypeKind(kind string) bool {
 	switch kind {
-	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindTuple, TypeKindUnion, TypeKindIntersect, TypeKindFunction:
+	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindError, TypeKindTuple, TypeKindUnion, TypeKindIntersect, TypeKindFunction:
 		return true
 	}
 	return false
@@ -121,6 +122,12 @@ func isStringBuilderType(index map[int]*TypeDef, id int) bool {
 func isBytesType(index map[int]*TypeDef, id int) bool {
 	def, ok := index[id]
 	return ok && def.Kind == TypeKindBytes
+}
+
+// isErrorType 报告类型 ID 是否指向一个内置 error 类型。
+func isErrorType(index map[int]*TypeDef, id int) bool {
+	def, ok := index[id]
+	return ok && def.Kind == TypeKindError
 }
 
 // MatchNativePattern 核对具体 NIR 类型 ID 是否匹配已用 typeArgs 实例化后的

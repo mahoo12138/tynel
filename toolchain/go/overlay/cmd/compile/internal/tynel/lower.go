@@ -36,6 +36,8 @@ func (s *localScope) define(name string, n *irName) {
 // 位置映射器、参数表和已经用掉的 Go 局部变量名。
 type bodyBuilder struct {
 	target      *irPkg
+	rootFn      *irFunc
+	resultType  *irType
 	fn          *irFunc
 	funcs       map[string]*irFunc
 	globals     map[string]*irName
@@ -48,11 +50,19 @@ type bodyBuilder struct {
 	discarded   int
 	shadow      int
 	jumpTargets map[int]bool // 被 break / continue 指向的循环 id
+	closures    []*closureFrame
+	tryStack    []*tryContext
 }
 
 func buildBody(target *irPkg, fn *irFunc, f function, funcs map[string]*irFunc, globals map[string]*irName, support *supportSymbols, pm *posMapper, pos, endPos irPos) error {
+	var resType *irType
+	if results := fn.Type().Results(); len(results) == 1 {
+		resType = results[0].Type
+	}
 	b := &bodyBuilder{
 		target:      target,
+		rootFn:      fn,
+		resultType:  resType,
 		fn:          fn,
 		funcs:       funcs,
 		globals:     globals,
@@ -79,12 +89,15 @@ func buildBody(target *irPkg, fn *irFunc, f function, funcs map[string]*irFunc, 
 	}
 	// 编译器把「没有函数体」当成外部声明：gc.compile 里 len(fn.Body)==0 时只
 	// 生成声明、不生成代码。void 函数正常结束等价于一条空 return，补上它，
-	// 空入口才会成为可执行函数。
+	// 空入口才会成为可执行函数；非 void 函数若以 throw/try 结尾，补一条不可达零值 return 以满足 Go SSA。
 	if len(body) == 0 {
 		if f.Result != typeVoid {
 			return errAtf(pos, "函数 %q 返回类型 id %d，但函数体为空", f.Name, f.Result)
 		}
 		body = append(body, irNewReturn(endPos, nil))
+	} else if resType != nil {
+		zero := b.newLocal("_tynel_unreachable_ret", resType, endPos)
+		body = append(body, irNewDecl(endPos, zero), irNewAssign(endPos, zero, nil), irNewReturn(endPos, []irNode{zero}))
 	}
 	fn.Body = body
 	return nil
@@ -126,18 +139,18 @@ func (b *bodyBuilder) stmt(s stmt, sc *localScope) (irNode, error) {
 	spos := b.resolvePos(s.Pos, b.pos)
 	switch s.Op {
 	case "return":
+		return b.emitReturn(s, sc, spos)
+	case "throw":
 		if s.Value == nil {
-			retPos := spos
-			if !validNIRPos(s.Pos) {
-				retPos = b.endPos
-			}
-			return irNewReturn(retPos, nil), nil
+			return nil, errAtf(spos, "throw 缺少 value")
 		}
 		v, err := b.expr(s.Value, sc, spos)
 		if err != nil {
 			return nil, errAt(spos, err)
 		}
-		return irNewReturn(spos, []irNode{v}), nil
+		return irNewCall(spos, b.support.errorThrow, []irNode{v}), nil
+	case "try":
+		return b.tryStmt(s, sc, spos)
 	case "let":
 		if s.Value == nil {
 			return nil, errAtf(spos, "let %q 缺少值", s.Name)
@@ -518,7 +531,7 @@ func (b *bodyBuilder) stmt(s stmt, sc *localScope) (irNode, error) {
 		if err != nil {
 			return nil, errAt(spos, err)
 		}
-		return irNewAssign(spos, local, value), nil
+		return irNewAssign(spos, b.capture(local, spos), value), nil
 	case "setGlobal":
 		if s.Name == "" || s.Value == nil {
 			return nil, errAtf(spos, "setGlobal 缺少 name 或 value")
@@ -573,6 +586,9 @@ func (b *bodyBuilder) stmt(s stmt, sc *localScope) (irNode, error) {
 		if s.Cond == nil {
 			return nil, errAtf(spos, "while 缺少 cond")
 		}
+		if len(b.tryStack) > 0 {
+			b.tryStack[len(b.tryStack)-1].innerLoops[s.ID] = true
+		}
 		// Go 的 for 条件不能带准备语句。条件准备放进循环体开头，每轮重新
 		// 执行；条件为假时用 break 退出。这样 side effect 与 NIR 的 CondPre
 		// 一致，而不是只算一次。
@@ -602,14 +618,7 @@ func (b *bodyBuilder) stmt(s stmt, sc *localScope) (irNode, error) {
 		}
 		return irNewFor(spos, loopBody, label), nil
 	case "break", "continue":
-		var label *irSym
-		if b.jumpTargets[s.Target] {
-			label = b.loopLabel(s.Target)
-		}
-		if s.Op == "continue" {
-			return irNewContinue(spos, label), nil
-		}
-		return irNewBreak(spos, label), nil
+		return b.emitBranch(s.Op, s.Target, spos), nil
 	default:
 		return nil, errAtf(spos, "不支持的语句 op %q", s.Op)
 	}
@@ -774,10 +783,29 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 		}
 		length := irNewLen(epos, x)
 		return irNewConv(epos, irTypeFloat64(), length), nil
+	case "newError":
+		var msg irNode
+		if e.Operand != nil {
+			var err error
+			msg, err = b.expr(e.Operand, sc, epos)
+			if err != nil {
+				return nil, errAt(epos, err)
+			}
+		} else {
+			msg = irNewCall(epos, b.support.fromUTF8, []irNode{irLitString(epos, "")})
+		}
+		return irNewCall(epos, b.support.errorNew, []irNode{msg}), nil
 	case "field":
 		baseType, err := b.exprType(e.Operand, sc)
 		if err != nil {
 			return nil, errAt(epos, err)
+		}
+		if baseType == b.support.errorPtrType {
+			base, err := b.expr(e.Operand, sc, epos)
+			if err != nil {
+				return nil, errAt(epos, err)
+			}
+			return b.errorFieldExpr(base, e.Name, epos)
 		}
 		info, ok := b.support.byPointer[baseType]
 		if !ok {
@@ -845,13 +873,13 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 		if !ok {
 			return nil, errAtf(epos, "引用不存在的参数 %q", e.Name)
 		}
-		return n, nil
+		return b.capture(n, epos), nil
 	case "local":
 		n, ok := sc.lookup(e.Name)
 		if !ok {
 			return nil, errAtf(epos, "引用未定义的局部值 %q", e.Name)
 		}
-		return n, nil
+		return b.capture(n, epos), nil
 	case "global":
 		g, ok := b.globals[e.Name]
 		if !ok {
@@ -1101,10 +1129,20 @@ func (b *bodyBuilder) exprType(e *expr, sc *localScope) (*irType, error) {
 		return irTypeFloat64(), nil
 	case "is":
 		return irTypeBool(), nil
+	case "newError":
+		return b.support.errorPtrType, nil
 	case "field":
 		baseType, err := b.exprType(e.Operand, sc)
 		if err != nil {
 			return nil, err
+		}
+		if baseType == b.support.errorPtrType {
+			switch e.Name {
+			case "name", "message", "stack":
+				return b.support.stringType, nil
+			default:
+				return nil, fmt.Errorf("Error 不支持字段 %q", e.Name)
+			}
 		}
 		info, ok := b.support.byPointer[baseType]
 		if !ok {

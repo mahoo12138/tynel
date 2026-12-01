@@ -42,6 +42,7 @@ const VALID_TYPE_KINDS: string[] = [
   "union",
   "intersection",
   "function",
+  "error",
 ];
 
 function strCmp(a: string, b: string): number {
@@ -213,6 +214,14 @@ function walkStmts(
     if (rightPre !== undefined && rightPre.kind === "array") {
       count += walkStmts(rightPre.items, funcNames, globalNames, addErr);
     }
+    const catchBody = getField(item.entries, "catch");
+    if (catchBody !== undefined && catchBody.kind === "array") {
+      count += walkStmts(catchBody.items, funcNames, globalNames, addErr);
+    }
+    const finallyBody = getField(item.entries, "finally");
+    if (finallyBody !== undefined && finallyBody.kind === "array") {
+      count += walkStmts(finallyBody.items, funcNames, globalNames, addErr);
+    }
   }
   return count;
 }
@@ -296,7 +305,7 @@ function run(): void {
 
   const sv = getNum(root, "schemaVersion");
   let schemaVersion = 0;
-  if (sv === undefined || (sv !== 1 && sv !== 2 && sv !== 3 && sv !== 4)) {
+  if (sv === undefined || (sv !== 1 && sv !== 2 && sv !== 3 && sv !== 4 && sv !== 5)) {
     addErr("bad-schema-version");
   } else {
     schemaVersion = sv;

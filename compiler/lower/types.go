@@ -106,6 +106,8 @@ func (t *typeTable) idDepth(typ *frontend.Type, depth int) (int, error) {
 		return t.stringBuilderType(), nil
 	case frontend.KindBytes:
 		return t.bytesType(), nil
+	case frontend.KindError:
+		return t.errorType(), nil
 	case frontend.KindTuple:
 		return t.tuple(resolved, depth)
 	case frontend.KindUnion:
@@ -176,6 +178,8 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 		def, key = nir.TypeDef{Kind: nir.TypeKindStringBuilder}, "stringBuilder"
 	case frontend.KindBytes:
 		def, key = nir.TypeDef{Kind: nir.TypeKindBytes}, "bytes"
+	case frontend.KindError:
+		def, key = nir.TypeDef{Kind: nir.TypeKindError}, "error"
 	case frontend.KindTuple:
 		def, key, err = t.buildTuple(resolved, depth)
 	case frontend.KindUnion:
@@ -238,7 +242,7 @@ func (t *typeTable) comparable(id int) bool {
 	case nir.TypeNumber, nir.TypeBool, nir.TypeString:
 		return true
 	}
-	return t.isObject(id) || t.isList(id) || t.isMap(id) || t.isSet(id) || t.isStringBuilder(id) || t.isBytes(id)
+	return t.isObject(id) || t.isList(id) || t.isMap(id) || t.isSet(id) || t.isStringBuilder(id) || t.isBytes(id) || t.isError(id)
 }
 
 func (t *typeTable) isObject(id int) bool {
@@ -300,6 +304,14 @@ func (t *typeTable) bytesDef(id int) *nir.TypeDef {
 
 func (t *typeTable) bytesType() int {
 	return t.intern(nir.TypeDef{Kind: nir.TypeKindBytes}, "bytes")
+}
+
+func (t *typeTable) isError(id int) bool {
+	return t.defOf(id, nir.TypeKindError) != nil
+}
+
+func (t *typeTable) errorType() int {
+	return t.intern(nir.TypeDef{Kind: nir.TypeKindError}, "error")
 }
 
 // findOrCreateJsonValueID 查找已注册的 @tynel/json JsonValue 6 成员联合类型 ID；

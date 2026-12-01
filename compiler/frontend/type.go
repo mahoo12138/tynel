@@ -25,6 +25,7 @@ const (
 	KindSet           Kind = "set"
 	KindStringBuilder Kind = "stringBuilder"
 	KindBytes         Kind = "bytes"
+	KindError         Kind = "error"
 	KindTuple         Kind = "tuple"
 	KindFunction      Kind = "function"
 	KindNamed         Kind = "named"
@@ -45,7 +46,7 @@ const (
 func (k Kind) valid() bool {
 	switch k {
 	case KindNumber, KindBoolean, KindString, KindVoid, KindAny,
-		KindObject, KindArray, KindList, KindMap, KindSet, KindStringBuilder, KindBytes, KindTuple, KindFunction, KindNamed, KindRef,
+		KindObject, KindArray, KindList, KindMap, KindSet, KindStringBuilder, KindBytes, KindError, KindTuple, KindFunction, KindNamed, KindRef,
 		KindUnion, KindIntersection, KindNull, KindUndefined, KindNever,
 		KindBigInt, KindSymbol, KindTypeParameter, KindInterface, KindOther:
 		return true
@@ -139,6 +140,8 @@ func typeString(t *Type, depth int) string {
 		return "StringBuilder"
 	case KindBytes:
 		return "Bytes"
+	case KindError:
+		return "Error"
 	case KindTuple:
 		return "[" + joinTypes(t.Elements, depth+1, ", ") + "]"
 	case KindUnion:

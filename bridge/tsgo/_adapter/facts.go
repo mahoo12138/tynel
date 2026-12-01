@@ -724,11 +724,30 @@ func (b *factBuilder) declarePatternBindings(pattern *ast.Node, mutable bool) {
 	}
 }
 
-// declareLocals 登记函数体里的局部 const/let（含解构叶绑定与匿名函数参数解构）。
+// declareLocals 登记函数体里的局部 const/let、catch 绑定（含解构叶绑定与匿名函数参数解构）。
 // var 不登记，骨架里它的 Decl 保持 0，能力检查据此拒绝。
 func (b *factBuilder) declareLocals(node *ast.Node) {
 	if node == nil {
 		return
+	}
+	if node.Kind == ast.KindCatchClause {
+		if vd := node.AsCatchClause().VariableDeclaration; vd != nil {
+			if name := vd.Name(); name != nil && ast.IsIdentifier(name) {
+				typ := factType{Kind: "error"}
+				id := b.declare(b.checker.GetSymbolAtLocation(name))
+				b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
+					ID:      id,
+					Module:  b.file.FileName(),
+					Kind:    "local",
+					Name:    name.Text(),
+					Start:   b.startOf(vd),
+					Length:  vd.End() - b.startOf(vd),
+					Type:    &typ,
+					Mutable: false,
+				})
+				b.declNameNodes[name] = true
+			}
+		}
 	}
 	if ast.IsArrowFunction(node) || ast.IsFunctionExpression(node) {
 		for _, p := range node.Parameters() {
@@ -1108,6 +1127,9 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 		out.Params, out.Result = b.signature(signatures[0], depth+1)
 		return out
 	}
+	if isBuiltinErrorType(t) {
+		return factType{Kind: "error"}
+	}
 	if coll, ok := b.stdlibCollectionType(t, depth); ok {
 		return coll
 	}
@@ -1132,6 +1154,19 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 		})
 	}
 	return out
+}
+
+func isBuiltinErrorType(t *checker.Type) bool {
+	sym := t.Symbol()
+	if sym == nil || sym.Name != "Error" {
+		return false
+	}
+	for _, decl := range sym.Declarations {
+		if file := ast.GetSourceFileOfNode(decl); file != nil && strings.HasPrefix(file.FileName(), "bundled:") {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *factTypeBuilder) stdlibCollectionType(t *checker.Type, depth int) (factType, bool) {
@@ -1354,6 +1389,10 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		out.Name = node.Text()
 		if !b.declNameNodes[node] {
 			out.Target = b.lookup(b.checker.GetSymbolAtLocation(node))
+			if out.Target != 0 && b.declIsError(out.Target) {
+				errTyp := factType{Kind: "error"}
+				out.Type = &errTyp
+			}
 		}
 	case ast.IsBinaryExpression(node):
 		if token := node.AsBinaryExpression().OperatorToken; token != nil {
@@ -1372,6 +1411,53 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		}
 		if access.Expression != nil {
 			if child := b.bodyNode(access.Expression); child != nil {
+				out.Children = append(out.Children, *child)
+				if child.Type != nil && child.Type.Kind == "error" {
+					switch out.Name {
+					case "name", "message", "stack":
+						strTyp := factType{Kind: "string"}
+						out.Type = &strTyp
+					}
+				} else if child.Type != nil && child.Type.Kind == "string" && out.Name == "length" && (out.Type == nil || out.Type.Kind == "any") {
+					numTyp := factType{Kind: "number"}
+					out.Type = &numTyp
+				}
+			}
+		}
+		return out
+	case node.Kind == ast.KindTryStatement:
+		ts := node.AsTryStatement()
+		if ts.TryBlock != nil {
+			if child := b.bodyNode(ts.TryBlock); child != nil {
+				out.Children = append(out.Children, *child)
+			}
+		}
+		if ts.CatchClause != nil {
+			if child := b.bodyNode(ts.CatchClause); child != nil {
+				out.Children = append(out.Children, *child)
+			}
+		}
+		if ts.FinallyBlock != nil {
+			if child := b.bodyNode(ts.FinallyBlock); child != nil {
+				child.Name = "finally"
+				out.Children = append(out.Children, *child)
+			}
+		}
+		return out
+	case node.Kind == ast.KindCatchClause:
+		cc := node.AsCatchClause()
+		if vd := cc.VariableDeclaration; vd != nil {
+			if name := vd.Name(); name != nil && ast.IsIdentifier(name) {
+				out.Name = name.Text()
+				out.Decl = b.lookup(b.checker.GetSymbolAtLocation(name))
+			}
+			if typeNode := vd.AsVariableDeclaration().Type; typeNode != nil {
+				typ := b.typeOf(b.checker.GetTypeAtLocation(typeNode))
+				out.Type = &typ
+			}
+		}
+		if cc.Block != nil {
+			if child := b.bodyNode(cc.Block); child != nil {
 				out.Children = append(out.Children, *child)
 			}
 		}
@@ -1501,6 +1587,9 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		if init := node.AsVariableDeclaration().Initializer; init != nil {
 			if child := b.bodyNode(init); child != nil {
 				out.Children = append(out.Children, *child)
+				if out.Decl != 0 && child.Type != nil && child.Type.Kind != "any" {
+					b.refineAnyDecl(out.Decl, *child.Type)
+				}
 			}
 		}
 		return out
@@ -1514,7 +1603,60 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		}
 		return false
 	})
+	if out.Kind == "BinaryExpression" && out.Type != nil && out.Type.Kind == "any" && len(out.Children) == 2 {
+		if refined := refineBinaryType(out.Op, out.Children[0].Type, out.Children[1].Type); refined != nil {
+			out.Type = refined
+		}
+	}
 	return out
+}
+
+func (b *factBuilder) refineAnyDecl(id int, typ factType) {
+	for i := range b.payload.Declarations {
+		d := &b.payload.Declarations[i]
+		if d.ID == id && d.Type != nil && d.Type.Kind == "any" {
+			cp := typ
+			d.Type = &cp
+			return
+		}
+	}
+}
+
+func refineBinaryType(op string, left, right *factType) *factType {
+	if left == nil || right == nil {
+		return nil
+	}
+	switch op {
+	case "+":
+		if left.Kind == "number" && right.Kind == "number" {
+			return &factType{Kind: "number"}
+		}
+		if left.Kind == "string" && right.Kind == "string" {
+			return &factType{Kind: "string"}
+		}
+	case "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>":
+		if left.Kind == "number" && right.Kind == "number" {
+			return &factType{Kind: "number"}
+		}
+	case "===", "!==", "<", "<=", ">", ">=", "&&", "||":
+		return &factType{Kind: "boolean"}
+	case "=":
+		if right.Kind != "any" {
+			cp := *right
+			return &cp
+		}
+	}
+	return nil
+}
+
+func (b *factBuilder) declIsError(id int) bool {
+	for i := range b.payload.Declarations {
+		d := &b.payload.Declarations[i]
+		if d.ID == id && d.Type != nil && d.Type.Kind == "error" {
+			return true
+		}
+	}
+	return false
 }
 
 // isStructure 报告一个子节点是否属于语法骨架。
@@ -1526,6 +1668,7 @@ func isStructure(node *ast.Node) bool {
 	case ast.KindVariableDeclaration, ast.KindVariableDeclarationList,
 		ast.KindPropertyAssignment, ast.KindShorthandPropertyAssignment,
 		ast.KindCaseBlock, ast.KindCaseClause, ast.KindDefaultClause,
+		ast.KindCatchClause,
 		ast.KindObjectBindingPattern, ast.KindArrayBindingPattern,
 		ast.KindBindingElement, ast.KindOmittedExpression, ast.KindSpreadElement:
 		return true

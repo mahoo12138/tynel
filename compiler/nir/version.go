@@ -8,7 +8,7 @@ package nir
 // 版本，要么有明确的迁移规则。
 func CanRead(version int) bool {
 	switch version {
-	case 1, 2, 3, SchemaVersion:
+	case 1, 2, 3, 4, SchemaVersion:
 		return true
 	}
 	return false
@@ -17,7 +17,7 @@ func CanRead(version int) bool {
 // Migrate 把已解码的模块迁移到当前 SchemaVersion。
 //
 // 它必须在格式检查和语义验证之前调用。版本 1 没有调试段，迁移时清空调试段；
-// 版本 2 的字符串类型字段由 legacy.go 在解码时换成类型 ID；版本 3 已使用整数
+// 版本 2 的字符串类型字段由 legacy.go 在解码时换成类型 ID；版本 3/4 已使用整数
 // 类型 ID，这里补齐非 nil 类型表并把版本号升至当前 SchemaVersion。
 func Migrate(module *Module) error {
 	if module == nil {
@@ -41,6 +41,12 @@ func Migrate(module *Module) error {
 		}
 		fallthrough
 	case 3:
+		module.SchemaVersion = 4
+		if module.Types == nil {
+			module.Types = []TypeDef{}
+		}
+		fallthrough
+	case 4:
 		module.SchemaVersion = SchemaVersion
 		if module.Types == nil {
 			module.Types = []TypeDef{}
