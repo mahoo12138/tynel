@@ -1,8 +1,8 @@
 # Tynel 语言语义索引
 
-> 文档版本：0.3
-> 修订日期：2026-11-30
-> 当前里程碑：Stage 6B 自举前置已完成（`S6B.0`–`S6B.13`，2026-11-30，见 [Stage 6B 综合验收报告](../../validation/stage-6b-bootstrap-readiness.md)）；下一阶段为 Stage 7（编译器核心自举）
+> 文档版本：0.4
+> 修订日期：2026-12-01
+> 当前里程碑：Stage 6B 自举前置已完成（`b540983`，2026-11-30，见 [Stage 6B 综合验收报告](../../validation/stage-6b-bootstrap-readiness.md)）；经 [ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) 暂缓自举至 Stage 11，下一阶段为 **Stage 7（错误模型与核心 TypeScript 语法补齐）**
 > 关联文档：[语言宪章](../../../LANGUAGE.md)、[兼容性矩阵](../compatibility.md)、[长期路线图](../../../ROADMAP.md)
 
 ## 1. 作用
@@ -73,12 +73,12 @@
 | 泛型表示（扩展） | 已确认（泛型接口与类型别名规划于 `S6B.4`） | 泛型接口与泛型别名单态化（`S6B.4`）；显式类型实参、默认类型参数与约束驱动操作 | [泛型 RFC](generics.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
 | 一元取负 `-x`、取余 `%` 与 32 位位运算 | 已计划（`S6B.2`） | `math.Mod` 与 `-0`/`NaN` 边界、ECMA-262 `ToInt32`/`ToUint32` 与移位掩码（`S6B.2`）；`bigint` 与定宽整数继续延后 | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
 | 模板插值与工程级 `@tynel/*` 标准库扩展 | 已计划（`S6B.6`、`S6B.8`–`S6B.12`） | 模板插值格式化边界（`S6B.6`）；`Map`/`Set` `SameValueZero`（`S6B.8`）；`StringBuilder`/UTF-8 换算（`S6B.9`）；`Bytes`/SHA-256/`fs` 二进制（`S6B.10`）；无反射 `JsonValue`（`S6B.11`）；stdin 与受控 `exec`（`S6B.12`） | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
-| 异常与错误模型 | 未定义（Stage 6B 维持 `*Result<T>`） | 语言级异常、`Result` 类型或两者并存；栈展开；跨模块和跨 ABI 行为；Stage 6B 明确继续使用无异常扁平 `*Result<T>` | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md) |
-| 异步与 Promise | 未定义（不在 Stage 6B 范围） | Promise 语义；事件循环或调度器；`async` / `await` 的求值顺序；与原生 I/O 的关系 | 后续独立 RFC |
-| 内存管理与 GC（预览） | 已确认 | ABI v1 已固定 GC 可见指针布局与退出状态；Stage 6B 增补自引用结构体、判别联合与闭包装箱 GC 测试；长期独立 GC 仍待设计 | [Runtime ABI v1](../../reference/runtime-abi.md) |
-| 用户态并发 | 未定义（不在 Stage 6B 范围） | 任务模型；共享内存与消息传递；是否暴露 goroutine 或 channel 类似概念 | 待定 |
-| FFI 与 Native ABI | 部分定义（S4/S6 已实现 111 项绑定） | Stage 6B 按包向后兼容增补 `tynel-native-abi/1` 绑定；通用 C FFI 与跨语言生命周期待后续切片 | [S4.1 规格](../../specs/s4-01-math-module/spec.md)、[Stage 6 综合验收](../../validation/stage-6-tooling.md) |
-| `class`、`bigint` 与高级类型演算 | 未定义 / 不适用（不在 Stage 6B 范围） | 是否引入 `class` / `bigint` / 条件与映射类型、以什么语义与运行时表示引入 | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md) |
+| 异常与错误模型 | RFC 草案（规划于 `S7.1`–`S7.2`） | 语言级 `try`/`catch`/`finally`/`throw`、内置 `Error` 与栈展开；与现有 `*Result<T>` 平滑共存边界 | [错误模型 RFC](errors.md)、[Stage 7 计划](../../plans/stage-7.md) |
+| 异步与 Promise | 未定义（规划于 Stage 8） | `Promise<T>` 语义；受控调度器；`async` / `await` 求值顺序；与 `@tynel/net` 及原生 I/O 的关系 | [ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) |
+| 内存管理与 GC（预览） | 已确认（Runtime ABI v2 解耦规划于 Stage 10） | ABI v1 已固定 GC 可见指针布局与退出状态；Stage 10 抽离 Runtime ABI v2 并解耦 Go 内部布局绑定 | [Runtime ABI v1](../../reference/runtime-abi.md)、[ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) |
+| 用户态并发 | 未定义（规划于 Stage 8） | 结构化并发任务模型、取消与超时；不向公共语言面暴露 goroutine 或 channel | [ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) |
+| FFI 与 Native ABI | 部分定义（Stage 6B 已实现 196 项绑定） | `tynel-native-abi/1` 向后兼容增补；通用 C FFI 与跨语言生命周期待后续切片 | [Stage 6B 综合验收](../../validation/stage-6b-bootstrap-readiness.md) |
+| `class`、高频语法与高级类型演算 | 已计划（`class`/展开/`enum` 规划于 Stage 7；高级类型规划于 Stage 9） | `class` 静态布局与单继承虚表（`S7.3`–`S7.4`）；自有 Checker 下的交叉/`keyof`/映射类型（Stage 9）；`bigint` 延后 | [Stage 7 计划](../../plans/stage-7.md)、[ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) |
 
 ## 4. 语义文档的最低内容
 

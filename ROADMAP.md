@@ -1,8 +1,8 @@
 # Tynel 长期发展路线图
 
-> 文档版本：0.1  
-> 规划日期：2026-11-11  
-> 当前基线：MVP 已完成（`darwin/arm64`）  
+> 文档版本：0.2
+> 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)）
+> 当前基线：Stage 6B 已完成（`b540983`，NIR schema 4、12 个内置标准库模块、196 项 Native ABI 绑定、`darwin/arm64` Tier 1 实机验证）
 > 文档性质：长期技术路线与阶段验收框架，不是对发布日期的承诺
 
 ---
@@ -393,27 +393,77 @@ Runtime ABI 应同步规划：
 
 完成标准：全部 14 个工作包（`S6B.0`–`S6B.13`）通过正向、负向、Node/Go 差分与四目标 `CGO_ENABLED=0` 编译验收；纯 Tynel 自举试金石在真实夹具上与 Go 参考实现输出完全一致；全仓继续保持零业务 `.go` 生成、零 JS 引擎嵌入、前端隔离与零 `src/runtime` 补丁红线。
 
-### 阶段 7：编译器自举
+### 阶段 7：错误模型与核心 TypeScript 语法补齐
 
-> 前置门禁：进入阶段 7 前须先完成阶段 6B 全部验收并满足 `S6B.13` 纯 Tynel 自举试金石门禁（详见 [Stage 6B 实施计划](docs/plans/stage-6b.md)）。
+> 决策依据：Stage 6B 收口（`b540983`）后的十维能力复盘表明，虽然编译器核心子系统试金石已通过，但语言本身仍缺少语言级异常、并发、`class`、独立类型检查器与多端实机验证。经 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) 决定暂缓自举至阶段 11，先通过阶段 7–10 补齐完整、独立的语言与基础设施。
 
-**目标：** 让 Tynel 编译器的核心实现由 Tynel 自己编写，并能使用已经构建出的 Tynel 编译器编译自身。
+**目标：** 补齐语言级错误模型与高频核心 TypeScript 语法，为阶段 8 异步并发与通用生态标准库扫清前置阻断（详见 [Stage 7 实施计划](docs/plans/stage-7.md)）。
+
+主要工作：
+
+- **Wave A — 语言级错误模型与 NIR schema 5（`S7.1`–`S7.2`）**：落地 `try` / `catch` / `finally` / `throw` 与内置 `Error`（含源码映射 `stack`）、受控栈展开（使用私有哨兵信号，不泄漏 Go `panic`/`recover`）、未捕获异常专用退出码 `8`（与数据错误退出码 `6`、测试断言 `7` 隔离），并保持现有 `tynel-stdlib/1` 扁平 `*Result<T>` 零破坏兼容。
+- **Wave B — 面向对象核心切片（`S7.3`–`S7.4`）**：支持 `class`、`constructor`、实例/静态字段与方法、`private`/`protected`/`readonly`、`implements`、`extends` 单继承、`super`、受控静态虚表派发与 `instanceof`（含 `class MyError extends Error`），继续保持零 `any`、零反射、Go GC 可见。
+- **Wave C — 高频日常语法与工具链适配（`S7.5`–`S7.7`）**：补齐数组/对象/调用点展开（`spread`）、`in` 收窄、确定性数字/字符串 `enum`、函数重载、`export default` / 默认导入与 `export * from`，同步升级 `fmt`/`doc`/`lsp`/`debug`/`profile`/`test`。
+
+完成标准：异常与 `finally` 控制流穿透、类继承多态、高频语法全部通过 Node.js 差分与 `GOGC=1` 压测；继续保持零 `src/runtime` 补丁与四目标 `CGO_ENABLED=0` 编译通过。
+
+### 阶段 8：并发模型与通用生态标准库
+
+**目标：** 定义 Tynel 自己的异步与用户态并发语义，将标准库从工程工具集扩展为可编写真实网络与通用应用的基础生态。
+
+主要工作：
+
+- **异步与结构化并发**：定义 `Promise<T>`、`async` / `await`、`Promise.all` / `race` / `allSettled` 与受控结构化并发（`@tynel/async`，含取消与超时）；底层可复用 Go 调度器，但公共语言面严禁泄漏 goroutine 或 Go channel。
+- **通用标准库扩充**：新增 `@tynel/net`（DNS、TCP、TLS、HTTP Client/Server）、`@tynel/regex`（线性时间正则引擎）、`@tynel/encoding`（Base64 / URL / 流式 UTF-8），并为 `@tynel/time` 补齐异步定时器（`sleep` / `interval`）与本地时区支持。
+- **工具链异步适配**：扩展 `tynel test` 异步测试、`tynel debug` / `profile` 异步任务栈归因。
+
+完成标准：可用纯 Tynel 编写并原生运行并发 HTTP 服务 + 定时任务 + 正则解析程序，通过竞态与泄漏压测。
+
+### 阶段 9：类型系统独立化与 NIR 契约冻结
+
+**目标：** 消除对 `typescript-go` Checker 的核心类型裁决依赖，建立 Tynel 自己的 Semantic Layer 与 Type Checker，并正式冻结长期稳定的 NIR 契约。
+
+主要工作：
+
+- **自有 Semantic Layer 与 Type Checker**：独立实现符号绑定、结构子类型判定、控制流缩窄、用户类型守卫（`x is T`）、泛型推导/约束检查与穷尽性分析；将 `bridge/tsgo` 收缩为纯 Parser 与语法诊断提供方。
+- **高级类型按需开放**：在自有类型检查器下开放交叉类型（`A & B`）、`keyof`、索引访问（`T[K]`）、泛型约束（`extends`）与默认类型参数，以及核心内置映射/工具类型（`Partial`、`Required`、`Pick`、`Record`）。
+- **冻结 NIR 长期契约**：随异常、类与异步语义收口并冻结长期稳定版 NIR Schema，补齐形式化规范与前后端解耦一致性测试矩阵。
+
+完成标准：关闭 `tsgo` Checker 依赖路径后，全仓正向、负向与诊断回归测试全部由 Tynel 自有语义层独立通过。
+
+### 阶段 10：多平台 Tier-1 实机验证与运行时/后端解耦
+
+**目标：** 将跨平台支持推进至多端实机验证，并切断 Tynel 逻辑内存模型、Runtime ABI 与 Go 内部表示的强绑定。
+
+主要工作：
+
+- **跨平台晋升 Tier 1**：建立 `linux/arm64`、`linux/amd64`、`windows/amd64` 自动化实机/容器运行验收流水线，覆盖异常栈展开、异步调度、`@tynel/net`、`@tynel/fs`、`@tynel/process` 与 `independent-run`，正式从 Tier 2（`planned`）升级为 Tier 1（`supported`）。
+- **Runtime ABI v2 与内存管理解耦**：定义与 Go 结构体布局解耦的 Tynel 对象头、字符串、数组、联合、闭包与异常帧 ABI 规范，明确 GC 与内存分配边界抽象，为未来独立 GC 留出清晰接口。
+- **后端抽象硬化**：梳理 `compiler/backend` 窄接口并交付一个最小非 Go 后端原型（如 C / LLVM / Cranelift PoC 跑通核心子集），实证 NIR 与 Runtime ABI 脱离 Go IR 强耦合。
+
+完成标准：四目标全量原生测试实机通过；Runtime ABI v2 与后端边界无 Go 内部类型泄漏。
+
+### 阶段 11（暂缓）：编译器自举
+
+> 状态：暂缓执行（见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)）。Stage 6B `S6B.13` 试金石作为早期可行性实证予以保留；**重启门禁**：须先完成阶段 7–9（语言具备异常、异步、类、独立类型检查器与冻结的 NIR 契约）且至少具备 2 个 Tier 1 实机验证平台，再评估启动三阶段自举。
+
+**目标：** 让 Tynel 编译器的核心实现由完整的现代 Tynel 语言编写，并能使用已经构建出的 Tynel 编译器编译自身。
 
 建议分四步完成：
 
-**7A：建立种子编译器（Stage 0）**
+**11A：建立种子编译器（Stage 0）**
 
 当前 Go 实现的 Tynel 编译器作为可信种子工具链。它负责编译早期 Tynel 编译器源码，并生成第一个可执行的 Tynel 编译器。
 
-**7B：用 Tynel 编写编译器（Stage 1）**
+**11B：用 Tynel 编写编译器（Stage 1）**
 
-先将词法 / 语法处理、诊断、符号表、类型表示、模块加载、HIR / NIR 构建等适合用 Tynel 表达的组件迁移到 Tynel。初期可以通过 FFI 或 Native ABI 调用仍由 Go 提供的底层能力。
+先将词法 / 语法处理、诊断、符号表、类型检查、模块加载、HIR / NIR 构建等适合用 Tynel 表达的组件迁移到 Tynel。初期可以通过 FFI 或 Native ABI 调用仍由底层工具链提供的能力。
 
-**7C：Tynel 编译器编译自身（Stage 2）**
+**11C：Tynel 编译器编译自身（Stage 2）**
 
 使用 Stage 0 编译 Stage 1，再使用 Stage 1 编译自身得到 Stage 2。对三个阶段执行相同的语言测试、IR 测试和原生程序测试，确认行为一致。
 
-**7D：建立可重复 Bootstrap 流程**
+**11D：建立可重复 Bootstrap 流程**
 
 新环境从源码、锁定的依赖和已知种子编译器开始，能够构建当前 Tynel 编译器。保留明确的种子版本和恢复流程，避免自举链路断裂后无法恢复。
 
