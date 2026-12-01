@@ -54,6 +54,9 @@ func Lower(snapshot *source.Snapshot, facts *frontend.Facts) (*nir.Module, error
 	}
 	l.reserveNames(facts)
 	l.indexClasses()
+	if err := l.registerHierarchyTypes(); err != nil {
+		return nil, err
+	}
 	module := &nir.Module{SchemaVersion: nir.SchemaVersion, Types: []nir.TypeDef{}, Entry: EntryName}
 
 	globals, err := l.registerGlobals(facts.Module, facts.ModulePath, "")
@@ -138,6 +141,9 @@ func LowerMerged(facts *frontend.Facts, snapshots map[string]*source.Snapshot, b
 	}
 	l.reserveNames(facts)
 	l.indexClasses()
+	if err := l.registerHierarchyTypes(); err != nil {
+		return nil, err
+	}
 	if len(snapshots) > 0 {
 		l.snapshot = snapshots[order[0]]
 	}
@@ -257,15 +263,22 @@ type lowerer struct {
 	arrowParamBindings []map[string]arrowParamBinding // 箭头函数形参（含捕获的外层箭头形参）绑定栈
 	boxedDecls         map[int]bool                   // 被内层匿名函数捕获的可变 DeclLet ID 集合
 	genericInstances   map[string]*genericInstance    // 单态化实例缓存
-	classesByID        map[int]*frontend.Declaration
-	classByName        map[string][]*frontend.Declaration
-	classMembers       map[int][]*frontend.Declaration
-	currentClass       int
-	inStaticMethod     bool
-	inConstructor      bool
-	thisName           string
-	thisIsParam        bool
-	thisType           int
+	classesByID           map[int]*frontend.Declaration
+	classByName           map[string][]*frontend.Declaration
+	classMembers          map[int][]*frontend.Declaration
+	classRoot             map[int]int
+	classIsError          map[int]bool
+	classBuiltinErrorBase map[int]string
+	classSubtree          map[int][]int
+	classObjID            map[int]int
+	errorObjIDs           map[int]bool
+	virtualMethods        map[int]map[string]string
+	currentClass          int
+	inStaticMethod        bool
+	inConstructor         bool
+	thisName              string
+	thisIsParam           bool
+	thisType              int
 }
 
 // loopFrame 是当前函数里的一个循环。while 没有更新表达式；for 记录更新，
@@ -1350,6 +1363,9 @@ func (l *lowerer) assignment(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 		}
 		return append(pre, nir.Stmt{Op: nir.OpSet, Name: name, Value: value, Pos: l.pos(n.Start)}), nil
 	case "PropertyAccessExpression":
+		if stmts, handled, err := l.tryErrorSubclassSetName(n, target, rhs, sc); handled {
+			return stmts, err
+		}
 		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
 			if err != nil {
 				return nil, err
@@ -1917,6 +1933,9 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		if n.Op == "??" {
 			return l.nullish(n, sc, depth)
 		}
+		if n.Op == "instanceof" {
+			return l.lowerInstanceof(n, sc, depth)
+		}
 		if n.Op == "&&" || n.Op == "||" {
 			return l.shortCircuit(n, sc, depth)
 		}
@@ -2102,6 +2121,17 @@ func (l *lowerer) narrowedRead(n *frontend.Node, decl *frontend.Declaration, val
 	if storage == got || got == nir.TypeNull || got == nir.TypeUndefined {
 		return value, nil, nil
 	}
+	if l.types.isError(storage) && l.errorObjIDs[got] {
+		name := l.tempName()
+		l.addTempBinding(sc, name, got, l.pos(n.Start))
+		return localExpr(name, l.pos(n.Start)), []nir.Stmt{{
+			Op:    nir.OpErrorUnwrap,
+			Name:  name,
+			Type:  got,
+			Value: value,
+			Pos:   l.pos(n.Start),
+		}}, nil
+	}
 	if l.types.isUnionMember(storage, got) {
 		name := l.tempName()
 		l.addTempBinding(sc, name, got, l.pos(n.Start))
@@ -2217,6 +2247,14 @@ func (l *lowerer) objectField(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 	baseID, err := l.types.id(baseType)
 	if err != nil {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "属性访问的对象：%v", err)
+	}
+	if l.errorObjIDs[baseID] && (n.Name == "name" || n.Name == "message" || n.Name == "stack") {
+		value, pre, err := l.expr(base, sc, depth+1)
+		if err != nil {
+			return nil, nil, err
+		}
+		errExpr := &nir.Expr{Op: nir.OpField, Name: "$err", Operand: value, Pos: l.pos(n.Start)}
+		return &nir.Expr{Op: nir.OpField, Name: n.Name, Operand: errExpr, Pos: l.pos(n.Start)}, pre, nil
 	}
 	if l.types.unionDef(baseID) != nil {
 		return l.unionObjectField(n, base, baseID, sc, depth)
@@ -2801,6 +2839,19 @@ func (l *lowerer) compare(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "严格相等的右操作数：%v", err)
 		}
 		if leftID != rightID {
+			if (l.errorObjIDs[leftID] && l.types.isError(rightID)) || (l.errorObjIDs[rightID] && l.types.isError(leftID)) {
+				left, right, pre, err := l.pairOperands(leftNode, rightNode, sc, depth)
+				if err != nil {
+					return nil, nil, err
+				}
+				if l.errorObjIDs[leftID] {
+					left = &nir.Expr{Op: nir.OpField, Name: "$err", Operand: left, Pos: l.pos(leftNode.Start)}
+				}
+				if l.errorObjIDs[rightID] {
+					right = &nir.Expr{Op: nir.OpField, Name: "$err", Operand: right, Pos: l.pos(rightNode.Start)}
+				}
+				return &nir.Expr{Op: nir.OpCompare, Operator: n.Op, Left: left, Right: right, Pos: l.pos(n.Start)}, pre, nil
+			}
 			if (l.types.isUnionMember(leftID, rightID) && l.types.comparable(rightID)) ||
 				(l.types.isUnionMember(rightID, leftID) && l.types.comparable(leftID)) {
 				return l.unionScalarCompare(n, leftNode, rightNode, leftID, rightID, sc, depth)
@@ -4293,6 +4344,21 @@ func (l *lowerer) valueAs(n *frontend.Node, want int, what string, sc *scope, de
 	}
 	if got == want {
 		return l.expr(n, sc, depth)
+	}
+	if l.errorObjIDs[got] && l.types.isError(want) {
+		value, pre, err := l.expr(n, sc, depth)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &nir.Expr{Op: nir.OpField, Name: "$err", Operand: value, Pos: l.pos(n.Start)}, pre, nil
+	}
+	if l.errorObjIDs[got] && l.types.isUnionMember(want, l.types.errorType()) {
+		value, pre, err := l.expr(n, sc, depth)
+		if err != nil {
+			return nil, nil, err
+		}
+		errExpr := &nir.Expr{Op: nir.OpField, Name: "$err", Operand: value, Pos: l.pos(n.Start)}
+		return l.wrapValue(errExpr, want, n.Start, sc, pre)
 	}
 	if l.types.isSubUnion(got, want) {
 		value, pre, err := l.expr(n, sc, depth)

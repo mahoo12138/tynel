@@ -91,6 +91,10 @@ type factDeclaration struct {
 	Exported      bool      `json:"exported,omitempty"`
 	Owner         int       `json:"owner,omitempty"`
 	Static        bool      `json:"static,omitempty"`
+	Abstract      bool      `json:"abstract,omitempty"`
+	BaseClass     int       `json:"baseClass,omitempty"`
+	BaseModule    string    `json:"baseModule,omitempty"`
+	BaseName      string    `json:"baseName,omitempty"`
 	Kind          string    `json:"kind"`
 	Name          string    `json:"name"`
 	Start         int       `json:"start"`
@@ -200,6 +204,7 @@ func (s *Session) Facts() ([]byte, error) {
 		checker:        chk,
 		stdlibByFile:   s.stdlibByFile,
 		ids:            make(map[*ast.Symbol]int),
+		declByNode:     make(map[*ast.Node]int),
 		declNameNodes:  make(map[*ast.Node]bool),
 		typeTableByPtr: make(map[*checker.Type]int),
 		payload: factsPayload{
@@ -223,6 +228,7 @@ type factBuilder struct {
 	checker        *checker.Checker
 	stdlibByFile   map[string]string
 	ids            map[*ast.Symbol]int
+	declByNode     map[*ast.Node]int
 	declNameNodes  map[*ast.Node]bool
 	nextID         int
 	typeTableByPtr map[*checker.Type]int
@@ -285,7 +291,20 @@ func (b *factBuilder) lookup(sym *ast.Symbol) int {
 	if sym == nil {
 		return 0
 	}
-	return b.ids[sym]
+	if id := b.ids[sym]; id != 0 {
+		return id
+	}
+	if sym.ValueDeclaration != nil {
+		if id := b.declByNode[sym.ValueDeclaration]; id != 0 {
+			return id
+		}
+	}
+	for _, d := range sym.Declarations {
+		if id := b.declByNode[d]; id != 0 {
+			return id
+		}
+	}
+	return 0
 }
 
 // deferredNode 是模块级语句在 Children 里的占位。
@@ -296,10 +315,11 @@ type deferredNode struct {
 
 // pending 记录一个已经登记、但函数体还没处理的声明。
 type pending struct {
-	index  int
-	node   *ast.Node
-	isFunc bool
-	isProp bool
+	index   int
+	node    *ast.Node
+	isFunc  bool
+	isProp  bool
+	isClass bool
 }
 
 // collect 分两趟：先登记所有顶层声明，再遍历函数体与初始化表达式。
@@ -399,6 +419,8 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 	b.payload.Module = module
 	for _, item := range queue {
 		switch {
+		case item.isClass:
+			b.fillClass(item)
 		case item.isFunc:
 			b.fillFunction(item)
 		case item.isProp:
@@ -430,13 +452,7 @@ func (b *factBuilder) declareClass(node *ast.Node, exported bool) (int, []pendin
 		Start:  b.startOf(node),
 		Length: node.End() - b.startOf(node),
 	}
-	if ast.HasSyntacticModifier(node, ast.ModifierFlagsAbstract) {
-		classBody.Children = append(classBody.Children, factNode{
-			Kind:   "AbstractKeyword",
-			Start:  b.startOf(node),
-			Length: node.End() - b.startOf(node),
-		})
-	}
+	isAbstractClass := ast.HasSyntacticModifier(node, ast.ModifierFlagsAbstract)
 	for _, tp := range node.TypeParameters() {
 		tpName := ""
 		if tp.Name() != nil {
@@ -449,25 +465,13 @@ func (b *factBuilder) declareClass(node *ast.Node, exported bool) (int, []pendin
 			Name:   tpName,
 		})
 	}
-	if cls.HeritageClauses != nil {
-		for _, hcNode := range cls.HeritageClauses.Nodes {
-			hc := hcNode.AsHeritageClause()
-			if hc.Token == ast.KindExtendsKeyword {
-				classBody.Children = append(classBody.Children, factNode{
-					Kind:   "HeritageClause",
-					Op:     "extends",
-					Start:  b.startOf(hcNode),
-					Length: hcNode.End() - b.startOf(hcNode),
-				})
-			}
-		}
-	}
 
 	clsIdx := len(b.payload.Declarations)
 	b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
 		ID:       classID,
 		Module:   b.file.FileName(),
 		Exported: exported,
+		Abstract: isAbstractClass,
 		Kind:     "class",
 		Name:     name.Text(),
 		Start:    b.startOf(node),
@@ -561,6 +565,8 @@ func (b *factBuilder) declareClass(node *ast.Node, exported bool) (int, []pendin
 						pName = fmt.Sprintf("$p%d", idx)
 					} else {
 						id = b.declare(b.checker.GetSymbolAtLocation(paramName))
+						b.declByNode[param] = id
+						b.declByNode[paramName] = id
 						pName = paramName.Text()
 						b.declNameNodes[paramName] = true
 					}
@@ -619,17 +625,19 @@ func (b *factBuilder) declareClass(node *ast.Node, exported bool) (int, []pendin
 					continue
 				}
 				isStatic := ast.HasSyntacticModifier(m, ast.ModifierFlagsStatic)
+				isAbstractMeth := ast.HasSyntacticModifier(m, ast.ModifierFlagsAbstract)
 				mID := b.declare(b.checker.GetSymbolAtLocation(mNameNode))
 				b.declNameNodes[mNameNode] = true
 				mDecl := factDeclaration{
-					ID:     mID,
-					Module: b.file.FileName(),
-					Owner:  classID,
-					Static: isStatic,
-					Kind:   "method",
-					Name:   mName,
-					Start:  b.startOf(m),
-					Length: m.End() - b.startOf(m),
+					ID:       mID,
+					Module:   b.file.FileName(),
+					Owner:    classID,
+					Static:   isStatic,
+					Abstract: isAbstractMeth,
+					Kind:     "method",
+					Name:     mName,
+					Start:    b.startOf(m),
+					Length:   m.End() - b.startOf(m),
 				}
 				if sigs := b.checker.GetSignaturesOfType(b.checker.GetTypeAtLocation(m), checker.SignatureKindCall); len(sigs) > 0 {
 					result := b.typeOf(b.checker.GetReturnTypeOfSignature(sigs[0]))
@@ -686,7 +694,79 @@ func (b *factBuilder) declareClass(node *ast.Node, exported bool) (int, []pendin
 	if len(classBody.Children) > 0 {
 		b.payload.Declarations[clsIdx].Body = classBody
 	}
+	items = append([]pending{{index: clsIdx, node: node, isClass: true}}, items...)
 	return clsIdx, items
+}
+
+func (b *factBuilder) fillClass(item pending) {
+	cls := item.node.AsClassDeclaration()
+	if cls.HeritageClauses == nil {
+		return
+	}
+	addMarker := func(marker factNode) {
+		if b.payload.Declarations[item.index].Body == nil {
+			b.payload.Declarations[item.index].Body = &factNode{
+				Kind:   "ClassBody",
+				Start:  b.startOf(item.node),
+				Length: item.node.End() - b.startOf(item.node),
+			}
+		}
+		b.payload.Declarations[item.index].Body.Children = append(b.payload.Declarations[item.index].Body.Children, marker)
+	}
+	for _, hcNode := range cls.HeritageClauses.Nodes {
+		hc := hcNode.AsHeritageClause()
+		if hc.Token != ast.KindExtendsKeyword {
+			continue
+		}
+		if hc.Types == nil || len(hc.Types.Nodes) != 1 {
+			addMarker(factNode{
+				Kind:   "HeritageClause",
+				Op:     "extends-multi",
+				Start:  b.startOf(hcNode),
+				Length: hcNode.End() - b.startOf(hcNode),
+			})
+			continue
+		}
+		extNode := hc.Types.Nodes[0]
+		ext := extNode.AsExpressionWithTypeArguments()
+		if ext.TypeArguments != nil && len(ext.TypeArguments.Nodes) > 0 {
+			addMarker(factNode{
+				Kind:   "HeritageClause",
+				Op:     "extends-generic",
+				Start:  b.startOf(extNode),
+				Length: extNode.End() - b.startOf(extNode),
+			})
+			continue
+		}
+		var sym *ast.Symbol
+		fallbackName := ""
+		if ext.Expression != nil && ast.IsIdentifier(ext.Expression) {
+			sym = b.checker.GetSymbolAtLocation(ext.Expression)
+			fallbackName = ext.Expression.Text()
+		} else if ext.Expression != nil && ast.IsPropertyAccessExpression(ext.Expression) {
+			access := ext.Expression.AsPropertyAccessExpression()
+			if access.Name() != nil {
+				sym = b.checker.GetSymbolAtLocation(access.Name())
+				fallbackName = access.Name().Text()
+			}
+		} else {
+			addMarker(factNode{
+				Kind:   "HeritageClause",
+				Op:     "extends-expr",
+				Start:  b.startOf(extNode),
+				Length: extNode.End() - b.startOf(extNode),
+			})
+			continue
+		}
+		baseID := b.lookup(sym)
+		baseMod, baseName := b.target(sym)
+		if baseName == "" {
+			baseName = fallbackName
+		}
+		b.payload.Declarations[item.index].BaseClass = baseID
+		b.payload.Declarations[item.index].BaseModule = baseMod
+		b.payload.Declarations[item.index].BaseName = baseName
+	}
 }
 
 func (b *factBuilder) fillProperty(item pending) {
@@ -1458,6 +1538,9 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 		if prop.Flags&ast.SymbolFlagsMethod != 0 {
 			continue
 		}
+		if isBundledErrorCause(prop) {
+			continue
+		}
 		if len(out.Properties) >= maxFactTypeProperties {
 			break
 		}
@@ -1468,6 +1551,18 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 		})
 	}
 	return out
+}
+
+func isBundledErrorCause(prop *ast.Symbol) bool {
+	if prop == nil || prop.Name != "cause" {
+		return false
+	}
+	for _, decl := range prop.Declarations {
+		if file := ast.GetSourceFileOfNode(decl); file != nil && strings.HasPrefix(file.FileName(), "bundled:") {
+			return true
+		}
+	}
+	return false
 }
 
 func isBuiltinErrorType(t *checker.Type) bool {
@@ -1708,7 +1803,7 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		out.Name = node.Text()
 		if !b.declNameNodes[node] {
 			out.Target = b.lookup(b.checker.GetSymbolAtLocation(node))
-			if out.Target != 0 && b.declIsError(out.Target) {
+			if out.Target != 0 && b.declIsError(out.Target) && (out.Type == nil || out.Type.Kind == "any") {
 				errTyp := factType{Kind: "error"}
 				out.Type = &errTyp
 			}
@@ -1957,7 +2052,7 @@ func refineBinaryType(op string, left, right *factType) *factType {
 		if left.Kind == "number" && right.Kind == "number" {
 			return &factType{Kind: "number"}
 		}
-	case "===", "!==", "<", "<=", ">", ">=", "&&", "||":
+	case "===", "!==", "<", "<=", ">", ">=", "&&", "||", "instanceof":
 		return &factType{Kind: "boolean"}
 	case "=":
 		if right.Kind != "any" {
@@ -1984,7 +2079,8 @@ func isStructure(node *ast.Node) bool {
 		return true
 	}
 	switch node.Kind {
-	case ast.KindVariableDeclaration, ast.KindVariableDeclarationList,
+	case ast.KindSuperKeyword,
+		ast.KindVariableDeclaration, ast.KindVariableDeclarationList,
 		ast.KindPropertyAssignment, ast.KindShorthandPropertyAssignment,
 		ast.KindCaseBlock, ast.KindCaseClause, ast.KindDefaultClause,
 		ast.KindCatchClause,
@@ -2106,6 +2202,8 @@ func operatorText(k ast.Kind) string {
 		return "++"
 	case ast.KindMinusMinusToken:
 		return "--"
+	case ast.KindInstanceOfKeyword:
+		return "instanceof"
 	}
 	return kindName(k)
 }

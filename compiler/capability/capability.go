@@ -185,6 +185,7 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 			if decl.Body != nil {
 				c.currentClass = decl.Owner
 				c.inStaticMethod = false
+				c.inConstructor = true
 				c.inFunction = true
 				c.loopDepth = 0
 				c.switchDepth = 0
@@ -192,6 +193,7 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 				c.resultType = &frontend.Type{Kind: frontend.KindVoid}
 				c.node(decl.Body)
 				c.inFunction = false
+				c.inConstructor = false
 				c.resultType = nil
 				c.currentClass = 0
 			}
@@ -257,6 +259,7 @@ type checker struct {
 	classMembers   map[int][]*frontend.Declaration
 	currentClass   int
 	inStaticMethod bool
+	inConstructor  bool
 }
 
 // importKey 是一条值导入绑定的完整身份：目标模块的解析后路径、那个模块
@@ -352,7 +355,7 @@ func (c *checker) declaration(d *frontend.Declaration) {
 			c.report(d.Start, "cap.unsupported-declaration", "构造器缺少实现体")
 		}
 	case frontend.DeclMethod:
-		if d.Body == nil {
+		if d.Body == nil && !d.Abstract {
 			c.report(d.Start, "cap.unsupported-declaration", "方法 %q 缺少实现体", d.Name)
 			return
 		}
@@ -587,7 +590,7 @@ func (c *checker) node(n *frontend.Node) {
 		if !c.facts.SameType(thenType, elseType) {
 			if n.Type != nil {
 				res := c.facts.ResolveType(n.Type)
-				if res.Kind == frontend.KindUnion && c.assignableTo(thenType, res) && c.assignableTo(elseType, res) {
+				if (res.Kind == frontend.KindUnion || res.Kind == frontend.KindObject || res.Kind == frontend.KindError) && c.assignableTo(thenType, res) && c.assignableTo(elseType, res) {
 					resultType = res
 				} else {
 					c.report(n.Start, "cap.bad-type", "三元式两条分支类型不同：%s 与 %s", describeType(thenType), describeType(elseType))
@@ -620,6 +623,10 @@ func (c *checker) node(n *frontend.Node) {
 		}
 		if n.Op == "??" {
 			c.nullishCoalesce(n)
+			return
+		}
+		if n.Op == "instanceof" {
+			c.instanceofExpr(n)
 			return
 		}
 		switch {
@@ -674,7 +681,7 @@ func (c *checker) node(n *frontend.Node) {
 				c.node(right)
 				return
 			}
-			if !c.facts.SameType(leftType, rightType) {
+			if !c.facts.SameType(leftType, rightType) && !c.isTypeSubclassOf(leftType, rightType) && !c.isTypeSubclassOf(rightType, leftType) {
 				c.report(n.Start, "cap.bad-type", "严格相等 %q 需要两侧同类型，实际为 %s 与 %s", n.Op, describeType(leftType), describeType(rightType))
 				return
 			}
@@ -901,6 +908,9 @@ func (c *checker) assignableToSubst(got, want *frontend.Type, subst map[string]f
 	}
 	g := c.facts.ResolveType(got)
 	w := c.facts.ResolveType(want)
+	if c.isTypeSubclassOf(g, w) {
+		return true
+	}
 	if w.Kind != frontend.KindUnion {
 		return false
 	}
@@ -918,7 +928,7 @@ func (c *checker) assignableToSubst(got, want *frontend.Type, subst map[string]f
 		if (g.Kind == frontend.KindNull || g.Kind == frontend.KindUndefined) && g.Kind == m.Kind {
 			return true
 		}
-		if c.facts.SameTypeSubst(got, nil, &w.Members[i], subst) {
+		if c.facts.SameTypeSubst(got, nil, &w.Members[i], subst) || c.isTypeSubclassOf(g, m) {
 			return true
 		}
 	}
@@ -1673,6 +1683,9 @@ func (c *checker) call(n *frontend.Node) {
 	args := n.Children[1:]
 
 	switch callee.Kind {
+	case "SuperKeyword":
+		c.superCall(n, args)
+		return
 	case "Identifier":
 		if callee.Name == "eval" && callee.Target == 0 {
 			c.report(n.Start, "cap.forbidden-global", "eval 不在本阶段子集内")
@@ -1962,7 +1975,7 @@ func (c *checker) checkSameShape(value *frontend.Node, want *frontend.Type, what
 	}
 	gotType := c.facts.ResolveType(value.Type)
 	wantType := c.facts.ResolveType(want)
-	if c.facts.SameType(gotType, wantType) {
+	if c.facts.SameType(gotType, wantType) || c.isTypeSubclassOf(gotType, wantType) {
 		return
 	}
 	if wantType.Kind == frontend.KindUnion {

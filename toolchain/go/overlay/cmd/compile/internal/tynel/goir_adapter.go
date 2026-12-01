@@ -300,6 +300,10 @@ func irNewConv(pos irPos, target *irType, x irNode) irNode {
 	return ir.NewConvExpr(pos, ir.OCONV, target, x)
 }
 
+func irNewTypeAssert(pos irPos, x irNode, target *irType) irNode {
+	return ir.NewTypeAssertExpr(pos, x, target)
+}
+
 func irNewBinary(pos irPos, op irOp, x, y irNode) irNode {
 	return ir.NewBinaryExpr(pos, op, x, y)
 }

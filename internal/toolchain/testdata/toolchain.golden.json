@@ -116,7 +116,7 @@
   "runtime": {
     "supportDir": "bridge/go/support",
     "runtimeDir": "runtime",
-    "sha256": "456df972d1035b531e4601adf0f76b78a34175300f1457cd91f0993c162559e8",
+    "sha256": "cfce6e03f9dd156673e464c146a100b6f0ddc8cb3a836c30ef0703f77de475d5",
     "abi": "tynel-runtime-abi/1"
   },
   "stdlib": {

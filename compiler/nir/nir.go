@@ -64,9 +64,10 @@ const (
 	OpField     = "field"
 	OpIs        = "is"
 	OpCompare   = "compare"
-	OpNot       = "not"
-	OpUnary     = "unary"
-	OpNewError  = "newError"
+	OpNot          = "not"
+	OpUnary        = "unary"
+	OpNewError     = "newError"
+	OpErrorClassID = "errorClassId"
 )
 
 // IsBuiltinErrorName 报告 name 是否为受支持的内置 Error 及其标准子类构造器名。
@@ -108,10 +109,13 @@ const (
 	OpUnwrap    = "unwrap"
 	OpClosure   = "closure"
 	OpWhile     = "while"
-	OpBreak     = "break"
-	OpContinue  = "continue"
-	OpThrow     = "throw"
-	OpTry       = "try"
+	OpBreak        = "break"
+	OpContinue     = "continue"
+	OpThrow        = "throw"
+	OpTry          = "try"
+	OpErrorAttach  = "errorAttach"
+	OpErrorSetName = "errorSetName"
+	OpErrorUnwrap  = "errorUnwrap"
 )
 
 // BinaryOperators 是允许的数值二元运算符（算术、取余与 32 位位运算），顺序用于报错提示。

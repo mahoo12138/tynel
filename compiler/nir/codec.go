@@ -271,13 +271,13 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 		seen[s] = true
 		*nodes++
 		if prelude && s.Op != OpLet && s.Op != OpShort && s.Op != OpSelect && s.Op != OpObject &&
-			s.Op != OpArray && s.Op != OpTuple && s.Op != OpIndex && s.Op != OpWrap && s.Op != OpUnwrap && s.Op != OpClosure {
-			return badf("nir.bad-op", "%s（表达式准备块）只接受 let、short、select、object、array、tuple、index、wrap、unwrap 或 closure", spath)
+			s.Op != OpArray && s.Op != OpTuple && s.Op != OpIndex && s.Op != OpWrap && s.Op != OpUnwrap && s.Op != OpErrorUnwrap && s.Op != OpClosure {
+			return badf("nir.bad-op", "%s（表达式准备块）只接受 let、short、select、object、array、tuple、index、wrap、unwrap、errorUnwrap 或 closure", spath)
 		}
 		if s.Op != OpObject && len(s.Fields) > 0 {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 fields", spath, s.Op)
 		}
-		if s.Op != OpSetField && s.Op != OpSetIndex && s.Object != nil {
+		if s.Op != OpSetField && s.Op != OpSetIndex && s.Op != OpErrorAttach && s.Op != OpErrorSetName && s.Object != nil {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 object", spath, s.Op)
 		}
 		if s.Op != OpArray && s.Op != OpTuple && s.Op != OpClosure && len(s.Items) > 0 {
@@ -301,7 +301,7 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 		if s.Op != OpTry && (s.HasCatch || s.CatchName != "" || len(s.Catch) > 0 || s.HasFinally || len(s.Finally) > 0) {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受 try/catch/finally 字段", spath, s.Op)
 		}
-		if s.Op != OpWhile && s.ID != 0 {
+		if s.Op != OpWhile && s.Op != OpErrorAttach && s.ID != 0 {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 id", spath, s.Op)
 		}
 		if s.Op != OpBreak && s.Op != OpContinue && s.Target != 0 {
@@ -731,10 +731,55 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 					return err
 				}
 			}
+		case OpErrorAttach:
+			if s.Object == nil || s.Value == nil || s.ID <= 0 {
+				return badf("nir.missing", "%s 的 errorAttach 缺少 object、value 或正整数 id", spath)
+			}
+			if s.Name != "" || s.Cond != nil || len(s.Then) > 0 || len(s.Else) > 0 ||
+				s.Operator != "" || s.Left != nil || len(s.Right) > 0 || s.ThenValue != nil || s.ElseValue != nil ||
+				s.Type != 0 {
+				return badf("nir.unexpected-field", "%s（op=errorAttach）只接受 object、value、id 与 pos", spath)
+			}
+			if err := checkExpr(s.Object, spath+".object", 1, nodes, limits); err != nil {
+				return err
+			}
+			if err := checkExpr(s.Value, spath+".value", 1, nodes, limits); err != nil {
+				return err
+			}
+		case OpErrorSetName:
+			if s.Object == nil || s.Value == nil {
+				return badf("nir.missing", "%s 的 errorSetName 缺少 object 或 value", spath)
+			}
+			if s.Name != "" || s.Cond != nil || len(s.Then) > 0 || len(s.Else) > 0 ||
+				s.Operator != "" || s.Left != nil || len(s.Right) > 0 || s.ThenValue != nil || s.ElseValue != nil ||
+				s.Type != 0 {
+				return badf("nir.unexpected-field", "%s（op=errorSetName）只接受 object、value 与 pos", spath)
+			}
+			if err := checkExpr(s.Object, spath+".object", 1, nodes, limits); err != nil {
+				return err
+			}
+			if err := checkExpr(s.Value, spath+".value", 1, nodes, limits); err != nil {
+				return err
+			}
+		case OpErrorUnwrap:
+			if s.Name == "" || s.Type == 0 || s.Value == nil {
+				return badf("nir.missing", "%s 的 errorUnwrap 缺少 name、type 或 value", spath)
+			}
+			def, ok := types[s.Type]
+			if !ok || def.Kind != TypeKindObject {
+				return badf("nir.type-kind", "%s 的 errorUnwrap.type 必须指向 object 类型，实际为 id %d", spath, s.Type)
+			}
+			if s.Cond != nil || len(s.Then) > 0 || len(s.Else) > 0 ||
+				s.Operator != "" || s.Left != nil || len(s.Right) > 0 || s.ThenValue != nil || s.ElseValue != nil {
+				return badf("nir.unexpected-field", "%s（op=errorUnwrap）只接受 name、type、value 与 pos", spath)
+			}
+			if err := checkExpr(s.Value, spath+".value", 1, nodes, limits); err != nil {
+				return err
+			}
 		case "":
 			return badf("nir.missing", "%s 缺少 op", spath)
 		default:
-			return badf("nir.bad-op", "%s.op 为 %q，只接受 return、print、let、discard、if、short、select、set、setGlobal、setField、setIndex、alloc、object、array、tuple、index、wrap、unwrap、closure、while、break、continue、throw 或 try", spath, s.Op)
+			return badf("nir.bad-op", "%s.op 为 %q，只接受 return、print、let、discard、if、short、select、set、setGlobal、setField、setIndex、alloc、object、array、tuple、index、wrap、unwrap、closure、while、break、continue、throw、try、errorAttach、errorSetName 或 errorUnwrap", spath, s.Op)
 		}
 	}
 	return nil
@@ -882,6 +927,14 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 			}
 			if e.Name != "" && !IsBuiltinErrorName(e.Name) {
 				return badf("nir.bad-op", "%s 的 newError.name %q 不是受支持的内置错误名", it.path, e.Name)
+			}
+			stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
+		case OpErrorClassID:
+			if err := onlyFields(e, it.path, "operand"); err != nil {
+				return err
+			}
+			if e.Operand == nil {
+				return badf("nir.missing", "%s 的 errorClassId 缺少 operand", it.path)
 			}
 			stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
 		case OpParam, OpLocal, OpGlobal:

@@ -70,7 +70,13 @@ func tynelErrorNewNamed(name, message tynelString) *tynelError {
 func tynelErrorName(e *tynelError) tynelString      { return tynelrt.ErrorName(e) }
 func tynelErrorMessage(e *tynelError) tynelString   { return tynelrt.ErrorMessage(e) }
 func tynelErrorStack(e *tynelError) tynelString     { return tynelrt.ErrorStack(e) }
-func tynelErrorThrow(e *tynelError)                 { tynelrt.ErrorThrow(e) }
+func tynelErrorClassID(e *tynelError) float64       { return tynelrt.ErrorClassID(e) }
+func tynelErrorAttach(e *tynelError, classID float64, payload any) {
+	tynelrt.ErrorAttach(e, classID, payload)
+}
+func tynelErrorSetName(e *tynelError, name tynelString) { tynelrt.ErrorSetName(e, name) }
+func tynelErrorPayload(e *tynelError) any               { return tynelrt.ErrorPayload(e) }
+func tynelErrorThrow(e *tynelError)                     { tynelrt.ErrorThrow(e) }
 func tynelErrorRunTry(body func(), hasCatch bool, catchFn func(*tynelError), hasFinally bool, finallyFn func() bool) {
 	tynelrt.ErrorRunTry(body, hasCatch, catchFn, hasFinally, finallyFn)
 }

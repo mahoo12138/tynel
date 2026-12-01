@@ -467,6 +467,50 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 			if !isErrorType(c.types, got) {
 				return failAt("nir.throw-type", s.Pos, "throw 的值必须是 error 类型，实际为 %s", typeName(got))
 			}
+		case OpErrorAttach:
+			obj, err := c.exprType(s.Object, sc)
+			if err != nil {
+				return err
+			}
+			if !isErrorType(c.types, obj) {
+				return failAt("nir.type-kind", s.Pos, "errorAttach 的 object 必须是 error 类型，实际为 %s", typeName(obj))
+			}
+			val, err := c.exprType(s.Value, sc)
+			if err != nil {
+				return err
+			}
+			if !isObjectType(c.types, val) {
+				return failAt("nir.type-kind", s.Pos, "errorAttach 的 value 必须是 object 类型，实际为 %s", typeName(val))
+			}
+		case OpErrorSetName:
+			obj, err := c.exprType(s.Object, sc)
+			if err != nil {
+				return err
+			}
+			if !isErrorType(c.types, obj) {
+				return failAt("nir.type-kind", s.Pos, "errorSetName 的 object 必须是 error 类型，实际为 %s", typeName(obj))
+			}
+			val, err := c.exprType(s.Value, sc)
+			if err != nil {
+				return err
+			}
+			if val != TypeString {
+				return failAt("nir.assign-type", s.Pos, "errorSetName 的 value 必须是 string，实际为 %s", typeName(val))
+			}
+		case OpErrorUnwrap:
+			val, err := c.exprType(s.Value, sc)
+			if err != nil {
+				return err
+			}
+			if !isErrorType(c.types, val) {
+				return failAt("nir.type-kind", s.Pos, "errorUnwrap 的 value 必须是 error 类型，实际为 %s", typeName(val))
+			}
+			if !isObjectType(c.types, s.Type) {
+				return failAt("nir.type-kind", s.Pos, "errorUnwrap 的目标类型必须是 object，实际为 %s", typeName(s.Type))
+			}
+			if err := c.bindAggregate(s, sc, f); err != nil {
+				return err
+			}
 		case OpTry:
 			if err := c.stmts(s.Body, sc.child(), f); err != nil {
 				return err
@@ -756,6 +800,18 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.operand-type", e.Operand.Pos, "newError 的 message 必须是 string，实际为 %s", typeName(got))
 		}
 		return e.Type, nil
+	case OpErrorClassID:
+		if e.Operand == nil {
+			return 0, failAt("nir.missing", e.Pos, "errorClassId 缺少 operand")
+		}
+		got, err := c.exprType(e.Operand, sc)
+		if err != nil {
+			return 0, err
+		}
+		if !isErrorType(c.types, got) {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "errorClassId 的 operand 必须是 error 类型，实际为 %s", typeName(got))
+		}
+		return TypeNumber, nil
 	case OpCall:
 		target, ok := c.funcs[e.Function]
 		if !ok {

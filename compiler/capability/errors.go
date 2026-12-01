@@ -74,7 +74,12 @@ func (c *checker) throwStatement(n *frontend.Node) {
 		return
 	}
 	val := &n.Children[0]
-	if val.Type == nil || c.facts.ResolveType(val.Type).Kind != frontend.KindError {
+	if val.Type == nil {
+		c.report(val.Start, "cap.throw-non-error", "throw 只能抛出 Error 值，实际为 %s", describeType(val.Type))
+		return
+	}
+	resolved := c.facts.ResolveType(val.Type)
+	if resolved.Kind != frontend.KindError && !c.isErrorSubclassType(resolved) {
 		c.report(val.Start, "cap.throw-non-error", "throw 只能抛出 Error 值，实际为 %s", describeType(val.Type))
 		return
 	}

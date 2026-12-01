@@ -111,6 +111,10 @@ type Declaration struct {
 	Exported      bool     `json:"exported,omitempty"`
 	Owner         int      `json:"owner,omitempty"`
 	Static        bool     `json:"static,omitempty"`
+	Abstract      bool     `json:"abstract,omitempty"`
+	BaseClass     int      `json:"baseClass,omitempty"`
+	BaseModule    string   `json:"baseModule,omitempty"`
+	BaseName      string   `json:"baseName,omitempty"`
 	Kind          DeclKind `json:"kind"`
 	Name          string   `json:"name"`
 	Start         int      `json:"start"`

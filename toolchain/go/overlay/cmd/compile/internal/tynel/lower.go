@@ -151,6 +151,48 @@ func (b *bodyBuilder) stmt(s stmt, sc *localScope) (irNode, error) {
 		return irNewCall(spos, b.support.errorThrow, []irNode{v}), nil
 	case "try":
 		return b.tryStmt(s, sc, spos)
+	case "errorAttach":
+		if s.Object == nil || s.Value == nil || s.ID <= 0 {
+			return nil, errAtf(spos, "errorAttach 缺少 object、value 或 id")
+		}
+		obj, err := b.expr(s.Object, sc, spos)
+		if err != nil {
+			return nil, errAt(spos, err)
+		}
+		val, err := b.expr(s.Value, sc, spos)
+		if err != nil {
+			return nil, errAt(spos, err)
+		}
+		return irNewCall(spos, b.support.errorAttach, []irNode{obj, irLitFloat64(spos, float64(s.ID)), val}), nil
+	case "errorSetName":
+		if s.Object == nil || s.Value == nil {
+			return nil, errAtf(spos, "errorSetName 缺少 object 或 value")
+		}
+		obj, err := b.expr(s.Object, sc, spos)
+		if err != nil {
+			return nil, errAt(spos, err)
+		}
+		val, err := b.expr(s.Value, sc, spos)
+		if err != nil {
+			return nil, errAt(spos, err)
+		}
+		return irNewCall(spos, b.support.errorSetName, []irNode{obj, val}), nil
+	case "errorUnwrap":
+		if s.Name == "" || s.Value == nil {
+			return nil, errAtf(spos, "errorUnwrap 缺少 name 或 value")
+		}
+		info, err := b.support.object(s.Type)
+		if err != nil {
+			return nil, errAt(spos, err)
+		}
+		val, err := b.expr(s.Value, sc, spos)
+		if err != nil {
+			return nil, errAt(spos, err)
+		}
+		payload := irNewCall(spos, b.support.errorPayload, []irNode{val})
+		local := b.newLocal(s.Name, info.ptrType, spos)
+		sc.define(s.Name, local)
+		return irNewAssign(spos, local, irNewTypeAssert(spos, payload, info.ptrType)), nil
 	case "let":
 		if s.Value == nil {
 			return nil, errAtf(spos, "let %q 缺少值", s.Name)
@@ -810,6 +852,15 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 			return irNewCall(epos, b.support.errorNewNamed, []irNode{nameArg, msg}), nil
 		}
 		return irNewCall(epos, b.support.errorNew, []irNode{msg}), nil
+	case "errorClassId":
+		if e.Operand == nil {
+			return nil, errAtf(epos, "errorClassId 缺少 operand")
+		}
+		x, err := b.expr(e.Operand, sc, epos)
+		if err != nil {
+			return nil, errAt(epos, err)
+		}
+		return irNewCall(epos, b.support.errorClassID, []irNode{x}), nil
 	case "field":
 		baseType, err := b.exprType(e.Operand, sc)
 		if err != nil {
@@ -1146,6 +1197,8 @@ func (b *bodyBuilder) exprType(e *expr, sc *localScope) (*irType, error) {
 		return irTypeBool(), nil
 	case "newError":
 		return b.support.errorPtrType, nil
+	case "errorClassId":
+		return irTypeFloat64(), nil
 	case "field":
 		baseType, err := b.exprType(e.Operand, sc)
 		if err != nil {

@@ -67,12 +67,16 @@ const (
 	supportErrorType     = "tynelError"
 	supportErrorNew      = "tynelErrorNew"
 	supportErrorNewNamed = "tynelErrorNewNamed"
-	supportErrorName    = "tynelErrorName"
-	supportErrorMessage = "tynelErrorMessage"
-	supportErrorStack   = "tynelErrorStack"
-	supportErrorThrow   = "tynelErrorThrow"
-	supportErrorRunTry  = "tynelErrorRunTry"
-	supportErrorRunMain = "tynelErrorRunMain"
+	supportErrorName     = "tynelErrorName"
+	supportErrorMessage  = "tynelErrorMessage"
+	supportErrorStack    = "tynelErrorStack"
+	supportErrorClassID  = "tynelErrorClassID"
+	supportErrorAttach   = "tynelErrorAttach"
+	supportErrorSetName  = "tynelErrorSetName"
+	supportErrorPayload  = "tynelErrorPayload"
+	supportErrorThrow    = "tynelErrorThrow"
+	supportErrorRunTry   = "tynelErrorRunTry"
+	supportErrorRunMain  = "tynelErrorRunMain"
 )
 
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
@@ -139,6 +143,10 @@ type supportSymbols struct {
 	errorName         *irName
 	errorMessage      *irName
 	errorStack        *irName
+	errorClassID      *irName
+	errorAttach       *irName
+	errorSetName      *irName
+	errorPayload      *irName
 	errorThrow        *irName
 	errorRunTry       *irName
 	errorRunMain      *irName
@@ -338,6 +346,10 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportErrorName, &s.errorName},
 		{supportErrorMessage, &s.errorMessage},
 		{supportErrorStack, &s.errorStack},
+		{supportErrorClassID, &s.errorClassID},
+		{supportErrorAttach, &s.errorAttach},
+		{supportErrorSetName, &s.errorSetName},
+		{supportErrorPayload, &s.errorPayload},
 		{supportErrorThrow, &s.errorThrow},
 		{supportErrorRunTry, &s.errorRunTry},
 		{supportErrorRunMain, &s.errorRunMain},

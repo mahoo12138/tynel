@@ -158,10 +158,23 @@ func (f *Facts) Validate() error {
 		}
 	}
 
-	// 检查类成员的 Owner 指向合法的 DeclClass。
+	// 检查类成员的 Owner 与类继承的 BaseClass 指向合法的 DeclClass。
 	for i := range f.Declarations {
 		d := &f.Declarations[i]
+		if d.Abstract && d.Kind != DeclClass && d.Kind != DeclMethod {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "%s %q 不应带 abstract 标记", d.Kind, d.Name)
+		}
+		if d.Kind != DeclClass && (d.BaseClass != 0 || d.BaseModule != "" || d.BaseName != "") {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "%s %q 不应带继承基类字段", d.Kind, d.Name)
+		}
 		switch d.Kind {
+		case DeclClass:
+			if d.BaseClass != 0 {
+				base, ok := byID[d.BaseClass]
+				if !ok || base.Kind != DeclClass || base.ID == d.ID {
+					return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "类 %q 的 baseClass ID %d 不指向合法基类声明", d.Name, d.BaseClass)
+				}
+			}
 		case DeclConstructor, DeclMethod, DeclField, DeclStaticField:
 			cls, ok := byID[d.Owner]
 			if !ok || cls.Kind != DeclClass {
@@ -296,6 +309,10 @@ func (f *Facts) Validate() error {
 				if (got == KindUndefined || got == KindOther) && (param.Optional || param.HasDefault) {
 					continue
 				}
+				// 自定义 Error 子类在类型摘要里是 KindObject，允许向上转型传给 Error 形参。
+				if got == KindObject && want.Kind == KindError {
+					continue
+				}
 				// 联合的成员或子联合可以直接作为实参；降低器会负责装箱或重装箱。
 				if f.memberOfUnion(&call.Arguments[i], want) {
 					continue
@@ -388,7 +405,7 @@ func (f *Facts) validateIndirectCall(call Call, callee *Declaration) error {
 		if (got == KindUndefined || got == KindOther) && (p.Optional || p.HasDefault) {
 			continue
 		}
-		if got == want.Kind || f.memberOfUnion(&call.Arguments[i], want) {
+		if got == want.Kind || (got == KindObject && want.Kind == KindError) || f.memberOfUnion(&call.Arguments[i], want) {
 			continue
 		}
 		return diagnostic.New(diagnostic.Internal, "facts.arg-type", "间接调用 %q 的第 %d 个实参是 %s，形参是 %s", callee.Name, i+1, got, want.Kind)
@@ -421,7 +438,8 @@ func (f *Facts) memberOfUnion(got *Type, want *Type) bool {
 		return true
 	}
 	for i := range want.Members {
-		if f.ResolveType(&want.Members[i]).Kind == g.Kind {
+		mKind := f.ResolveType(&want.Members[i]).Kind
+		if mKind == g.Kind || (g.Kind == KindObject && mKind == KindError) {
 			return true
 		}
 	}

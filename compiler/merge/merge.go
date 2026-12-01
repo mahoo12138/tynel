@@ -7,6 +7,7 @@ package merge
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/frontend"
@@ -278,6 +279,15 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			copy := decl
 			copy.ID = ids[path][decl.ID]
 			copy.Owner = remapID(decl.Owner, ids[path])
+			if decl.Kind == frontend.DeclClass {
+				if decl.BaseClass != 0 {
+					copy.BaseClass = remapID(decl.BaseClass, ids[path])
+				} else if decl.BaseModule != "" && !strings.HasPrefix(decl.BaseModule, "bundled:") {
+					if id, ok := resolveMember(decl.BaseModule, decl.BaseName); ok && id != 0 {
+						copy.BaseClass = id
+					}
+				}
+			}
 			copy.Module = path
 			if copy.Kind == frontend.DeclFunction {
 				copy.Name = m.FunctionName[copy.ID]

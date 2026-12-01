@@ -17,6 +17,23 @@ type Error struct {
 	name    String
 	message String
 	stack   String
+	classID int32
+	payload any
+}
+
+func builtinErrorClassID(name string) int32 {
+	switch name {
+	case "TypeError":
+		return 1
+	case "RangeError":
+		return 2
+	case "SyntaxError":
+		return 3
+	case "ReferenceError":
+		return 4
+	default:
+		return 0
+	}
 }
 
 // throwSignal 是仅供本包内部构造与匹配的私有异常哨兵。
@@ -61,6 +78,7 @@ func newErrorWithSkip(nameUTF8 string, message String, skip int) *Error {
 		name:    StringFromUTF8(nameUTF8),
 		message: message,
 		stack:   StringFromUTF8(stackUTF8),
+		classID: builtinErrorClassID(nameUTF8),
 	}
 }
 
@@ -86,6 +104,39 @@ func ErrorStack(e *Error) String {
 		return String{}
 	}
 	return e.stack
+}
+
+// ErrorClassID 返回 Error 的运行时类别标签（0=Error, 1=TypeError, 2=RangeError, 3=SyntaxError, 4=ReferenceError, >=100=用户子类）。
+func ErrorClassID(e *Error) float64 {
+	if e == nil {
+		return 0
+	}
+	return float64(e.classID)
+}
+
+// ErrorAttach 将用户自定义 Error 子类标签与载荷对象挂载到基础 Error 实例上。
+func ErrorAttach(e *Error, classID float64, payload any) {
+	if e == nil {
+		return
+	}
+	e.classID = int32(classID)
+	e.payload = payload
+}
+
+// ErrorSetName 更新 Error 实例的 name 属性（供自定义 Error 子类构造器设置 this.name）。
+func ErrorSetName(e *Error, name String) {
+	if e == nil {
+		return
+	}
+	e.name = name
+}
+
+// ErrorPayload 返回挂载在 Error 实例上的用户子类对象载荷。
+func ErrorPayload(e *Error) any {
+	if e == nil {
+		return nil
+	}
+	return e.payload
 }
 
 // ErrorThrow 抛出一个语言级 Error 异常并开始栈展开。

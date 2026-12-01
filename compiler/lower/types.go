@@ -18,13 +18,14 @@ import (
 // 字段并回填 TypeDef，同时通过 Facts.SameTypeSubst 协归纳去重，确保跨模块
 // 合并后的不同 Ref ID 及泛型单态化实例都能映射到同一个 NIR 类型 ID。
 type typeTable struct {
-	facts       *frontend.Facts
-	defs        []nir.TypeDef
-	byKey       map[string]int
-	objLiterals map[int]map[string]string // NIR object ID → 字段字面量约束（判别标签）
-	refCache    []refEntry
-	next        int
-	subst       map[string]frontend.Type // 单态化实例的类型实参
+	facts           *frontend.Facts
+	defs            []nir.TypeDef
+	byKey           map[string]int
+	classTypeByName map[string]int            // 继承树类名 → 统一 NIR object 类型 ID
+	objLiterals     map[int]map[string]string // NIR object ID → 字段字面量约束（判别标签）
+	refCache        []refEntry
+	next            int
+	subst           map[string]frontend.Type // 单态化实例的类型实参
 }
 
 type refEntry struct {
@@ -35,10 +36,11 @@ type refEntry struct {
 
 func newTypeTable(facts *frontend.Facts) *typeTable {
 	return &typeTable{
-		facts:       facts,
-		byKey:       make(map[string]int),
-		objLiterals: make(map[int]map[string]string),
-		next:        nir.FirstComposite,
+		facts:           facts,
+		byKey:           make(map[string]int),
+		classTypeByName: make(map[string]int),
+		objLiterals:     make(map[int]map[string]string),
+		next:            nir.FirstComposite,
 	}
 }
 
@@ -146,6 +148,12 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 		frontend.KindVoid, frontend.KindNull, frontend.KindUndefined,
 		frontend.KindTypeParameter:
 		return t.idDepth(resolved, depth+1)
+	case frontend.KindObject:
+		if resolved.Name != "" {
+			if id, ok := t.classTypeByName[resolved.Name]; ok {
+				return id, nil
+			}
+		}
 	}
 
 	nirID := t.next
@@ -585,6 +593,11 @@ func (t *typeTable) recordObjectLiterals(id int, typ *frontend.Type) {
 }
 
 func (t *typeTable) object(typ *frontend.Type, depth int) (int, error) {
+	if typ != nil && typ.Name != "" {
+		if id, ok := t.classTypeByName[typ.Name]; ok {
+			return id, nil
+		}
+	}
 	def, key, err := t.buildObject(typ, depth)
 	if err != nil {
 		return 0, err

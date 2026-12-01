@@ -330,18 +330,13 @@ func TestS73ClassSourceAndCapabilityRejects(t *testing.T) {
 			"cap.unbound-method",
 		},
 		{
-			"extends-class",
-			`class A { x: number = 1; } class B extends A { y: number = 2; } function run(): void { const b = new B(); console.log(b.y); } run();`,
-			"cap.unsupported-syntax",
-		},
-		{
 			"generic-class",
 			`class Box<T> { constructor(public v: T) {} } function run(): void { const b = new Box<number>(1); console.log(b.v); } run();`,
 			"cap.unsupported-syntax",
 		},
 		{
-			"abstract-class",
-			`abstract class Base { x: number = 1; } function run(): void { console.log(1); } run();`,
+			"private-identifier",
+			`class A { #x: number = 1; get(): number { return this.#x; } } function run(): void { const a = new A(); console.log(a.get()); } run();`,
 			"cap.unsupported-syntax",
 		},
 		{

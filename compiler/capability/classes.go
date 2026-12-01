@@ -1,10 +1,12 @@
 package capability
 
 import (
+	"strings"
+
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 )
 
-// indexClasses 预先建立类与其成员的索引，供能力检查快速查询构造器、方法与静态字段。
+// indexClasses 预先建立类与其成员的索引，供能力检查快速查询构造器、方法、静态字段与继承关系。
 func (c *checker) indexClasses() {
 	c.classesByID = make(map[int]*frontend.Declaration)
 	c.classByName = make(map[string][]*frontend.Declaration)
@@ -23,11 +25,173 @@ func (c *checker) indexClasses() {
 	}
 }
 
+func (c *checker) isBuiltinErrorBase(cls *frontend.Declaration) bool {
+	if cls == nil || cls.BaseClass != 0 || cls.BaseName == "" {
+		return false
+	}
+	if !isBuiltinErrorCtorName(cls.BaseName) {
+		return false
+	}
+	return cls.BaseModule == "" || strings.HasPrefix(cls.BaseModule, "bundled:")
+}
+
+func (c *checker) isErrorSubclass(classID int) bool {
+	visited := make(map[int]bool)
+	cur := classID
+	for cur != 0 && !visited[cur] {
+		visited[cur] = true
+		cls := c.classesByID[cur]
+		if cls == nil {
+			return false
+		}
+		if c.isBuiltinErrorBase(cls) {
+			return true
+		}
+		cur = cls.BaseClass
+	}
+	return false
+}
+
+func (c *checker) isErrorSubclassType(t *frontend.Type) bool {
+	if t == nil {
+		return false
+	}
+	resolved := c.facts.ResolveType(t)
+	if resolved.Kind != frontend.KindObject || resolved.Name == "" {
+		return false
+	}
+	crossBase := false
+	if classes := c.classByName[resolved.Name]; len(classes) > 0 {
+		for _, cls := range classes {
+			if c.isErrorSubclass(cls.ID) {
+				return true
+			}
+			cur := cls
+			visited := make(map[int]bool)
+			for cur != nil && !visited[cur.ID] {
+				visited[cur.ID] = true
+				if cur.BaseClass == 0 && cur.BaseModule != "" && !strings.HasPrefix(cur.BaseModule, "bundled:") {
+					crossBase = true
+					break
+				}
+				if cur.BaseClass == 0 {
+					break
+				}
+				cur = c.classesByID[cur.BaseClass]
+			}
+		}
+		if !crossBase {
+			return false
+		}
+	}
+	// 单文件跨模块检查阶段：导入的 Error 子类在本文件没有 DeclClass，
+	// 但其对象属性必定包含 name: string 与 message: string。
+	hasName := false
+	hasMsg := false
+	for i := range resolved.Properties {
+		p := &resolved.Properties[i]
+		if p.Name == "name" && c.facts.ResolveType(&p.Type).Kind == frontend.KindString {
+			hasName = true
+		}
+		if p.Name == "message" && c.facts.ResolveType(&p.Type).Kind == frontend.KindString {
+			hasMsg = true
+		}
+	}
+	return hasName && hasMsg
+}
+
+func (c *checker) classIsSubclassOf(subID, baseID int) bool {
+	if subID == 0 || baseID == 0 {
+		return false
+	}
+	visited := make(map[int]bool)
+	cur := subID
+	for cur != 0 && !visited[cur] {
+		if cur == baseID {
+			return true
+		}
+		visited[cur] = true
+		cls := c.classesByID[cur]
+		if cls == nil {
+			return false
+		}
+		cur = cls.BaseClass
+	}
+	return false
+}
+
+// isTypeSubclassOf 判断 got 是否为 want 的类子类（含用户类单继承链与自定义 Error 子类）。
+func (c *checker) isTypeSubclassOf(got, want *frontend.Type) bool {
+	if got == nil || want == nil {
+		return false
+	}
+	g := c.facts.ResolveType(got)
+	w := c.facts.ResolveType(want)
+	if g.Kind == frontend.KindObject && w.Kind == frontend.KindError {
+		return c.isErrorSubclassType(g)
+	}
+	if g.Kind != frontend.KindObject || w.Kind != frontend.KindObject {
+		return false
+	}
+	if g.Name == "" || w.Name == "" {
+		return false
+	}
+	subClasses := c.classByName[g.Name]
+	baseClasses := c.classByName[w.Name]
+	for _, sc := range subClasses {
+		for _, bc := range baseClasses {
+			if c.classIsSubclassOf(sc.ID, bc.ID) {
+				return true
+			}
+		}
+		// 跨模块单文件阶段：子类在本文件，父类在外部模块。
+		if sc.BaseClass == 0 && sc.BaseModule != "" && !strings.HasPrefix(sc.BaseModule, "bundled:") && sc.BaseName == w.Name {
+			return true
+		}
+	}
+	// 跨模块单文件阶段：父类或子类来自外部模块，tsgo 已通过类型检查，且 g 包含 w 的全部字段。
+	if (len(subClasses) == 0 || len(baseClasses) == 0) && c.objectHasAllProps(g, w) {
+		return true
+	}
+	return false
+}
+
+func (c *checker) objectHasAllProps(sub, base *frontend.Type) bool {
+	for i := range base.Properties {
+		bp := &base.Properties[i]
+		sp := propertyNamed(sub, bp.Name)
+		if sp == nil {
+			return false
+		}
+		if !c.facts.SameType(&sp.Type, &bp.Type) {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *checker) findClassConstructor(classID int) *frontend.Declaration {
 	for _, m := range c.classMembers[classID] {
 		if m.Kind == frontend.DeclConstructor {
 			return m
 		}
+	}
+	return nil
+}
+
+func (c *checker) findClassConstructorChain(classID int) *frontend.Declaration {
+	visited := make(map[int]bool)
+	cur := classID
+	for cur != 0 && !visited[cur] {
+		visited[cur] = true
+		if ctor := c.findClassConstructor(cur); ctor != nil {
+			return ctor
+		}
+		cls := c.classesByID[cur]
+		if cls == nil {
+			return nil
+		}
+		cur = cls.BaseClass
 	}
 	return nil
 }
@@ -41,11 +205,45 @@ func (c *checker) findClassMethod(classID int, name string, isStatic bool) *fron
 	return nil
 }
 
+func (c *checker) findClassMethodChain(classID int, name string, isStatic bool) *frontend.Declaration {
+	visited := make(map[int]bool)
+	cur := classID
+	for cur != 0 && !visited[cur] {
+		visited[cur] = true
+		if m := c.findClassMethod(cur, name, isStatic); m != nil {
+			return m
+		}
+		cls := c.classesByID[cur]
+		if cls == nil {
+			return nil
+		}
+		cur = cls.BaseClass
+	}
+	return nil
+}
+
 func (c *checker) findClassStaticField(classID int, name string) *frontend.Declaration {
 	for _, m := range c.classMembers[classID] {
 		if m.Kind == frontend.DeclStaticField && m.Name == name {
 			return m
 		}
+	}
+	return nil
+}
+
+func (c *checker) findClassStaticFieldChain(classID int, name string) *frontend.Declaration {
+	visited := make(map[int]bool)
+	cur := classID
+	for cur != 0 && !visited[cur] {
+		visited[cur] = true
+		if sf := c.findClassStaticField(cur, name); sf != nil {
+			return sf
+		}
+		cls := c.classesByID[cur]
+		if cls == nil {
+			return nil
+		}
+		cur = cls.BaseClass
 	}
 	return nil
 }
@@ -59,24 +257,28 @@ func (c *checker) findInstanceMethodByType(baseType *frontend.Type, name string)
 		return nil
 	}
 	for _, cls := range c.classByName[resolved.Name] {
-		if m := c.findClassMethod(cls.ID, name, false); m != nil {
+		if m := c.findClassMethodChain(cls.ID, name, false); m != nil {
 			return m
 		}
 	}
 	return nil
 }
 
-// checkClassDecl 核对类声明本身是否落在 S7.3 子集内：拒绝 extends、泛型类、
-// abstract、访问器、私有字段 #x、计算属性名与 static block 等未开放特性。
+// checkClassDecl 核对类声明本身是否落在 S7.4 子集内：开放单继承 extends、abstract，
+// 仍拒绝多继承、泛型类/泛型基类、非标识符基类表达式、访问器、私有字段 #x、计算属性名等未开放特性。
 func (c *checker) checkClassDecl(d *frontend.Declaration) {
 	if d.Body != nil {
 		for i := range d.Body.Children {
 			ch := &d.Body.Children[i]
 			switch {
-			case ch.Kind == "HeritageClause" && ch.Op == "extends":
-				c.report(ch.Start, "cap.unsupported-syntax", "类继承 extends 不在当前子集内（留待 S7.4）")
-			case ch.Kind == "AbstractKeyword":
-				c.report(ch.Start, "cap.unsupported-syntax", "抽象类 abstract 不在当前子集内")
+			case ch.Kind == "HeritageClause" && ch.Op == "extends-multi":
+				c.report(ch.Start, "cap.unsupported-syntax", "多继承不在当前子集内，只支持单继承 extends")
+			case ch.Kind == "HeritageClause" && ch.Op == "extends-generic":
+				c.report(ch.Start, "cap.unsupported-syntax", "继承泛型基类不在当前子集内")
+			case ch.Kind == "HeritageClause" && ch.Op == "extends-expr":
+				c.report(ch.Start, "cap.unsupported-syntax", "extends 基类必须是具名类标识符，不支持动态表达式或 mixin")
+			case ch.Kind == "HeritageClause":
+				c.report(ch.Start, "cap.unsupported-syntax", "不受支持的 extends 继承形式")
 			case ch.Kind == "TypeParameter":
 				c.report(ch.Start, "cap.unsupported-syntax", "泛型类或泛型方法不在当前子集内")
 			case ch.Kind == "GetAccessor", ch.Kind == "SetAccessor":
@@ -88,6 +290,29 @@ func (c *checker) checkClassDecl(d *frontend.Declaration) {
 			}
 		}
 	}
+	// 检查 extends 基类合法性
+	if d.BaseClass != 0 {
+		// 检查继承环
+		visited := map[int]bool{d.ID: true}
+		cur := d.BaseClass
+		for cur != 0 {
+			if visited[cur] {
+				c.report(d.Start, "cap.unsupported-syntax", "类 %q 存在循环继承", d.Name)
+				break
+			}
+			visited[cur] = true
+			parent := c.classesByID[cur]
+			if parent == nil {
+				break
+			}
+			cur = parent.BaseClass
+		}
+	} else if d.BaseName != "" {
+		if !c.isBuiltinErrorBase(d) && (d.BaseModule == "" || strings.HasPrefix(d.BaseModule, "bundled:")) {
+			c.report(d.Start, "cap.unsupported-syntax", "类 %q 不能继承内置或未导入的基类 %q；内置基类仅支持 Error 及其标准子类", d.Name, d.BaseName)
+		}
+	}
+
 	if d.Type == nil {
 		c.report(d.Start, "cap.bad-type", "类 %q 缺少实例类型摘要", d.Name)
 		return
@@ -113,8 +338,29 @@ func (c *checker) classNewExpression(n *frontend.Node) {
 	// 本地类构造调用
 	if callee.Kind == "Identifier" && callee.Target != 0 {
 		if cls, ok := c.classesByID[callee.Target]; ok {
-			ctor := c.findClassConstructor(cls.ID)
+			if cls.Abstract {
+				c.report(n.Start, "cap.abstract-instantiation", "不能直接实例化抽象类 %q", cls.Name)
+				return
+			}
+			ctor := c.findClassConstructorChain(cls.ID)
 			if ctor == nil {
+				if c.isErrorSubclass(cls.ID) {
+					if len(args) > 1 {
+						c.report(n.Start, "cap.arg-count", "new %s 最多接受 1 个参数，收到 %d 个", cls.Name, len(args))
+						return
+					}
+					if len(args) == 1 {
+						c.typedOperand(&args[0], frontend.KindString, "new "+cls.Name+" 的消息参数")
+					}
+					return
+				}
+				// 跨模块父类可能带构造器参数
+				if cls.BaseClass == 0 && cls.BaseModule != "" && !strings.HasPrefix(cls.BaseModule, "bundled:") {
+					for i := range args {
+						c.valueNode(&args[i], "new "+cls.Name+" 的实参")
+					}
+					return
+				}
 				if len(args) != 0 {
 					c.report(n.Start, "cap.arg-count", "new %s 不需要参数，收到 %d 个", cls.Name, len(args))
 				}
@@ -140,6 +386,100 @@ func (c *checker) classNewExpression(n *frontend.Node) {
 	}
 
 	c.report(n.Start, "cap.unsupported-syntax", "new 表达式只支持内置 Error 构造器与受支持的类声明")
+}
+
+// superCall 检查派生类构造器中的 super(...) 调用。
+func (c *checker) superCall(n *frontend.Node, args []frontend.Node) {
+	if !c.inConstructor || c.currentClass == 0 {
+		c.report(n.Start, "cap.unsupported-syntax", "super(...) 只能在派生类的构造器中调用")
+		return
+	}
+	cls := c.classesByID[c.currentClass]
+	if cls == nil || (cls.BaseClass == 0 && cls.BaseName == "") {
+		c.report(n.Start, "cap.unsupported-syntax", "当前类没有基类，不能调用 super(...)")
+		return
+	}
+	if !c.checkNoSpreadArgs(args) {
+		return
+	}
+	if c.isBuiltinErrorBase(cls) {
+		if len(args) > 1 {
+			c.report(n.Start, "cap.arg-count", "super(...) 对内置 %s 最多接受 1 个参数，收到 %d 个", cls.BaseName, len(args))
+			return
+		}
+		if len(args) == 1 {
+			c.typedOperand(&args[0], frontend.KindString, "super(...) 的消息参数")
+		}
+		return
+	}
+	if cls.BaseClass != 0 {
+		ctor := c.findClassConstructorChain(cls.BaseClass)
+		if ctor == nil {
+			if c.isErrorSubclass(cls.BaseClass) {
+				if len(args) > 1 {
+					c.report(n.Start, "cap.arg-count", "super(...) 最多接受 1 个参数，收到 %d 个", len(args))
+					return
+				}
+				if len(args) == 1 {
+					c.typedOperand(&args[0], frontend.KindString, "super(...) 的消息参数")
+				}
+				return
+			}
+			// 父类可能继承自跨模块类
+			baseCls := c.classesByID[cls.BaseClass]
+			if baseCls != nil && baseCls.BaseClass == 0 && baseCls.BaseModule != "" && !strings.HasPrefix(baseCls.BaseModule, "bundled:") {
+				for i := range args {
+					c.valueNode(&args[i], "super(...) 的实参")
+				}
+				return
+			}
+			if len(args) != 0 {
+				c.report(n.Start, "cap.arg-count", "基类构造器不需要参数，收到 %d 个", len(args))
+			}
+			return
+		}
+		c.checkCallableArgs(n, ctor, "super", args)
+		return
+	}
+	// 跨模块父类
+	for i := range args {
+		c.valueNode(&args[i], "super(...) 的实参")
+	}
+}
+
+// instanceofExpr 检查 x instanceof ClassName / Error。
+func (c *checker) instanceofExpr(n *frontend.Node) {
+	if len(n.Children) != 2 {
+		c.report(n.Start, "cap.unsupported-syntax", "instanceof 表达式需要两个操作数")
+		return
+	}
+	left, right := &n.Children[0], &n.Children[1]
+	c.valueNode(left, "instanceof 的左操作数")
+	if left.Type != nil {
+		if reason := c.valueProblem(left.Type, 0); reason != "" {
+			c.report(left.Start, "cap.bad-type", "instanceof 的左操作数%s", reason)
+			return
+		}
+	}
+	// 检查右侧必须是受支持的类构造器或内置 Error 构造器
+	if right.Kind == "Identifier" {
+		if isBuiltinErrorCtorName(right.Name) && c.builtinError(right) {
+			return
+		}
+		if right.Target != 0 {
+			if _, ok := c.classesByID[right.Target]; ok {
+				return
+			}
+		}
+		if right.Target == 0 && c.crossModuleUse(right, right.Name) {
+			return
+		}
+	}
+	if right.Kind == "PropertyAccessExpression" && len(right.Children) == 1 &&
+		right.Children[0].Kind == "Identifier" && c.namespaces[right.Children[0].Name] != "" {
+		return
+	}
+	c.report(right.Start, "cap.unsupported-syntax", "instanceof 右侧只支持类声明或内置 Error 构造器")
 }
 
 // checkCallableArgs 按声明参数表（含可选、默认与剩余参数）核对构造器或方法调用的实参。
@@ -204,7 +544,6 @@ func (c *checker) isClassRef(n *frontend.Node) (classID int, isCrossModule bool,
 				return n.Target, false, true
 			}
 		} else if c.crossModuleUse(n, n.Name) {
-			// 跨模块导入的类在单文件阶段 Target==0，其类型不是函数/标量而是构造函数对象
 			if n.Type != nil && c.facts.ResolveType(n.Type).Kind == frontend.KindObject {
 				return 0, true, true
 			}
@@ -219,7 +558,7 @@ func (c *checker) isClassRef(n *frontend.Node) (classID int, isCrossModule bool,
 	return 0, false, false
 }
 
-// classMethodCall 检查静态方法调用（Foo.m / this.m）与实例方法调用（obj.m / this.m）。
+// classMethodCall 检查 super.m(...)、静态方法调用（Foo.m / this.m）与实例方法调用（obj.m / this.m）。
 // 返回 true 表示已处理（含已报错），false 表示交回调用方处理（例如 console.log）。
 func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node) bool {
 	if callee.Kind != "PropertyAccessExpression" || callee.Op == "?." || len(callee.Children) != 1 || callee.Name == "" {
@@ -227,23 +566,63 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 	}
 	base := &callee.Children[0]
 
-	// 0. 内置 console.log 交回 consoleCall 处理，避免误匹配成跨模块类实例方法。
+	// 0. super.method(...) 调用
+	if base.Kind == "SuperKeyword" {
+		if c.currentClass == 0 || c.inStaticMethod {
+			c.report(n.Start, "cap.unsupported-syntax", "super.%s(...) 只能在派生类的实例方法或构造器中使用", callee.Name)
+			return true
+		}
+		cls := c.classesByID[c.currentClass]
+		if cls == nil || (cls.BaseClass == 0 && cls.BaseName == "") {
+			c.report(n.Start, "cap.unsupported-syntax", "当前类没有基类，不能调用 super.%s(...)", callee.Name)
+			return true
+		}
+		if !c.checkNoSpreadArgs(args) {
+			return true
+		}
+		if cls.BaseClass != 0 {
+			m := c.findClassMethodChain(cls.BaseClass, callee.Name, false)
+			if m == nil {
+				// 父类可能继承自跨模块类
+				baseCls := c.classesByID[cls.BaseClass]
+				if baseCls != nil && baseCls.BaseClass == 0 && baseCls.BaseModule != "" && !strings.HasPrefix(baseCls.BaseModule, "bundled:") {
+					for i := range args {
+						c.valueNode(&args[i], "调用 super."+callee.Name+" 的实参")
+					}
+					return true
+				}
+				c.report(n.Start, "cap.unknown-callee", "基类没有实例方法 %q", callee.Name)
+				return true
+			}
+			if m.Abstract {
+				c.report(n.Start, "cap.unsupported-syntax", "不能通过 super.%s(...) 直接调用抽象方法", callee.Name)
+				return true
+			}
+			c.checkCallableArgs(n, m, "super."+callee.Name, args)
+			return true
+		}
+		for i := range args {
+			c.valueNode(&args[i], "调用 super."+callee.Name+" 的实参")
+		}
+		return true
+	}
+
+	// 1. 内置 console.log 交回 consoleCall 处理，避免误匹配成跨模块类实例方法。
 	if callee.Name == "log" && base.Kind == "Identifier" && base.Name == "console" && c.builtinConsole(base) {
 		return false
 	}
 
-	// 1. 静态方法调用：Foo.sm(...) 或静态方法里的 this.sm(...)
+	// 2. 静态方法调用：Foo.sm(...) 或静态方法里的 this.sm(...)
 	if classID, isCross, ok := c.isClassRef(base); ok {
 		if !c.checkNoSpreadArgs(args) {
 			return true
 		}
 		if !isCross {
-			if m := c.findClassMethod(classID, callee.Name, true); m != nil {
+			if m := c.findClassMethodChain(classID, callee.Name, true); m != nil {
 				c.checkCallableArgs(n, m, callee.Name, args)
 				return true
 			}
-			// 可能是静态函数字段 Foo.cb(...)
-			if sf := c.findClassStaticField(classID, callee.Name); sf != nil && sf.Type != nil && c.facts.ResolveType(sf.Type).Kind == frontend.KindFunction {
+			if sf := c.findClassStaticFieldChain(classID, callee.Name); sf != nil && sf.Type != nil && c.facts.ResolveType(sf.Type).Kind == frontend.KindFunction {
 				c.indirectCall(n, callee, args)
 				return true
 			}
@@ -256,7 +635,7 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 		return true
 	}
 
-	// 2. 实例方法调用：this.m(...) 或 obj.m(...)
+	// 3. 实例方法调用：this.m(...) 或 obj.m(...)
 	if base.Type == nil {
 		return false
 	}
@@ -264,7 +643,6 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 	if baseType.Kind != frontend.KindObject {
 		return false
 	}
-	// 如果同名属性存在于对象数据字段中（如函数字段 obj.cb），走间接调用
 	if prop := propertyNamed(baseType, callee.Name); prop != nil {
 		if c.facts.ResolveType(&prop.Type).Kind == frontend.KindFunction {
 			c.indirectCall(n, callee, args)
@@ -272,9 +650,8 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 		}
 		return false
 	}
-	// 查找本地类的实例方法
 	if base.Kind == "ThisKeyword" && c.currentClass != 0 && !c.inStaticMethod {
-		if m := c.findClassMethod(c.currentClass, callee.Name, false); m != nil {
+		if m := c.findClassMethodChain(c.currentClass, callee.Name, false); m != nil {
 			if !c.checkNoSpreadArgs(args) {
 				return true
 			}
@@ -290,8 +667,6 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 		c.checkCallableArgs(n, m, callee.Name, args)
 		return true
 	}
-	// 跨模块导入类实例的方法调用（单文件阶段本地无 DeclClass，但 callee.Type 为函数类型且不在数据字段中；
-	// 排除来自 bundled 声明库的内置全局对象如 Math/console，避免吞掉 cap.unknown-callee）
 	if baseType.Name != "" && callee.Type != nil && c.facts.ResolveType(callee.Type).Kind == frontend.KindFunction && !c.isBundledGlobal(base) {
 		if !c.checkNoSpreadArgs(args) {
 			return true
@@ -328,10 +703,10 @@ func (c *checker) classPropertyRead(n *frontend.Node) bool {
 	// 1. 类引用上的静态字段/方法访问
 	if classID, isCross, ok := c.isClassRef(base); ok {
 		if !isCross {
-			if sf := c.findClassStaticField(classID, n.Name); sf != nil {
+			if sf := c.findClassStaticFieldChain(classID, n.Name); sf != nil {
 				return true
 			}
-			if m := c.findClassMethod(classID, n.Name, true); m != nil {
+			if m := c.findClassMethodChain(classID, n.Name, true); m != nil {
 				c.report(n.Start, "cap.unbound-method", "静态方法 %q 不能作为裸函数值传递，请直接调用或用箭头函数包装", n.Name)
 				return true
 			}
@@ -356,7 +731,7 @@ func (c *checker) classPropertyRead(n *frontend.Node) bool {
 		if baseType.Kind == frontend.KindObject && propertyNamed(baseType, n.Name) == nil {
 			isMethod := false
 			if base.Kind == "ThisKeyword" && c.currentClass != 0 && !c.inStaticMethod {
-				if c.findClassMethod(c.currentClass, n.Name, false) != nil {
+				if c.findClassMethodChain(c.currentClass, n.Name, false) != nil {
 					isMethod = true
 				}
 			}
@@ -387,7 +762,7 @@ func (c *checker) classStaticFieldWriteTarget(target *frontend.Node) (*frontend.
 		return nil, false, false
 	}
 	if !isCross {
-		sf := c.findClassStaticField(classID, target.Name)
+		sf := c.findClassStaticFieldChain(classID, target.Name)
 		if sf == nil {
 			c.report(target.Start, "cap.unknown-field", "类没有静态字段 %q", target.Name)
 			return nil, false, true
