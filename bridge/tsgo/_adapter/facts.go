@@ -1158,7 +1158,12 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 
 func isBuiltinErrorType(t *checker.Type) bool {
 	sym := t.Symbol()
-	if sym == nil || sym.Name != "Error" {
+	if sym == nil {
+		return false
+	}
+	switch sym.Name {
+	case "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError":
+	default:
 		return false
 	}
 	for _, decl := range sym.Declarations {

@@ -64,8 +64,9 @@ const (
 	supportJsonObjKey     = "tynelJsonObjKey"
 	supportJsonObjVal     = "tynelJsonObjVal"
 
-	supportErrorType    = "tynelError"
-	supportErrorNew     = "tynelErrorNew"
+	supportErrorType     = "tynelError"
+	supportErrorNew      = "tynelErrorNew"
+	supportErrorNewNamed = "tynelErrorNewNamed"
 	supportErrorName    = "tynelErrorName"
 	supportErrorMessage = "tynelErrorMessage"
 	supportErrorStack   = "tynelErrorStack"
@@ -134,6 +135,7 @@ type supportSymbols struct {
 	errorType         *irType
 	errorPtrType      *irType
 	errorNew          *irName
+	errorNewNamed     *irName
 	errorName         *irName
 	errorMessage      *irName
 	errorStack        *irName
@@ -332,6 +334,7 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportJsonObjKey, &s.jsonObjKey},
 		{supportJsonObjVal, &s.jsonObjVal},
 		{supportErrorNew, &s.errorNew},
+		{supportErrorNewNamed, &s.errorNewNamed},
 		{supportErrorName, &s.errorName},
 		{supportErrorMessage, &s.errorMessage},
 		{supportErrorStack, &s.errorStack},

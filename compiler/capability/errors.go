@@ -6,8 +6,16 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 )
 
-// newExpression 检查 new Error(...)。本切片只允许构造内置全局 Error，
-// 接受 0 个或 1 个 string 参数，拒绝本地遮蔽的 Error 或任意其他构造器。
+func isBuiltinErrorCtorName(name string) bool {
+	switch name {
+	case "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError":
+		return true
+	}
+	return false
+}
+
+// newExpression 检查 new Error(...) 及内置 Error 子类构造器。
+// 接受 0 个或 1 个 string 参数，拒绝本地遮蔽的构造器或任意其他类。
 func (c *checker) newExpression(n *frontend.Node) {
 	if len(n.Children) == 0 {
 		c.report(n.Start, "cap.unsupported-syntax", "new 表达式缺少构造函数")
@@ -15,20 +23,20 @@ func (c *checker) newExpression(n *frontend.Node) {
 	}
 	callee := &n.Children[0]
 	args := n.Children[1:]
-	if callee.Kind != "Identifier" || callee.Name != "Error" {
-		c.report(n.Start, "cap.unsupported-syntax", "new 表达式本切片只支持内置 Error 构造器")
+	if callee.Kind != "Identifier" || !isBuiltinErrorCtorName(callee.Name) {
+		c.report(n.Start, "cap.unsupported-syntax", "new 表达式本切片只支持内置 Error 及其标准子类构造器")
 		return
 	}
 	if !c.builtinError(callee) {
-		c.report(callee.Start, "cap.shadowed-error", "Error 被本地声明或导入绑定遮蔽，不是内置全局 Error")
+		c.report(callee.Start, "cap.shadowed-error", "%s 被本地声明或导入绑定遮蔽，不是内置全局 %s", callee.Name, callee.Name)
 		return
 	}
 	if len(args) > 1 {
-		c.report(n.Start, "cap.arg-count", "new Error 最多接受 1 个参数，收到 %d 个", len(args))
+		c.report(n.Start, "cap.arg-count", "new %s 最多接受 1 个参数，收到 %d 个", callee.Name, len(args))
 		return
 	}
 	if len(args) == 1 {
-		c.typedOperand(&args[0], frontend.KindString, "new Error 的消息参数")
+		c.typedOperand(&args[0], frontend.KindString, "new "+callee.Name+" 的消息参数")
 	}
 }
 

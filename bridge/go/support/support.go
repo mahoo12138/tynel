@@ -64,6 +64,9 @@ func tynelUshr(a, b float64) float64                 { return tynelrt.Ushr(a, b)
 
 // 语言级 Error 与结构化异常展开支持（runtime/tynelrt）。
 func tynelErrorNew(message tynelString) *tynelError { return tynelrt.ErrorNew(message) }
+func tynelErrorNewNamed(name, message tynelString) *tynelError {
+	return tynelrt.ErrorNewNamed(name, message)
+}
 func tynelErrorName(e *tynelError) tynelString      { return tynelrt.ErrorName(e) }
 func tynelErrorMessage(e *tynelError) tynelString   { return tynelrt.ErrorMessage(e) }
 func tynelErrorStack(e *tynelError) tynelString     { return tynelrt.ErrorStack(e) }

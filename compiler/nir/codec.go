@@ -855,7 +855,7 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 			}
 			stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
 		case OpNewError:
-			if err := onlyFields(e, it.path, "operand,type"); err != nil {
+			if err := onlyFields(e, it.path, "name,operand,type"); err != nil {
 				return err
 			}
 			if e.Type == 0 {
@@ -863,6 +863,9 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 			}
 			if e.Operand == nil {
 				return badf("nir.missing", "%s 的 newError 缺少 operand", it.path)
+			}
+			if e.Name != "" && !IsBuiltinErrorName(e.Name) {
+				return badf("nir.bad-op", "%s 的 newError.name %q 不是受支持的内置错误名", it.path, e.Name)
 			}
 			stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
 		case OpParam, OpLocal, OpGlobal:

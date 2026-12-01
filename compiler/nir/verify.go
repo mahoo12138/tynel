@@ -732,6 +732,9 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 		if e.Type == 0 || e.Operand == nil {
 			return 0, failAt("nir.missing", e.Pos, "newError 缺少 type 或 operand")
 		}
+		if e.Name != "" && !IsBuiltinErrorName(e.Name) {
+			return 0, failAt("nir.bad-op", e.Pos, "newError.name %q 不是受支持的内置错误名", e.Name)
+		}
 		if !isErrorType(c.types, e.Type) {
 			return 0, failAt("nir.type-kind", e.Pos, "newError 的 type 必须是 error 类型，实际为 %s", typeName(e.Type))
 		}

@@ -7,18 +7,18 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/nir"
 )
 
-// newExpression 降低 new Error(msg?) 为 OpNewError。
+// newExpression 降低 new Error(msg?) 及内置 Error 子类为 OpNewError。
 func (l *lowerer) newExpression(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	if len(n.Children) == 0 {
 		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "new 表达式缺少构造器")
 	}
 	callee := &n.Children[0]
 	args := n.Children[1:]
-	if callee.Kind != "Identifier" || callee.Name != "Error" || !l.builtinError(callee) {
-		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "new 表达式只支持内置 Error")
+	if callee.Kind != "Identifier" || !nir.IsBuiltinErrorName(callee.Name) || !l.builtinError(callee) {
+		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "new 表达式只支持内置 Error 及其标准子类")
 	}
 	if len(args) > 1 {
-		return nil, nil, l.fail(n.Start, "lower.bad-arity", "new Error 最多接受 1 个参数，实际 %d 个", len(args))
+		return nil, nil, l.fail(n.Start, "lower.bad-arity", "new %s 最多接受 1 个参数，实际 %d 个", callee.Name, len(args))
 	}
 	var msgExpr *nir.Expr
 	var pre []nir.Stmt
@@ -27,7 +27,7 @@ func (l *lowerer) newExpression(n *frontend.Node, sc *scope, depth int) (*nir.Ex
 		empty.Pos = l.pos(n.Start)
 		msgExpr = &empty
 	} else {
-		if err := l.typedOperand(&args[0], frontend.KindString, "new Error 的消息参数"); err != nil {
+		if err := l.typedOperand(&args[0], frontend.KindString, "new "+callee.Name+" 的消息参数"); err != nil {
 			return nil, nil, err
 		}
 		var err error
@@ -37,8 +37,13 @@ func (l *lowerer) newExpression(n *frontend.Node, sc *scope, depth int) (*nir.Ex
 		}
 	}
 	errID := l.types.errorType()
+	errName := ""
+	if callee.Name != "Error" {
+		errName = callee.Name
+	}
 	return &nir.Expr{
 		Op:      nir.OpNewError,
+		Name:    errName,
 		Type:    errID,
 		Operand: msgExpr,
 		Pos:     l.pos(n.Start),

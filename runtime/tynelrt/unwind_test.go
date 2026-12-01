@@ -182,3 +182,27 @@ func TestErrorRunMainCapturesUncaughtError(t *testing.T) {
 		t.Fatalf("gotText = %q", gotText)
 	}
 }
+
+func TestErrorNewNamedAndFrameFormatting(t *testing.T) {
+	e := ErrorNewNamed(StringFromUTF8("TypeError"), StringFromUTF8("bad arg"))
+	if got := ErrorName(e).ToUTF8(); got != "TypeError" {
+		t.Fatalf("ErrorName() = %q, want TypeError", got)
+	}
+	if got := ErrorMessage(e).ToUTF8(); got != "bad arg" {
+		t.Fatalf("ErrorMessage() = %q, want bad arg", got)
+	}
+	if stack := ErrorStack(e).ToUTF8(); !strings.HasPrefix(stack, "TypeError: bad arg") {
+		t.Fatalf("ErrorStack() = %q", stack)
+	}
+	cases := map[string]string{
+		"main._tynel_entry_main":  "main",
+		"main.m0$run":             "run",
+		"main.m2$leafThrow.func1": "leafThrow",
+		"main.m1$mid.func2.func1": "mid",
+	}
+	for in, want := range cases {
+		if got := formatErrorFrameFunc(in); got != want {
+			t.Fatalf("formatErrorFrameFunc(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

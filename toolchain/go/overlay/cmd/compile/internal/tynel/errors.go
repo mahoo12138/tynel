@@ -172,7 +172,7 @@ func (b *bodyBuilder) tryStmt(s stmt, sc *localScope, spos irPos) (irNode, error
 		irNewAssign(spos, targetLocal, irLitInt32(spos, 0)),
 	}
 	if retLocal != nil {
-		nodes = append(nodes, irNewDecl(spos, retLocal))
+		nodes = append(nodes, irNewDecl(spos, retLocal), irNewAssign(spos, retLocal, nil))
 	}
 
 	// 1. body closure: func()

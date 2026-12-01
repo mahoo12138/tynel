@@ -69,6 +69,15 @@ const (
 	OpNewError  = "newError"
 )
 
+// IsBuiltinErrorName 报告 name 是否为受支持的内置 Error 及其标准子类构造器名。
+func IsBuiltinErrorName(name string) bool {
+	switch name {
+	case "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError":
+		return true
+	}
+	return false
+}
+
 // 语句操作。
 //
 // let 定义一个局部值，供后续语句按名字读取。它不是语言层面的变量：前端把

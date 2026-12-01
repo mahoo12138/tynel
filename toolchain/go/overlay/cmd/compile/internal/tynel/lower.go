@@ -794,6 +794,10 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 		} else {
 			msg = irNewCall(epos, b.support.fromUTF8, []irNode{irLitString(epos, "")})
 		}
+		if e.Name != "" && e.Name != "Error" {
+			nameArg := irNewCall(epos, b.support.fromUTF8, []irNode{irLitString(epos, e.Name)})
+			return irNewCall(epos, b.support.errorNewNamed, []irNode{nameArg, msg}), nil
+		}
 		return irNewCall(epos, b.support.errorNew, []irNode{msg}), nil
 	case "field":
 		baseType, err := b.exprType(e.Operand, sc)
