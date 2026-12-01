@@ -99,6 +99,7 @@ const (
 	OpSetGlobal = "setGlobal"
 	OpSetField  = "setField"
 	OpSetIndex  = "setIndex"
+	OpAlloc     = "alloc"
 	OpObject    = "object"
 	OpArray     = "array"
 	OpTuple     = "tuple"
@@ -132,9 +133,10 @@ var EqualityOperators = []string{"===", "!=="}
 // Global 是模块级只读全局槽位声明，由入口或 __init 按拓扑顺序通过 setGlobal
 // 写入一次，随后供本模块与跨模块函数通过 global 读取。
 type Global struct {
-	Name string `json:"name"`
-	Type int    `json:"type"`
-	Pos  *Pos   `json:"pos,omitempty"`
+	Name    string `json:"name"`
+	Type    int    `json:"type"`
+	Mutable bool   `json:"mutable,omitempty"`
+	Pos     *Pos   `json:"pos,omitempty"`
 }
 
 // Module 是一个可编译单元。

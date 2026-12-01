@@ -40,6 +40,7 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 		typeParams:    make(map[string]bool),
 		genericParams: make(map[int]bool),
 	}
+	c.indexClasses()
 	for i := range facts.Declarations {
 		decl := &facts.Declarations[i]
 		if decl.Kind != frontend.DeclFunction {
@@ -148,7 +149,10 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 	for i := range facts.Declarations {
 		decl := &facts.Declarations[i]
 		c.declaration(decl)
-		if decl.Kind == frontend.DeclParameter {
+		switch decl.Kind {
+		case frontend.DeclClass:
+			// DeclClass.Body 存放不受支持特性标记，已在 declaration/checkClassDecl 检查。
+		case frontend.DeclParameter:
 			if decl.Pattern != nil && decl.Type != nil {
 				c.inFunction = true
 				c.bindingPattern(decl.Pattern, decl.Type, "参数 "+decl.Name)
@@ -159,15 +163,64 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 				c.typedValue(decl.Body, decl.Type, "参数 "+decl.Name+" 的默认值")
 				c.inFunction = false
 			}
-		} else if decl.Body != nil {
-			c.inFunction = decl.Kind == frontend.DeclFunction
-			c.loopDepth = 0
-			c.switchDepth = 0
-			c.labels = nil
-			c.resultType = decl.Result
-			c.node(decl.Body)
-			c.inFunction = false
-			c.resultType = nil
+		case frontend.DeclField:
+			if decl.Body != nil {
+				c.currentClass = decl.Owner
+				c.inStaticMethod = false
+				c.inFunction = true
+				c.typedValue(decl.Body, decl.Type, "实例字段 "+decl.Name)
+				c.inFunction = false
+				c.currentClass = 0
+			}
+		case frontend.DeclStaticField:
+			if decl.Body != nil {
+				c.currentClass = decl.Owner
+				c.inStaticMethod = true
+				c.inFunction = false
+				c.typedValue(decl.Body, decl.Type, "静态字段 "+decl.Name)
+				c.currentClass = 0
+				c.inStaticMethod = false
+			}
+		case frontend.DeclConstructor:
+			if decl.Body != nil {
+				c.currentClass = decl.Owner
+				c.inStaticMethod = false
+				c.inFunction = true
+				c.loopDepth = 0
+				c.switchDepth = 0
+				c.labels = nil
+				c.resultType = &frontend.Type{Kind: frontend.KindVoid}
+				c.node(decl.Body)
+				c.inFunction = false
+				c.resultType = nil
+				c.currentClass = 0
+			}
+		case frontend.DeclMethod:
+			if decl.Body != nil {
+				c.currentClass = decl.Owner
+				c.inStaticMethod = decl.Static
+				c.inFunction = true
+				c.loopDepth = 0
+				c.switchDepth = 0
+				c.labels = nil
+				c.resultType = decl.Result
+				c.node(decl.Body)
+				c.inFunction = false
+				c.resultType = nil
+				c.currentClass = 0
+				c.inStaticMethod = false
+			}
+		default:
+			if decl.Body != nil {
+				c.inFunction = decl.Kind == frontend.DeclFunction
+				c.loopDepth = 0
+				c.switchDepth = 0
+				c.labels = nil
+				c.resultType = decl.Result
+				c.node(decl.Body)
+				c.inFunction = false
+				c.resultType = nil
+			}
 		}
 		if c.err != nil {
 			return nil, c.err
@@ -185,20 +238,25 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 }
 
 type checker struct {
-	snapshot      *source.Snapshot
-	facts         *frontend.Facts
-	imports       map[importKey]bool
-	namespaces    map[string]string
-	findings      []*diagnostic.Diagnostic
-	err           error
-	inFunction    bool
-	loopDepth     int
-	switchDepth   int
-	labels        []string
-	resultType    *frontend.Type
-	arrowParams   []map[string]bool
-	typeParams    map[string]bool
-	genericParams map[int]bool
+	snapshot       *source.Snapshot
+	facts          *frontend.Facts
+	imports        map[importKey]bool
+	namespaces     map[string]string
+	findings       []*diagnostic.Diagnostic
+	err            error
+	inFunction     bool
+	loopDepth      int
+	switchDepth    int
+	labels         []string
+	resultType     *frontend.Type
+	arrowParams    []map[string]bool
+	typeParams     map[string]bool
+	genericParams  map[int]bool
+	classesByID    map[int]*frontend.Declaration
+	classByName    map[string][]*frontend.Declaration
+	classMembers   map[int][]*frontend.Declaration
+	currentClass   int
+	inStaticMethod bool
 }
 
 // importKey 是一条值导入绑定的完整身份：目标模块的解析后路径、那个模块
@@ -287,6 +345,20 @@ func (c *checker) declaration(d *frontend.Declaration) {
 		c.report(d.Start, "cap.module-let", "模块级 let %q 不在本阶段子集内；模块体只接受 const", d.Name)
 	case frontend.DeclVar:
 		c.report(d.Start, "cap.unsupported-syntax", "var %q 不在本阶段子集内；局部值只支持 const 与 let", d.Name)
+	case frontend.DeclClass:
+		c.checkClassDecl(d)
+	case frontend.DeclConstructor:
+		if d.Body == nil {
+			c.report(d.Start, "cap.unsupported-declaration", "构造器缺少实现体")
+		}
+	case frontend.DeclMethod:
+		if d.Body == nil {
+			c.report(d.Start, "cap.unsupported-declaration", "方法 %q 缺少实现体", d.Name)
+			return
+		}
+		c.declaredType(d.Result, d.Start, "方法 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
+	case frontend.DeclField, frontend.DeclStaticField:
+		c.declaredType(d.Type, d.Start, "字段 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	}
 }
 
@@ -351,6 +423,16 @@ func (c *checker) node(n *frontend.Node) {
 		c.children(n)
 	case "Const":
 		// 模块级常量本身没问题；它的初始化表达式挂在声明上，已经单独检查过。
+		return
+	case "ClassDeclaration":
+		if n.Decl == 0 {
+			c.report(n.Start, "cap.unsupported-syntax", "匿名类、默认导出类或局部类不在当前子集内")
+		}
+		return
+	case "ThisKeyword":
+		if c.currentClass == 0 {
+			c.report(n.Start, "cap.unsupported-syntax", "this 只能在类构造器、字段初始化或类方法中使用")
+		}
 		return
 	case "ReturnStatement":
 		if len(n.Children) > 1 {
@@ -673,6 +755,9 @@ func (c *checker) node(n *frontend.Node) {
 			return
 		}
 		if c.namespaceField(n) {
+			return
+		}
+		if c.classPropertyRead(n) {
 			return
 		}
 		base := baseNode(n)
@@ -1038,6 +1123,9 @@ func (c *checker) assignTarget(target *frontend.Node) (*frontend.Type, bool) {
 		}
 		return decl.Type, true
 	case "PropertyAccessExpression":
+		if t, ok, handled := c.classStaticFieldWriteTarget(target); handled {
+			return t, ok
+		}
 		if target.Op == "?." {
 			c.report(target.Start, "cap.assign-target", "可选链属性不能作为赋值目标")
 			return nil, false
@@ -1390,6 +1478,8 @@ func (c *checker) identifier(n *frontend.Node) {
 	case frontend.DeclLocal, frontend.DeclLet:
 		// 局部 const 与已初始化的 let 可以在当前块及其子块里读取；越界读取
 		// 由 TypeScript 报「找不到名称」，能力检查不重复做作用域分析。
+	case frontend.DeclClass:
+		c.report(n.Start, "cap.unsupported-syntax", "类 %q 不能作为一等值传递，请通过 new %s(...) 或 %s.静态成员 使用", decl.Name, decl.Name, decl.Name)
 	}
 }
 
@@ -1621,6 +1711,9 @@ func (c *checker) call(n *frontend.Node) {
 		c.report(n.Start, "cap.unknown-callee", "调用目标 %q 不是本文件里声明的函数", callee.Name)
 	case "PropertyAccessExpression":
 		if c.namespaceCall(n, callee, args) {
+			return
+		}
+		if c.classMethodCall(n, callee, args) {
 			return
 		}
 		c.consoleCall(n, callee, args)

@@ -436,6 +436,22 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 			if err := checkStmts(s.Else, spath+".else", depth+1, nodes, limits, seen, true, types); err != nil {
 				return err
 			}
+		case OpAlloc:
+			if s.Name == "" {
+				return badf("nir.missing", "%s 的 alloc 缺少 name", spath)
+			}
+			if s.Type == 0 {
+				return badf("nir.missing", "%s 的 alloc 缺少 type", spath)
+			}
+			def, ok := types[s.Type]
+			if !ok || def.Kind != TypeKindObject {
+				return badf("nir.type-kind", "%s 的 alloc.type 必须指向 object 类型，实际为 id %d", spath, s.Type)
+			}
+			if s.Value != nil || s.Cond != nil || len(s.Then) > 0 || len(s.Else) > 0 ||
+				s.ThenValue != nil || s.ElseValue != nil || s.Operator != "" || s.Left != nil || len(s.Right) > 0 ||
+				s.Mutable || len(s.CondPre) > 0 || len(s.Body) > 0 || s.ID != 0 || s.Target != 0 {
+				return badf("nir.unexpected-field", "%s（op=alloc）只接受 name、type 与 pos", spath)
+			}
 		case OpObject:
 			if s.Name == "" {
 				return badf("nir.missing", "%s 的 object 缺少 name", spath)
@@ -718,7 +734,7 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 		case "":
 			return badf("nir.missing", "%s 缺少 op", spath)
 		default:
-			return badf("nir.bad-op", "%s.op 为 %q，只接受 return、print、let、discard、if、short、select、set、setGlobal、setField、setIndex、object、array、tuple、index、wrap、unwrap、closure、while、break、continue、throw 或 try", spath, s.Op)
+			return badf("nir.bad-op", "%s.op 为 %q，只接受 return、print、let、discard、if、short、select、set、setGlobal、setField、setIndex、alloc、object、array、tuple、index、wrap、unwrap、closure、while、break、continue、throw 或 try", spath, s.Op)
 		}
 	}
 	return nil

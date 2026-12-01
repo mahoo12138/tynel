@@ -15,7 +15,7 @@ func (l *lowerer) newExpression(n *frontend.Node, sc *scope, depth int) (*nir.Ex
 	callee := &n.Children[0]
 	args := n.Children[1:]
 	if callee.Kind != "Identifier" || !nir.IsBuiltinErrorName(callee.Name) || !l.builtinError(callee) {
-		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "new 表达式只支持内置 Error 及其标准子类")
+		return l.lowerClassNew(n, sc, depth)
 	}
 	if len(args) > 1 {
 		return nil, nil, l.fail(n.Start, "lower.bad-arity", "new %s 最多接受 1 个参数，实际 %d 个", callee.Name, len(args))

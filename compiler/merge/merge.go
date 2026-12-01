@@ -277,6 +277,7 @@ func Build(units []Unit, order []string) (*Merged, error) {
 		for _, decl := range unit.Facts.Declarations {
 			copy := decl
 			copy.ID = ids[path][decl.ID]
+			copy.Owner = remapID(decl.Owner, ids[path])
 			copy.Module = path
 			if copy.Kind == frontend.DeclFunction {
 				copy.Name = m.FunctionName[copy.ID]

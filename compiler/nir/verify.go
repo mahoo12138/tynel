@@ -170,6 +170,14 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 			}
 			sc.names[s.Name] = got
 			sc.mutable[s.Name] = s.Mutable
+		case OpAlloc:
+			def, ok := c.types[s.Type]
+			if !ok || def.Kind != TypeKindObject {
+				return failAt("nir.type-kind", s.Pos, "alloc 的 type 不是 object 类型：%s", typeName(s.Type))
+			}
+			if err := c.bindAggregate(s, sc, f); err != nil {
+				return err
+			}
 		case OpObject:
 			def, ok := c.types[s.Type]
 			if !ok || def.Kind != TypeKindObject {
@@ -356,15 +364,17 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 				return failAt("nir.assign-type", s.Pos, "set 的目标 %q 是 %s，右值是 %s", s.Name, typeName(want), typeName(got))
 			}
 		case OpSetGlobal:
-			if f.Name != c.entry && f.Name != "__init" {
-				return failAt("nir.immutable-global", s.Pos, "setGlobal 只能出现在入口或 __init 初始化函数中，不能出现在函数 %q 内", f.Name)
-			}
 			g, ok := c.globals[s.Name]
 			if !ok {
 				return failAt("nir.unknown-global", s.Pos, "setGlobal 的目标 %q 未在 globals 表中声明", s.Name)
 			}
-			if c.writtenGlobals[s.Name] {
-				return failAt("nir.immutable-global", s.Pos, "全局槽位 %q 不能被重复写入", s.Name)
+			if !g.Mutable {
+				if f.Name != c.entry && f.Name != "__init" {
+					return failAt("nir.immutable-global", s.Pos, "只读全局槽位 %q 的 setGlobal 只能出现在入口或 __init 初始化函数中，不能出现在函数 %q 内", s.Name, f.Name)
+				}
+				if c.writtenGlobals[s.Name] {
+					return failAt("nir.immutable-global", s.Pos, "只读全局槽位 %q 不能被重复写入", s.Name)
+				}
 			}
 			got, err := c.exprType(s.Value, sc)
 			if err != nil {

@@ -308,6 +308,13 @@ func (l *lowerer) lowerDefaultParamPrologue(rawParamName string, rawTypeID, valT
 	var elseVal *nir.Expr
 	if rawTypeID == valTypeID {
 		elseVal = rawRef
+	} else if l.types.isSubUnion(valTypeID, rawTypeID) {
+		elseScope := l.childScope(sc, nir.DebugScopePrelude, init)
+		var err error
+		elseVal, elsePre, err = l.rewrapUnion(rawRef, rawTypeID, valTypeID, offset, elseScope, nil)
+		if err != nil {
+			return nil, err
+		}
 	} else {
 		elseScope := l.childScope(sc, nir.DebugScopePrelude, init)
 		unwrapped := l.tempName()

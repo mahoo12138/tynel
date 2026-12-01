@@ -68,9 +68,16 @@ func (f *Facts) Validate() error {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-position", "声明 %q 的位置 %d+%d 不合法", d.Name, d.Start, d.Length)
 		}
 		switch d.Kind {
-		case DeclFunction:
-			if err := f.requireType("函数 "+d.Name, d.Result, d.Type, typeTableIDs); err != nil {
+		case DeclFunction, DeclConstructor, DeclMethod:
+			if err := f.requireType(d.Kind.String()+" "+d.Name, d.Result, d.Type, typeTableIDs); err != nil {
 				return err
+			}
+		case DeclClass:
+			if err := f.requireType("类 "+d.Name, d.Type, d.Result, typeTableIDs); err != nil {
+				return err
+			}
+			if len(d.Parameters) > 0 {
+				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "类 %q 不应带参数列表", d.Name)
 			}
 		case DeclStdlib:
 			if d.Module == "" {
@@ -91,7 +98,7 @@ func (f *Facts) Validate() error {
 					return err
 				}
 			}
-		case DeclParameter, DeclConst, DeclLocal, DeclLet, DeclModuleLet, DeclVar:
+		case DeclParameter, DeclConst, DeclLocal, DeclLet, DeclModuleLet, DeclVar, DeclField, DeclStaticField:
 			if err := f.requireType(d.Kind.String()+" "+d.Name, d.Type, d.Result, typeTableIDs); err != nil {
 				return err
 			}
@@ -99,11 +106,13 @@ func (f *Facts) Validate() error {
 				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "%s %q 不应带参数列表", d.Kind, d.Name)
 			}
 		}
-		mutable := d.Kind == DeclLet || d.Kind == DeclModuleLet || d.Kind == DeclVar
-		if d.Mutable != mutable {
-			return diagnostic.New(diagnostic.Internal, "facts.bad-mutable", "声明 %q 的 mutable 为 %t，与种类 %s 不符", d.Name, d.Mutable, d.Kind)
+		if d.Kind != DeclField && d.Kind != DeclStaticField {
+			mutable := d.Kind == DeclLet || d.Kind == DeclModuleLet || d.Kind == DeclVar
+			if d.Mutable != mutable {
+				return diagnostic.New(diagnostic.Internal, "facts.bad-mutable", "声明 %q 的 mutable 为 %t，与种类 %s 不符", d.Name, d.Mutable, d.Kind)
+			}
 		}
-		if d.Kind != DeclParameter && (d.Optional || d.HasDefault || d.Rest || d.Pattern != nil) {
+		if d.Kind != DeclParameter && (d.Optional || d.HasDefault || d.Rest || d.Pattern != nil || d.ParamProperty) {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "声明 %q 不是参数，却带了参数语义", d.Name)
 		}
 		byID[d.ID] = d
@@ -149,11 +158,23 @@ func (f *Facts) Validate() error {
 		}
 	}
 
-	// 每个参数必须恰好属于一个函数：既不能没有归属，也不能被两个函数共用。
+	// 检查类成员的 Owner 指向合法的 DeclClass。
+	for i := range f.Declarations {
+		d := &f.Declarations[i]
+		switch d.Kind {
+		case DeclConstructor, DeclMethod, DeclField, DeclStaticField:
+			cls, ok := byID[d.Owner]
+			if !ok || cls.Kind != DeclClass {
+				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "%s %q 的 owner ID %d 不指向类声明", d.Kind, d.Name, d.Owner)
+			}
+		}
+	}
+
+	// 每个参数必须恰好属于一个函数、构造器或方法：既不能没有归属，也不能被两个函数共用。
 	owner := make(map[int]int, len(f.Declarations))
 	for i := range f.Declarations {
 		d := &f.Declarations[i]
-		if d.Kind != DeclFunction {
+		if d.Kind != DeclFunction && d.Kind != DeclConstructor && d.Kind != DeclMethod {
 			continue
 		}
 		for _, pid := range d.Parameters {
@@ -211,7 +232,7 @@ func (f *Facts) Validate() error {
 		if !ok {
 			return diagnostic.New(diagnostic.Internal, "facts.unknown-target", "调用指向不存在的声明 ID %d", call.Callee)
 		}
-		if callee.Kind != DeclFunction {
+		if callee.Kind != DeclFunction && callee.Kind != DeclMethod {
 			if callee.Kind == DeclStdlib && callee.Result != nil {
 				if f.ContainsTypeParameter(callee.Result) {
 					continue
@@ -440,8 +461,8 @@ func (f *Facts) validateNode(n *Node, depth int, nodes *int, typeTableIDs map[in
 			return diagnostic.New(diagnostic.Internal, "facts.unknown-target", "%s 引用了不存在的声明 ID %d", n.Kind, n.Decl)
 		}
 		if decl.Kind != DeclConst && decl.Kind != DeclLocal && decl.Kind != DeclLet &&
-			decl.Kind != DeclModuleLet && decl.Kind != DeclVar {
-			return diagnostic.New(diagnostic.Internal, "facts.bad-decl-ref", "%s 引用的声明 %q 不是常量或局部值", n.Kind, decl.Name)
+			decl.Kind != DeclModuleLet && decl.Kind != DeclVar && decl.Kind != DeclClass {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-decl-ref", "%s 引用的声明 %q 不是常量、局部值或类", n.Kind, decl.Name)
 		}
 	}
 	if n.Bits != "" {
@@ -497,6 +518,16 @@ func (k DeclKind) String() string {
 		return "var 变量"
 	case DeclStdlib:
 		return "标准库"
+	case DeclClass:
+		return "类"
+	case DeclConstructor:
+		return "构造器"
+	case DeclMethod:
+		return "方法"
+	case DeclField:
+		return "实例字段"
+	case DeclStaticField:
+		return "静态字段"
 	}
 	return string(k)
 }

@@ -26,13 +26,19 @@ const (
 	DeclLocal     DeclKind = "local"
 	DeclLet       DeclKind = "let"
 	DeclModuleLet DeclKind = "module-let"
-	DeclVar       DeclKind = "var"
-	DeclStdlib    DeclKind = "stdlib"
+	DeclVar         DeclKind = "var"
+	DeclStdlib      DeclKind = "stdlib"
+	DeclClass       DeclKind = "class"
+	DeclConstructor DeclKind = "constructor"
+	DeclMethod      DeclKind = "method"
+	DeclField       DeclKind = "field"
+	DeclStaticField DeclKind = "static-field"
 )
 
 func (k DeclKind) valid() bool {
 	switch k {
-	case DeclFunction, DeclParameter, DeclConst, DeclLocal, DeclLet, DeclModuleLet, DeclVar, DeclStdlib:
+	case DeclFunction, DeclParameter, DeclConst, DeclLocal, DeclLet, DeclModuleLet, DeclVar, DeclStdlib,
+		DeclClass, DeclConstructor, DeclMethod, DeclField, DeclStaticField:
 		return true
 	}
 	return false
@@ -100,22 +106,25 @@ type Export struct {
 // HasDefault 表示参数带默认值初始化表达式（挂在 Body 上），Rest 表示尾部
 // 剩余参数（...args: T[]），Pattern 表示对象/元组参数解构模式。
 type Declaration struct {
-	ID         int      `json:"id"`
-	Module     string   `json:"module,omitempty"`
-	Exported   bool     `json:"exported,omitempty"`
-	Kind       DeclKind `json:"kind"`
-	Name       string   `json:"name"`
-	Start      int      `json:"start"`
-	Length     int      `json:"length"`
-	Type       *Type    `json:"type,omitempty"`
-	Result     *Type    `json:"result,omitempty"`
-	Parameters []int    `json:"parameters,omitempty"`
-	Body       *Node    `json:"body,omitempty"`
-	Pattern    *Node    `json:"pattern,omitempty"`
-	Mutable    bool     `json:"mutable,omitempty"`
-	Optional   bool     `json:"optional,omitempty"`
-	HasDefault bool     `json:"hasDefault,omitempty"`
-	Rest       bool     `json:"rest,omitempty"`
+	ID            int      `json:"id"`
+	Module        string   `json:"module,omitempty"`
+	Exported      bool     `json:"exported,omitempty"`
+	Owner         int      `json:"owner,omitempty"`
+	Static        bool     `json:"static,omitempty"`
+	Kind          DeclKind `json:"kind"`
+	Name          string   `json:"name"`
+	Start         int      `json:"start"`
+	Length        int      `json:"length"`
+	Type          *Type    `json:"type,omitempty"`
+	Result        *Type    `json:"result,omitempty"`
+	Parameters    []int    `json:"parameters,omitempty"`
+	Body          *Node    `json:"body,omitempty"`
+	Pattern       *Node    `json:"pattern,omitempty"`
+	Mutable       bool     `json:"mutable,omitempty"`
+	Optional      bool     `json:"optional,omitempty"`
+	HasDefault    bool     `json:"hasDefault,omitempty"`
+	Rest          bool     `json:"rest,omitempty"`
+	ParamProperty bool     `json:"paramProperty,omitempty"`
 }
 
 // Alias 是一个类型别名或接口声明。Kind 是类型空间的归类：number、boolean、

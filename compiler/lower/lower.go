@@ -53,6 +53,7 @@ func Lower(snapshot *source.Snapshot, facts *frontend.Facts) (*nir.Module, error
 		genericInstances:   make(map[string]*genericInstance),
 	}
 	l.reserveNames(facts)
+	l.indexClasses()
 	module := &nir.Module{SchemaVersion: nir.SchemaVersion, Types: []nir.TypeDef{}, Entry: EntryName}
 
 	globals, err := l.registerGlobals(facts.Module, facts.ModulePath, "")
@@ -89,6 +90,12 @@ func Lower(snapshot *source.Snapshot, facts *frontend.Facts) (*nir.Module, error
 		}
 		module.Functions = append(module.Functions, *fn)
 	}
+
+	classFns, err := l.lowerClassFunctions()
+	if err != nil {
+		return nil, err
+	}
+	module.Functions = append(module.Functions, classFns...)
 
 	entry, err := l.entry()
 	if err != nil {
@@ -130,6 +137,7 @@ func LowerMerged(facts *frontend.Facts, snapshots map[string]*source.Snapshot, b
 		genericInstances:   make(map[string]*genericInstance),
 	}
 	l.reserveNames(facts)
+	l.indexClasses()
 	if len(snapshots) > 0 {
 		l.snapshot = snapshots[order[0]]
 	}
@@ -168,6 +176,12 @@ func LowerMerged(facts *frontend.Facts, snapshots map[string]*source.Snapshot, b
 		}
 		module.Functions = append(module.Functions, *fn)
 	}
+
+	classFns, err := l.lowerClassFunctions()
+	if err != nil {
+		return nil, err
+	}
+	module.Functions = append(module.Functions, classFns...)
 
 	initFn := &nir.Function{Name: mergedInitName, Result: nir.TypeVoid}
 	// __init 的根作用域以第一个模块体为准；函数降低可能已经把 l.snapshot
@@ -243,6 +257,15 @@ type lowerer struct {
 	arrowParamBindings []map[string]arrowParamBinding // 箭头函数形参（含捕获的外层箭头形参）绑定栈
 	boxedDecls         map[int]bool                   // 被内层匿名函数捕获的可变 DeclLet ID 集合
 	genericInstances   map[string]*genericInstance    // 单态化实例缓存
+	classesByID        map[int]*frontend.Declaration
+	classByName        map[string][]*frontend.Declaration
+	classMembers       map[int][]*frontend.Declaration
+	currentClass       int
+	inStaticMethod     bool
+	inConstructor      bool
+	thisName           string
+	thisIsParam        bool
+	thisType           int
 }
 
 // loopFrame 是当前函数里的一个循环。while 没有更新表达式；for 记录更新，
@@ -588,6 +611,16 @@ func (l *lowerer) registerGlobals(body *frontend.Node, module, prefix string) ([
 	var out []nir.Global
 	for i := range body.Children {
 		stmt := &body.Children[i]
+		if stmt.Kind == "ClassDeclaration" && stmt.Decl != 0 {
+			if cls, ok := l.classesByID[stmt.Decl]; ok {
+				sGlobals, err := l.registerClassStaticGlobals(cls)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, sGlobals...)
+			}
+			continue
+		}
 		if stmt.Kind != "Const" {
 			continue
 		}
@@ -638,6 +671,16 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 		case "ImportDeclaration", "ExportDeclaration":
 			// 导入与再导出绑定由模块符号表核对；初始化体本身不产生运行时语句。
 			continue
+		case "ClassDeclaration":
+			cls, ok := l.classesByID[stmt.Decl]
+			if !ok {
+				return nil, l.fail(stmt.Start, "lower.unknown-class", "类声明 ID %d 不存在", stmt.Decl)
+			}
+			sStmts, err := l.initClassStatics(cls, sc)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, sStmts...)
 		case "Const":
 			decl, ok := l.facts.Declaration(stmt.Decl)
 			if !ok || decl.Kind != frontend.DeclConst {
@@ -723,6 +766,9 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 	switch stmt.Kind {
 	case "ReturnStatement":
 		if len(stmt.Children) == 0 {
+			if l.inConstructor {
+				return []nir.Stmt{{Op: nir.OpReturn, Value: localExpr(l.thisName, l.pos(stmt.Start)), Pos: l.pos(stmt.Start)}}, nil
+			}
 			if l.result != nir.TypeVoid {
 				return nil, l.fail(stmt.Start, "lower.missing-value", "返回 %s 的函数里 return 必须带值", l.typeLabel(l.result))
 			}
@@ -1304,6 +1350,16 @@ func (l *lowerer) assignment(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 		}
 		return append(pre, nir.Stmt{Op: nir.OpSet, Name: name, Value: value, Pos: l.pos(n.Start)}), nil
 	case "PropertyAccessExpression":
+		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
+			if err != nil {
+				return nil, err
+			}
+			value, pre, err := l.valueAs(rhs, wantID, "赋值右侧", sc, 1)
+			if err != nil {
+				return nil, err
+			}
+			return append(pre, nir.Stmt{Op: nir.OpSetGlobal, Name: gName, Value: value, Pos: l.pos(n.Start)}), nil
+		}
 		baseName, prop, pre, err := l.lowerFieldTarget(target, sc)
 		if err != nil {
 			return nil, err
@@ -1522,6 +1578,17 @@ func (l *lowerer) compoundAssignment(n *frontend.Node, sc *scope) ([]nir.Stmt, e
 		}
 		return append(pre, nir.Stmt{Op: nir.OpSet, Name: name, Value: value, Pos: l.pos(n.Start)}), nil
 	case "PropertyAccessExpression":
+		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
+			if err != nil {
+				return nil, err
+			}
+			oldExpr := &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: l.pos(target.Start)}
+			value, pre, err := l.compoundOpExpr(n, op, wantID, oldExpr, rhs, sc)
+			if err != nil {
+				return nil, err
+			}
+			return append(pre, nir.Stmt{Op: nir.OpSetGlobal, Name: gName, Value: value, Pos: l.pos(n.Start)}), nil
+		}
 		baseName, prop, pre, err := l.lowerFieldTarget(target, sc)
 		if err != nil {
 			return nil, err
@@ -1632,6 +1699,22 @@ func (l *lowerer) incDecStatement(n *frontend.Node, sc *scope) ([]nir.Stmt, erro
 		}
 		return []nir.Stmt{{Op: nir.OpSet, Name: name, Value: value, Pos: l.pos(n.Start)}}, nil
 	case "PropertyAccessExpression":
+		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
+			if err != nil {
+				return nil, err
+			}
+			if wantID != nir.TypeNumber {
+				return nil, l.fail(target.Start, "lower.bad-type", "自增自减 %q 只支持 number，实际为 %s", n.Op, l.typeLabel(wantID))
+			}
+			value := &nir.Expr{
+				Op:       nir.OpBinary,
+				Operator: op,
+				Left:     &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: l.pos(target.Start)},
+				Right:    numberExpr(1, l.pos(n.Start)),
+				Pos:      l.pos(n.Start),
+			}
+			return []nir.Stmt{{Op: nir.OpSetGlobal, Name: gName, Value: value, Pos: l.pos(n.Start)}}, nil
+		}
 		baseName, prop, pre, err := l.lowerFieldTarget(target, sc)
 		if err != nil {
 			return nil, err
@@ -1793,6 +1876,14 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		return nil, nil, l.fail(n.Start, "lower.too-deep", "表达式嵌套超过 %d 层", maxDepth)
 	}
 	switch n.Kind {
+	case "ThisKeyword":
+		if l.thisName == "" {
+			return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "this 不在实例方法或构造器作用域内")
+		}
+		if l.thisIsParam {
+			return &nir.Expr{Op: nir.OpParam, Name: l.thisName, Pos: l.pos(n.Start)}, nil, nil
+		}
+		return localExpr(l.thisName, l.pos(n.Start)), nil, nil
 	case "Identifier":
 		return l.identifier(n, sc, depth)
 	case "NumericLiteral":
@@ -1879,6 +1970,9 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 	case "PropertyAccessExpression":
 		if n.Op == "?." {
 			return l.optionalAccess(n, sc, depth)
+		}
+		if gExpr, handled, err := l.tryStaticFieldRead(n); handled {
+			return gExpr, nil, err
 		}
 		if n.Target != 0 {
 			return l.namespaceMemberExpr(n, sc, depth)
@@ -3024,6 +3118,9 @@ func (l *lowerer) call(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 			}
 		}
 	} else if callee.Kind == "PropertyAccessExpression" {
+		if res, pre, handled, err := l.tryClassMethodCall(n, callee, sc, depth); handled {
+			return res, pre, err
+		}
 		if callee.Target != 0 {
 			if decl, ok := l.facts.Declaration(callee.Target); ok {
 				switch decl.Kind {
@@ -3757,11 +3854,20 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 	paramLocals := make(map[string]string)
 	paramBindings := make(map[string]arrowParamBinding, len(resolved.Params)+len(captures))
 
+	savedThisName, savedThisParam, savedThisType, savedInCtor := l.thisName, l.thisIsParam, l.thisType, l.inConstructor
+	l.inConstructor = false
+	defer func() {
+		l.thisName, l.thisIsParam, l.thisType, l.inConstructor = savedThisName, savedThisParam, savedThisType, savedInCtor
+	}()
 	// 捕获参数置于提升函数形参列表前端。
 	for _, capItem := range captures {
 		fn.Params = append(fn.Params, nir.Param{Name: capItem.paramName, Type: capItem.typeID, Pos: capItem.pos})
 		l.addDebugLocal(sc, capItem.paramName, capItem.paramName, nir.DebugLocalParameter, capItem.typeID, capItem.pos, false)
-		if capItem.declID != 0 {
+		if capItem.isThis {
+			l.thisName = capItem.paramName
+			l.thisIsParam = true
+			l.thisType = capItem.typeID
+		} else if capItem.declID != 0 {
 			if capItem.boxed {
 				sc.defineBoxed(capItem.declID, boxedBinding{
 					name:     capItem.paramName,

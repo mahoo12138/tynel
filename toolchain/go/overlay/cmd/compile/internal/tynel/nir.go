@@ -60,9 +60,10 @@ type module struct {
 }
 
 type globalDecl struct {
-	Name string  `json:"name"`
-	Type typeID  `json:"type"`
-	Pos  *nirPos `json:"pos,omitempty"`
+	Name    string  `json:"name"`
+	Type    typeID  `json:"type"`
+	Mutable bool    `json:"mutable,omitempty"`
+	Pos     *nirPos `json:"pos,omitempty"`
 }
 
 type nirPos struct {

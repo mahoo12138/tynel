@@ -41,6 +41,7 @@ func (b arrowParamBinding) expr(pos *nir.Pos) *nir.Expr {
 type captureItem struct {
 	declID     int               // 非 0 表示捕获前端声明（DeclLocal / DeclLet / DeclParameter）
 	arrowName  string            // declID==0 时表示捕获外层匿名函数参数名
+	isThis     bool              // 是否捕获词法外层的 this 实例
 	paramName  string            // 提升函数的前置形参名
 	typeID     int               // 传入提升函数的 NIR 类型 ID（可变 let 为 cellType，其余为值类型）
 	elemTypeID int               // 可变 let 的底层值类型 ID
@@ -93,6 +94,7 @@ func (l *lowerer) analyzeCaptures(n *frontend.Node, ownParams map[string]bool, s
 	spanStart, spanEnd := n.Start, n.Start+n.Length
 	seenDecl := make(map[int]bool)
 	seenArrow := make(map[string]bool)
+	seenThis := false
 	var items []captureItem
 	usedNames := make(map[string]bool, len(ownParams))
 	for k := range ownParams {
@@ -126,6 +128,22 @@ func (l *lowerer) analyzeCaptures(n *frontend.Node, ownParams map[string]bool, s
 				}
 			}
 			innerShadow = append(innerShadow, shadow)
+		}
+		if x.Kind == "ThisKeyword" && l.thisName != "" && l.thisType != 0 && !seenThis {
+			seenThis = true
+			var valExpr *nir.Expr
+			if l.thisIsParam {
+				valExpr = &nir.Expr{Op: nir.OpParam, Name: l.thisName, Pos: l.pos(x.Start)}
+			} else {
+				valExpr = localExpr(l.thisName, l.pos(x.Start))
+			}
+			items = append(items, captureItem{
+				isThis:    true,
+				paramName: allocCapName("this"),
+				typeID:    l.thisType,
+				valueExpr: valExpr,
+				pos:       l.pos(x.Start),
+			})
 		}
 		if x.Kind == "Identifier" {
 			if x.Target != 0 {

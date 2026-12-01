@@ -24,7 +24,7 @@ func (c *checker) newExpression(n *frontend.Node) {
 	callee := &n.Children[0]
 	args := n.Children[1:]
 	if callee.Kind != "Identifier" || !isBuiltinErrorCtorName(callee.Name) {
-		c.report(n.Start, "cap.unsupported-syntax", "new 表达式本切片只支持内置 Error 及其标准子类构造器")
+		c.classNewExpression(n)
 		return
 	}
 	if !c.builtinError(callee) {

@@ -171,6 +171,17 @@ func (b *bodyBuilder) stmt(s stmt, sc *localScope) (irNode, error) {
 		local := b.newLocal(s.Name, typ, spos)
 		sc.define(s.Name, local)
 		return irNewAssign(spos, local, v), nil
+	case "alloc":
+		if s.Name == "" {
+			return nil, errAtf(spos, "alloc 缺少 name")
+		}
+		info, err := b.support.object(s.Type)
+		if err != nil {
+			return nil, errAt(spos, err)
+		}
+		local := b.newLocal(s.Name, info.ptrType, spos)
+		sc.define(s.Name, local)
+		return irNewAssign(spos, local, irNewAlloc(spos, info.structType)), nil
 	case "object":
 		if s.Name == "" {
 			return nil, errAtf(spos, "object 缺少 name")
