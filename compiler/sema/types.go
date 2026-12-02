@@ -108,7 +108,17 @@ func (e *Evaluator) evalBuiltinUtility(name string, args []frontend.Type, depth 
 			return nil, false, nil
 		}
 		base, err := e.evaluate(&args[0], depth)
-		return base, true, err
+		if err != nil || base == nil || base.Kind != frontend.KindObject {
+			return base, base != nil, err
+		}
+		out := *base
+		out.Name = ""
+		out.Properties = make([]frontend.Property, len(base.Properties))
+		for i, p := range base.Properties {
+			p.Readonly = true
+			out.Properties[i] = p
+		}
+		return &out, true, nil
 
 	case "Pick":
 		if len(args) != 2 {
@@ -249,6 +259,7 @@ func (e *Evaluator) evalIntersection(members []frontend.Type, depth int) (*front
 			mergedProps[p.Name] = frontend.Property{
 				Name:     p.Name,
 				Optional: mergedOpt,
+				Readonly: existing.Readonly && p.Readonly,
 				Type:     mergedType,
 			}
 		}

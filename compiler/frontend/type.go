@@ -103,10 +103,11 @@ func BooleanLiteral(v bool) Type {
 }
 
 // Property 是对象类型的一个属性。Optional 保留源码里的 `?` 或联合了
-// undefined 的可选性；它不表示后端已经实现可选属性。
+// undefined 的可选性；Readonly 保留 `readonly` 修饰符与 `Readonly<T>` 映射语义。
 type Property struct {
 	Name     string `json:"name"`
 	Optional bool   `json:"optional,omitempty"`
+	Readonly bool   `json:"readonly,omitempty"`
 	Type     Type   `json:"type"`
 }
 

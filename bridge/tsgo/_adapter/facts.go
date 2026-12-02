@@ -48,6 +48,7 @@ type factTypeEntry struct {
 type factProperty struct {
 	Name     string   `json:"name"`
 	Optional bool     `json:"optional,omitempty"`
+	Readonly bool     `json:"readonly,omitempty"`
 	Type     factType `json:"type"`
 }
 
@@ -2005,9 +2006,19 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 		if isBundledPromiseRejectedReason(t, prop) {
 			propType = factType{Kind: "error"}
 		}
+		readonlyProp := prop.CheckFlags&ast.CheckFlagsReadonly != 0
+		if !readonlyProp {
+			for _, decl := range prop.Declarations {
+				if ast.HasSyntacticModifier(decl, ast.ModifierFlagsReadonly) {
+					readonlyProp = true
+					break
+				}
+			}
+		}
 		out.Properties = append(out.Properties, factProperty{
 			Name:     prop.Name,
 			Optional: prop.Flags&ast.SymbolFlagsOptional != 0,
+			Readonly: readonlyProp,
 			Type:     propType,
 		})
 	}

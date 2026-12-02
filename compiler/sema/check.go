@@ -694,8 +694,14 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 						c.invalidateFlow(env, lhs.Target)
 					}
 				}
+			} else if lhs.Kind == "PropertyAccessExpression" {
+				c.checkPropertyWritable(n.Start, lhs, env)
+				if rootID := rootIdentifierTarget(lhs); rootID > 0 {
+					// 属性路径写入（如 pet.kind = "cat"）：保守失效根对象的既有缩窄。
+					c.invalidateFlow(env, rootID)
+				}
 			} else if rootID := rootIdentifierTarget(lhs); rootID > 0 {
-				// 属性或索引路径写入（如 pet.kind = "cat" / arr[0] = x）：保守失效根对象的既有缩窄。
+				// 索引路径写入（如 arr[0] = x）：保守失效根对象的既有缩窄。
 				c.invalidateFlow(env, rootID)
 			}
 			return
@@ -711,8 +717,13 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 					}
 				}
 				c.invalidateFlow(env, target.Target)
-			} else if rootID := rootIdentifierTarget(target); rootID > 0 {
-				c.invalidateFlow(env, rootID)
+			} else {
+				if target.Kind == "PropertyAccessExpression" {
+					c.checkPropertyWritable(n.Start, target, env)
+				}
+				if rootID := rootIdentifierTarget(target); rootID > 0 {
+					c.invalidateFlow(env, rootID)
+				}
 			}
 			return
 		}
@@ -827,6 +838,42 @@ func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName s
 					c.report(start, "sema.unknown-property", "类型 %s 上不存在属性 %q", base.String(), propName)
 					return
 				}
+			}
+		}
+	}
+}
+
+func (c *checker) checkPropertyWritable(start int, propAccess *frontend.Node, env map[int]*frontend.Type) {
+	if propAccess == nil || len(propAccess.Children) < 1 || propAccess.Name == "" {
+		return
+	}
+	baseType := c.effectiveType(&propAccess.Children[0], env)
+	if baseType == nil {
+		return
+	}
+	base, err := c.eval.Evaluate(baseType)
+	if err != nil || base == nil {
+		return
+	}
+	checkObj := func(obj *frontend.Type) bool {
+		if obj == nil || obj.Kind != frontend.KindObject {
+			return false
+		}
+		for i := range obj.Properties {
+			if obj.Properties[i].Name == propAccess.Name && obj.Properties[i].Readonly {
+				c.report(start, "sema.readonly-assign", "不能对只读属性 %q 赋值", propAccess.Name)
+				return true
+			}
+		}
+		return false
+	}
+	switch base.Kind {
+	case frontend.KindObject:
+		checkObj(base)
+	case frontend.KindUnion:
+		for i := range base.Members {
+			if checkObj(c.eval.Resolve(&base.Members[i])) {
+				return
 			}
 		}
 	}
