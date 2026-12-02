@@ -234,6 +234,138 @@ func cloneNarrowEnv(env map[int]*frontend.Type) map[int]*frontend.Type {
 	return out
 }
 
+func (c *checker) declaredTypeOf(id int) *frontend.Type {
+	if d, ok := c.decls[id]; ok {
+		return d.Type
+	}
+	return nil
+}
+
+// invalidateFlow 将变量的当前流敏感类型重置为声明类型，避免过期缩窄继续生效。
+func (c *checker) invalidateFlow(env map[int]*frontend.Type, id int) {
+	if env == nil || id <= 0 {
+		return
+	}
+	if declType := c.declaredTypeOf(id); declType != nil {
+		env[id] = declType
+	} else {
+		delete(env, id)
+	}
+}
+
+func (c *checker) copyEnvInto(dst, src map[int]*frontend.Type) {
+	if dst == nil {
+		return
+	}
+	for k := range dst {
+		delete(dst, k)
+	}
+	for k, v := range src {
+		dst[k] = v
+	}
+}
+
+func (c *checker) mergeFlowEnv(a, b map[int]*frontend.Type) map[int]*frontend.Type {
+	out := make(map[int]*frontend.Type)
+	keys := make(map[int]bool, len(a)+len(b))
+	for k := range a {
+		keys[k] = true
+	}
+	for k := range b {
+		keys[k] = true
+	}
+	for id := range keys {
+		ta := a[id]
+		if ta == nil {
+			ta = c.declaredTypeOf(id)
+		}
+		tb := b[id]
+		if tb == nil {
+			tb = c.declaredTypeOf(id)
+		}
+		if ta == nil || tb == nil {
+			if decl := c.declaredTypeOf(id); decl != nil {
+				out[id] = decl
+			}
+			continue
+		}
+		if c.eval.sameExact(ta, tb) {
+			out[id] = ta
+			continue
+		}
+		merged, err := c.eval.evalUnion([]frontend.Type{*ta, *tb}, 0)
+		if err != nil || merged == nil {
+			if decl := c.declaredTypeOf(id); decl != nil {
+				out[id] = decl
+			}
+			continue
+		}
+		out[id] = merged
+	}
+	return out
+}
+
+func rootIdentifierTarget(n *frontend.Node) int {
+	for n != nil {
+		switch n.Kind {
+		case "Identifier":
+			return n.Target
+		case "PropertyAccessExpression", "ElementAccessExpression", "ParenthesizedExpression", "NonNullExpression":
+			if len(n.Children) == 0 {
+				return 0
+			}
+			n = &n.Children[0]
+		default:
+			return 0
+		}
+	}
+	return 0
+}
+
+func collectAssignedTargets(n *frontend.Node, out map[int]bool) {
+	if n == nil {
+		return
+	}
+	switch n.Kind {
+	case "BinaryExpression":
+		if isAssignOperator(n.Op) && len(n.Children) >= 1 {
+			if id := rootIdentifierTarget(&n.Children[0]); id > 0 {
+				out[id] = true
+			}
+		}
+	case "PrefixUnaryExpression", "PostfixUnaryExpression":
+		if (n.Op == "++" || n.Op == "--") && len(n.Children) >= 1 {
+			if id := rootIdentifierTarget(&n.Children[0]); id > 0 {
+				out[id] = true
+			}
+		}
+	}
+	for i := range n.Children {
+		collectAssignedTargets(&n.Children[i], out)
+	}
+}
+
+func (c *checker) containsObjectType(t *frontend.Type) bool {
+	if t == nil {
+		return false
+	}
+	r := c.eval.Resolve(t)
+	if r == nil {
+		return false
+	}
+	switch r.Kind {
+	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet:
+		return true
+	case frontend.KindUnion, frontend.KindIntersection:
+		for i := range r.Members {
+			if c.containsObjectType(&r.Members[i]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (c *checker) effectiveType(n *frontend.Node, env map[int]*frontend.Type) *frontend.Type {
 	if n == nil {
 		return nil
@@ -242,11 +374,11 @@ func (c *checker) effectiveType(n *frontend.Node, env map[int]*frontend.Type) *f
 		if t, ok := env[n.Target]; ok && t != nil {
 			return t
 		}
+		if d, ok := c.decls[n.Target]; ok && d.Type != nil {
+			return d.Type
+		}
 		if n.Type != nil {
 			return n.Type
-		}
-		if d, ok := c.decls[n.Target]; ok {
-			return d.Type
 		}
 	}
 	return n.Type
@@ -458,28 +590,62 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 	if n == nil {
 		return
 	}
+	if env == nil {
+		env = make(map[int]*frontend.Type)
+	}
 	switch n.Kind {
 	case "Block":
 		curEnv := cloneNarrowEnv(env)
 		for i := range n.Children {
 			stmt := &n.Children[i]
 			c.checkNode(stmt, expectedRet, isAsync, curEnv)
-			if stmt.Kind == "IfStatement" && len(stmt.Children) == 2 && nodeDefinitelyTerminates(&stmt.Children[1]) {
-				_, elseEnv := c.extractNarrowings(&stmt.Children[0], curEnv)
-				curEnv = elseEnv
-			}
 		}
+		// 将块内对外部变量的流更新回传到外层环境（用于 if/loop 分支合并）。
+		c.copyEnvInto(env, curEnv)
 		return
 	case "IfStatement":
 		if len(n.Children) >= 2 {
 			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
 			thenEnv, elseEnv := c.extractNarrowings(&n.Children[0], env)
 			c.checkNode(&n.Children[1], expectedRet, isAsync, thenEnv)
+			thenTerm := nodeDefinitelyTerminates(&n.Children[1])
+			elseTerm := false
 			if len(n.Children) >= 3 {
 				c.checkNode(&n.Children[2], expectedRet, isAsync, elseEnv)
+				elseTerm = nodeDefinitelyTerminates(&n.Children[2])
+			}
+			switch {
+			case thenTerm && !elseTerm:
+				c.copyEnvInto(env, elseEnv)
+			case !thenTerm && elseTerm:
+				c.copyEnvInto(env, thenEnv)
+			case !thenTerm && !elseTerm:
+				c.copyEnvInto(env, c.mergeFlowEnv(thenEnv, elseEnv))
 			}
 			return
 		}
+	case "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement":
+		// 循环体可能执行多次并改写变量；在进入条件/循环体前必须先失效循环内被写入变量的旧缩窄。
+		mutated := make(map[int]bool)
+		collectAssignedTargets(n, mutated)
+		for id := range mutated {
+			c.invalidateFlow(env, id)
+		}
+		loopEnv := cloneNarrowEnv(env)
+		if n.Kind == "WhileStatement" && len(n.Children) >= 2 {
+			c.checkNode(&n.Children[0], expectedRet, isAsync, loopEnv)
+			bodyEnv, _ := c.extractNarrowings(&n.Children[0], loopEnv)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, bodyEnv)
+		} else {
+			for i := range n.Children {
+				c.checkNode(&n.Children[i], expectedRet, isAsync, loopEnv)
+			}
+		}
+		// 循环结束后保守失效循环内可能被改写的变量缩窄。
+		for id := range mutated {
+			c.invalidateFlow(env, id)
+		}
+		return
 	case "ConditionalExpression":
 		if len(n.Children) == 3 {
 			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
@@ -504,31 +670,73 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		if isAssignOperator(n.Op) && len(n.Children) >= 2 {
 			lhs := &n.Children[0]
 			rhs := &n.Children[1]
+			// 先在当前环境下检查右值与左值子表达式，再根据写入语义更新或失效流类型。
+			c.checkNode(rhs, expectedRet, isAsync, env)
+			c.checkNode(lhs, expectedRet, isAsync, env)
 			if lhs.Kind == "Identifier" && lhs.Target > 0 {
 				if targetDecl, ok := c.decls[lhs.Target]; ok {
 					if targetDecl.Kind == frontend.DeclConst || (targetDecl.Kind == frontend.DeclLocal && !targetDecl.Mutable) {
 						c.report(n.Start, "sema.immutable-assign", "不能对不可变常量 %q 赋值", targetDecl.Name)
-					} else if n.Op == "=" && targetDecl.Type != nil {
+					} else if n.Op == "=" {
 						rhsType := c.effectiveType(rhs, env)
-						if rhsType != nil && !c.eval.AssignableTo(rhsType, targetDecl.Type) {
+						if targetDecl.Type != nil && rhsType != nil && !c.eval.AssignableTo(rhsType, targetDecl.Type) {
 							c.report(n.Start, "sema.type-mismatch", "不能将类型 %s 赋值给 %q（类型 %s）",
 								rhsType.String(), targetDecl.Name, targetDecl.Type.String())
+							c.invalidateFlow(env, lhs.Target)
+						} else if rhsType != nil {
+							// 直接赋值且右值类型合法：将流敏感类型更新为右值类型，同时不改写 targetDecl.Type（声明类型）。
+							env[lhs.Target] = rhsType
+						} else {
+							c.invalidateFlow(env, lhs.Target)
 						}
+					} else {
+						// 复合赋值保守回退到声明类型。
+						c.invalidateFlow(env, lhs.Target)
 					}
 				}
+			} else if rootID := rootIdentifierTarget(lhs); rootID > 0 {
+				// 属性或索引路径写入（如 pet.kind = "cat" / arr[0] = x）：保守失效根对象的既有缩窄。
+				c.invalidateFlow(env, rootID)
 			}
+			return
 		}
 	case "PrefixUnaryExpression", "PostfixUnaryExpression":
 		if (n.Op == "++" || n.Op == "--") && len(n.Children) >= 1 {
 			target := &n.Children[0]
+			c.checkNode(target, expectedRet, isAsync, env)
 			if target.Kind == "Identifier" && target.Target > 0 {
 				if targetDecl, ok := c.decls[target.Target]; ok {
 					if targetDecl.Kind == frontend.DeclConst || (targetDecl.Kind == frontend.DeclLocal && !targetDecl.Mutable) {
 						c.report(n.Start, "sema.immutable-assign", "不能对不可变常量 %q 执行 %s", targetDecl.Name, n.Op)
 					}
 				}
+				c.invalidateFlow(env, target.Target)
+			} else if rootID := rootIdentifierTarget(target); rootID > 0 {
+				c.invalidateFlow(env, rootID)
+			}
+			return
+		}
+	case "CallExpression":
+		for i := range n.Children {
+			c.checkNode(&n.Children[i], expectedRet, isAsync, env)
+		}
+		// 函数调用可能通过别名修改传入对象的内部状态：对非类型守卫调用中传入的可变对象参数保守失效缩窄。
+		isPredicateCall := false
+		if len(n.Children) >= 1 && n.Children[0].Kind == "Identifier" && n.Children[0].Target > 0 {
+			if callee, ok := c.decls[n.Children[0].Target]; ok && callee.TypePredicate != nil {
+				isPredicateCall = true
 			}
 		}
+		if !isPredicateCall {
+			for i := 1; i < len(n.Children); i++ {
+				if rootID := rootIdentifierTarget(&n.Children[i]); rootID > 0 {
+					if c.containsObjectType(c.declaredTypeOf(rootID)) {
+						c.invalidateFlow(env, rootID)
+					}
+				}
+			}
+		}
+		return
 	case "ReturnStatement":
 		if expectedRet != nil {
 			if len(n.Children) == 0 {
@@ -549,17 +757,8 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		if len(n.Children) >= 1 && n.Name != "" {
 			if baseType := c.effectiveType(&n.Children[0], env); baseType != nil {
 				base, err := c.eval.Evaluate(baseType)
-				if err == nil && base != nil && base.Kind == frontend.KindObject && len(base.Properties) > 0 {
-					found := false
-					for i := range base.Properties {
-						if base.Properties[i].Name == n.Name {
-							found = true
-							break
-						}
-					}
-					if !found {
-						c.report(n.Start, "sema.unknown-property", "类型 %s 上不存在属性 %q", base.String(), n.Name)
-					}
+				if err == nil && base != nil {
+					c.checkPropertyExists(n.Start, base, n.Name)
 				}
 			}
 		}
@@ -571,14 +770,65 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				innerRet = r.Result
 			}
 		}
+		// 闭包捕获的可变外层变量可能在闭包执行前被重新赋值，保守失效可变变量的既有缩窄。
+		closureEnv := cloneNarrowEnv(env)
+		for id := range closureEnv {
+			if d, ok := c.decls[id]; ok {
+				if d.Mutable || d.Kind == frontend.DeclParameter {
+					c.invalidateFlow(closureEnv, id)
+				}
+			}
+		}
 		for i := range n.Children {
-			c.checkNode(&n.Children[i], innerRet, false, env)
+			c.checkNode(&n.Children[i], innerRet, false, closureEnv)
 		}
 		return
 	}
 
 	for i := range n.Children {
 		c.checkNode(&n.Children[i], expectedRet, isAsync, env)
+	}
+}
+
+func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName string) {
+	switch base.Kind {
+	case frontend.KindObject:
+		if len(base.Properties) == 0 {
+			return
+		}
+		for i := range base.Properties {
+			if base.Properties[i].Name == propName {
+				return
+			}
+		}
+		c.report(start, "sema.unknown-property", "类型 %s 上不存在属性 %q", base.String(), propName)
+	case frontend.KindUnion:
+		for i := range base.Members {
+			m := c.eval.Resolve(&base.Members[i])
+			if m == nil {
+				continue
+			}
+			switch m.Kind {
+			case frontend.KindNull, frontend.KindUndefined:
+				c.report(start, "sema.unknown-property", "类型 %s 可能为 %s，无法访问属性 %q", base.String(), m.String(), propName)
+				return
+			case frontend.KindObject:
+				if len(m.Properties) == 0 {
+					continue
+				}
+				found := false
+				for j := range m.Properties {
+					if m.Properties[j].Name == propName {
+						found = true
+						break
+					}
+				}
+				if !found {
+					c.report(start, "sema.unknown-property", "类型 %s 上不存在属性 %q", base.String(), propName)
+					return
+				}
+			}
+		}
 	}
 }
 
