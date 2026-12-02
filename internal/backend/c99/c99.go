@@ -52,7 +52,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.TypeKindError:         backend.SupportUnsupported,
 			nir.TypeKindPromise:       backend.SupportUnsupported,
 			nir.TypeKindIntersect:     backend.SupportUnsupported,
-			nir.TypeKindFunction:      backend.SupportUnsupported,
+			nir.TypeKindFunction:      backend.SupportFull,
 		},
 		StmtOps: map[string]backend.SupportLevel{
 			nir.OpReturn:       backend.SupportFull,
@@ -75,8 +75,8 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.OpWhile:        backend.SupportFull,
 			nir.OpBreak:        backend.SupportFull,
 			nir.OpContinue:     backend.SupportFull,
-			nir.OpAlloc:        backend.SupportUnsupported,
-			nir.OpClosure:      backend.SupportUnsupported,
+			nir.OpAlloc:        backend.SupportFull,
+			nir.OpClosure:      backend.SupportFull,
 			nir.OpThrow:        backend.SupportUnsupported,
 			nir.OpTry:          backend.SupportUnsupported,
 			nir.OpErrorAttach:  backend.SupportUnsupported,
@@ -102,8 +102,8 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.OpCompare:           backend.SupportFull,
 			nir.OpNot:               backend.SupportFull,
 			nir.OpUnary:             backend.SupportFull,
-			nir.OpFunc:              backend.SupportUnsupported,
-			nir.OpInvoke:            backend.SupportUnsupported,
+			nir.OpFunc:              backend.SupportFull,
+			nir.OpInvoke:            backend.SupportFull,
 			nir.OpNative:            backend.SupportUnsupported,
 			nir.OpToString:          backend.SupportUnsupported,
 			nir.OpNewError:          backend.SupportUnsupported,
@@ -124,7 +124,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			"unions":       backend.SupportFull,
 			"strings":      backend.SupportFull,
 			"async":             backend.SupportUnsupported,
-			"closures":          backend.SupportUnsupported,
+			"closures":          backend.SupportFull,
 			"exceptions":        backend.SupportUnsupported,
 			"native-abi":        backend.SupportUnsupported,
 			"collections":       backend.SupportUnsupported,
@@ -362,11 +362,12 @@ func EmitC99(mod *nir.Module) (string, error) {
 		return "", err
 	}
 	e := &emitter{
-		mod:     mod,
-		types:   make(map[int]*nir.TypeDef, len(mod.Types)),
-		funcs:   make(map[string]*nir.Function, len(mod.Functions)),
-		globals: make(map[string]int, len(mod.Globals)),
-		strPool: make(map[string]string),
+		mod:        mod,
+		types:      make(map[int]*nir.TypeDef, len(mod.Types)),
+		funcs:      make(map[string]*nir.Function, len(mod.Functions)),
+		globals:    make(map[string]int, len(mod.Globals)),
+		strPool:    make(map[string]string),
+		funcThunks: make(map[string]string),
 	}
 	for i := range mod.Types {
 		e.types[mod.Types[i].ID] = &mod.Types[i]
@@ -387,9 +388,12 @@ type emitter struct {
 	globals  map[string]int
 	locals   map[string]int
 	params   map[string]int
-	tmpIdx   int
-	strPool  map[string]string
-	strDecls []string
+	tmpIdx     int
+	cloIdx     int
+	strPool    map[string]string
+	strDecls   []string
+	funcThunks map[string]string
+	cloDecls   []string
 }
 
 func (e *emitter) emit() (string, error) {
@@ -449,6 +453,32 @@ func (e *emitter) emit() (string, error) {
 			b.WriteString("  } v;\n};\n")
 		case nir.TypeKindArray:
 			// 使用统一 TynelSlice
+		case nir.TypeKindFunction:
+			// 使用统一 TynelClosure，并为该签名的间接调用生成静态分发辅助函数。
+			retCT, err := e.cType(td.Result)
+			if err != nil {
+				return "", err
+			}
+			paramDecls := []string{"TynelClosure _clo"}
+			fnPtrParams := []string{"void*"}
+			callArgs := []string{"_clo.env"}
+			for i, pid := range td.Params {
+				pt, err := e.cType(pid)
+				if err != nil {
+					return "", err
+				}
+				pname := fmt.Sprintf("_p%d", i)
+				paramDecls = append(paramDecls, fmt.Sprintf("%s %s", pt, pname))
+				fnPtrParams = append(fnPtrParams, pt)
+				callArgs = append(callArgs, pname)
+			}
+			fnPtrType := fmt.Sprintf("%s (*)(%s)", retCT, strings.Join(fnPtrParams, ", "))
+			fmt.Fprintf(&b, "static %s tynel_invoke_%d(%s) {\n", retCT, td.ID, strings.Join(paramDecls, ", "))
+			if td.Result == nir.TypeVoid {
+				fmt.Fprintf(&b, "  ((%s)_clo.code)(%s);\n}\n", fnPtrType, strings.Join(callArgs, ", "))
+			} else {
+				fmt.Fprintf(&b, "  return ((%s)_clo.code)(%s);\n}\n", fnPtrType, strings.Join(callArgs, ", "))
+			}
 		default:
 			return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-type", "C99 后端原型暂不支持复合类型 %q", td.Kind)
 		}
@@ -513,6 +543,13 @@ func (e *emitter) emit() (string, error) {
 		}
 		b.WriteByte('\n')
 	}
+	if len(e.cloDecls) > 0 {
+		for _, decl := range e.cloDecls {
+			b.WriteString(decl)
+			b.WriteByte('\n')
+		}
+		b.WriteByte('\n')
+	}
 	b.WriteString(funcBuf.String())
 
 	// 6. C 入口 main：注册退出清理钩子并调用 NIR Entry，退出前显式释放进程 Arena。
@@ -566,6 +603,8 @@ func (e *emitter) cType(id int) (string, error) {
 		return fmt.Sprintf("TynelUnion_%d*", td.ID), nil
 	case nir.TypeKindArray:
 		return "TynelSlice", nil
+	case nir.TypeKindFunction:
+		return "TynelClosure", nil
 	default:
 		return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-type", "C99 后端原型暂不支持类型 %q", td.Kind)
 	}
@@ -665,6 +704,14 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		tIdx := fmt.Sprintf("_sidx_%d", e.tmpIdx)
 		fmt.Fprintf(&b, "%s{ TynelSlice %s = %s; int32_t %s = tynel_check_index(%s, %s.length); ((%s*)%s.data)[%s] = %s; }\n",
 			indent, tArr, arr, tIdx, idx, tArr, ct, tArr, tIdx, val)
+	case nir.OpAlloc:
+		ct, err := e.cType(st.Type)
+		if err != nil {
+			return "", err
+		}
+		e.locals[st.Name] = st.Type
+		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
+			indent, ct, mangle(st.Name), ct, st.Type, st.Type)
 	case nir.OpObject:
 		ct, err := e.cType(st.Type)
 		if err != nil {
@@ -680,6 +727,83 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			}
 			fmt.Fprintf(&b, "%sl_%s->f_%s = %s;\n", indent, mangle(st.Name), mangle(f.Name), val)
 		}
+	case nir.OpClosure:
+		fn, ok := e.funcs[st.Function]
+		if !ok {
+			return "", diagnostic.New(diagnostic.Internal, "c99.unknown-func", "closure 引用了未知函数 %q", st.Function)
+		}
+		td, ok := e.types[st.Type]
+		if !ok || td.Kind != nir.TypeKindFunction {
+			return "", diagnostic.New(diagnostic.Internal, "c99.unknown-type", "closure 类型 %d 不是 function", st.Type)
+		}
+		e.cloIdx++
+		idx := e.cloIdx
+		thunkName := fmt.Sprintf("tynel_clo_thunk_%d", idx)
+		retCT, err := e.cType(td.Result)
+		if err != nil {
+			return "", err
+		}
+		var declBuf strings.Builder
+		envPtrExpr := "NULL"
+		var capExprs []string
+		var capCTs []string
+		for i := range st.Items {
+			val, valType, err := e.emitExpr(&st.Items[i])
+			if err != nil {
+				return "", err
+			}
+			ct, err := e.cType(valType)
+			if err != nil {
+				return "", err
+			}
+			capExprs = append(capExprs, val)
+			capCTs = append(capCTs, ct)
+		}
+		if len(capCTs) > 0 {
+			fmt.Fprintf(&declBuf, "typedef struct TynelEnv_%d {\n", idx)
+			for i, ct := range capCTs {
+				fmt.Fprintf(&declBuf, "  %s c_%d;\n", ct, i)
+			}
+			fmt.Fprintf(&declBuf, "} TynelEnv_%d;\n", idx)
+		}
+		thunkParams := []string{"void* _env_raw"}
+		callArgs := make([]string, 0, len(capCTs)+len(td.Params))
+		for i := range capCTs {
+			callArgs = append(callArgs, fmt.Sprintf("_env->c_%d", i))
+		}
+		for i, pid := range td.Params {
+			pt, err := e.cType(pid)
+			if err != nil {
+				return "", err
+			}
+			pname := fmt.Sprintf("_p%d", i)
+			thunkParams = append(thunkParams, fmt.Sprintf("%s %s", pt, pname))
+			callArgs = append(callArgs, pname)
+		}
+		fmt.Fprintf(&declBuf, "static %s %s(%s) {\n", retCT, thunkName, strings.Join(thunkParams, ", "))
+		if len(capCTs) > 0 {
+			fmt.Fprintf(&declBuf, "  TynelEnv_%d* _env = (TynelEnv_%d*)_env_raw;\n", idx, idx)
+		} else {
+			declBuf.WriteString("  (void)_env_raw;\n")
+		}
+		if td.Result == nir.TypeVoid {
+			fmt.Fprintf(&declBuf, "  fn_%s(%s);\n}", mangle(fn.Name), strings.Join(callArgs, ", "))
+		} else {
+			fmt.Fprintf(&declBuf, "  return fn_%s(%s);\n}", mangle(fn.Name), strings.Join(callArgs, ", "))
+		}
+		e.cloDecls = append(e.cloDecls, declBuf.String())
+
+		e.locals[st.Name] = st.Type
+		if len(capExprs) > 0 {
+			envVar := fmt.Sprintf("_cenv_%d", idx)
+			fmt.Fprintf(&b, "%sTynelEnv_%d* %s = (TynelEnv_%d*)tynel_arena_alloc(&tynel_global_arena, sizeof(TynelEnv_%d));\n",
+				indent, idx, envVar, idx, idx)
+			for i, val := range capExprs {
+				fmt.Fprintf(&b, "%s%s->c_%d = %s;\n", indent, envVar, i, val)
+			}
+			envPtrExpr = fmt.Sprintf("(void*)%s", envVar)
+		}
+		fmt.Fprintf(&b, "%sTynelClosure l_%s = { (void*)%s, %s };\n", indent, mangle(st.Name), thunkName, envPtrExpr)
 	case nir.OpTuple:
 		ct, err := e.cType(st.Type)
 		if err != nil {
@@ -948,6 +1072,55 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 			args[i] = a
 		}
 		return fmt.Sprintf("fn_%s(%s)", mangle(ex.Function), strings.Join(args, ", ")), fn.Result, nil
+	case nir.OpFunc:
+		fn, ok := e.funcs[ex.Function]
+		if !ok {
+			return "", 0, diagnostic.New(diagnostic.Internal, "c99.unknown-func", "func 引用了未知函数 %q", ex.Function)
+		}
+		thunkName, ok := e.funcThunks[ex.Function]
+		if !ok {
+			thunkName = "tynel_fn_thunk_" + mangle(ex.Function)
+			retCT, err := e.cType(fn.Result)
+			if err != nil {
+				return "", 0, err
+			}
+			thunkParams := []string{"void* _env"}
+			callArgs := make([]string, 0, len(fn.Params))
+			for i, p := range fn.Params {
+				pt, err := e.cType(p.Type)
+				if err != nil {
+					return "", 0, err
+				}
+				pname := fmt.Sprintf("_p%d", i)
+				thunkParams = append(thunkParams, fmt.Sprintf("%s %s", pt, pname))
+				callArgs = append(callArgs, pname)
+			}
+			var declBuf strings.Builder
+			fmt.Fprintf(&declBuf, "static %s %s(%s) {\n  (void)_env;\n", retCT, thunkName, strings.Join(thunkParams, ", "))
+			if fn.Result == nir.TypeVoid {
+				fmt.Fprintf(&declBuf, "  fn_%s(%s);\n}", mangle(fn.Name), strings.Join(callArgs, ", "))
+			} else {
+				fmt.Fprintf(&declBuf, "  return fn_%s(%s);\n}", mangle(fn.Name), strings.Join(callArgs, ", "))
+			}
+			e.cloDecls = append(e.cloDecls, declBuf.String())
+			e.funcThunks[ex.Function] = thunkName
+		}
+		return fmt.Sprintf("((TynelClosure){ (void*)%s, NULL })", thunkName), ex.Type, nil
+	case nir.OpInvoke:
+		callee, calleeType, err := e.emitExpr(ex.Callee)
+		if err != nil {
+			return "", 0, err
+		}
+		invokeArgs := make([]string, 0, 1+len(ex.Args))
+		invokeArgs = append(invokeArgs, callee)
+		for i := range ex.Args {
+			a, _, err := e.emitExpr(&ex.Args[i])
+			if err != nil {
+				return "", 0, err
+			}
+			invokeArgs = append(invokeArgs, a)
+		}
+		return fmt.Sprintf("tynel_invoke_%d(%s)", calleeType, strings.Join(invokeArgs, ", ")), ex.Type, nil
 	case nir.OpBinary:
 		l, _, err := e.emitExpr(ex.Left)
 		if err != nil {

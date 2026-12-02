@@ -120,6 +120,30 @@ console.log(9007199254740991);
 console.log(9007199254740992);
 `,
 		},
+		{
+			name: "first_class_functions_and_closures",
+			src: `function apply(fn: (x: number) => number, v: number): number {
+  return fn(v);
+}
+
+function double(x: number): number {
+  return x * 2;
+}
+
+function makeCounter(start: number): () => number {
+  let count = start;
+  return (): number => {
+    count += 1;
+    return count;
+  };
+}
+
+console.log(apply(double, 21));
+const c = makeCounter(10);
+console.log(c());
+console.log(c());
+`,
+		},
 	}
 
 	for _, tc := range cases {
