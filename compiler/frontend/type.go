@@ -65,6 +65,7 @@ type Type struct {
 	Kind       Kind       `json:"kind"`
 	Name       string     `json:"name,omitempty"`
 	Literal    string     `json:"literal,omitempty"`
+	HasLiteral bool       `json:"hasLiteral,omitempty"`
 	Ref        int        `json:"ref,omitempty"`
 	Constraint *Type      `json:"constraint,omitempty"`
 	TypeArgs   []Type     `json:"typeArgs,omitempty"`
@@ -75,6 +76,30 @@ type Type struct {
 	Properties []Property `json:"properties,omitempty"`
 	Params     []Field    `json:"params,omitempty"`
 	Result     *Type      `json:"result,omitempty"`
+}
+
+// IsLiteral 报告该类型是否携带显式字面量值（空字符串字面量 "" 依赖 HasLiteral 区分普通 string）。
+func (t *Type) IsLiteral() bool {
+	return t != nil && (t.HasLiteral || t.Literal != "")
+}
+
+// StringLiteral 构造带显式字面量标记的字符串字面量类型（支持空字符串 ""）。
+func StringLiteral(v string) Type {
+	return Type{Kind: KindString, Literal: v, HasLiteral: true}
+}
+
+// NumberLiteral 构造带显式字面量标记的数字字面量类型。
+func NumberLiteral(v string) Type {
+	return Type{Kind: KindNumber, Literal: v, HasLiteral: true}
+}
+
+// BooleanLiteral 构造带显式字面量标记的布尔字面量类型。
+func BooleanLiteral(v bool) Type {
+	lit := "false"
+	if v {
+		lit = "true"
+	}
+	return Type{Kind: KindBoolean, Literal: lit, HasLiteral: true}
 }
 
 // Property 是对象类型的一个属性。Optional 保留源码里的 `?` 或联合了

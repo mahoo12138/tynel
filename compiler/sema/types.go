@@ -192,7 +192,7 @@ func (e *Evaluator) extractLiteralKeys(t *frontend.Type, depth int) ([]string, b
 	}
 	switch ev.Kind {
 	case frontend.KindString:
-		if ev.Literal == "" {
+		if !ev.IsLiteral() {
 			return nil, false
 		}
 		return []string{ev.Literal}, true
@@ -307,7 +307,7 @@ func (e *Evaluator) sameExact(a, b *frontend.Type) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if a.Literal != b.Literal {
+	if a.IsLiteral() != b.IsLiteral() || a.Literal != b.Literal {
 		return false
 	}
 	if e.facts != nil {
@@ -329,11 +329,12 @@ func (e *Evaluator) KeyOf(t *frontend.Type) (*frontend.Type, error) {
 		return &frontend.Type{Kind: frontend.KindNever}, nil
 	}
 	if len(ev.Properties) == 1 {
-		return &frontend.Type{Kind: frontend.KindString, Literal: ev.Properties[0].Name}, nil
+		lit := frontend.StringLiteral(ev.Properties[0].Name)
+		return &lit, nil
 	}
 	members := make([]frontend.Type, len(ev.Properties))
 	for i, p := range ev.Properties {
-		members[i] = frontend.Type{Kind: frontend.KindString, Literal: p.Name}
+		members[i] = frontend.StringLiteral(p.Name)
 	}
 	return e.evalUnion(members, 0)
 }
@@ -361,7 +362,7 @@ func (e *Evaluator) IndexAccess(objType, keyType *frontend.Type) (*frontend.Type
 	}
 	switch obj.Kind {
 	case frontend.KindObject:
-		if key.Kind != frontend.KindString || key.Literal == "" {
+		if key.Kind != frontend.KindString || !key.IsLiteral() {
 			return nil, fmt.Errorf("对象索引访问键必须是字符串字面量，实际为 %s", key.String())
 		}
 		for i := range obj.Properties {
@@ -456,8 +457,8 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 
 	switch us.Kind {
 	case frontend.KindString, frontend.KindNumber, frontend.KindBoolean:
-		if ud.Literal != "" {
-			return us.Literal == ud.Literal
+		if ud.IsLiteral() {
+			return us.IsLiteral() && us.Literal == ud.Literal
 		}
 		return true
 	case frontend.KindVoid, frontend.KindNull, frontend.KindUndefined, frontend.KindError,

@@ -26,6 +26,7 @@ type factType struct {
 	Kind       string         `json:"kind"`
 	Name       string         `json:"name,omitempty"`
 	Literal    string         `json:"literal,omitempty"`
+	HasLiteral bool           `json:"hasLiteral,omitempty"`
 	Ref        int            `json:"ref,omitempty"`
 	Constraint *factType      `json:"constraint,omitempty"`
 	TypeArgs   []factType     `json:"typeArgs,omitempty"`
@@ -1857,6 +1858,7 @@ func (b *factTypeBuilder) buildInner(t *checker.Type, depth int) factType {
 				if idx, exists := scalarIdx[built.Kind]; exists {
 					// 多个同种标量字面量合并后不再是单一字面量。
 					dedup[idx].Literal = ""
+					dedup[idx].HasLiteral = false
 					continue
 				}
 				scalarIdx[built.Kind] = len(dedup)
@@ -1886,7 +1888,7 @@ func (b *factTypeBuilder) buildInner(t *checker.Type, depth int) factType {
 		if v, ok := t.AsLiteralType().Value().(jsnum.Number); ok {
 			lit = v.String()
 		}
-		return factType{Kind: "number", Literal: lit}
+		return factType{Kind: "number", Literal: lit, HasLiteral: true}
 	case flags&checker.TypeFlagsNumberLike != 0:
 		return factType{Kind: "number"}
 	case flags&checker.TypeFlagsBooleanLiteral != 0:
@@ -1894,12 +1896,12 @@ func (b *factTypeBuilder) buildInner(t *checker.Type, depth int) factType {
 		if v, ok := t.AsLiteralType().Value().(bool); ok && v {
 			lit = "true"
 		}
-		return factType{Kind: "boolean", Literal: lit}
+		return factType{Kind: "boolean", Literal: lit, HasLiteral: true}
 	case flags&checker.TypeFlagsBooleanLike != 0:
 		return factType{Kind: "boolean"}
 	case flags&checker.TypeFlagsStringLiteral != 0:
 		lit, _ := t.AsLiteralType().Value().(string)
-		return factType{Kind: "string", Literal: lit}
+		return factType{Kind: "string", Literal: lit, HasLiteral: true}
 	case flags&checker.TypeFlagsStringLike != 0:
 		return factType{Kind: "string"}
 	case flags&checker.TypeFlagsVoid != 0:

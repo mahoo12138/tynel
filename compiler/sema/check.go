@@ -422,7 +422,7 @@ func (c *checker) matchDiscriminantCheck(lhs, rhs *frontend.Node, env map[int]*f
 			}
 			hit := false
 			for _, p := range m.Properties {
-				if p.Name == a.Name && p.Type.Literal == b.Name {
+				if p.Name == a.Name && p.Type.IsLiteral() && p.Type.Literal == b.Name {
 					hit = true
 					break
 				}
