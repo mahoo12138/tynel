@@ -105,6 +105,21 @@ console.log(empty());
 console.log(nested());
 `,
 		},
+		{
+			name: "floating_point_formatting_semantics",
+			src: `console.log(0.1);
+console.log(0.2);
+console.log(0.1 + 0.2);
+console.log(1e-7);
+console.log(1e21);
+console.log(-0);
+console.log(1 / 0);
+console.log(-1 / 0);
+console.log(0 / 0);
+console.log(9007199254740991);
+console.log(9007199254740992);
+`,
+		},
 	}
 
 	for _, tc := range cases {

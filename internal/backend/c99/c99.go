@@ -1144,7 +1144,74 @@ static void tynel_print_number(double v) {
   if (isnan(v)) { puts("NaN"); return; }
   if (isinf(v)) { puts(signbit(v) ? "-Inf" : "+Inf"); return; }
   if (v == 0.0) { puts(signbit(v) ? "-0" : "0"); return; }
-  printf("%.17g\n", v);
+
+  int neg = signbit(v) ? 1 : 0;
+  double av = neg ? -v : v;
+  uint64_t want_bits = 0;
+  memcpy(&want_bits, &av, sizeof(want_bits));
+
+  char buf[64];
+  int found = 0;
+  for (int prec = 1; prec <= 17; prec++) {
+    snprintf(buf, sizeof(buf), "%.*e", prec - 1, av);
+    double parsed = strtod(buf, NULL);
+    uint64_t got_bits = 0;
+    memcpy(&got_bits, &parsed, sizeof(got_bits));
+    if (got_bits == want_bits) {
+      found = 1;
+      break;
+    }
+  }
+  if (!found) {
+    snprintf(buf, sizeof(buf), "%.16e", av);
+  }
+
+  char digits[32];
+  int nd = 0;
+  const char* p = buf;
+  while (*p && *p != 'e' && *p != 'E') {
+    if (*p >= '0' && *p <= '9') {
+      digits[nd++] = *p;
+    }
+    p++;
+  }
+  int exp10 = 0;
+  if (*p == 'e' || *p == 'E') {
+    exp10 = (int)strtol(p + 1, NULL, 10);
+  }
+  while (nd > 1 && digits[nd - 1] == '0') {
+    nd--;
+  }
+  digits[nd] = '\0';
+
+  if (neg) putchar('-');
+  if (exp10 < -4 || exp10 >= 6) {
+    putchar(digits[0]);
+    if (nd > 1) {
+      putchar('.');
+      fputs(digits + 1, stdout);
+    }
+    printf("e%+03d\n", exp10);
+    return;
+  }
+  if (exp10 < 0) {
+    fputs("0.", stdout);
+    for (int i = 0; i < -exp10 - 1; i++) putchar('0');
+    fputs(digits, stdout);
+    putchar('\n');
+    return;
+  }
+  int int_digits = exp10 + 1;
+  if (int_digits >= nd) {
+    fputs(digits, stdout);
+    for (int i = nd; i < int_digits; i++) putchar('0');
+    putchar('\n');
+    return;
+  }
+  fwrite(digits, 1, (size_t)int_digits, stdout);
+  putchar('.');
+  fputs(digits + int_digits, stdout);
+  putchar('\n');
 }
 
 static void tynel_print_bool(uint8_t v) {
