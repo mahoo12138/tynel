@@ -155,6 +155,11 @@
     "default-export-anon": {"comparison": "shared"},
     "default-export-named": {"comparison": "shared"},
     "default-parameter": {"comparison": "shared"},
+    "stdlib-namespace": {"comparison": "tynel-stdlib"},
+    "template-interpolation": {"comparison": "spelling"},
+    "default-rest-params": {"comparison": "shared"},
+    "destructuring": {"comparison": "shared"},
+    "stdlib-namespace-usage": {"comparison": "tynel-stdlib"},
     "cap-export-star": {"comparison": "tynel-stdlib", "note": "通过 Node 22 ESM loader 映射 @tynel/math，验证 export * from \"@tynel/math\" 透传"}
   }
 }
