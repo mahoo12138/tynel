@@ -48,6 +48,7 @@ type Options struct {
 	Debug       bool            // 是否启用受控调试构建（-gcflags=all=-N -l）
 	Profile     string          // 可选性能采样模式（"" | "cpu" | "mem"）
 	Context     context.Context // 可选：取消后停止后端，未发布的临时文件会被清理
+	BackendName string          // 可选：按名称选择注册后端（如 "gofork" 或 "c99"），为空时读取 TYNEL_BACKEND
 	Backend     backend.Backend // 可选：原生后端实现；为空时默认使用 internal/backend/gofork
 }
 
@@ -146,8 +147,26 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 
 	// 2. 准备原生后端：校验工具链、戳记、运行时与工具路由。
 	be := opts.Backend
+	backendABI := abi.VersionString()
 	if be == nil {
-		be = gofork.New(runner)
+		name := opts.BackendName
+		if name == "" {
+			name = os.Getenv("TYNEL_BACKEND")
+		}
+		if name == "" || name == backend.DefaultBackend {
+			be = gofork.New(runner)
+		} else {
+			var caps backend.Capabilities
+			be, caps, err = backend.Create(name)
+			if err != nil {
+				return nil, err
+			}
+			if caps.ABIVersion != "" {
+				backendABI = caps.ABIVersion
+			}
+		}
+	} else if caps, ok := backend.Describe(be.Name()); ok && caps.ABIVersion != "" {
+		backendABI = caps.ABIVersion
 	}
 	prepared, err := be.Prepare(opts.Root)
 	if err != nil {
@@ -364,7 +383,7 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	record.Toolchain.Target = target
 	record.Toolchain.PatchSetSHA256 = prepared.Toolchain.PatchSetSHA256
 	record.Toolchain.RuntimeSHA256 = prepared.Toolchain.RuntimeSHA256
-	record.RuntimeABI = abi.VersionString()
+	record.RuntimeABI = backendABI
 	record.NativeABI = natives.VersionString()
 	record.Tools.Go = routes.Go
 	record.Tools.Compiler = routes.Compile
