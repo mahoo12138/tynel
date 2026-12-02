@@ -68,6 +68,9 @@ type Options struct {
 	Paths map[string]string
 	// AllowEmptySource 允许在编辑器新建或清空未保存缓冲区时以 0 字节源码建立会话。
 	AllowEmptySource bool
+	// SyntaxOnly 启用后 Diagnostics 仅返回语法诊断，跳过 tsgo 语义类型检查器，
+	// 由 Tynel 独立语义层 compiler/sema 承担语义与类型校验。
+	SyntaxOnly bool
 }
 
 // Import 是一条导入声明。Resolved 是 tsgo 模块解析给出的绝对文件名；
@@ -108,6 +111,7 @@ type Session struct {
 	stdlibByFile map[string]string // 虚拟 .d.ts 绝对路径 → 标准库说明符（如 @tynel/math）
 	userFiles    map[string]bool   // 调用方显式载入的用户与包 .ts 文件绝对路径
 	paths        map[string]string // 归一化后的工作区包说明符映射
+	syntaxOnly   bool              // 为 true 时跳过 tsgo 语义检查
 }
 
 // normalizeModulePath 将内置标准库虚拟路径归一化为其规范说明符，避免内部路径外泄。
@@ -243,6 +247,7 @@ func Open(opts Options) (*Session, error) {
 		stdlibByFile: stdlibByFile,
 		userFiles:    userFiles,
 		paths:        normPaths,
+		syntaxOnly:   opts.SyntaxOnly,
 	}, nil
 }
 
@@ -267,7 +272,9 @@ func (s *Session) Diagnostics() ([]Diagnostic, error) {
 			continue
 		}
 		raw = append(raw, s.program.GetSyntacticDiagnostics(ctx, file)...)
-		raw = append(raw, s.program.GetSemanticDiagnostics(ctx, file)...)
+		if !s.syntaxOnly {
+			raw = append(raw, s.program.GetSemanticDiagnostics(ctx, file)...)
+		}
 	}
 
 	out := make([]Diagnostic, 0, len(raw))

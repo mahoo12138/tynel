@@ -220,11 +220,9 @@ type Facts struct {
 	TypeTable     []TypeEntry   `json:"typeTable,omitempty"`
 }
 
-// Decode 解析适配层输出的事实。未知字段直接拒绝：字段名对不上说明适配层
-// 与本包的约定已经漂移，静默忽略会让一半事实悄悄消失。第一份 JSON 之后再读
-// 一次，只有 io.EOF 才算完整输入，尾随内容同样拒绝——与 pipeline.Decode 和
-// nir.DecodeBytes 一致，协议层既然严格核对字段，就不该忽略文档之后的字节。
-func Decode(data []byte) (*Facts, error) {
+// DecodeUnvalidated 仅执行严格 JSON 解码（拒绝未知字段与尾随内容），不触发 Validate。
+// 供独立语义层 compiler/sema 在跳过 tsgo 语义检查时优先报告源码级语义诊断。
+func DecodeUnvalidated(data []byte) (*Facts, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	var f Facts
@@ -234,10 +232,22 @@ func Decode(data []byte) (*Facts, error) {
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		return nil, diagnostic.New(diagnostic.Internal, "facts.trailing", "事实 JSON 文档结束后还有多余内容")
 	}
+	return &f, nil
+}
+
+// Decode 解析适配层输出的事实。未知字段直接拒绝：字段名对不上说明适配层
+// 与本包的约定已经漂移，静默忽略会让一半事实悄悄消失。第一份 JSON 之后再读
+// 一次，只有 io.EOF 才算完整输入，尾随内容同样拒绝——与 pipeline.Decode 和
+// nir.DecodeBytes 一致，协议层既然严格核对字段，就不该忽略文档之后的字节。
+func Decode(data []byte) (*Facts, error) {
+	f, err := DecodeUnvalidated(data)
+	if err != nil {
+		return nil, err
+	}
 	if err := f.Validate(); err != nil {
 		return nil, err
 	}
-	return &f, nil
+	return f, nil
 }
 
 // Declaration 按 ID 取声明。

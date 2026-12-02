@@ -30,6 +30,7 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/lower"
 	"github.com/Mahoo12138/tynel/compiler/nir"
 	"github.com/Mahoo12138/tynel/compiler/pipeline"
+	"github.com/Mahoo12138/tynel/compiler/sema"
 	"github.com/Mahoo12138/tynel/compiler/source"
 	"github.com/Mahoo12138/tynel/compiler/stdlib"
 	"github.com/microsoft/typescript-go/tyneladapter"
@@ -177,7 +178,8 @@ func runPipeline(snapshot *source.Snapshot, deps []*source.Snapshot, pathMap map
 		Capability:    []pipeline.Finding{},
 	}
 
-	diagnostics, err := checkFiles(snapshot, deps, pathMap)
+	syntaxOnly := checkerMode() == "sema"
+	diagnostics, err := checkFilesWithMode(snapshot, deps, pathMap, syntaxOnly)
 	if err != nil {
 		report(err)
 	}
@@ -189,9 +191,36 @@ func runPipeline(snapshot *source.Snapshot, deps []*source.Snapshot, pathMap map
 		return
 	}
 
-	facts, err := factsOfFiles(snapshot, deps, pathMap)
-	if err != nil {
-		report(err)
+	var facts *frontend.Facts
+	if syntaxOnly {
+		facts, err = factsOfFilesRaw(snapshot, deps, pathMap)
+		if err != nil {
+			report(err)
+		}
+		for _, f := range sema.Check(snapshot, facts) {
+			result.Diagnostics = append(result.Diagnostics, semaFindingToPipeline(f))
+		}
+		if result.HasSourceErrors() {
+			writeJSON(result)
+			return
+		}
+		if err := facts.Validate(); err != nil {
+			report(err)
+		}
+	} else {
+		facts, err = factsOfFiles(snapshot, deps, pathMap)
+		if err != nil {
+			report(err)
+		}
+		if checkerMode() == "dual" {
+			for _, f := range sema.Check(snapshot, facts) {
+				result.Diagnostics = append(result.Diagnostics, semaFindingToPipeline(f))
+			}
+			if result.HasSourceErrors() {
+				writeJSON(result)
+				return
+			}
+		}
 	}
 	if want == "facts" {
 		result.Facts = facts
@@ -386,25 +415,89 @@ func runImports(snapshot *source.Snapshot, pathMap map[string]string) {
 	writeJSON(imports)
 }
 
+func checkerMode() string {
+	switch os.Getenv("TYNEL_CHECKER") {
+	case "sema":
+		return "sema"
+	case "dual":
+		return "dual"
+	default:
+		return "default"
+	}
+}
+
+func semaCodeNumber(code string) int32 {
+	switch code {
+	case "sema.type-mismatch":
+		return 9001
+	case "sema.arg-count":
+		return 9002
+	case "sema.immutable-assign":
+		return 9003
+	case "sema.intersection-conflict":
+		return 9004
+	case "sema.missing-return":
+		return 9005
+	case "sema.unknown-property":
+		return 9006
+	case "sema.invalid-type-predicate":
+		return 9007
+	default:
+		return 9000
+	}
+}
+
+func semaFindingToPipeline(f sema.Finding) pipeline.Diagnostic {
+	return pipeline.Diagnostic{
+		File:     f.File,
+		Line:     f.Line,
+		Column:   f.Column,
+		Severity: string(source.SeverityError),
+		Code:     semaCodeNumber(f.Code),
+		Message:  "[" + f.Code + "] " + f.Message,
+	}
+}
+
 // openSession 把入口和依赖一起放进程序；依赖只用于类型解析，不单独输出。
 func openSession(entry *source.Snapshot, deps []*source.Snapshot, pathMap map[string]string) (*tyneladapter.Session, error) {
+	return openSessionWithMode(entry, deps, pathMap, false)
+}
+
+func openSessionWithMode(entry *source.Snapshot, deps []*source.Snapshot, pathMap map[string]string, syntaxOnly bool) (*tyneladapter.Session, error) {
 	inputs := make([]tyneladapter.Input, 0, len(deps)+1)
 	inputs = append(inputs, tyneladapter.Input{FileName: entry.Path(), Source: entry.Bytes()})
 	for _, dep := range deps {
 		inputs = append(inputs, tyneladapter.Input{FileName: dep.Path(), Source: dep.Bytes()})
 	}
 	return tyneladapter.Open(tyneladapter.Options{
-		FileName: entry.Path(),
-		Source:   entry.Bytes(),
-		Files:    inputs,
-		Stdlib:   stdlibModules(),
-		Paths:    pathMap,
+		FileName:   entry.Path(),
+		Source:     entry.Bytes(),
+		Files:      inputs,
+		Stdlib:     stdlibModules(),
+		Paths:      pathMap,
+		SyntaxOnly: syntaxOnly,
 	})
 }
 
 // factsOf 取事实并解码校验，供 -facts 与 -capability 共用。
 func factsOf(snapshot *source.Snapshot) (*frontend.Facts, error) {
 	return factsOfFiles(snapshot, nil, nil)
+}
+
+func factsOfFilesRaw(snapshot *source.Snapshot, deps []*source.Snapshot, pathMap map[string]string) (*frontend.Facts, error) {
+	session, err := openSessionWithMode(snapshot, deps, pathMap, true)
+	if err != nil {
+		return nil, diagnostic.New(diagnostic.Environment, "frontend.session", "无法建立检查会话").WithDetail(err.Error())
+	}
+	raw, err := session.Facts()
+	closeErr := session.Close()
+	if err != nil {
+		return nil, diagnostic.New(diagnostic.Internal, "frontend.facts", "读取前端事实失败").WithDetail(err.Error())
+	}
+	if closeErr != nil {
+		return nil, diagnostic.New(diagnostic.Internal, "frontend.close", "关闭会话失败").WithDetail(closeErr.Error())
+	}
+	return frontend.DecodeUnvalidated(raw)
 }
 
 func factsOfFiles(snapshot *source.Snapshot, deps []*source.Snapshot, pathMap map[string]string) (*frontend.Facts, error) {
@@ -473,7 +566,11 @@ func check(snapshot *source.Snapshot) ([]source.Diagnostic, error) {
 }
 
 func checkFiles(snapshot *source.Snapshot, deps []*source.Snapshot, pathMap map[string]string) ([]source.Diagnostic, error) {
-	session, err := openSession(snapshot, deps, pathMap)
+	return checkFilesWithMode(snapshot, deps, pathMap, false)
+}
+
+func checkFilesWithMode(snapshot *source.Snapshot, deps []*source.Snapshot, pathMap map[string]string, syntaxOnly bool) ([]source.Diagnostic, error) {
+	session, err := openSessionWithMode(snapshot, deps, pathMap, syntaxOnly)
 	if err != nil {
 		return nil, diagnostic.New(diagnostic.Environment, "frontend.session", "无法建立检查会话").WithDetail(err.Error())
 	}
