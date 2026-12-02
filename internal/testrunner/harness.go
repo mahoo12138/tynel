@@ -37,6 +37,16 @@ func InjectDispatcher(mod *nir.Module, cases []string) (*nir.Module, error) {
 	if _, ok := funcsByName["main"]; ok {
 		return nil, diagnostic.New(diagnostic.Source, "test.reserved-name", "函数名 \"main\" 为原生入口保留符号")
 	}
+	typesByID := make(map[int]nir.TypeDef, len(mod.Types))
+	for _, td := range mod.Types {
+		typesByID[td.ID] = td
+	}
+	isAsyncVoid := func(resID int) bool {
+		td, ok := typesByID[resID]
+		return ok && td.Kind == nir.TypeKindPromise && td.Element == nir.TypeVoid
+	}
+
+	asyncCases := make(map[string]bool, len(cases))
 	for _, caseName := range cases {
 		targetName := "m0$" + caseName
 		fn, ok := funcsByName[targetName]
@@ -44,9 +54,12 @@ func InjectDispatcher(mod *nir.Module, cases []string) (*nir.Module, error) {
 			return nil, diagnostic.New(diagnostic.Source, "test.bad-signature",
 				"导出测试函数 %q 不能包含泛型类型参数且必须为具体顶层函数", caseName)
 		}
-		if len(fn.Params) != 0 || fn.Result != nir.TypeVoid {
+		if len(fn.Params) != 0 || (fn.Result != nir.TypeVoid && !isAsyncVoid(fn.Result)) {
 			return nil, diagnostic.New(diagnostic.Source, "test.bad-signature",
-				"导出测试函数 %q 必须无参数且返回 void", caseName)
+				"导出测试函数 %q 必须无参数且返回 void 或 Promise<void>", caseName)
+		}
+		if isAsyncVoid(fn.Result) {
+			asyncCases[caseName] = true
 		}
 	}
 
@@ -70,13 +83,17 @@ func InjectDispatcher(mod *nir.Module, cases []string) (*nir.Module, error) {
 			Left:     &nir.Expr{Op: nir.OpLocal, Name: "_tynel_case"},
 			Right:    &lit,
 		}
+		callExpr := &nir.Expr{Op: nir.OpCall, Function: "m0$" + caseName}
+		if asyncCases[caseName] {
+			callExpr = &nir.Expr{Op: nir.OpAwait, Operand: callExpr, Type: nir.TypeVoid}
+		}
 		dispatchStmts = append(dispatchStmts, nir.Stmt{
 			Op:   nir.OpIf,
 			Cond: &cond,
 			Then: []nir.Stmt{
 				{
 					Op:    nir.OpDiscard,
-					Value: &nir.Expr{Op: nir.OpCall, Function: "m0$" + caseName},
+					Value: callExpr,
 				},
 				{Op: nir.OpReturn},
 			},

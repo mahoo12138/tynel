@@ -145,17 +145,21 @@ func ExtractSourceModule(moduleName string, snap *source.Snapshot, facts *fronte
 				})
 			}
 			retType := formatType(decl.Result)
+			asyncKw := ""
+			if decl.Async {
+				asyncKw = "async "
+			}
 			var sig string
 			if exp.Name == "default" {
 				fnLabel := ""
 				if decl.Name != "" && decl.Name != "default" && !strings.HasPrefix(decl.Name, "$") {
 					fnLabel = " " + decl.Name
 				}
-				sig = fmt.Sprintf("export default function%s%s(%s): %s",
-					fnLabel, formatTypeParams(typeParams), strings.Join(paramSigs, ", "), retType)
+				sig = fmt.Sprintf("export default %sfunction%s%s(%s): %s",
+					asyncKw, fnLabel, formatTypeParams(typeParams), strings.Join(paramSigs, ", "), retType)
 			} else {
-				sig = fmt.Sprintf("export function %s%s(%s): %s",
-					exp.Name, formatTypeParams(typeParams), strings.Join(paramSigs, ", "), retType)
+				sig = fmt.Sprintf("export %sfunction %s%s(%s): %s",
+					asyncKw, exp.Name, formatTypeParams(typeParams), strings.Join(paramSigs, ", "), retType)
 			}
 			symbols = append(symbols, Symbol{
 				Name:        exp.Name,
@@ -304,6 +308,9 @@ func buildClassDoc(facts *frontend.Facts, exportName string, decl *frontend.Decl
 			}
 			if m.Abstract {
 				prefix += "abstract "
+			}
+			if m.Async {
+				prefix += "async "
 			}
 			retType := formatType(m.Result)
 			members = append(members, fmt.Sprintf("  %s%s(%s): %s;", prefix, m.Name, formatDeclParams(facts, m.Parameters), retType))
@@ -534,6 +541,13 @@ func formatTypeDepth(t *frontend.Type, depth int) string {
 		return "StringBuilder"
 	case frontend.KindBytes:
 		return "Bytes"
+	case frontend.KindError:
+		return "Error"
+	case frontend.KindPromise:
+		if t.Element == nil {
+			return "Promise<unknown>"
+		}
+		return "Promise<" + formatTypeDepth(t.Element, depth+1) + ">"
 	case frontend.KindTuple:
 		parts := make([]string, len(t.Elements))
 		for i := range t.Elements {

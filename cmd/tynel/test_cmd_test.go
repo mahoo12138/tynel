@@ -241,3 +241,57 @@ export function testStillPassesAfterFailures(): void {
 		t.Fatalf("help test 失败：code=%d stdout=%s", code, stdout.String())
 	}
 }
+
+func TestNativeTestRunnerAsyncCases(t *testing.T) {
+	_ = realRepoRoot(t)
+	dir := t.TempDir()
+	asyncFile := filepath.Join(dir, "async_suite.test.ts")
+	writeSource(t, asyncFile, `import { assertEqualNumber } from "@tynel/test";
+import { sleep } from "@tynel/async";
+
+export async function testAsyncPass(): Promise<void> {
+  await sleep(10);
+  const v = await Promise.resolve(42);
+  assertEqualNumber(v, 42);
+}
+
+export async function testAsyncAssertFail(): Promise<void> {
+  await sleep(5);
+  assertEqualNumber(1, 2);
+}
+
+export async function testAsyncReject(): Promise<void> {
+  await sleep(5);
+  throw new Error("async-boom");
+}
+
+export function testSyncAfterAsync(): void {
+  assertEqualNumber(7, 7);
+}
+`)
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"test", asyncFile, "--json"}, &stdout, &stderr); code != diagnostic.ExitSource {
+		t.Fatalf("含失败用例的异步测试应退出 1，实际 %d；stderr=%s stdout=%s", code, stderr.String(), stdout.String())
+	}
+	var rep testrunner.Report
+	if err := json.Unmarshal(stdout.Bytes(), &rep); err != nil {
+		t.Fatalf("解析异步测试报告失败：%v\n%s", err, stdout.String())
+	}
+	if rep.Summary.TotalCases != 4 || rep.Summary.Passed != 2 || rep.Summary.Failed != 2 {
+		t.Fatalf("异步测试统计异常：%+v", rep.Summary)
+	}
+	cases := rep.Suites[0].Cases
+	if cases[0].Name != "testAsyncPass" || cases[0].Status != testrunner.StatusPassed {
+		t.Errorf("testAsyncPass 应通过：%+v", cases[0])
+	}
+	if cases[1].Name != "testAsyncAssertFail" || cases[1].Status != testrunner.StatusFailed || cases[1].ExitCode != 7 {
+		t.Errorf("testAsyncAssertFail 应因断言失败退出 7：%+v", cases[1])
+	}
+	if cases[2].Name != "testAsyncReject" || cases[2].ExitCode != 8 {
+		t.Errorf("testAsyncReject 应因未捕获异常退出 8：%+v", cases[2])
+	}
+	if cases[3].Name != "testSyncAfterAsync" || cases[3].Status != testrunner.StatusPassed {
+		t.Errorf("testSyncAfterAsync 应独立通过：%+v", cases[3])
+	}
+}

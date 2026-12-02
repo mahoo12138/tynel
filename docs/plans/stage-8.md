@@ -1,6 +1,6 @@
 # Stage 8 实施计划：并发模型与通用生态标准库
 
-> 状态：规划已定稿（2026-12-02）—— `S8.0` 实施计划、异步与并发语义 RFC 及 `S8.1` 规格已落地，进入 `S8.1` 实现
+> 状态：已收口（2026-12-02）—— `S8.0`–`S8.7` 全部实现、验证并本地提交，详见 [Stage 8 综合验收报告](../validation/stage-8-concurrency-and-stdlib.md)
 > 前置：Stage 7 已收口（`3a5540d`，`S7.0`–`S7.7` 全部实现并验证，详见 [Stage 7 综合验收报告](../validation/stage-7-errors-and-syntax.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 8（架构决策见 [ADR 0007](../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)）
 > 关联：[语言宪章](../../LANGUAGE.md)、[异步与并发语义 RFC](../language/semantics/async-concurrency.md)、[错误模型 RFC](../language/semantics/errors.md)、[兼容性矩阵](../language/compatibility.md)

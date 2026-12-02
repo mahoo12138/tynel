@@ -1,8 +1,8 @@
 # Tynel 长期发展路线图
 
-> 文档版本：0.3
-> 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)；2026-12-02 完成阶段 7 收口）
-> 当前基线：Stage 7 已完成（NIR schema 5、语言级 `try`/`catch`/`finally`/`throw` 与内置 `Error`、`class`/单继承/`super`/`abstract`/`instanceof`、数组/对象/调用点展开、`in` 缩窄、`enum`、函数重载、`export default`/`export *`、12 个内置标准库模块、196 项 Native ABI 绑定、`darwin/arm64` Tier 1 实机验证）
+> 文档版本：0.4
+> 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)；2026-12-02 完成阶段 7 与阶段 8 收口）
+> 当前基线：Stage 8 已完成（NIR schema 6、`Promise<T>`、`async`/`await`、`Promise.{resolve,reject,all,race,allSettled}`、16 个内置标准库模块含 `@tynel/async`/`@tynel/encoding`/`@tynel/regex`/`@tynel/net`、249 项 Native ABI 绑定、`tynel test` 异步用例与 `tynel doc` `async`/`Promise` 签名适配、`darwin/arm64` Tier 1 实机验证）
 > 文档性质：长期技术路线与阶段验收框架，不是对发布日期的承诺
 
 ---

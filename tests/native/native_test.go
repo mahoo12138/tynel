@@ -680,6 +680,10 @@ func TestRuntimeBoundaries(t *testing.T) {
 	allowedLibs := map[string]bool{
 		"/usr/lib/libSystem.B.dylib": true,
 		"/usr/lib/libresolv.9.dylib": true,
+		// @tynel/net 引入 Go crypto/tls 与 crypto/x509 后，darwin/arm64 在 CGO_ENABLED=0 下
+		// 通过 Apple 系统框架读取钥匙串根证书，不含任何第三方动态库或 cgo 依赖。
+		"/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation": true,
+		"/System/Library/Frameworks/Security.framework/Versions/A/Security":             true,
 	}
 	lines := strings.Split(strings.TrimSpace(otoolRes.Stdout), "\n")
 	if len(lines) < 2 {

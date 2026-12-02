@@ -123,9 +123,11 @@ func ExtractCases(filePath string, facts *frontend.Facts) ([]string, error) {
 		if decl.Kind != frontend.DeclFunction {
 			continue
 		}
-		if len(decl.Parameters) != 0 || decl.Result == nil || decl.Result.Kind != frontend.KindVoid {
+		isValidVoid := decl.Result != nil && decl.Result.Kind == frontend.KindVoid
+		isValidAsyncVoid := decl.Result != nil && decl.Result.Kind == frontend.KindPromise && decl.Result.Element != nil && decl.Result.Element.Kind == frontend.KindVoid
+		if len(decl.Parameters) != 0 || (!isValidVoid && !isValidAsyncVoid) {
 			return nil, diagnostic.New(diagnostic.Source, "test.bad-signature",
-				"导出测试函数 %q 必须无参数且返回 void（位于 %s）", exp.Name, filePath)
+				"导出测试函数 %q 必须无参数且返回 void 或 Promise<void>（位于 %s）", exp.Name, filePath)
 		}
 		found = append(found, candidate{name: exp.Name, start: decl.Start})
 	}
