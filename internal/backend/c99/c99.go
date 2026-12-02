@@ -1,0 +1,959 @@
+// Package c99 实现一个不依赖 Go Runtime 的最小非 Go 原生后端原型（NIR Schema 6 → C99 → 原生机器码）。
+//
+// 本后端严格遵循 compiler/backend.Backend 窄接口与 Runtime ABI v2（tynel-runtime-abi/2），
+// 直接消费已验证的 NIR Schema 6 JSON 快照，经由系统 C99 编译器（cc）产出零 Go Runtime 依赖的
+// 独立原生可执行文件，用于实证 NIR 与 Runtime ABI 脱离 Go IR 强耦合。
+package c99
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"unicode/utf16"
+
+	"github.com/Mahoo12138/tynel/compiler/abi"
+	"github.com/Mahoo12138/tynel/compiler/backend"
+	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/compiler/nir"
+)
+
+const BackendName = "c99"
+
+func init() {
+	backend.Register(backend.Capabilities{
+		Name:              BackendName,
+		ABIVersion:        abi.VersionV2String(),
+		NIRContract:       nir.ContractVersion,
+		RequiresGoRuntime: false,
+		Targets:           []string{runtime.GOOS + "/" + runtime.GOARCH},
+	}, func() backend.Backend {
+		return New()
+	})
+}
+
+// Backend 实现基于 C99 + 系统 cc 的零 Go Runtime 原生后端。
+type Backend struct{}
+
+// New 创建 C99 原生后端实例。
+func New() *Backend { return &Backend{} }
+
+// Name 返回后端稳定标识。
+func (b *Backend) Name() string { return BackendName }
+
+type preparedState struct {
+	ccPath   string
+	ccSHA256 string
+}
+
+// Prepare 查找并校验本机 C99 编译器（cc）。
+func (b *Backend) Prepare(_ string) (*backend.Prepared, error) {
+	ccPath, err := exec.LookPath("cc")
+	if err != nil {
+		return nil, diagnostic.New(diagnostic.Environment, "c99.no-cc", "找不到本机 C99 编译器 cc").WithDetail(err.Error())
+	}
+	ccSHA, err := hashFile(ccPath)
+	if err != nil {
+		return nil, diagnostic.New(diagnostic.Environment, "c99.cc-unreadable", "无法读取 C 编译器 %s", ccPath).WithDetail(err.Error())
+	}
+	target := runtime.GOOS + "/" + runtime.GOARCH
+	abiHash := sha256Hex([]byte(abi.EmitCHeader()))
+	return &backend.Prepared{
+		Backend: BackendName,
+		Config: backend.Config{
+			Target:     target,
+			SupportDir: "c99-inline-abi-v2",
+			CGOEnabled: "0",
+		},
+		Toolchain: backend.ToolchainIdentity{
+			ToolchainVersion: "tynel-c99-poc/1",
+			BuildMode:        "c99-native",
+			UpstreamGo:       "none",
+			PatchSetSHA256:   abiHash,
+			RuntimeSHA256:    abiHash,
+			GoSHA256:         ccSHA,
+			CompilerSHA256:   ccSHA,
+			ToolexecSHA256:   abiHash,
+			SupportSHA256:    abiHash,
+		},
+		Routes: backend.ToolRoutes{
+			Compile: ccPath,
+			Link:    ccPath,
+		},
+		State: &preparedState{ccPath: ccPath, ccSHA256: ccSHA},
+	}, nil
+}
+
+// VerifyPostBuild 复核 cc 编译器未被中途替换。
+func (b *Backend) VerifyPostBuild(prepared *backend.Prepared) error {
+	st, ok := prepared.State.(*preparedState)
+	if !ok || st == nil {
+		return diagnostic.New(diagnostic.Internal, "c99.bad-state", "C99 后端缺少准备状态")
+	}
+	got, err := hashFile(st.ccPath)
+	if err != nil {
+		return diagnostic.New(diagnostic.Environment, "c99.cc-unreadable", "构建后无法复核 %s", st.ccPath).WithDetail(err.Error())
+	}
+	if got != st.ccSHA256 {
+		return diagnostic.New(diagnostic.Environment, "c99.cc-drifted", "C 编译器 %s 在构建期间发生变化", st.ccPath)
+	}
+	return nil
+}
+
+// Build 将已验证的 NIR Schema 6 快照编译为独立原生可执行文件。
+func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req backend.Request) (*backend.Result, error) {
+	st, ok := prepared.State.(*preparedState)
+	if !ok || st == nil {
+		return nil, diagnostic.New(diagnostic.Internal, "c99.bad-state", "C99 后端缺少准备状态")
+	}
+	data, err := os.ReadFile(req.SnapshotPath)
+	if err != nil {
+		return nil, diagnostic.New(diagnostic.Environment, "c99.snapshot-unreadable", "无法读取 NIR 快照 %s", req.SnapshotPath).WithDetail(err.Error())
+	}
+	mod, err := nir.DecodeBytes(data, nir.DefaultLimits())
+	if err != nil {
+		return nil, err
+	}
+	if err := nir.Verify(mod); err != nil {
+		return nil, err
+	}
+	cSrc, err := EmitC99(mod)
+	if err != nil {
+		return nil, err
+	}
+	tmpDir, err := os.MkdirTemp("", "tynel-c99-*")
+	if err != nil {
+		return nil, diagnostic.New(diagnostic.Environment, "c99.tmpdir-failed", "无法创建 C99 临时构建目录").WithDetail(err.Error())
+	}
+	defer os.RemoveAll(tmpDir)
+
+	srcFile := filepath.Join(tmpDir, "module.c")
+	if err := os.WriteFile(srcFile, []byte(cSrc), 0o600); err != nil {
+		return nil, diagnostic.New(diagnostic.Environment, "c99.write-failed", "无法写入 C99 临时源码").WithDetail(err.Error())
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmd := exec.CommandContext(ctx, st.ccPath, "-std=c99", "-O2", "-o", req.OutputPath, srcFile, "-lm")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, diagnostic.New(diagnostic.Internal, "c99.compile-failed", "C99 后端编译链接失败").WithDetail(stderr.String())
+	}
+	return &backend.Result{
+		BuildTag: "c99-abi-v2",
+		Routes:   prepared.Routes,
+	}, nil
+}
+
+// EmitC99 将已验证的 NIR Schema 6 模块翻译为自包含的 C99 源码（嵌入 Runtime ABI v2 头）。
+func EmitC99(mod *nir.Module) (string, error) {
+	e := &emitter{
+		mod:     mod,
+		types:   make(map[int]*nir.TypeDef, len(mod.Types)),
+		funcs:   make(map[string]*nir.Function, len(mod.Functions)),
+		globals: make(map[string]int, len(mod.Globals)),
+	}
+	for i := range mod.Types {
+		e.types[mod.Types[i].ID] = &mod.Types[i]
+	}
+	for i := range mod.Functions {
+		e.funcs[mod.Functions[i].Name] = &mod.Functions[i]
+	}
+	for _, g := range mod.Globals {
+		e.globals[g.Name] = g.Type
+	}
+	return e.emit()
+}
+
+type emitter struct {
+	mod     *nir.Module
+	types   map[int]*nir.TypeDef
+	funcs   map[string]*nir.Function
+	globals map[string]int
+	locals  map[string]int
+	params  map[string]int
+	tmpIdx  int
+}
+
+func (e *emitter) emit() (string, error) {
+	var b strings.Builder
+	b.WriteString(abi.EmitCHeader())
+	b.WriteString("\n#include <math.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\n")
+	b.WriteString(c99RuntimeHelpers)
+
+	// 1. 前向声明全部复合结构体
+	for _, td := range e.mod.Types {
+		switch td.Kind {
+		case nir.TypeKindObject:
+			fmt.Fprintf(&b, "typedef struct TynelObj_%d TynelObj_%d;\n", td.ID, td.ID)
+		case nir.TypeKindTuple:
+			fmt.Fprintf(&b, "typedef struct TynelTup_%d TynelTup_%d;\n", td.ID, td.ID)
+		case nir.TypeKindUnion:
+			fmt.Fprintf(&b, "typedef struct TynelUnion_%d TynelUnion_%d;\n", td.ID, td.ID)
+		}
+	}
+	b.WriteString("\n")
+
+	// 2. 定义复合结构体布局
+	for _, td := range e.mod.Types {
+		switch td.Kind {
+		case nir.TypeKindObject:
+			fmt.Fprintf(&b, "struct TynelObj_%d {\n  TynelObjectHeader header;\n", td.ID)
+			for _, p := range td.Properties {
+				ct, err := e.cType(p.Type)
+				if err != nil {
+					return "", err
+				}
+				fmt.Fprintf(&b, "  %s f_%s;\n", ct, mangle(p.Name))
+			}
+			b.WriteString("};\n")
+		case nir.TypeKindTuple:
+			fmt.Fprintf(&b, "struct TynelTup_%d {\n  TynelObjectHeader header;\n", td.ID)
+			for i, elem := range td.Elements {
+				ct, err := e.cType(elem)
+				if err != nil {
+					return "", err
+				}
+				fmt.Fprintf(&b, "  %s e_%d;\n", ct, i)
+			}
+			b.WriteString("};\n")
+		case nir.TypeKindUnion:
+			fmt.Fprintf(&b, "struct TynelUnion_%d {\n  TynelObjectHeader header;\n  int32_t tag;\n  union {\n", td.ID)
+			for _, m := range td.Members {
+				if m == nir.TypeNull || m == nir.TypeUndefined {
+					continue
+				}
+				ct, err := e.cType(m)
+				if err != nil {
+					return "", err
+				}
+				fmt.Fprintf(&b, "    %s m_%d;\n", ct, m)
+			}
+			b.WriteString("  } v;\n};\n")
+		case nir.TypeKindArray:
+			// 使用统一 TynelSlice
+		default:
+			return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-type", "C99 后端原型暂不支持复合类型 %q", td.Kind)
+		}
+	}
+	b.WriteString("\n")
+
+	// 3. 全局槽位
+	for _, g := range e.mod.Globals {
+		ct, err := e.cType(g.Type)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "static %s g_%s;\n", ct, mangle(g.Name))
+	}
+	if len(e.mod.Globals) > 0 {
+		b.WriteString("\n")
+	}
+
+	// 4. 函数前向声明
+	for i := range e.mod.Functions {
+		fn := &e.mod.Functions[i]
+		if fn.Async {
+			return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-async", "C99 后端原型暂不支持 async 函数 %q", fn.Name)
+		}
+		sig, err := e.funcSig(fn)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(sig + ";\n")
+	}
+	b.WriteString("\n")
+
+	// 5. 函数体实现
+	for i := range e.mod.Functions {
+		fn := &e.mod.Functions[i]
+		sig, err := e.funcSig(fn)
+		if err != nil {
+			return "", err
+		}
+		e.locals = make(map[string]int)
+		e.params = make(map[string]int, len(fn.Params))
+		for _, p := range fn.Params {
+			e.params[p.Name] = p.Type
+		}
+		b.WriteString(sig + " {\n")
+		for _, st := range fn.Body {
+			code, err := e.emitStmt(st, "  ")
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(code)
+		}
+		b.WriteString("}\n\n")
+	}
+
+	// 6. C 入口 main 调用 NIR Entry
+	fmt.Fprintf(&b, "int main(void) {\n  fn_%s();\n  return 0;\n}\n", mangle(e.mod.Entry))
+	return b.String(), nil
+}
+
+func (e *emitter) funcSig(fn *nir.Function) (string, error) {
+	ret, err := e.cType(fn.Result)
+	if err != nil {
+		return "", err
+	}
+	var params []string
+	if len(fn.Params) == 0 {
+		params = append(params, "void")
+	} else {
+		for _, p := range fn.Params {
+			pt, err := e.cType(p.Type)
+			if err != nil {
+				return "", err
+			}
+			params = append(params, fmt.Sprintf("%s p_%s", pt, mangle(p.Name)))
+		}
+	}
+	return fmt.Sprintf("static %s fn_%s(%s)", ret, mangle(fn.Name), strings.Join(params, ", ")), nil
+}
+
+func (e *emitter) cType(id int) (string, error) {
+	switch id {
+	case nir.TypeNumber:
+		return "double", nil
+	case nir.TypeBool:
+		return "uint8_t", nil
+	case nir.TypeVoid:
+		return "void", nil
+	case nir.TypeString:
+		return "TynelString", nil
+	case nir.TypeNull, nir.TypeUndefined:
+		return "uint8_t", nil
+	}
+	td, ok := e.types[id]
+	if !ok {
+		return "", diagnostic.New(diagnostic.Internal, "c99.unknown-type", "未知 NIR 类型 ID %d", id)
+	}
+	switch td.Kind {
+	case nir.TypeKindObject:
+		return fmt.Sprintf("TynelObj_%d*", td.ID), nil
+	case nir.TypeKindTuple:
+		return fmt.Sprintf("TynelTup_%d*", td.ID), nil
+	case nir.TypeKindUnion:
+		return fmt.Sprintf("TynelUnion_%d*", td.ID), nil
+	case nir.TypeKindArray:
+		return "TynelSlice", nil
+	default:
+		return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-type", "C99 后端原型暂不支持类型 %q", td.Kind)
+	}
+}
+
+func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
+	var b strings.Builder
+	switch st.Op {
+	case nir.OpReturn:
+		if st.Value == nil {
+			b.WriteString(indent + "return;\n")
+			return b.String(), nil
+		}
+		expr, _, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%sreturn %s;\n", indent, expr)
+	case nir.OpPrint:
+		expr, typ, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		switch typ {
+		case nir.TypeNumber:
+			fmt.Fprintf(&b, "%stynel_print_number(%s);\n", indent, expr)
+		case nir.TypeBool:
+			fmt.Fprintf(&b, "%stynel_print_bool(%s);\n", indent, expr)
+		case nir.TypeString:
+			fmt.Fprintf(&b, "%stynel_print_string(%s);\n", indent, expr)
+		default:
+			return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-print", "不支持打印类型 ID %d", typ)
+		}
+	case nir.OpDiscard:
+		expr, typ, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		if typ == nir.TypeVoid {
+			fmt.Fprintf(&b, "%s%s;\n", indent, expr)
+		} else {
+			fmt.Fprintf(&b, "%s(void)(%s);\n", indent, expr)
+		}
+	case nir.OpLet:
+		expr, typ, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		ct, err := e.cType(typ)
+		if err != nil {
+			return "", err
+		}
+		e.locals[st.Name] = typ
+		fmt.Fprintf(&b, "%s%s l_%s = %s;\n", indent, ct, mangle(st.Name), expr)
+	case nir.OpSet:
+		expr, _, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%sl_%s = %s;\n", indent, mangle(st.Name), expr)
+	case nir.OpSetGlobal:
+		expr, _, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%sg_%s = %s;\n", indent, mangle(st.Name), expr)
+	case nir.OpSetField:
+		obj, _, err := e.emitExpr(st.Object)
+		if err != nil {
+			return "", err
+		}
+		val, _, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%s(%s)->f_%s = %s;\n", indent, obj, mangle(st.Name), val)
+	case nir.OpSetIndex:
+		arr, arrType, err := e.emitExpr(st.Object)
+		if err != nil {
+			return "", err
+		}
+		idx, _, err := e.emitExpr(st.Index)
+		if err != nil {
+			return "", err
+		}
+		val, _, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		td := e.types[arrType]
+		ct, err := e.cType(td.Element)
+		if err != nil {
+			return "", err
+		}
+		e.tmpIdx++
+		tArr := fmt.Sprintf("_sarr_%d", e.tmpIdx)
+		tIdx := fmt.Sprintf("_sidx_%d", e.tmpIdx)
+		fmt.Fprintf(&b, "%s{ TynelSlice %s = %s; int32_t %s = tynel_check_index(%s, %s.length); ((%s*)%s.data)[%s] = %s; }\n",
+			indent, tArr, arr, tIdx, idx, tArr, ct, tArr, tIdx, val)
+	case nir.OpObject:
+		ct, err := e.cType(st.Type)
+		if err != nil {
+			return "", err
+		}
+		e.locals[st.Name] = st.Type
+		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
+			indent, ct, mangle(st.Name), ct, st.Type, st.Type)
+		for _, f := range st.Fields {
+			val, _, err := e.emitExpr(&f.Value)
+			if err != nil {
+				return "", err
+			}
+			fmt.Fprintf(&b, "%sl_%s->f_%s = %s;\n", indent, mangle(st.Name), mangle(f.Name), val)
+		}
+	case nir.OpTuple:
+		ct, err := e.cType(st.Type)
+		if err != nil {
+			return "", err
+		}
+		e.locals[st.Name] = st.Type
+		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_alloc(sizeof(TynelTup_%d), %d);\n",
+			indent, ct, mangle(st.Name), ct, st.Type, st.Type)
+		for i := range st.Items {
+			val, _, err := e.emitExpr(&st.Items[i])
+			if err != nil {
+				return "", err
+			}
+			fmt.Fprintf(&b, "%sl_%s->e_%d = %s;\n", indent, mangle(st.Name), i, val)
+		}
+	case nir.OpArray:
+		td := e.types[st.Type]
+		elemCT, err := e.cType(td.Element)
+		if err != nil {
+			return "", err
+		}
+		e.locals[st.Name] = st.Type
+		n := len(st.Items)
+		fmt.Fprintf(&b, "%sTynelSlice l_%s = { NULL, %d, %d };\n", indent, mangle(st.Name), n, n)
+		if n > 0 {
+			fmt.Fprintf(&b, "%sl_%s.data = tynel_alloc((size_t)%d * sizeof(%s), %d);\n", indent, mangle(st.Name), n, elemCT, st.Type)
+			for i := range st.Items {
+				val, _, err := e.emitExpr(&st.Items[i])
+				if err != nil {
+					return "", err
+				}
+				fmt.Fprintf(&b, "%s((%s*)l_%s.data)[%d] = %s;\n", indent, elemCT, mangle(st.Name), i, val)
+			}
+		}
+	case nir.OpIndex:
+		base, baseType, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		resCT, err := e.cType(st.Type)
+		if err != nil {
+			return "", err
+		}
+		e.locals[st.Name] = st.Type
+		td := e.types[baseType]
+		if td.Kind == nir.TypeKindTuple {
+			slotVal, err := nir.Float64(st.Index.Bits)
+			if err != nil {
+				return "", err
+			}
+			fmt.Fprintf(&b, "%s%s l_%s = (%s)->e_%d;\n", indent, resCT, mangle(st.Name), base, int(slotVal))
+		} else {
+			idx, _, err := e.emitExpr(st.Index)
+			if err != nil {
+				return "", err
+			}
+			e.tmpIdx++
+			tArr := fmt.Sprintf("_iarr_%d", e.tmpIdx)
+			fmt.Fprintf(&b, "%sTynelSlice %s = %s;\n", indent, tArr, base)
+			fmt.Fprintf(&b, "%s%s l_%s = ((%s*)%s.data)[tynel_check_index(%s, %s.length)];\n",
+				indent, resCT, mangle(st.Name), resCT, tArr, idx, tArr)
+		}
+	case nir.OpWrap:
+		ct, err := e.cType(st.Type)
+		if err != nil {
+			return "", err
+		}
+		val, valType, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		e.locals[st.Name] = st.Type
+		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_alloc(sizeof(TynelUnion_%d), %d);\n",
+			indent, ct, mangle(st.Name), ct, st.Type, st.Type)
+		fmt.Fprintf(&b, "%sl_%s->tag = %d;\n", indent, mangle(st.Name), valType)
+		if valType != nir.TypeNull && valType != nir.TypeUndefined {
+			fmt.Fprintf(&b, "%sl_%s->v.m_%d = %s;\n", indent, mangle(st.Name), valType, val)
+		}
+	case nir.OpUnwrap:
+		ct, err := e.cType(st.Type)
+		if err != nil {
+			return "", err
+		}
+		uExpr, _, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		e.locals[st.Name] = st.Type
+		e.tmpIdx++
+		tU := fmt.Sprintf("_unw_%d", e.tmpIdx)
+		fmt.Fprintf(&b, "%s%s l_%s;\n", indent, ct, mangle(st.Name))
+		fmt.Fprintf(&b, "%s{ __typeof__(%s) %s = %s; if (%s->tag != %d) tynel_data_error(); l_%s = %s->v.m_%d; }\n",
+			indent, uExpr, tU, uExpr, tU, st.Type, mangle(st.Name), tU, st.Type)
+	case nir.OpIf:
+		cond, _, err := e.emitExpr(st.Cond)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%sif (%s) {\n", indent, cond)
+		for _, s := range st.Then {
+			code, err := e.emitStmt(s, indent+"  ")
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(code)
+		}
+		if len(st.Else) > 0 {
+			fmt.Fprintf(&b, "%s} else {\n", indent)
+			for _, s := range st.Else {
+				code, err := e.emitStmt(s, indent+"  ")
+				if err != nil {
+					return "", err
+				}
+				b.WriteString(code)
+			}
+		}
+		fmt.Fprintf(&b, "%s}\n", indent)
+	case nir.OpShort:
+		left, _, err := e.emitExpr(st.Left)
+		if err != nil {
+			return "", err
+		}
+		e.locals[st.Name] = nir.TypeBool
+		fmt.Fprintf(&b, "%suint8_t l_%s = (%s);\n", indent, mangle(st.Name), left)
+		if st.Operator == "&&" {
+			fmt.Fprintf(&b, "%sif (l_%s) {\n", indent, mangle(st.Name))
+		} else {
+			fmt.Fprintf(&b, "%sif (!l_%s) {\n", indent, mangle(st.Name))
+		}
+		for _, s := range st.Right {
+			code, err := e.emitStmt(s, indent+"  ")
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(code)
+		}
+		rightVal, _, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%s  l_%s = (%s);\n%s}\n", indent, mangle(st.Name), rightVal, indent)
+	case nir.OpSelect:
+		ct, err := e.cType(st.Type)
+		if err != nil {
+			return "", err
+		}
+		cond, _, err := e.emitExpr(st.Cond)
+		if err != nil {
+			return "", err
+		}
+		e.locals[st.Name] = st.Type
+		fmt.Fprintf(&b, "%s%s l_%s;\n", indent, ct, mangle(st.Name))
+		fmt.Fprintf(&b, "%sif (%s) {\n", indent, cond)
+		for _, s := range st.Then {
+			code, err := e.emitStmt(s, indent+"  ")
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(code)
+		}
+		tv, _, err := e.emitExpr(st.ThenValue)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%s  l_%s = %s;\n%s} else {\n", indent, mangle(st.Name), tv, indent)
+		for _, s := range st.Else {
+			code, err := e.emitStmt(s, indent+"  ")
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(code)
+		}
+		ev, _, err := e.emitExpr(st.ElseValue)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%s  l_%s = %s;\n%s}\n", indent, mangle(st.Name), ev, indent)
+	case nir.OpWhile:
+		fmt.Fprintf(&b, "%swhile (1) {\n", indent)
+		fmt.Fprintf(&b, "%s_cont_%d:\n", indent, st.ID)
+		for _, s := range st.CondPre {
+			code, err := e.emitStmt(s, indent+"  ")
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(code)
+		}
+		cond, _, err := e.emitExpr(st.Cond)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%s  if (!(%s)) goto _break_%d;\n", indent, cond, st.ID)
+		for _, s := range st.Body {
+			code, err := e.emitStmt(s, indent+"  ")
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(code)
+		}
+		fmt.Fprintf(&b, "%s}\n%s_break_%d: ;\n", indent, indent, st.ID)
+	case nir.OpBreak:
+		fmt.Fprintf(&b, "%sgoto _break_%d;\n", indent, st.Target)
+	case nir.OpContinue:
+		fmt.Fprintf(&b, "%sgoto _cont_%d;\n", indent, st.Target)
+	default:
+		return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-stmt", "C99 后端原型暂不支持语句操作码 %q", st.Op)
+	}
+	return b.String(), nil
+}
+
+func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
+	if ex == nil {
+		return "", 0, diagnostic.New(diagnostic.Internal, "c99.nil-expr", "空表达式节点")
+	}
+	switch ex.Op {
+	case nir.OpNumber:
+		return fmt.Sprintf("tynel_from_bits(%sULL)", ex.Bits), nir.TypeNumber, nil
+	case nir.OpBool:
+		v, _ := ex.BoolValue()
+		if v {
+			return "((uint8_t)1)", nir.TypeBool, nil
+		}
+		return "((uint8_t)0)", nir.TypeBool, nil
+	case nir.OpString:
+		s, _ := ex.StringValue()
+		units := utf16.Encode([]rune(s))
+		if len(units) == 0 {
+			return "((TynelString){ NULL, 0 })", nir.TypeString, nil
+		}
+		var parts []string
+		for _, u := range units {
+			parts = append(parts, strconv.Itoa(int(u)))
+		}
+		return fmt.Sprintf("((TynelString){ (const uint16_t[]){%s}, %d })", strings.Join(parts, ","), len(units)), nir.TypeString, nil
+	case nir.OpNull:
+		return "((uint8_t)0)", nir.TypeNull, nil
+	case nir.OpUndefined:
+		return "((uint8_t)0)", nir.TypeUndefined, nil
+	case nir.OpParam:
+		return "p_" + mangle(ex.Name), e.params[ex.Name], nil
+	case nir.OpLocal:
+		return "l_" + mangle(ex.Name), e.locals[ex.Name], nil
+	case nir.OpGlobal:
+		return "g_" + mangle(ex.Name), e.globals[ex.Name], nil
+	case nir.OpCall:
+		fn, ok := e.funcs[ex.Function]
+		if !ok {
+			return "", 0, diagnostic.New(diagnostic.Internal, "c99.unknown-func", "未知函数 %q", ex.Function)
+		}
+		args := make([]string, len(ex.Args))
+		for i := range ex.Args {
+			a, _, err := e.emitExpr(&ex.Args[i])
+			if err != nil {
+				return "", 0, err
+			}
+			args[i] = a
+		}
+		return fmt.Sprintf("fn_%s(%s)", mangle(ex.Function), strings.Join(args, ", ")), fn.Result, nil
+	case nir.OpBinary:
+		l, _, err := e.emitExpr(ex.Left)
+		if err != nil {
+			return "", 0, err
+		}
+		r, _, err := e.emitExpr(ex.Right)
+		if err != nil {
+			return "", 0, err
+		}
+		switch ex.Operator {
+		case "+", "-", "*", "/":
+			return fmt.Sprintf("((%s) %s (%s))", l, ex.Operator, r), nir.TypeNumber, nil
+		case "%":
+			return fmt.Sprintf("fmod(%s, %s)", l, r), nir.TypeNumber, nil
+		case "&", "|", "^":
+			return fmt.Sprintf("((double)(tynel_to_i32(%s) %s tynel_to_i32(%s)))", l, ex.Operator, r), nir.TypeNumber, nil
+		case "<<":
+			return fmt.Sprintf("((double)(int32_t)((uint32_t)tynel_to_i32(%s) << (tynel_to_u32(%s) & 31u)))", l, r), nir.TypeNumber, nil
+		case ">>":
+			return fmt.Sprintf("((double)(tynel_to_i32(%s) >> (tynel_to_u32(%s) & 31u)))", l, r), nir.TypeNumber, nil
+		case ">>>":
+			return fmt.Sprintf("((double)(tynel_to_u32(%s) >> (tynel_to_u32(%s) & 31u)))", l, r), nir.TypeNumber, nil
+		default:
+			return "", 0, diagnostic.New(diagnostic.Capability, "c99.unsupported-op", "不支持的二元运算符 %q", ex.Operator)
+		}
+	case nir.OpUnary:
+		op, _, err := e.emitExpr(ex.Operand)
+		if err != nil {
+			return "", 0, err
+		}
+		switch ex.Operator {
+		case "-":
+			return fmt.Sprintf("(-(%s))", op), nir.TypeNumber, nil
+		case "~":
+			return fmt.Sprintf("((double)(~tynel_to_i32(%s)))", op), nir.TypeNumber, nil
+		default:
+			return "", 0, diagnostic.New(diagnostic.Capability, "c99.unsupported-op", "不支持的一元运算符 %q", ex.Operator)
+		}
+	case nir.OpNot:
+		op, _, err := e.emitExpr(ex.Operand)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("((uint8_t)(!(%s)))", op), nir.TypeBool, nil
+	case nir.OpCompare:
+		l, lt, err := e.emitExpr(ex.Left)
+		if err != nil {
+			return "", 0, err
+		}
+		r, _, err := e.emitExpr(ex.Right)
+		if err != nil {
+			return "", 0, err
+		}
+		if lt == nir.TypeString {
+			if ex.Operator == "===" {
+				return fmt.Sprintf("tynel_str_eq(%s, %s)", l, r), nir.TypeBool, nil
+			}
+			return fmt.Sprintf("((uint8_t)(!tynel_str_eq(%s, %s)))", l, r), nir.TypeBool, nil
+		}
+		cOp := ex.Operator
+		if cOp == "===" {
+			cOp = "=="
+		} else if cOp == "!==" {
+			cOp = "!="
+		}
+		return fmt.Sprintf("((uint8_t)((%s) %s (%s)))", l, cOp, r), nir.TypeBool, nil
+	case nir.OpConcat:
+		l, _, err := e.emitExpr(ex.Left)
+		if err != nil {
+			return "", 0, err
+		}
+		r, _, err := e.emitExpr(ex.Right)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_concat(%s, %s)", l, r), nir.TypeString, nil
+	case nir.OpStrlen:
+		op, _, err := e.emitExpr(ex.Operand)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("((double)(%s).length)", op), nir.TypeNumber, nil
+	case nir.OpLen:
+		op, _, err := e.emitExpr(ex.Operand)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("((double)(%s).length)", op), nir.TypeNumber, nil
+	case nir.OpField:
+		obj, objType, err := e.emitExpr(ex.Operand)
+		if err != nil {
+			return "", 0, err
+		}
+		td := e.types[objType]
+		propType := 0
+		for _, p := range td.Properties {
+			if p.Name == ex.Name {
+				propType = p.Type
+				break
+			}
+		}
+		return fmt.Sprintf("((%s)->f_%s)", obj, mangle(ex.Name)), propType, nil
+	case nir.OpIs:
+		u, _, err := e.emitExpr(ex.Operand)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("((uint8_t)((%s)->tag == %d))", u, ex.Type), nir.TypeBool, nil
+	default:
+		return "", 0, diagnostic.New(diagnostic.Capability, "c99.unsupported-expr", "C99 后端原型暂不支持表达式操作码 %q", ex.Op)
+	}
+}
+
+func mangle(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' {
+			b.WriteRune(r)
+		} else {
+			fmt.Fprintf(&b, "_x%x_", r)
+		}
+	}
+	return b.String()
+}
+
+func hashFile(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return sha256Hex(data), nil
+}
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// 防止未使用的 math 导入在部分平台上报错。
+var _ = math.IsNaN
+
+const c99RuntimeHelpers = `static void* tynel_alloc(size_t size, uint32_t type_id) {
+  void* p = calloc(1, size == 0 ? 1 : size);
+  if (!p) exit(5);
+  if (size >= sizeof(TynelObjectHeader)) {
+    TynelObjectHeader* h = (TynelObjectHeader*)p;
+    h->type_id = type_id;
+    h->gc_flags = 0;
+  }
+  return p;
+}
+
+static void tynel_data_error(void) {
+  exit(TYNEL_EXIT_DATA_ERROR);
+}
+
+static double tynel_from_bits(uint64_t bits) {
+  double v;
+  memcpy(&v, &bits, sizeof(v));
+  return v;
+}
+
+static int32_t tynel_to_i32(double v) {
+  if (!isfinite(v) || v == 0.0) return 0;
+  double t = trunc(v);
+  double m = fmod(t, 4294967296.0);
+  if (m < 0.0) m += 4294967296.0;
+  uint32_t u = (uint32_t)m;
+  return (int32_t)u;
+}
+
+static uint32_t tynel_to_u32(double v) {
+  return (uint32_t)tynel_to_i32(v);
+}
+
+static int32_t tynel_check_index(double v, int32_t length) {
+  if (!isfinite(v) || trunc(v) != v || v < 0.0 || v >= (double)length) {
+    tynel_data_error();
+  }
+  return (int32_t)v;
+}
+
+static uint8_t tynel_str_eq(TynelString a, TynelString b) {
+  if (a.length != b.length) return 0;
+  if (a.length == 0) return 1;
+  return memcmp(a.data, b.data, (size_t)a.length * sizeof(uint16_t)) == 0 ? 1 : 0;
+}
+
+static TynelString tynel_concat(TynelString a, TynelString b) {
+  int32_t total = a.length + b.length;
+  if (total == 0) return (TynelString){ NULL, 0 };
+  uint16_t* buf = (uint16_t*)malloc((size_t)total * sizeof(uint16_t));
+  if (!buf) exit(5);
+  if (a.length > 0) memcpy(buf, a.data, (size_t)a.length * sizeof(uint16_t));
+  if (b.length > 0) memcpy(buf + a.length, b.data, (size_t)b.length * sizeof(uint16_t));
+  return (TynelString){ buf, total };
+}
+
+static void tynel_print_number(double v) {
+  if (isnan(v)) { puts("NaN"); return; }
+  if (isinf(v)) { puts(signbit(v) ? "-Inf" : "+Inf"); return; }
+  if (v == 0.0) { puts(signbit(v) ? "-0" : "0"); return; }
+  printf("%.17g\n", v);
+}
+
+static void tynel_print_bool(uint8_t v) {
+  puts(v ? "true" : "false");
+}
+
+static void tynel_print_string(TynelString s) {
+  for (int32_t i = 0; i < s.length; i++) {
+    uint32_t cp = s.data[i];
+    if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < s.length) {
+      uint32_t lo = s.data[i + 1];
+      if (lo >= 0xDC00 && lo <= 0xDFFF) {
+        cp = 0x10000 + (((cp - 0xD800) << 10) | (lo - 0xDC00));
+        i++;
+      }
+    }
+    if (cp < 0x80) {
+      putchar((int)cp);
+    } else if (cp < 0x800) {
+      putchar((int)(0xC0 | (cp >> 6)));
+      putchar((int)(0x80 | (cp & 0x3F)));
+    } else if (cp < 0x10000) {
+      putchar((int)(0xE0 | (cp >> 12)));
+      putchar((int)(0x80 | ((cp >> 6) & 0x3F)));
+      putchar((int)(0x80 | (cp & 0x3F)));
+    } else {
+      putchar((int)(0xF0 | (cp >> 18)));
+      putchar((int)(0x80 | ((cp >> 12) & 0x3F)));
+      putchar((int)(0x80 | ((cp >> 6) & 0x3F)));
+      putchar((int)(0x80 | (cp & 0x3F)));
+    }
+  }
+  putchar('\n');
+}
+`
