@@ -2366,6 +2366,86 @@
       "doc": "异步解析主机名为 IP 地址数组"
     },
     {
+      "id": "tynel.net.http_fetch",
+      "paramSpecs": [
+        "object{body:string,headers:array<object{name:string,value:string}>,method:string,timeoutMs:number,url:string}"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool,value:object{body:string,headers:array<object{name:string,value:string}>,status:number,statusText:string}}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步发送自定义 HTTP 请求并返回完整响应"
+    },
+    {
+      "id": "tynel.net.http_get",
+      "paramSpecs": [
+        "string",
+        "number"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool,value:object{body:string,headers:array<object{name:string,value:string}>,status:number,statusText:string}}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步发送 HTTP GET 请求"
+    },
+    {
+      "id": "tynel.net.http_post",
+      "paramSpecs": [
+        "string",
+        "string",
+        "string",
+        "number"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool,value:object{body:string,headers:array<object{name:string,value:string}>,status:number,statusText:string}}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步发送 HTTP POST 请求"
+    },
+    {
+      "id": "tynel.net.http_serve",
+      "paramSpecs": [
+        "string",
+        "fn(object{body:string,headers:array<object{name:string,value:string}>,method:string,path:string,rawQuery:string})=>promise<object{body:string,headers:array<object{name:string,value:string}>,status:number}>"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool,value:object{_httpServerBrand:string,_id:number,addr:string}}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "启动异步 HTTP Server 并并发调度异步处理器"
+    },
+    {
+      "id": "tynel.net.http_server_close",
+      "paramSpecs": [
+        "object{_httpServerBrand:string,_id:number,addr:string}"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步优雅关闭 HTTP Server 并释放句柄"
+    },
+    {
       "id": "tynel.net.tcp_accept",
       "paramSpecs": [
         "object{_id:number,_tcpListenerBrand:string,addr:string}"

@@ -606,8 +606,16 @@ func buildCatalog() map[string]*Module {
 		{"tcpRead", "tynel.net.tcp_read"},
 		{"tcpWrite", "tynel.net.tcp_write"},
 		{"tcpClose", "tynel.net.tcp_close"},
+		{"httpFetch", "tynel.net.http_fetch"},
+		{"httpGet", "tynel.net.http_get"},
+		{"httpPost", "tynel.net.http_post"},
+		{"httpServe", "tynel.net.http_serve"},
+		{"httpServerClose", "tynel.net.http_server_close"},
 	})
-	for _, typeName := range []string{"TcpListener", "TcpConn", "NetResult", "NetStatus", "NetReadResult"} {
+	for _, typeName := range []string{
+		"TcpListener", "TcpConn", "NetResult", "NetStatus", "NetReadResult",
+		"HttpHeader", "HttpRequestOptions", "HttpResponse", "HttpServerRequest", "HttpServerResponse", "HttpServer",
+	} {
 		netMod.Exports[typeName] = Export{
 			Name:     typeName,
 			Kind:     ExportType,

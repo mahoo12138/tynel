@@ -693,3 +693,64 @@ func tynelNetTcpClose(connID float64) (bool, tynelString) {
 	ok, errMsg := rtnet.TcpClose(connID)
 	return ok, tynelrt.StringFromUTF8(errMsg)
 }
+func tynelNetHttpFetch(method, rawURL tynelString, headerNames, headerVals []tynelString, body tynelString, timeoutMs float64) (bool, float64, tynelString, []tynelString, []tynelString, tynelString, tynelString) {
+	hn := make([]string, len(headerNames))
+	for i := range headerNames {
+		hn[i] = headerNames[i].ToUTF8()
+	}
+	hv := make([]string, len(headerVals))
+	for i := range headerVals {
+		hv[i] = headerVals[i].ToUTF8()
+	}
+	ok, status, statusText, rNames, rVals, rBody, errMsg := rtnet.HttpFetch(method.ToUTF8(), rawURL.ToUTF8(), hn, hv, body.ToUTF8(), timeoutMs)
+	if !ok {
+		return false, 0, tynelString{}, nil, nil, tynelString{}, tynelrt.StringFromUTF8(errMsg)
+	}
+	rnOut := make([]tynelString, len(rNames))
+	rvOut := make([]tynelString, len(rVals))
+	for i := range rNames {
+		rnOut[i] = tynelrt.StringFromUTF8(rNames[i])
+		rvOut[i] = tynelrt.StringFromUTF8(rVals[i])
+	}
+	return true, status, tynelrt.StringFromUTF8(statusText), rnOut, rvOut, tynelrt.StringFromUTF8(rBody), tynelString{}
+}
+func tynelNetHttpGet(rawURL tynelString, timeoutMs float64) (bool, float64, tynelString, []tynelString, []tynelString, tynelString, tynelString) {
+	return tynelNetHttpFetch(tynelrt.StringFromUTF8("GET"), rawURL, nil, nil, tynelString{}, timeoutMs)
+}
+func tynelNetHttpPost(rawURL, contentType, body tynelString, timeoutMs float64) (bool, float64, tynelString, []tynelString, []tynelString, tynelString, tynelString) {
+	var hn, hv []tynelString
+	if contentType.ToUTF8() != "" {
+		hn = []tynelString{tynelrt.StringFromUTF8("Content-Type")}
+		hv = []tynelString{contentType}
+	}
+	return tynelNetHttpFetch(tynelrt.StringFromUTF8("POST"), rawURL, hn, hv, body, timeoutMs)
+}
+func tynelNetHttpServe(addr tynelString, handler func(tynelString, tynelString, tynelString, []tynelString, []tynelString, tynelString) (float64, []tynelString, []tynelString, tynelString)) (bool, float64, tynelString, tynelString) {
+	goHandler := func(method, path, rawQuery string, headerNames, headerVals []string, body string) (float64, []string, []string, string) {
+		hn := make([]tynelString, len(headerNames))
+		hv := make([]tynelString, len(headerVals))
+		for i := range headerNames {
+			hn[i] = tynelrt.StringFromUTF8(headerNames[i])
+			hv[i] = tynelrt.StringFromUTF8(headerVals[i])
+		}
+		st, rn, rv, rb := handler(tynelrt.StringFromUTF8(method), tynelrt.StringFromUTF8(path), tynelrt.StringFromUTF8(rawQuery), hn, hv, tynelrt.StringFromUTF8(body))
+		rnOut := make([]string, len(rn))
+		rvOut := make([]string, len(rv))
+		for i := range rn {
+			rnOut[i] = rn[i].ToUTF8()
+		}
+		for i := range rv {
+			rvOut[i] = rv[i].ToUTF8()
+		}
+		return st, rnOut, rvOut, rb.ToUTF8()
+	}
+	ok, id, bound, errMsg := rtnet.HttpServe(addr.ToUTF8(), goHandler)
+	if !ok {
+		return false, 0, tynelString{}, tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, id, tynelrt.StringFromUTF8(bound), tynelString{}
+}
+func tynelNetHttpServerClose(serverID float64) (bool, tynelString) {
+	ok, errMsg := rtnet.HttpServerClose(serverID)
+	return ok, tynelrt.StringFromUTF8(errMsg)
+}

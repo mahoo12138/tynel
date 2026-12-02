@@ -302,8 +302,14 @@ func buildRegistry() map[string]Binding {
 		regexMatchSpec   = "object{end:number,groups:array<string>,matched:bool,start:number,text:string}"
 		tcpListenerSpec  = "object{_id:number,_tcpListenerBrand:string,addr:string}"
 		tcpConnSpec      = "object{_id:number,_tcpConnBrand:string,localAddr:string,remoteAddr:string}"
-		netStatusSpec    = "object{error:string,ok:bool}"
-		netReadResultSpec = "object{data:bytes,eof:bool,error:string,ok:bool}"
+		netStatusSpec      = "object{error:string,ok:bool}"
+		netReadResultSpec  = "object{data:bytes,eof:bool,error:string,ok:bool}"
+		httpHeaderSpec     = "object{name:string,value:string}"
+		httpReqOptSpec     = "object{body:string,headers:array<" + httpHeaderSpec + ">,method:string,timeoutMs:number,url:string}"
+		httpRespSpec       = "object{body:string,headers:array<" + httpHeaderSpec + ">,status:number,statusText:string}"
+		httpSrvReqSpec     = "object{body:string,headers:array<" + httpHeaderSpec + ">,method:string,path:string,rawQuery:string}"
+		httpSrvRespSpec    = "object{body:string,headers:array<" + httpHeaderSpec + ">,status:number}"
+		httpServerSpec     = "object{_httpServerBrand:string,_id:number,addr:string}"
 	)
 	fsResultSpec := func(valSpec string) string {
 		return "object{code:string,error:string,ok:bool,value:" + valSpec + "}"
@@ -532,6 +538,13 @@ func buildRegistry() map[string]Binding {
 		{"tynel.net.tcp_read", nil, []string{tcpConnSpec, "number"}, "promise<" + netReadResultSpec + ">", EffectIO, "异步从连接读取最多 maxBytes 字节"},
 		{"tynel.net.tcp_write", nil, []string{tcpConnSpec, "bytes"}, "promise<" + netResultSpec("number") + ">", EffectIO, "异步向连接写入全部字节并返回写入长度"},
 		{"tynel.net.tls_connect", nil, []string{"string", "string", "bool", "number"}, "promise<" + netResultSpec(tcpConnSpec) + ">", EffectIO, "异步建立出站 TLS 连接并返回统一连接句柄"},
+
+		// @tynel/net HTTP (5)
+		{"tynel.net.http_fetch", nil, []string{httpReqOptSpec}, "promise<" + netResultSpec(httpRespSpec) + ">", EffectIO, "异步发送自定义 HTTP 请求并返回完整响应"},
+		{"tynel.net.http_get", nil, []string{"string", "number"}, "promise<" + netResultSpec(httpRespSpec) + ">", EffectIO, "异步发送 HTTP GET 请求"},
+		{"tynel.net.http_post", nil, []string{"string", "string", "string", "number"}, "promise<" + netResultSpec(httpRespSpec) + ">", EffectIO, "异步发送 HTTP POST 请求"},
+		{"tynel.net.http_serve", nil, []string{"string", "fn(" + httpSrvReqSpec + ")=>promise<" + httpSrvRespSpec + ">"}, "promise<" + netResultSpec(httpServerSpec) + ">", EffectIO, "启动异步 HTTP Server 并并发调度异步处理器"},
+		{"tynel.net.http_server_close", nil, []string{httpServerSpec}, "promise<" + netStatusSpec + ">", EffectIO, "异步优雅关闭 HTTP Server 并释放句柄"},
 	}
 
 	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(clockSpecs)+len(specBindings))

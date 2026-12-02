@@ -5,8 +5,8 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "218fe07df434677233cf398b17cf721f645e51a76196fed5a92558ed20bc2861",
-  "digest": "5e105483b6846ec6a06dc85a4a4941b97fc2010101dc3d48c560c27d5ce06531",
+  "nativeDigest": "d0c2a6c35f3fccda8eb9eaf5f7b5ffad49bd2968a81bed00c2358cc04302b5a8",
+  "digest": "722a5f7383babeb1bad34e70dba5378d5a489116937de76ed5b3a69cf07ce6f0",
   "modules": [
     {
       "specifier": "@tynel/async",
@@ -1130,7 +1130,7 @@
     {
       "specifier": "@tynel/net",
       "virtualPath": "/__tynel__/stdlib/net.d.ts",
-      "sha256": "6a91e22484c5f95659f8a2c00ae11f892ede8cf8c631cfdc073b28b57ff12f5d",
+      "sha256": "91eab55d6139b01e98658f4c199d1ccab665221f2caf36eadec06bb2231aa116",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -1138,6 +1138,36 @@
         "windows/amd64"
       ],
       "exports": [
+        {
+          "name": "HttpHeader",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "HttpRequestOptions",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "HttpResponse",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "HttpServer",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "HttpServerRequest",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "HttpServerResponse",
+          "kind": "type",
+          "typeOnly": true
+        },
         {
           "name": "NetReadResult",
           "kind": "type",
@@ -1168,6 +1198,36 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.net.dns_lookup"
+        },
+        {
+          "name": "httpFetch",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.http_fetch"
+        },
+        {
+          "name": "httpGet",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.http_get"
+        },
+        {
+          "name": "httpPost",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.http_post"
+        },
+        {
+          "name": "httpServe",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.http_serve"
+        },
+        {
+          "name": "httpServerClose",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.http_server_close"
         },
         {
           "name": "tcpAccept",

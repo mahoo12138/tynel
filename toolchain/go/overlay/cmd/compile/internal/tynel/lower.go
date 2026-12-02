@@ -1134,7 +1134,8 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 			var paramObjID typeID
 			if e.Function == "tynel.net.tcp_accept" || e.Function == "tynel.net.tcp_listener_close" ||
 				e.Function == "tynel.net.tcp_read" || e.Function == "tynel.net.tcp_write" ||
-				e.Function == "tynel.net.tcp_close" {
+				e.Function == "tynel.net.tcp_close" || e.Function == "tynel.net.http_fetch" ||
+				e.Function == "tynel.net.http_server_close" {
 				if len(e.Args) < 1 {
 					return nil, errAtf(epos, "%s 缺少参数", e.Function)
 				}
@@ -1147,6 +1148,23 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 					return nil, errAtf(epos, "%s 参数不是已知对象类型", e.Function)
 				}
 				paramObjID = typeID(info.id)
+			} else if e.Function == "tynel.net.http_serve" {
+				if len(e.Args) < 2 {
+					return nil, errAtf(epos, "%s 缺少处理器参数", e.Function)
+				}
+				argType, err := b.exprType(&e.Args[1], sc)
+				if err != nil {
+					return nil, errAt(epos, err)
+				}
+				for fid, ft := range b.support.funcTypes {
+					if ft == argType {
+						paramObjID = typeID(fid)
+						break
+					}
+				}
+				if paramObjID == 0 {
+					return nil, errAtf(epos, "%s 处理器参数不是已知函数类型", e.Function)
+				}
 			}
 			target, err := b.support.netAsyncHelper(b.target, e.Function, paramObjID, e.Type, irDefaultPos())
 			if err != nil {

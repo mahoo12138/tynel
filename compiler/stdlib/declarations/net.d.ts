@@ -36,6 +36,52 @@ export interface NetReadResult {
   readonly error: string;
 }
 
+/** HTTP 请求或响应头部键值对。 */
+export interface HttpHeader {
+  readonly name: string;
+  readonly value: string;
+}
+
+/** 通用异步 HTTP 请求参数。 */
+export interface HttpRequestOptions {
+  readonly method: string;
+  readonly url: string;
+  readonly headers: HttpHeader[];
+  readonly body: string;
+  readonly timeoutMs: number;
+}
+
+/** 异步 HTTP 客户端响应对象。 */
+export interface HttpResponse {
+  readonly status: number;
+  readonly statusText: string;
+  readonly headers: HttpHeader[];
+  readonly body: string;
+}
+
+/** 异步 HTTP 服务端入站请求对象。 */
+export interface HttpServerRequest {
+  readonly method: string;
+  readonly path: string;
+  readonly rawQuery: string;
+  readonly headers: HttpHeader[];
+  readonly body: string;
+}
+
+/** 异步 HTTP 服务端响应对象。 */
+export interface HttpServerResponse {
+  readonly status: number;
+  readonly headers: HttpHeader[];
+  readonly body: string;
+}
+
+/** 异步 HTTP 服务器句柄。 */
+export interface HttpServer {
+  readonly _httpServerBrand: string;
+  readonly _id: number;
+  readonly addr: string;
+}
+
 /** 异步解析主机名为 IP 地址数组。 */
 export declare function dnsLookup(host: string): Promise<NetResult<string[]>>;
 /** 异步监听指定 TCP 地址（支持 :0 随机端口）。 */
@@ -54,3 +100,13 @@ export declare function tcpRead(conn: TcpConn, maxBytes: number): Promise<NetRea
 export declare function tcpWrite(conn: TcpConn, data: Bytes): Promise<NetResult<number>>;
 /** 异步幂等关闭 TCP/TLS 连接并释放句柄。 */
 export declare function tcpClose(conn: TcpConn): Promise<NetStatus>;
+/** 异步发送自定义 HTTP 请求。 */
+export declare function httpFetch(options: HttpRequestOptions): Promise<NetResult<HttpResponse>>;
+/** 异步发送 HTTP GET 请求。 */
+export declare function httpGet(url: string, timeoutMs: number): Promise<NetResult<HttpResponse>>;
+/** 异步发送 HTTP POST 请求。 */
+export declare function httpPost(url: string, contentType: string, body: string, timeoutMs: number): Promise<NetResult<HttpResponse>>;
+/** 启动异步 HTTP Server 并并发调度异步处理器。 */
+export declare function httpServe(addr: string, handler: (req: HttpServerRequest) => Promise<HttpServerResponse>): Promise<NetResult<HttpServer>>;
+/** 异步优雅关闭 HTTP Server 并释放句柄。 */
+export declare function httpServerClose(server: HttpServer): Promise<NetStatus>;
