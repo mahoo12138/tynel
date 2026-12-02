@@ -52,7 +52,7 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 	c.checkCalls()
 	c.checkDeclarations()
 	if facts.Module != nil {
-		c.checkNode(facts.Module, nil, false)
+		c.checkNode(facts.Module, nil, false, nil)
 	}
 	return c.findings
 }
@@ -182,6 +182,9 @@ func (c *checker) checkDeclarations() {
 				c.report(d.Start, "sema.intersection-conflict", "声明 %q 的类型求值失败：%v", d.Name, err)
 			}
 		}
+		if (d.Kind == frontend.DeclFunction || d.Kind == frontend.DeclMethod) && d.TypePredicate != nil {
+			c.checkTypePredicate(d)
+		}
 		if (d.Kind == frontend.DeclFunction || d.Kind == frontend.DeclMethod) && d.Body != nil {
 			expectedRet := d.Result
 			if d.Async && expectedRet != nil {
@@ -190,7 +193,7 @@ func (c *checker) checkDeclarations() {
 					expectedRet = r.Element
 				}
 			}
-			c.checkNode(d.Body, expectedRet, d.Async)
+			c.checkNode(d.Body, expectedRet, d.Async, nil)
 			if expectedRet != nil && expectedRet.Kind != frontend.KindVoid && expectedRet.Kind != frontend.KindNever {
 				if !nodeDefinitelyTerminates(d.Body) {
 					c.report(d.Start, "sema.missing-return", "函数 %q 声明返回 %s，但存在未返回路径", d.Name, expectedRet.String())
@@ -200,12 +203,304 @@ func (c *checker) checkDeclarations() {
 	}
 }
 
-func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsync bool) {
+func (c *checker) checkTypePredicate(d *frontend.Declaration) {
+	tp := d.TypePredicate
+	if tp == nil {
+		return
+	}
+	if tp.Kind == "identifier" {
+		if d.Result != nil && c.eval.Resolve(d.Result).Kind != frontend.KindBoolean {
+			c.report(d.Start, "sema.type-mismatch", "类型守卫 %q 的返回类型应为 boolean", d.Name)
+		}
+		if tp.ParameterIndex >= 0 && tp.ParameterIndex < len(d.Parameters) && tp.Type != nil {
+			if paramDecl, ok := c.decls[d.Parameters[tp.ParameterIndex]]; ok && paramDecl.Type != nil {
+				if !c.eval.AssignableTo(tp.Type, paramDecl.Type) {
+					c.report(d.Start, "sema.invalid-type-predicate", "类型守卫 %q 的谓词目标类型 %s 必须可赋值给参数 %q 的类型 %s",
+						d.Name, tp.Type.String(), paramDecl.Name, paramDecl.Type.String())
+				}
+			}
+		}
+	}
+}
+
+func cloneNarrowEnv(env map[int]*frontend.Type) map[int]*frontend.Type {
+	if len(env) == 0 {
+		return make(map[int]*frontend.Type)
+	}
+	out := make(map[int]*frontend.Type, len(env))
+	for k, v := range env {
+		out[k] = v
+	}
+	return out
+}
+
+func (c *checker) effectiveType(n *frontend.Node, env map[int]*frontend.Type) *frontend.Type {
+	if n == nil {
+		return nil
+	}
+	if n.Kind == "Identifier" && n.Target > 0 {
+		if t, ok := env[n.Target]; ok && t != nil {
+			return t
+		}
+		if n.Type != nil {
+			return n.Type
+		}
+		if d, ok := c.decls[n.Target]; ok {
+			return d.Type
+		}
+	}
+	return n.Type
+}
+
+func (c *checker) extractNarrowings(cond *frontend.Node, env map[int]*frontend.Type) (thenEnv, elseEnv map[int]*frontend.Type) {
+	thenEnv = cloneNarrowEnv(env)
+	elseEnv = cloneNarrowEnv(env)
+	if cond == nil {
+		return thenEnv, elseEnv
+	}
+	switch cond.Kind {
+	case "PrefixUnaryExpression":
+		if cond.Op == "!" && len(cond.Children) == 1 {
+			t, e := c.extractNarrowings(&cond.Children[0], env)
+			return e, t
+		}
+	case "BinaryExpression":
+		if len(cond.Children) != 2 {
+			return thenEnv, elseEnv
+		}
+		lhs, rhs := &cond.Children[0], &cond.Children[1]
+		switch cond.Op {
+		case "&&":
+			aThen, _ := c.extractNarrowings(lhs, env)
+			bThen, _ := c.extractNarrowings(rhs, aThen)
+			return bThen, elseEnv
+		case "||":
+			_, aElse := c.extractNarrowings(lhs, env)
+			_, bElse := c.extractNarrowings(rhs, aElse)
+			return thenEnv, bElse
+		case "===", "!==":
+			neg := cond.Op == "!=="
+			if targetID, targetType, ok := c.matchTypeofCheck(lhs, rhs); ok {
+				cur := c.currentDeclType(targetID, env)
+				if neg {
+					thenEnv[targetID] = c.eval.Exclude(cur, targetType)
+					elseEnv[targetID] = c.eval.Narrow(cur, targetType)
+				} else {
+					thenEnv[targetID] = c.eval.Narrow(cur, targetType)
+					elseEnv[targetID] = c.eval.Exclude(cur, targetType)
+				}
+				return thenEnv, elseEnv
+			}
+			if targetID, nullType, ok := c.matchNullishCheck(lhs, rhs); ok {
+				cur := c.currentDeclType(targetID, env)
+				if neg {
+					thenEnv[targetID] = c.eval.Exclude(cur, nullType)
+					elseEnv[targetID] = c.eval.Narrow(cur, nullType)
+				} else {
+					thenEnv[targetID] = c.eval.Narrow(cur, nullType)
+					elseEnv[targetID] = c.eval.Exclude(cur, nullType)
+				}
+				return thenEnv, elseEnv
+			}
+			if targetID, matched, excluded, ok := c.matchDiscriminantCheck(lhs, rhs, env); ok {
+				if neg {
+					thenEnv[targetID] = excluded
+					elseEnv[targetID] = matched
+				} else {
+					thenEnv[targetID] = matched
+					elseEnv[targetID] = excluded
+				}
+				return thenEnv, elseEnv
+			}
+		}
+	case "CallExpression":
+		if len(cond.Children) >= 2 && cond.Children[0].Kind == "Identifier" && cond.Children[0].Target > 0 {
+			if callee, ok := c.decls[cond.Children[0].Target]; ok && callee.TypePredicate != nil {
+				tp := callee.TypePredicate
+				if tp.Kind == "identifier" && tp.Type != nil {
+					argIdx := 1 + tp.ParameterIndex
+					if argIdx < len(cond.Children) {
+						arg := &cond.Children[argIdx]
+						if arg.Kind == "Identifier" && arg.Target > 0 {
+							cur := c.currentDeclType(arg.Target, env)
+							thenEnv[arg.Target] = c.eval.Narrow(cur, tp.Type)
+							elseEnv[arg.Target] = c.eval.Exclude(cur, tp.Type)
+						}
+					}
+				}
+			}
+		}
+	}
+	return thenEnv, elseEnv
+}
+
+func (c *checker) currentDeclType(id int, env map[int]*frontend.Type) *frontend.Type {
+	if t, ok := env[id]; ok && t != nil {
+		return t
+	}
+	if d, ok := c.decls[id]; ok {
+		return d.Type
+	}
+	return nil
+}
+
+func (c *checker) matchTypeofCheck(lhs, rhs *frontend.Node) (int, *frontend.Type, bool) {
+	check := func(a, b *frontend.Node) (int, *frontend.Type, bool) {
+		if a.Kind != "TypeOfExpression" || len(a.Children) != 1 {
+			return 0, nil, false
+		}
+		idNode := &a.Children[0]
+		if idNode.Kind != "Identifier" || idNode.Target <= 0 {
+			return 0, nil, false
+		}
+		if b.Kind != "StringLiteral" && b.Kind != "NoSubstitutionTemplateLiteral" {
+			return 0, nil, false
+		}
+		switch b.Name {
+		case "string":
+			return idNode.Target, &frontend.Type{Kind: frontend.KindString}, true
+		case "number":
+			return idNode.Target, &frontend.Type{Kind: frontend.KindNumber}, true
+		case "boolean":
+			return idNode.Target, &frontend.Type{Kind: frontend.KindBoolean}, true
+		case "undefined":
+			return idNode.Target, &frontend.Type{Kind: frontend.KindUndefined}, true
+		}
+		return 0, nil, false
+	}
+	if id, t, ok := check(lhs, rhs); ok {
+		return id, t, true
+	}
+	return check(rhs, lhs)
+}
+
+func (c *checker) matchNullishCheck(lhs, rhs *frontend.Node) (int, *frontend.Type, bool) {
+	check := func(a, b *frontend.Node) (int, *frontend.Type, bool) {
+		if a.Kind != "Identifier" || a.Target <= 0 {
+			return 0, nil, false
+		}
+		switch b.Kind {
+		case "NullKeyword":
+			return a.Target, &frontend.Type{Kind: frontend.KindNull}, true
+		case "UndefinedKeyword":
+			return a.Target, &frontend.Type{Kind: frontend.KindUndefined}, true
+		case "Identifier":
+			if b.Name == "undefined" && b.Target == 0 {
+				return a.Target, &frontend.Type{Kind: frontend.KindUndefined}, true
+			}
+		}
+		return 0, nil, false
+	}
+	if id, t, ok := check(lhs, rhs); ok {
+		return id, t, true
+	}
+	return check(rhs, lhs)
+}
+
+func (c *checker) matchDiscriminantCheck(lhs, rhs *frontend.Node, env map[int]*frontend.Type) (int, *frontend.Type, *frontend.Type, bool) {
+	check := func(a, b *frontend.Node) (int, *frontend.Type, *frontend.Type, bool) {
+		if a.Kind != "PropertyAccessExpression" || a.Name == "" || len(a.Children) != 1 {
+			return 0, nil, nil, false
+		}
+		obj := &a.Children[0]
+		if obj.Kind != "Identifier" || obj.Target <= 0 {
+			return 0, nil, nil, false
+		}
+		if b.Kind != "StringLiteral" && b.Kind != "NoSubstitutionTemplateLiteral" {
+			return 0, nil, nil, false
+		}
+		cur := c.eval.Resolve(c.currentDeclType(obj.Target, env))
+		if cur == nil || cur.Kind != frontend.KindUnion {
+			return 0, nil, nil, false
+		}
+		var matched, excluded []frontend.Type
+		for i := range cur.Members {
+			m := c.eval.Resolve(&cur.Members[i])
+			if m == nil || m.Kind != frontend.KindObject {
+				excluded = append(excluded, cur.Members[i])
+				continue
+			}
+			hit := false
+			for _, p := range m.Properties {
+				if p.Name == a.Name && p.Type.Literal == b.Name {
+					hit = true
+					break
+				}
+			}
+			if hit {
+				matched = append(matched, cur.Members[i])
+			} else {
+				excluded = append(excluded, cur.Members[i])
+			}
+		}
+		if len(matched) == 0 {
+			return 0, nil, nil, false
+		}
+		collapse := func(ms []frontend.Type) *frontend.Type {
+			if len(ms) == 0 {
+				return &frontend.Type{Kind: frontend.KindNever}
+			}
+			if len(ms) == 1 {
+				cp := ms[0]
+				return &cp
+			}
+			return &frontend.Type{Kind: frontend.KindUnion, Members: ms}
+		}
+		return obj.Target, collapse(matched), collapse(excluded), true
+	}
+	if id, m, e, ok := check(lhs, rhs); ok {
+		return id, m, e, true
+	}
+	return check(rhs, lhs)
+}
+
+func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsync bool, env map[int]*frontend.Type) {
 	if n == nil {
 		return
 	}
 	switch n.Kind {
+	case "Block":
+		curEnv := cloneNarrowEnv(env)
+		for i := range n.Children {
+			stmt := &n.Children[i]
+			c.checkNode(stmt, expectedRet, isAsync, curEnv)
+			if stmt.Kind == "IfStatement" && len(stmt.Children) == 2 && nodeDefinitelyTerminates(&stmt.Children[1]) {
+				_, elseEnv := c.extractNarrowings(&stmt.Children[0], curEnv)
+				curEnv = elseEnv
+			}
+		}
+		return
+	case "IfStatement":
+		if len(n.Children) >= 2 {
+			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
+			thenEnv, elseEnv := c.extractNarrowings(&n.Children[0], env)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, thenEnv)
+			if len(n.Children) >= 3 {
+				c.checkNode(&n.Children[2], expectedRet, isAsync, elseEnv)
+			}
+			return
+		}
+	case "ConditionalExpression":
+		if len(n.Children) == 3 {
+			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
+			thenEnv, elseEnv := c.extractNarrowings(&n.Children[0], env)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, thenEnv)
+			c.checkNode(&n.Children[2], expectedRet, isAsync, elseEnv)
+			return
+		}
 	case "BinaryExpression":
+		if n.Op == "&&" && len(n.Children) == 2 {
+			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
+			thenEnv, _ := c.extractNarrowings(&n.Children[0], env)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, thenEnv)
+			return
+		}
+		if n.Op == "||" && len(n.Children) == 2 {
+			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
+			_, elseEnv := c.extractNarrowings(&n.Children[0], env)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, elseEnv)
+			return
+		}
 		if isAssignOperator(n.Op) && len(n.Children) >= 2 {
 			lhs := &n.Children[0]
 			rhs := &n.Children[1]
@@ -213,10 +508,11 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				if targetDecl, ok := c.decls[lhs.Target]; ok {
 					if targetDecl.Kind == frontend.DeclConst || (targetDecl.Kind == frontend.DeclLocal && !targetDecl.Mutable) {
 						c.report(n.Start, "sema.immutable-assign", "不能对不可变常量 %q 赋值", targetDecl.Name)
-					} else if n.Op == "=" && targetDecl.Type != nil && rhs.Type != nil {
-						if !c.eval.AssignableTo(rhs.Type, targetDecl.Type) {
+					} else if n.Op == "=" && targetDecl.Type != nil {
+						rhsType := c.effectiveType(rhs, env)
+						if rhsType != nil && !c.eval.AssignableTo(rhsType, targetDecl.Type) {
 							c.report(n.Start, "sema.type-mismatch", "不能将类型 %s 赋值给 %q（类型 %s）",
-								rhs.Type.String(), targetDecl.Name, targetDecl.Type.String())
+								rhsType.String(), targetDecl.Name, targetDecl.Type.String())
 						}
 					}
 				}
@@ -239,8 +535,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				if expectedRet.Kind != frontend.KindVoid && expectedRet.Kind != frontend.KindUndefined {
 					c.report(n.Start, "sema.type-mismatch", "函数期望返回 %s，但 return 缺少返回值", expectedRet.String())
 				}
-			} else if n.Children[0].Type != nil {
-				got := n.Children[0].Type
+			} else if got := c.effectiveType(&n.Children[0], env); got != nil {
 				if expectedRet.Kind == frontend.KindVoid {
 					if got.Kind != frontend.KindVoid && got.Kind != frontend.KindUndefined {
 						c.report(n.Start, "sema.type-mismatch", "void 函数不能返回类型 %s 的值", got.String())
@@ -251,18 +546,20 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 		}
 	case "PropertyAccessExpression":
-		if len(n.Children) >= 1 && n.Name != "" && n.Children[0].Type != nil {
-			base, err := c.eval.Evaluate(n.Children[0].Type)
-			if err == nil && base != nil && base.Kind == frontend.KindObject && len(base.Properties) > 0 {
-				found := false
-				for i := range base.Properties {
-					if base.Properties[i].Name == n.Name {
-						found = true
-						break
+		if len(n.Children) >= 1 && n.Name != "" {
+			if baseType := c.effectiveType(&n.Children[0], env); baseType != nil {
+				base, err := c.eval.Evaluate(baseType)
+				if err == nil && base != nil && base.Kind == frontend.KindObject && len(base.Properties) > 0 {
+					found := false
+					for i := range base.Properties {
+						if base.Properties[i].Name == n.Name {
+							found = true
+							break
+						}
 					}
-				}
-				if !found {
-					c.report(n.Start, "sema.unknown-property", "类型 %s 上不存在属性 %q", base.String(), n.Name)
+					if !found {
+						c.report(n.Start, "sema.unknown-property", "类型 %s 上不存在属性 %q", base.String(), n.Name)
+					}
 				}
 			}
 		}
@@ -275,13 +572,13 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 		}
 		for i := range n.Children {
-			c.checkNode(&n.Children[i], innerRet, false)
+			c.checkNode(&n.Children[i], innerRet, false, env)
 		}
 		return
 	}
 
 	for i := range n.Children {
-		c.checkNode(&n.Children[i], expectedRet, isAsync)
+		c.checkNode(&n.Children[i], expectedRet, isAsync, env)
 	}
 }
 

@@ -322,6 +322,10 @@ func (c *checker) declaration(d *frontend.Declaration) {
 			c.report(d.Start, "cap.unsupported-declaration", "函数 %q 只有声明没有实现（ambient 或重载签名），本阶段不支持", d.Name)
 			return
 		}
+		if d.TypePredicate != nil && (d.TypePredicate.Kind == "asserts-identifier" || d.TypePredicate.Kind == "asserts-this") {
+			c.report(d.Start, "cap.unsupported-syntax", "断言函数类型谓词（asserts）%q 不在当前子集内；请使用 boolean 类型守卫 x is T", d.Name)
+			return
+		}
 		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
 	case frontend.DeclParameter:
 		if d.HasDefault && c.genericParams[d.ID] {
@@ -382,6 +386,10 @@ func (c *checker) declaration(d *frontend.Declaration) {
 		}
 		if d.Body == nil && !d.Abstract {
 			c.report(d.Start, "cap.unsupported-declaration", "方法 %q 缺少实现体", d.Name)
+			return
+		}
+		if d.TypePredicate != nil && (d.TypePredicate.Kind == "asserts-identifier" || d.TypePredicate.Kind == "asserts-this") {
+			c.report(d.Start, "cap.unsupported-syntax", "断言方法类型谓词（asserts）%q 不在当前子集内；请使用 boolean 类型守卫 x is T", d.Name)
 			return
 		}
 		c.declaredType(d.Result, d.Start, "方法 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)

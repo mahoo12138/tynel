@@ -253,3 +253,131 @@ func TestSemaCheckDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestSemaTypeGuardsAndFlowNarrowing(t *testing.T) {
+	dogT := frontend.Type{
+		Kind: frontend.KindObject,
+		Name: "Dog",
+		Properties: []frontend.Property{
+			{Name: "kind", Type: frontend.Type{Kind: frontend.KindString, Literal: "dog"}},
+			{Name: "bark", Type: frontend.Type{Kind: frontend.KindNumber}},
+		},
+	}
+	catT := frontend.Type{
+		Kind: frontend.KindObject,
+		Name: "Cat",
+		Properties: []frontend.Property{
+			{Name: "kind", Type: frontend.Type{Kind: frontend.KindString, Literal: "cat"}},
+			{Name: "meow", Type: frontend.Type{Kind: frontend.KindNumber}},
+		},
+	}
+	petT := frontend.Type{Kind: frontend.KindUnion, Members: []frontend.Type{dogT, catT}}
+	boolT := frontend.Type{Kind: frontend.KindBoolean}
+	numT := frontend.Type{Kind: frontend.KindNumber}
+	strT := frontend.Type{Kind: frontend.KindString}
+
+	facts := &frontend.Facts{
+		File: "guards.ts",
+		Declarations: []frontend.Declaration{
+			{ID: 1, Kind: frontend.DeclParameter, Name: "p", Type: &petT},
+			{
+				ID:         2,
+				Kind:       frontend.DeclFunction,
+				Name:       "isDog",
+				Parameters: []int{1},
+				Result:     &boolT,
+				TypePredicate: &frontend.TypePredicate{
+					Kind:           "identifier",
+					ParameterName:  "p",
+					ParameterIndex: 0,
+					Type:           &dogT,
+				},
+				Body: &frontend.Node{
+					Kind:     "Block",
+					Children: []frontend.Node{{Kind: "ReturnStatement", Children: []frontend.Node{{Kind: "TrueKeyword", Type: &boolT}}}},
+				},
+			},
+			{ID: 3, Kind: frontend.DeclParameter, Name: "pet", Type: &petT},
+			{
+				ID:         4,
+				Kind:       frontend.DeclFunction,
+				Name:       "useGuard",
+				Parameters: []int{3},
+				Result:     &numT,
+				Body: &frontend.Node{
+					Kind: "Block",
+					Children: []frontend.Node{
+						{
+							Kind: "IfStatement",
+							Children: []frontend.Node{
+								{
+									Kind: "CallExpression",
+									Type: &boolT,
+									Children: []frontend.Node{
+										{Kind: "Identifier", Name: "isDog", Target: 2},
+										{Kind: "Identifier", Name: "pet", Target: 3, Type: &petT},
+									},
+								},
+								{
+									Kind: "Block",
+									Children: []frontend.Node{
+										{
+											Kind: "ReturnStatement",
+											Children: []frontend.Node{
+												{
+													Kind: "PropertyAccessExpression",
+													Name: "bark",
+													Type: &numT,
+													Children: []frontend.Node{
+														{Kind: "Identifier", Name: "pet", Target: 3, Type: &petT},
+													},
+												},
+											},
+										},
+									},
+								},
+							},
+						},
+						{
+							Kind: "ReturnStatement",
+							Children: []frontend.Node{
+								{
+									Kind: "PropertyAccessExpression",
+									Name: "meow",
+									Type: &numT,
+									Children: []frontend.Node{
+										{Kind: "Identifier", Name: "pet", Target: 3, Type: &petT},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			{ID: 5, Kind: frontend.DeclParameter, Name: "n", Type: &numT},
+			{
+				ID:         6,
+				Kind:       frontend.DeclFunction,
+				Name:       "badGuard",
+				Parameters: []int{5},
+				Result:     &boolT,
+				TypePredicate: &frontend.TypePredicate{
+					Kind:           "identifier",
+					ParameterName:  "n",
+					ParameterIndex: 0,
+					Type:           &strT,
+				},
+				Body: &frontend.Node{
+					Kind:     "Block",
+					Children: []frontend.Node{{Kind: "ReturnStatement", Children: []frontend.Node{{Kind: "FalseKeyword", Type: &boolT}}}},
+				},
+			},
+		},
+	}
+
+	findings := Check(nil, facts)
+	if len(findings) != 1 || findings[0].Code != "sema.invalid-type-predicate" {
+		t.Fatalf("expected exactly 1 sema.invalid-type-predicate finding, got %+v", findings)
+	}
+}
+

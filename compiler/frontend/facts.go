@@ -116,33 +116,42 @@ type EnumMember struct {
 // Optional、HasDefault、Rest 与 Pattern 只属于 DeclParameter：Optional 是 `?`，
 // HasDefault 表示参数带默认值初始化表达式（挂在 Body 上），Rest 表示尾部
 // 剩余参数（...args: T[]），Pattern 表示对象/元组参数解构模式。
+// TypePredicate 描述用户类型守卫签名（如 `x is T`、`this is T` 或 `asserts x is T`）。
+type TypePredicate struct {
+	Kind           string `json:"kind"`
+	ParameterName  string `json:"parameterName,omitempty"`
+	ParameterIndex int    `json:"parameterIndex,omitempty"`
+	Type           *Type  `json:"type,omitempty"`
+}
+
 type Declaration struct {
-	ID            int          `json:"id"`
-	Module        string       `json:"module,omitempty"`
-	Exported      bool         `json:"exported,omitempty"`
-	Owner         int          `json:"owner,omitempty"`
-	Static        bool         `json:"static,omitempty"`
-	Async         bool         `json:"async,omitempty"`
-	Generator     bool         `json:"generator,omitempty"`
-	Abstract      bool         `json:"abstract,omitempty"`
-	BaseClass     int          `json:"baseClass,omitempty"`
-	BaseModule    string       `json:"baseModule,omitempty"`
-	BaseName      string       `json:"baseName,omitempty"`
-	Kind          DeclKind     `json:"kind"`
-	Name          string       `json:"name"`
-	Start         int          `json:"start"`
-	Length        int          `json:"length"`
-	Type          *Type        `json:"type,omitempty"`
-	Result        *Type        `json:"result,omitempty"`
-	Parameters    []int        `json:"parameters,omitempty"`
-	EnumMembers   []EnumMember `json:"enumMembers,omitempty"`
-	Body          *Node        `json:"body,omitempty"`
-	Pattern       *Node        `json:"pattern,omitempty"`
-	Mutable       bool         `json:"mutable,omitempty"`
-	Optional      bool         `json:"optional,omitempty"`
-	HasDefault    bool         `json:"hasDefault,omitempty"`
-	Rest          bool         `json:"rest,omitempty"`
-	ParamProperty bool         `json:"paramProperty,omitempty"`
+	ID            int            `json:"id"`
+	Module        string         `json:"module,omitempty"`
+	Exported      bool           `json:"exported,omitempty"`
+	Owner         int            `json:"owner,omitempty"`
+	Static        bool           `json:"static,omitempty"`
+	Async         bool           `json:"async,omitempty"`
+	Generator     bool           `json:"generator,omitempty"`
+	Abstract      bool           `json:"abstract,omitempty"`
+	BaseClass     int            `json:"baseClass,omitempty"`
+	BaseModule    string         `json:"baseModule,omitempty"`
+	BaseName      string         `json:"baseName,omitempty"`
+	Kind          DeclKind       `json:"kind"`
+	Name          string         `json:"name"`
+	Start         int            `json:"start"`
+	Length        int            `json:"length"`
+	Type          *Type          `json:"type,omitempty"`
+	Result        *Type          `json:"result,omitempty"`
+	TypePredicate *TypePredicate `json:"typePredicate,omitempty"`
+	Parameters    []int          `json:"parameters,omitempty"`
+	EnumMembers   []EnumMember   `json:"enumMembers,omitempty"`
+	Body          *Node          `json:"body,omitempty"`
+	Pattern       *Node          `json:"pattern,omitempty"`
+	Mutable       bool           `json:"mutable,omitempty"`
+	Optional      bool           `json:"optional,omitempty"`
+	HasDefault    bool           `json:"hasDefault,omitempty"`
+	Rest          bool           `json:"rest,omitempty"`
+	ParamProperty bool           `json:"paramProperty,omitempty"`
 }
 
 // Alias 是一个类型别名或接口声明。Kind 是类型空间的归类：number、boolean、
@@ -287,6 +296,11 @@ func Combine(a, b *Facts) (*Facts, error) {
 		if offset > 0 {
 			cp.Type = RemapTypePtrRefs(d.Type, offset)
 			cp.Result = RemapTypePtrRefs(d.Result, offset)
+			if d.TypePredicate != nil {
+				tp := *d.TypePredicate
+				tp.Type = RemapTypePtrRefs(d.TypePredicate.Type, offset)
+				cp.TypePredicate = &tp
+			}
 			cp.Body = remapNodeTypeRefs(d.Body, offset)
 			cp.Pattern = remapNodeTypeRefs(d.Pattern, offset)
 		}

@@ -130,6 +130,26 @@ func (f *Facts) Validate() error {
 		if d.Kind != DeclParameter && (d.Optional || d.HasDefault || d.Rest || d.Pattern != nil || d.ParamProperty) {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "声明 %q 不是参数，却带了参数语义", d.Name)
 		}
+		if d.TypePredicate != nil {
+			if d.Kind != DeclFunction && d.Kind != DeclMethod {
+				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "声明 %q 不是函数或方法，不应带类型谓词", d.Name)
+			}
+			switch d.TypePredicate.Kind {
+			case "identifier", "this", "asserts-identifier", "asserts-this":
+			default:
+				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "声明 %q 的类型谓词种类 %q 不合法", d.Name, d.TypePredicate.Kind)
+			}
+			if (d.TypePredicate.Kind == "identifier" || d.TypePredicate.Kind == "asserts-identifier") &&
+				(d.TypePredicate.ParameterIndex < 0 || d.TypePredicate.ParameterIndex >= len(d.Parameters)) {
+				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "声明 %q 的类型谓词参数索引 %d 越界", d.Name, d.TypePredicate.ParameterIndex)
+			}
+			if d.TypePredicate.Type != nil {
+				nodes := 0
+				if err := f.validateType(d.TypePredicate.Type, "类型谓词 "+d.Name, 0, &nodes, typeTableIDs); err != nil {
+					return err
+				}
+			}
+		}
 		byID[d.ID] = d
 	}
 

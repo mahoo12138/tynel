@@ -94,33 +94,41 @@ type factEnumMember struct {
 	Length      int    `json:"length"`
 }
 
+type factTypePredicate struct {
+	Kind           string    `json:"kind"`
+	ParameterName  string    `json:"parameterName,omitempty"`
+	ParameterIndex int       `json:"parameterIndex,omitempty"`
+	Type           *factType `json:"type,omitempty"`
+}
+
 type factDeclaration struct {
-	ID            int              `json:"id"`
-	Module        string           `json:"module,omitempty"`
-	Exported      bool             `json:"exported,omitempty"`
-	Owner         int              `json:"owner,omitempty"`
-	Static        bool             `json:"static,omitempty"`
-	Async         bool             `json:"async,omitempty"`
-	Generator     bool             `json:"generator,omitempty"`
-	Abstract      bool             `json:"abstract,omitempty"`
-	BaseClass     int              `json:"baseClass,omitempty"`
-	BaseModule    string           `json:"baseModule,omitempty"`
-	BaseName      string           `json:"baseName,omitempty"`
-	Kind          string           `json:"kind"`
-	Name          string           `json:"name"`
-	Start         int              `json:"start"`
-	Length        int              `json:"length"`
-	Type          *factType        `json:"type,omitempty"`
-	Result        *factType        `json:"result,omitempty"`
-	Parameters    []int            `json:"parameters,omitempty"`
-	EnumMembers   []factEnumMember `json:"enumMembers,omitempty"`
-	Body          *factNode        `json:"body,omitempty"`
-	Pattern       *factNode        `json:"pattern,omitempty"`
-	Mutable       bool             `json:"mutable,omitempty"`
-	Optional      bool             `json:"optional,omitempty"`
-	HasDefault    bool             `json:"hasDefault,omitempty"`
-	Rest          bool             `json:"rest,omitempty"`
-	ParamProperty bool             `json:"paramProperty,omitempty"`
+	ID            int                `json:"id"`
+	Module        string             `json:"module,omitempty"`
+	Exported      bool               `json:"exported,omitempty"`
+	Owner         int                `json:"owner,omitempty"`
+	Static        bool               `json:"static,omitempty"`
+	Async         bool               `json:"async,omitempty"`
+	Generator     bool               `json:"generator,omitempty"`
+	Abstract      bool               `json:"abstract,omitempty"`
+	BaseClass     int                `json:"baseClass,omitempty"`
+	BaseModule    string             `json:"baseModule,omitempty"`
+	BaseName      string             `json:"baseName,omitempty"`
+	Kind          string             `json:"kind"`
+	Name          string             `json:"name"`
+	Start         int                `json:"start"`
+	Length        int                `json:"length"`
+	Type          *factType          `json:"type,omitempty"`
+	Result        *factType          `json:"result,omitempty"`
+	TypePredicate *factTypePredicate `json:"typePredicate,omitempty"`
+	Parameters    []int              `json:"parameters,omitempty"`
+	EnumMembers   []factEnumMember   `json:"enumMembers,omitempty"`
+	Body          *factNode          `json:"body,omitempty"`
+	Pattern       *factNode          `json:"pattern,omitempty"`
+	Mutable       bool               `json:"mutable,omitempty"`
+	Optional      bool               `json:"optional,omitempty"`
+	HasDefault    bool               `json:"hasDefault,omitempty"`
+	Rest          bool               `json:"rest,omitempty"`
+	ParamProperty bool               `json:"paramProperty,omitempty"`
 }
 
 // factNode 是函数体或初始化表达式的语法骨架。
@@ -976,9 +984,11 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 				if sig := b.checker.GetSignatureFromDeclaration(m); sig != nil {
 					result := b.typeOf(b.checker.GetReturnTypeOfSignature(sig))
 					mDecl.Result = &result
+					mDecl.TypePredicate = b.typePredicateOf(sig)
 				} else if sigs := b.checker.GetSignaturesOfType(b.checker.GetTypeAtLocation(m), checker.SignatureKindCall); len(sigs) > 0 {
 					result := b.typeOf(b.checker.GetReturnTypeOfSignature(sigs[0]))
 					mDecl.Result = &result
+					mDecl.TypePredicate = b.typePredicateOf(sigs[0])
 				} else {
 					other := factType{Kind: "other"}
 					mDecl.Result = &other
@@ -1359,9 +1369,11 @@ func (b *factBuilder) declareFunction(node *ast.Node, exported, isDefault bool) 
 	if sig := b.checker.GetSignatureFromDeclaration(node); sig != nil {
 		result := b.typeOf(b.checker.GetReturnTypeOfSignature(sig))
 		decl.Result = &result
+		decl.TypePredicate = b.typePredicateOf(sig)
 	} else if sigs := b.checker.GetSignaturesOfType(b.checker.GetTypeAtLocation(node), checker.SignatureKindCall); len(sigs) > 0 {
 		result := b.typeOf(b.checker.GetReturnTypeOfSignature(sigs[0]))
 		decl.Result = &result
+		decl.TypePredicate = b.typePredicateOf(sigs[0])
 	}
 
 	// 先把参数的 ID 算出来，再按「函数在前、参数在后」的顺序写入，读起来的
@@ -1731,6 +1743,40 @@ func (b *factBuilder) expression(node *ast.Node, kind string) {
 		Kind:   kind,
 		Type:   b.typeOf(b.checker.GetTypeAtLocation(node)),
 	})
+}
+
+// typePredicateOf 提取函数或方法签名的用户类型守卫谓词（如 x is T、this is T、asserts x is T）。
+func (b *factBuilder) typePredicateOf(sig *checker.Signature) *factTypePredicate {
+	if sig == nil {
+		return nil
+	}
+	tp := b.checker.GetTypePredicateOfSignature(sig)
+	if tp == nil {
+		return nil
+	}
+	var kind string
+	switch tp.Kind() {
+	case checker.TypePredicateKindIdentifier:
+		kind = "identifier"
+	case checker.TypePredicateKindThis:
+		kind = "this"
+	case checker.TypePredicateKindAssertsIdentifier:
+		kind = "asserts-identifier"
+	case checker.TypePredicateKindAssertsThis:
+		kind = "asserts-this"
+	default:
+		return nil
+	}
+	out := &factTypePredicate{
+		Kind:           kind,
+		ParameterName:  tp.ParameterName(),
+		ParameterIndex: int(tp.ParameterIndex()),
+	}
+	if tp.Type() != nil {
+		t := b.typeOf(tp.Type())
+		out.Type = &t
+	}
+	return out
 }
 
 // typeOf 把上游类型压成结构化摘要。用标志位判断标量，用属性和签名展开对象、
