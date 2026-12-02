@@ -1,6 +1,6 @@
 # Stage 9 实施计划：类型系统独立化与 NIR 契约冻结
 
-> 状态：进行中（2026-12-02）—— `S9.0` 实施计划、自有类型系统语义规范 RFC 与 `S9.1` 规格已落地，进入 `S9.1` 实现
+> 状态：已完成（2026-12-02）—— `S9.0`–`S9.6` 全部落地并通过综合验收，详见 [Stage 9 综合验收报告](../validation/stage-9-type-system-and-nir-freeze.md)
 > 前置：Stage 8 已收口（`05e5d74`，NIR schema `6`，16 个内置标准库模块，249 项 Native ABI 绑定，详见 [Stage 8 综合验收报告](../validation/stage-8-concurrency-and-stdlib.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 9（架构决策见 [ADR 0007](../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)）
 > 关联：[语言宪章](../../LANGUAGE.md)、[类型系统语义 RFC](../language/semantics/type-system.md)、[兼容性矩阵](../language/compatibility.md)

@@ -1,8 +1,8 @@
 # Tynel 长期发展路线图
 
-> 文档版本：0.4
-> 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)；2026-12-02 完成阶段 7 与阶段 8 收口）
-> 当前基线：Stage 8 已完成（NIR schema 6、`Promise<T>`、`async`/`await`、`Promise.{resolve,reject,all,race,allSettled}`、16 个内置标准库模块含 `@tynel/async`/`@tynel/encoding`/`@tynel/regex`/`@tynel/net`、249 项 Native ABI 绑定、`tynel test` 异步用例与 `tynel doc` `async`/`Promise` 签名适配、`darwin/arm64` Tier 1 实机验证）
+> 文档版本：0.5
+> 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)；2026-12-02 完成阶段 7、阶段 8 与阶段 9 收口）
+> 当前基线：Stage 9 已完成（独立语义层 `compiler/sema`、用户类型守卫 `x is T` 与流敏感缩窄、交叉类型 `A & B` 展平 / `keyof` / `T[K]` / 泛型约束与内置工具类型、`tsgo` `SyntaxOnly` 脱钩模式与 `TYNEL_CHECKER=sema|dual`、NIR Schema 6 长期契约冻结 `tynel-nir/6-frozen` 及全量一致性测试套件、16 个内置标准库模块 / 249 项 Native ABI 绑定、`darwin/arm64` Tier 1 实机验证）
 > 文档性质：长期技术路线与阶段验收框架，不是对发布日期的承诺
 
 ---
