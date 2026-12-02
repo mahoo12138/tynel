@@ -1,0 +1,49 @@
+name: Tier-1 Multi-Platform Verification Matrix
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tier1-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: darwin/arm64
+          - os: ubuntu-latest
+            target: linux/amd64
+          - os: ubuntu-24.04-arm
+            target: linux/arm64
+          - os: windows-latest
+            target: windows/amd64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: Prepare isolated toolchain and frontend
+        shell: bash
+        run: ./tools/toolchain/prep
+
+      - name: Build Tynel CLI and Go Fork backend
+        shell: bash
+        run: |
+          ./bridge/go/build
+          ./tools/build
+
+      - name: Run compiler, internal, native, and bootstrap suites
+        shell: bash
+        run: go test -count=1 ./compiler/... ./internal/... ./tests/native ./tests/bootstrap
+
+      - name: Run Stage 7-10 end-to-end native verification
+        shell: bash
+        run: go test -count=1 ./tests/source -run "TestS85|TestS86|TestS92|TestS93|TestS94|TestS103"
