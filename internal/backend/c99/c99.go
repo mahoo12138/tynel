@@ -123,11 +123,13 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			"tuples":       backend.SupportFull,
 			"unions":       backend.SupportFull,
 			"strings":      backend.SupportFull,
-			"async":        backend.SupportUnsupported,
-			"closures":     backend.SupportUnsupported,
-			"exceptions":   backend.SupportUnsupported,
-			"native-abi":   backend.SupportUnsupported,
-			"collections":  backend.SupportUnsupported,
+			"async":             backend.SupportUnsupported,
+			"closures":          backend.SupportUnsupported,
+			"exceptions":        backend.SupportUnsupported,
+			"native-abi":        backend.SupportUnsupported,
+			"collections":       backend.SupportUnsupported,
+			"gc":                backend.SupportUnsupported,
+			"arena-short-lived": backend.SupportFull,
 		},
 	}
 }
@@ -513,8 +515,8 @@ func (e *emitter) emit() (string, error) {
 	}
 	b.WriteString(funcBuf.String())
 
-	// 6. C 入口 main 调用 NIR Entry
-	fmt.Fprintf(&b, "int main(void) {\n  fn_%s();\n  return 0;\n}\n", mangle(e.mod.Entry))
+	// 6. C 入口 main：注册退出清理钩子并调用 NIR Entry，退出前显式释放进程 Arena。
+	fmt.Fprintf(&b, "int main(void) {\n  atexit(tynel_runtime_shutdown);\n  fn_%s();\n  tynel_runtime_shutdown();\n  return 0;\n}\n", mangle(e.mod.Entry))
 	return b.String(), nil
 }
 
@@ -1102,15 +1104,85 @@ func sha256Hex(data []byte) string {
 // 防止未使用的 math 导入在部分平台上报错。
 var _ = math.IsNaN
 
-const c99RuntimeHelpers = `static void* tynel_alloc(size_t size, uint32_t type_id) {
-  void* p = calloc(1, size == 0 ? 1 : size);
-  if (!p) exit(5);
+const c99RuntimeHelpers = `typedef struct TynelArenaChunk {
+  struct TynelArenaChunk* next;
+  size_t used;
+  size_t cap;
+  unsigned char data[];
+} TynelArenaChunk;
+
+typedef struct TynelArena {
+  TynelArenaChunk* head;
+  size_t total_allocated;
+} TynelArena;
+
+static TynelArena tynel_global_arena = { NULL, 0 };
+
+static size_t tynel_align16(size_t n) {
+  return (n + 15u) & ~(size_t)15u;
+}
+
+static void* tynel_arena_alloc(void* ctx, size_t size) {
+  TynelArena* arena = (TynelArena*)ctx;
+  if (!arena) arena = &tynel_global_arena;
+  size_t req = tynel_align16(size == 0 ? 1 : size);
+  TynelArenaChunk* cur = arena->head;
+  if (!cur || cur->used + req > cur->cap) {
+    size_t chunk_cap = 65536u;
+    if (req > chunk_cap) chunk_cap = req;
+    TynelArenaChunk* next = (TynelArenaChunk*)malloc(sizeof(TynelArenaChunk) + chunk_cap);
+    if (!next) exit(5);
+    next->next = cur;
+    next->used = 0;
+    next->cap = chunk_cap;
+    arena->head = next;
+    cur = next;
+  }
+  void* p = cur->data + cur->used;
+  memset(p, 0, req);
+  cur->used += req;
+  arena->total_allocated += req;
+  return p;
+}
+
+static void* tynel_arena_alloc_obj(void* ctx, size_t size, uint32_t type_id) {
+  void* p = tynel_arena_alloc(ctx, size);
   if (size >= sizeof(TynelObjectHeader)) {
     TynelObjectHeader* h = (TynelObjectHeader*)p;
     h->type_id = type_id;
     h->gc_flags = 0;
   }
   return p;
+}
+
+static void tynel_arena_destroy(void* ctx) {
+  TynelArena* arena = (TynelArena*)ctx;
+  if (!arena) return;
+  TynelArenaChunk* cur = arena->head;
+  while (cur) {
+    TynelArenaChunk* next = cur->next;
+    free(cur);
+    cur = next;
+  }
+  arena->head = NULL;
+  arena->total_allocated = 0;
+}
+
+static void tynel_runtime_shutdown(void) {
+  tynel_arena_destroy(&tynel_global_arena);
+}
+
+static TynelAllocator tynel_default_allocator(void) {
+  TynelAllocator a;
+  a.ctx = &tynel_global_arena;
+  a.alloc_obj = tynel_arena_alloc_obj;
+  a.alloc_raw = tynel_arena_alloc;
+  a.destroy = tynel_arena_destroy;
+  return a;
+}
+
+static void* tynel_alloc(size_t size, uint32_t type_id) {
+  return tynel_arena_alloc_obj(&tynel_global_arena, size, type_id);
 }
 
 static void tynel_data_error(void) {
@@ -1152,8 +1224,7 @@ static uint8_t tynel_str_eq(TynelString a, TynelString b) {
 static TynelString tynel_concat(TynelString a, TynelString b) {
   int32_t total = a.length + b.length;
   if (total == 0) return (TynelString){ NULL, 0 };
-  uint16_t* buf = (uint16_t*)malloc((size_t)total * sizeof(uint16_t));
-  if (!buf) exit(5);
+  uint16_t* buf = (uint16_t*)tynel_arena_alloc(&tynel_global_arena, (size_t)total * sizeof(uint16_t));
   if (a.length > 0) memcpy(buf, a.data, (size_t)a.length * sizeof(uint16_t));
   if (b.length > 0) memcpy(buf + a.length, b.data, (size_t)b.length * sizeof(uint16_t));
   return (TynelString){ buf, total };

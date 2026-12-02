@@ -20,11 +20,12 @@ func VersionV2String() string { return fmt.Sprintf("%s/%d", Name, VersionV2) }
 
 // AllocatorContract 描述与具体 GC/堆解耦的内存分配器抽象边界。
 type AllocatorContract struct {
-	ObjectHeader     string   `json:"objectHeader"`
-	AllocOperations  []string `json:"allocOperations"`
-	PointerVisibility string  `json:"pointerVisibility"`
-	HiddenPointers   string   `json:"hiddenPointers"`
-	PluggableGCs     []string `json:"pluggableGcs"`
+	ObjectHeader         string            `json:"objectHeader"`
+	AllocOperations      []string          `json:"allocOperations"`
+	PointerVisibility    string            `json:"pointerVisibility"`
+	HiddenPointers       string            `json:"hiddenPointers"`
+	PluggableGCs         []string          `json:"pluggableGcs"`
+	ImplementationStatus map[string]string `json:"implementationStatus,omitempty"`
 }
 
 // SnapshotV2 是 Runtime ABI v2 的后端中立机器可读快照，零 Go 内部类型泄漏。
@@ -147,10 +148,15 @@ func CurrentV2() SnapshotV2 {
 		},
 		Allocator: AllocatorContract{
 			ObjectHeader:      "struct TynelObjectHeader { uint32_t type_id; uint32_t gc_flags; }",
-			AllocOperations:   []string{"tynel_alloc(size, type_id)", "tynel_realloc_slice(ptr, elem_size, new_cap)"},
+			AllocOperations:   []string{"tynel_alloc(size, type_id)", "tynel_arena_alloc(arena, size)", "tynel_arena_destroy(arena)"},
 			PointerVisibility: "全部堆对象与切片缓冲中的引用字段均须对活跃 GC 可见。",
 			HiddenPointers:    "严禁将存活对象地址编码进 uintptr_t、double 或整数位域。",
 			PluggableGCs:      []string{"gofork-gc", "c99-arena", "future-precise-gc"},
+			ImplementationStatus: map[string]string{
+				"gofork-gc":         "implemented",
+				"c99-arena":         "implemented (process-scoped arena; short-lived programs)",
+				"future-precise-gc": "planned",
+			},
 		},
 		Exits: []Exit{
 			{Code: 0, Meaning: "成功"},
@@ -218,6 +224,12 @@ func EmitCHeader() string {
 	b.WriteString("  void* value;\n")
 	b.WriteString("  TynelError* err;\n")
 	b.WriteString("} TynelPromise;\n\n")
+	b.WriteString("typedef struct TynelAllocator {\n")
+	b.WriteString("  void* ctx;\n")
+	b.WriteString("  void* (*alloc_obj)(void* ctx, size_t size, uint32_t type_id);\n")
+	b.WriteString("  void* (*alloc_raw)(void* ctx, size_t size);\n")
+	b.WriteString("  void (*destroy)(void* ctx);\n")
+	b.WriteString("} TynelAllocator;\n\n")
 	b.WriteString("#endif /* TYNEL_RUNTIME_ABI_V2_H */\n")
 	return b.String()
 }

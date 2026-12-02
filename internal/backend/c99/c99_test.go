@@ -150,3 +150,89 @@ func TestC99BackendBuildsZeroGoNativeBinary(t *testing.T) {
 		}
 	}
 }
+
+func TestC99003ArenaAllocationAndReleaseLoop(t *testing.T) {
+	caps := Capabilities()
+	if caps.Features.Features["gc"] != backend.SupportUnsupported {
+		t.Fatalf("c99 should explicitly declare gc as unsupported, got %q", caps.Features.Features["gc"])
+	}
+	if caps.Features.Features["arena-short-lived"] != backend.SupportFull {
+		t.Fatalf("c99 should explicitly declare arena-short-lived as supported, got %q", caps.Features.Features["arena-short-lived"])
+	}
+
+	const tObj = 8
+	num := func(v float64) *nir.Expr { e := nir.Number(v); return &e }
+	str := func(s string) *nir.Expr { e := nir.String(s); return &e }
+
+	mod := &nir.Module{
+		SchemaVersion: nir.SchemaVersion,
+		Types: []nir.TypeDef{
+			{ID: tObj, Kind: nir.TypeKindObject, Name: "Item", Properties: []nir.TypeProperty{{Name: "n", Type: nir.TypeNumber}}},
+		},
+		Entry: "main",
+		Functions: []nir.Function{{
+			Name:   "main",
+			Params: []nir.Param{},
+			Result: nir.TypeVoid,
+			Body: []nir.Stmt{
+				{Op: nir.OpLet, Name: "i", Mutable: true, Value: num(0)},
+				{Op: nir.OpLet, Name: "sum", Mutable: true, Value: num(0)},
+				{
+					Op:   nir.OpWhile,
+					ID:   1,
+					Cond: &nir.Expr{Op: nir.OpCompare, Operator: "<", Left: &nir.Expr{Op: nir.OpLocal, Name: "i"}, Right: num(3000)},
+					Body: []nir.Stmt{
+						{Op: nir.OpObject, Name: "obj", Type: tObj, Fields: []nir.ObjectField{{Name: "n", Value: nir.Expr{Op: nir.OpLocal, Name: "i"}}}},
+						{Op: nir.OpLet, Name: "s", Value: &nir.Expr{Op: nir.OpConcat, Left: str("item-"), Right: str("payload-1234567890")}},
+						{Op: nir.OpSet, Name: "sum", Value: &nir.Expr{
+							Op:       nir.OpBinary,
+							Operator: "+",
+							Left:     &nir.Expr{Op: nir.OpLocal, Name: "sum"},
+							Right: &nir.Expr{
+								Op:       nir.OpBinary,
+								Operator: "+",
+								Left:     &nir.Expr{Op: nir.OpField, Name: "n", Operand: &nir.Expr{Op: nir.OpLocal, Name: "obj"}},
+								Right:    &nir.Expr{Op: nir.OpStrlen, Operand: &nir.Expr{Op: nir.OpLocal, Name: "s"}},
+							},
+						}},
+						{Op: nir.OpSet, Name: "i", Value: &nir.Expr{Op: nir.OpBinary, Operator: "+", Left: &nir.Expr{Op: nir.OpLocal, Name: "i"}, Right: num(1)}},
+					},
+				},
+				{Op: nir.OpPrint, Value: &nir.Expr{Op: nir.OpLocal, Name: "sum"}},
+				{Op: nir.OpReturn},
+			},
+		}},
+	}
+
+	cSrc, err := EmitC99(mod)
+	if err != nil {
+		t.Fatalf("EmitC99 failed: %v", err)
+	}
+	if !strings.Contains(cSrc, "tynel_arena_alloc") || !strings.Contains(cSrc, "tynel_runtime_shutdown") {
+		t.Fatal("generated C99 code should use TynelArena allocator and tynel_runtime_shutdown")
+	}
+
+	ccPath, err := exec.LookPath("cc")
+	if err != nil {
+		t.Skip("找不到本机 C 编译器 cc")
+	}
+	dir := t.TempDir()
+	srcFile := filepath.Join(dir, "arena_loop.c")
+	binFile := filepath.Join(dir, "arena_loop")
+	if err := os.WriteFile(srcFile, []byte(cSrc), 0o600); err != nil {
+		t.Fatalf("write C file failed: %v", err)
+	}
+	if out, err := exec.Command(ccPath, "-std=c99", "-pedantic-errors", "-O2", "-fsanitize=address", "-o", binFile, srcFile, "-lm").CombinedOutput(); err != nil {
+		t.Fatalf("compile with ASan failed: %v\n%s", err, out)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command(binFile)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("run failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if want := "4.5675e+06\n"; stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+	}
+}
