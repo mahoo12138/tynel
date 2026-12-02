@@ -28,14 +28,27 @@ import (
 
 const BackendName = "c99"
 
-// Capabilities 返回 C99 后端的能力描述。
+// theoreticalTargets 是 C99 后端理论支持的 POSIX 目标集合。
+var theoreticalTargets = []string{
+	"darwin/arm64",
+	"darwin/amd64",
+	"linux/amd64",
+	"linux/arm64",
+}
+
+// Capabilities 返回 C99 后端的能力描述（区分理论支持目标与本机工具链实际可用目标）。
 func Capabilities() backend.Capabilities {
+	var avail []string
+	if ccPath, err := exec.LookPath("cc"); err == nil {
+		avail = detectAvailableTargets(ccPath)
+	}
 	return backend.Capabilities{
 		Name:              BackendName,
 		ABIVersion:        abi.VersionV2String(),
 		NIRContract:       nir.ContractVersion,
 		RequiresGoRuntime: false,
-		Targets:           []string{runtime.GOOS + "/" + runtime.GOARCH},
+		Targets:           append([]string{}, theoreticalTargets...),
+		AvailableTargets:  avail,
 	}
 }
 
@@ -56,11 +69,79 @@ func New() *Backend { return &Backend{} }
 func (b *Backend) Name() string { return BackendName }
 
 type preparedState struct {
-	ccPath   string
-	ccSHA256 string
+	ccPath           string
+	ccSHA256         string
+	availableTargets []string
 }
 
-// Prepare 查找并校验本机 C99 编译器（cc）。
+func targetEnvVar(target string) string {
+	norm := strings.ToUpper(strings.ReplaceAll(target, "/", "_"))
+	return "TYNEL_C99_CC_" + norm
+}
+
+func isClang(ccPath string) bool {
+	out, err := exec.Command(ccPath, "--version").CombinedOutput()
+	if err != nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(string(out)), "clang")
+}
+
+func detectAvailableTargets(hostCC string) []string {
+	hostTarget := runtime.GOOS + "/" + runtime.GOARCH
+	seen := map[string]bool{hostTarget: true}
+	avail := []string{hostTarget}
+
+	// macOS 上的 Apple clang 原生支持通过 -arch 交叉编译 darwin/amd64 与 darwin/arm64。
+	if runtime.GOOS == "darwin" && isClang(hostCC) {
+		for _, dt := range []string{"darwin/arm64", "darwin/amd64"} {
+			if !seen[dt] {
+				seen[dt] = true
+				avail = append(avail, dt)
+			}
+		}
+	}
+
+	// 显式配置的交叉编译器（TYNEL_C99_CC_<GOOS>_<GOARCH>）。
+	for _, t := range theoreticalTargets {
+		if seen[t] {
+			continue
+		}
+		if custom := strings.TrimSpace(os.Getenv(targetEnvVar(t))); custom != "" {
+			if _, err := exec.LookPath(custom); err == nil {
+				seen[t] = true
+				avail = append(avail, t)
+			}
+		}
+	}
+	return avail
+}
+
+func resolveTargetCompiler(target, hostCC string, available []string) (string, []string, error) {
+	hostTarget := runtime.GOOS + "/" + runtime.GOARCH
+	if target == "" || target == hostTarget {
+		return hostCC, nil, nil
+	}
+	if custom := strings.TrimSpace(os.Getenv(targetEnvVar(target))); custom != "" {
+		resolved, err := exec.LookPath(custom)
+		if err != nil {
+			return "", nil, diagnostic.New(diagnostic.Environment, "c99.cross-cc-missing",
+				"目标 %q 配置的交叉编译器 %q 不可用", target, custom).WithDetail(err.Error())
+		}
+		return resolved, nil, nil
+	}
+	if runtime.GOOS == "darwin" && isClang(hostCC) {
+		switch target {
+		case "darwin/amd64":
+			return hostCC, []string{"-arch", "x86_64"}, nil
+		case "darwin/arm64":
+			return hostCC, []string{"-arch", "arm64"}, nil
+		}
+	}
+	return "", nil, backend.ValidateTarget(BackendName, target, available)
+}
+
+// Prepare 查找并校验本机 C99 编译器（cc）并探测当前工具链实际可用目标。
 func (b *Backend) Prepare(_ string) (*backend.Prepared, error) {
 	ccPath, err := exec.LookPath("cc")
 	if err != nil {
@@ -71,6 +152,7 @@ func (b *Backend) Prepare(_ string) (*backend.Prepared, error) {
 		return nil, diagnostic.New(diagnostic.Environment, "c99.cc-unreadable", "无法读取 C 编译器 %s", ccPath).WithDetail(err.Error())
 	}
 	target := runtime.GOOS + "/" + runtime.GOARCH
+	avail := detectAvailableTargets(ccPath)
 	abiHash := sha256Hex([]byte(abi.EmitCHeader()))
 	return &backend.Prepared{
 		Backend: BackendName,
@@ -94,7 +176,8 @@ func (b *Backend) Prepare(_ string) (*backend.Prepared, error) {
 			Compile: ccPath,
 			Link:    ccPath,
 		},
-		State: &preparedState{ccPath: ccPath, ccSHA256: ccSHA},
+		AvailableTargets: avail,
+		State:            &preparedState{ccPath: ccPath, ccSHA256: ccSHA, availableTargets: avail},
 	}, nil
 }
 
@@ -119,6 +202,14 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 	st, ok := prepared.State.(*preparedState)
 	if !ok || st == nil {
 		return nil, diagnostic.New(diagnostic.Internal, "c99.bad-state", "C99 后端缺少准备状态")
+	}
+	reqTarget := req.Target
+	if reqTarget == "" {
+		reqTarget = prepared.Config.Target
+	}
+	ccBin, extraFlags, err := resolveTargetCompiler(reqTarget, st.ccPath, st.availableTargets)
+	if err != nil {
+		return nil, err
 	}
 	data, err := os.ReadFile(req.SnapshotPath)
 	if err != nil {
@@ -148,15 +239,21 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	cmd := exec.CommandContext(ctx, st.ccPath, "-std=c99", "-O2", "-o", req.OutputPath, srcFile, "-lm")
+	args := []string{"-std=c99", "-O2"}
+	args = append(args, extraFlags...)
+	args = append(args, "-o", req.OutputPath, srcFile, "-lm")
+	cmd := exec.CommandContext(ctx, ccBin, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return nil, diagnostic.New(diagnostic.Internal, "c99.compile-failed", "C99 后端编译链接失败").WithDetail(stderr.String())
 	}
+	routes := prepared.Routes
+	routes.Compile = ccBin
+	routes.Link = ccBin
 	return &backend.Result{
 		BuildTag: "c99-abi-v2",
-		Routes:   prepared.Routes,
+		Routes:   routes,
 	}, nil
 }
 

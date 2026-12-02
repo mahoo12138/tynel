@@ -185,7 +185,8 @@ func (b *Backend) Prepare(root string) (*backend.Prepared, error) {
 			ToolexecSHA256:   toolexecSHA,
 			SupportSHA256:    runtimeSHA,
 		},
-		Routes: routes,
+		Routes:           routes,
+		AvailableTargets: Capabilities().Targets,
 		State: &preparedState{
 			root:        root,
 			sdkDir:      sdkDir,
@@ -218,6 +219,9 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 	target := req.Target
 	if target == "" {
 		target = state.target
+	}
+	if err := backend.ValidateTarget(Name, target, Capabilities().Targets); err != nil {
+		return nil, err
 	}
 	tag := "tynel_" + req.ArtifactSHA256
 	env, err := goBuildEnv(state.sdkDir, target)

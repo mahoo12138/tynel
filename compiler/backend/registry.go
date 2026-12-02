@@ -15,12 +15,30 @@ const DefaultBackend = "gofork"
 var KnownBuiltins = []string{DefaultBackend, "c99"}
 
 // Capabilities 描述一个原生后端的契约版本、运行时依赖与目标平台能力。
+// Targets 表示后端理论支持的目标平台集合；AvailableTargets 表示当前宿主
+// 已安装工具链实际可构建的目标平台集合（若为空则由 Prepared.AvailableTargets 补充）。
 type Capabilities struct {
 	Name              string   `json:"name"`
 	ABIVersion        string   `json:"abiVersion"`
 	NIRContract       string   `json:"nirContract"`
 	RequiresGoRuntime bool     `json:"requiresGoRuntime"`
 	Targets           []string `json:"targets"`
+	AvailableTargets  []string `json:"availableTargets,omitempty"`
+}
+
+// ValidateTarget 校验请求目标是否属于给定支持集合。
+// 不支持时返回包含 backend、requested target 与 supported targets 的结构化能力诊断。
+func ValidateTarget(backendName, requested string, supported []string) error {
+	if requested == "" {
+		return nil
+	}
+	for _, t := range supported {
+		if t == requested {
+			return nil
+		}
+	}
+	return diagnostic.New(diagnostic.Capability, "build.unsupported-target",
+		"后端 %q 不支持目标平台 %q；当前支持的目标：%v", backendName, requested, supported)
 }
 
 // Factory 创建后端实例。

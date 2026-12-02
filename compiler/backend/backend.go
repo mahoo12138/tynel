@@ -62,13 +62,15 @@ type ToolchainIdentity struct {
 }
 
 // Prepared 是后端在正式编译前完成校验和摘要计算后的不可变上下文。
+// AvailableTargets 记录当前宿主已安装工具链实际可构建的目标列表；
 // State 仅供同一后端实现在 Build 与 VerifyPostBuild 之间传递私有状态。
 type Prepared struct {
-	Backend   string
-	Config    Config
-	Toolchain ToolchainIdentity
-	Routes    ToolRoutes
-	State     any
+	Backend          string
+	Config           Config
+	Toolchain        ToolchainIdentity
+	Routes           ToolRoutes
+	AvailableTargets []string
+	State            any
 }
 
 // Request 是交给后端执行一次原生构建的输入参数。

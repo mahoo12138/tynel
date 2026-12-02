@@ -149,6 +149,8 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	registerBuiltinBackends()
 	be := opts.Backend
 	backendABI := abi.VersionString()
+	var caps backend.Capabilities
+	var hasCaps bool
 	if be == nil {
 		name := opts.BackendName
 		if name == "" {
@@ -156,18 +158,29 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 		}
 		if name == "" || name == backend.DefaultBackend {
 			be = gofork.New(runner)
+			caps, hasCaps = backend.Describe(be.Name())
 		} else {
-			var caps backend.Capabilities
 			be, caps, err = backend.Create(name)
 			if err != nil {
 				return nil, err
 			}
+			hasCaps = true
 			if caps.ABIVersion != "" {
 				backendABI = caps.ABIVersion
 			}
 		}
-	} else if caps, ok := backend.Describe(be.Name()); ok && caps.ABIVersion != "" {
-		backendABI = caps.ABIVersion
+	} else if c, ok := backend.Describe(be.Name()); ok {
+		caps = c
+		hasCaps = true
+		if caps.ABIVersion != "" {
+			backendABI = caps.ABIVersion
+		}
+	}
+	// 构建前置能力校验：先校验后端理论目标集合，避免为明显不支持的目标执行昂贵的 Prepare。
+	if opts.Target != "" && hasCaps && len(caps.Targets) > 0 {
+		if err := backend.ValidateTarget(be.Name(), opts.Target, caps.Targets); err != nil {
+			return nil, err
+		}
 	}
 	prepared, err := be.Prepare(opts.Root)
 	if err != nil {
@@ -176,6 +189,12 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 	target := opts.Target
 	if target == "" {
 		target = prepared.Config.Target
+	}
+	// 工具链实际可用目标校验：禁止使用宿主编译器静默编译非宿主目标导致产物与构建记录不一致。
+	if target != "" && len(prepared.AvailableTargets) > 0 {
+		if err := backend.ValidateTarget(be.Name(), target, prepared.AvailableTargets); err != nil {
+			return nil, err
+		}
 	}
 
 	// 3. 构建身份：入口、全部依赖、NIR、配置和工具内容必须一起成立。
