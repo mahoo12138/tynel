@@ -1,0 +1,601 @@
+// Package sema 实现 Tynel 自有的独立语义层与类型系统引擎。
+//
+// 本包零依赖 bridge/tsgo 或任何 Go 编译器内部对象，仅消费 compiler/frontend.Facts、
+// compiler/source.Snapshot 与 compiler/diagnostic，提供结构子类型判定、协归纳递归类型等价、
+// 高级类型演算（交叉合并、keyof、索引访问、内置工具类型）、类型缩窄/差集代数以及模块级语义校验。
+package sema
+
+import (
+	"fmt"
+	"sort"
+
+	"github.com/Mahoo12138/tynel/compiler/frontend"
+)
+
+const maxEvalDepth = 32
+
+// Evaluator 在给定的 frontend.Facts 上下文中执行类型解析、求值、子类型判定与缩窄运算。
+type Evaluator struct {
+	facts *frontend.Facts
+}
+
+// NewEvaluator 创建绑定到指定 Facts 的类型求值器（facts 可为 nil，此时仅处理非递归无别名类型）。
+func NewEvaluator(facts *frontend.Facts) *Evaluator {
+	return &Evaluator{facts: facts}
+}
+
+// Resolve 沿 KindRef 和 KindNamed 展开别名与类型表引用，带环保护。
+func (e *Evaluator) Resolve(t *frontend.Type) *frontend.Type {
+	if t == nil {
+		return nil
+	}
+	if e.facts == nil {
+		return t
+	}
+	return e.facts.ResolveType(t)
+}
+
+// Evaluate 对类型进行规范化求值：展开别名、求值内置工具类型与交叉类型合并、去重联合并吸收 never。
+func (e *Evaluator) Evaluate(t *frontend.Type) (*frontend.Type, error) {
+	return e.evaluate(t, 0)
+}
+
+func (e *Evaluator) evaluate(t *frontend.Type, depth int) (*frontend.Type, error) {
+	if t == nil {
+		return nil, nil
+	}
+	if depth > maxEvalDepth {
+		return t, nil
+	}
+	if t.Kind == frontend.KindNamed && len(t.TypeArgs) > 0 {
+		if util, ok, err := e.evalBuiltinUtility(t.Name, t.TypeArgs, depth+1); ok || err != nil {
+			return util, err
+		}
+	}
+	r := e.Resolve(t)
+	if r == nil {
+		return nil, nil
+	}
+	switch r.Kind {
+	case frontend.KindIntersection:
+		return e.evalIntersection(r.Members, depth+1)
+	case frontend.KindUnion:
+		return e.evalUnion(r.Members, depth+1)
+	default:
+		return r, nil
+	}
+}
+
+func (e *Evaluator) evalBuiltinUtility(name string, args []frontend.Type, depth int) (*frontend.Type, bool, error) {
+	switch name {
+	case "Partial":
+		if len(args) != 1 {
+			return nil, false, nil
+		}
+		base, err := e.evaluate(&args[0], depth)
+		if err != nil || base == nil || base.Kind != frontend.KindObject {
+			return base, base != nil, err
+		}
+		out := *base
+		out.Name = ""
+		out.Properties = make([]frontend.Property, len(base.Properties))
+		for i, p := range base.Properties {
+			p.Optional = true
+			out.Properties[i] = p
+		}
+		return &out, true, nil
+
+	case "Required":
+		if len(args) != 1 {
+			return nil, false, nil
+		}
+		base, err := e.evaluate(&args[0], depth)
+		if err != nil || base == nil || base.Kind != frontend.KindObject {
+			return base, base != nil, err
+		}
+		out := *base
+		out.Name = ""
+		out.Properties = make([]frontend.Property, len(base.Properties))
+		for i, p := range base.Properties {
+			p.Optional = false
+			p.Type = *e.Exclude(&p.Type, &frontend.Type{Kind: frontend.KindUndefined})
+			out.Properties[i] = p
+		}
+		return &out, true, nil
+
+	case "Readonly":
+		if len(args) != 1 {
+			return nil, false, nil
+		}
+		base, err := e.evaluate(&args[0], depth)
+		return base, true, err
+
+	case "Pick":
+		if len(args) != 2 {
+			return nil, false, nil
+		}
+		base, err := e.evaluate(&args[0], depth)
+		if err != nil || base == nil || base.Kind != frontend.KindObject {
+			return base, base != nil, err
+		}
+		keys, ok := e.extractLiteralKeys(&args[1], depth)
+		if !ok {
+			return nil, false, nil
+		}
+		keySet := make(map[string]bool, len(keys))
+		for _, k := range keys {
+			keySet[k] = true
+		}
+		var props []frontend.Property
+		for _, p := range base.Properties {
+			if keySet[p.Name] {
+				props = append(props, p)
+			}
+		}
+		return &frontend.Type{Kind: frontend.KindObject, Properties: props}, true, nil
+
+	case "Omit":
+		if len(args) != 2 {
+			return nil, false, nil
+		}
+		base, err := e.evaluate(&args[0], depth)
+		if err != nil || base == nil || base.Kind != frontend.KindObject {
+			return base, base != nil, err
+		}
+		keys, ok := e.extractLiteralKeys(&args[1], depth)
+		if !ok {
+			return nil, false, nil
+		}
+		omitSet := make(map[string]bool, len(keys))
+		for _, k := range keys {
+			omitSet[k] = true
+		}
+		var props []frontend.Property
+		for _, p := range base.Properties {
+			if !omitSet[p.Name] {
+				props = append(props, p)
+			}
+		}
+		return &frontend.Type{Kind: frontend.KindObject, Properties: props}, true, nil
+
+	case "Record":
+		if len(args) != 2 {
+			return nil, false, nil
+		}
+		keys, ok := e.extractLiteralKeys(&args[0], depth)
+		if !ok {
+			return nil, false, nil
+		}
+		valType, err := e.evaluate(&args[1], depth)
+		if err != nil || valType == nil {
+			return nil, false, err
+		}
+		sort.Strings(keys)
+		props := make([]frontend.Property, 0, len(keys))
+		seen := make(map[string]bool, len(keys))
+		for _, k := range keys {
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			props = append(props, frontend.Property{Name: k, Type: *valType})
+		}
+		return &frontend.Type{Kind: frontend.KindObject, Properties: props}, true, nil
+	}
+	return nil, false, nil
+}
+
+func (e *Evaluator) extractLiteralKeys(t *frontend.Type, depth int) ([]string, bool) {
+	ev, err := e.evaluate(t, depth)
+	if err != nil || ev == nil {
+		return nil, false
+	}
+	switch ev.Kind {
+	case frontend.KindString:
+		if ev.Literal == "" {
+			return nil, false
+		}
+		return []string{ev.Literal}, true
+	case frontend.KindUnion:
+		var out []string
+		for i := range ev.Members {
+			ks, ok := e.extractLiteralKeys(&ev.Members[i], depth+1)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, ks...)
+		}
+		return out, len(out) > 0
+	default:
+		return nil, false
+	}
+}
+
+func (e *Evaluator) evalIntersection(members []frontend.Type, depth int) (*frontend.Type, error) {
+	mergedProps := make(map[string]frontend.Property)
+	var propOrder []string
+
+	for i := range members {
+		m, err := e.evaluate(&members[i], depth)
+		if err != nil {
+			return nil, err
+		}
+		if m == nil {
+			continue
+		}
+		if m.Kind == frontend.KindNever {
+			return &frontend.Type{Kind: frontend.KindNever}, nil
+		}
+		if m.Kind != frontend.KindObject {
+			return nil, fmt.Errorf("交叉类型成员 %s 不是对象类型，无法合并", m.String())
+		}
+		for _, p := range m.Properties {
+			existing, exists := mergedProps[p.Name]
+			if !exists {
+				mergedProps[p.Name] = p
+				propOrder = append(propOrder, p.Name)
+				continue
+			}
+			mergedOpt := existing.Optional && p.Optional
+			var mergedType frontend.Type
+			switch {
+			case e.AssignableTo(&p.Type, &existing.Type):
+				mergedType = p.Type
+			case e.AssignableTo(&existing.Type, &p.Type):
+				mergedType = existing.Type
+			default:
+				return nil, fmt.Errorf("交叉类型属性 %q 类型冲突：%s 与 %s 不兼容", p.Name, existing.Type.String(), p.Type.String())
+			}
+			mergedProps[p.Name] = frontend.Property{
+				Name:     p.Name,
+				Optional: mergedOpt,
+				Type:     mergedType,
+			}
+		}
+	}
+
+	props := make([]frontend.Property, 0, len(propOrder))
+	for _, name := range propOrder {
+		props = append(props, mergedProps[name])
+	}
+	return &frontend.Type{
+		Kind:       frontend.KindObject,
+		Properties: props,
+	}, nil
+}
+
+func (e *Evaluator) evalUnion(members []frontend.Type, depth int) (*frontend.Type, error) {
+	flat := make([]frontend.Type, 0, len(members))
+	for i := range members {
+		m, err := e.evaluate(&members[i], depth)
+		if err != nil {
+			return nil, err
+		}
+		if m == nil || m.Kind == frontend.KindNever {
+			continue
+		}
+		if m.Kind == frontend.KindUnion {
+			flat = append(flat, m.Members...)
+		} else {
+			flat = append(flat, *m)
+		}
+	}
+	dedup := make([]frontend.Type, 0, len(flat))
+	for i := range flat {
+		dup := false
+		for j := range dedup {
+			if e.sameExact(&flat[i], &dedup[j]) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			dedup = append(dedup, flat[i])
+		}
+	}
+	if len(dedup) == 0 {
+		return &frontend.Type{Kind: frontend.KindNever}, nil
+	}
+	if len(dedup) == 1 {
+		cp := dedup[0]
+		return &cp, nil
+	}
+	return &frontend.Type{Kind: frontend.KindUnion, Members: dedup}, nil
+}
+
+func (e *Evaluator) sameExact(a, b *frontend.Type) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.Literal != b.Literal {
+		return false
+	}
+	if e.facts != nil {
+		return e.facts.SameType(a, b)
+	}
+	return frontend.SameType(a, b)
+}
+
+// KeyOf 求值 `keyof T`：对对象类型返回全部属性名的字符串字面量联合，空对象返回 never。
+func (e *Evaluator) KeyOf(t *frontend.Type) (*frontend.Type, error) {
+	ev, err := e.Evaluate(t)
+	if err != nil || ev == nil {
+		return nil, err
+	}
+	if ev.Kind != frontend.KindObject {
+		return nil, fmt.Errorf("keyof 仅支持对象类型，实际为 %s", ev.String())
+	}
+	if len(ev.Properties) == 0 {
+		return &frontend.Type{Kind: frontend.KindNever}, nil
+	}
+	if len(ev.Properties) == 1 {
+		return &frontend.Type{Kind: frontend.KindString, Literal: ev.Properties[0].Name}, nil
+	}
+	members := make([]frontend.Type, len(ev.Properties))
+	for i, p := range ev.Properties {
+		members[i] = frontend.Type{Kind: frontend.KindString, Literal: p.Name}
+	}
+	return e.evalUnion(members, 0)
+}
+
+// IndexAccess 求值索引访问类型 `T[K]`（支持对象属性字面量键、键联合、数组数字索引）。
+func (e *Evaluator) IndexAccess(objType, keyType *frontend.Type) (*frontend.Type, error) {
+	obj, err := e.Evaluate(objType)
+	if err != nil || obj == nil {
+		return nil, err
+	}
+	key, err := e.Evaluate(keyType)
+	if err != nil || key == nil {
+		return nil, err
+	}
+	if key.Kind == frontend.KindUnion {
+		members := make([]frontend.Type, 0, len(key.Members))
+		for i := range key.Members {
+			part, err := e.IndexAccess(obj, &key.Members[i])
+			if err != nil {
+				return nil, err
+			}
+			members = append(members, *part)
+		}
+		return e.evalUnion(members, 0)
+	}
+	switch obj.Kind {
+	case frontend.KindObject:
+		if key.Kind != frontend.KindString || key.Literal == "" {
+			return nil, fmt.Errorf("对象索引访问键必须是字符串字面量，实际为 %s", key.String())
+		}
+		for i := range obj.Properties {
+			if obj.Properties[i].Name == key.Literal {
+				p := obj.Properties[i]
+				if p.Optional {
+					return e.evalUnion([]frontend.Type{p.Type, {Kind: frontend.KindUndefined}}, 0)
+				}
+				cp := p.Type
+				return &cp, nil
+			}
+		}
+		return nil, fmt.Errorf("类型 %s 上不存在属性 %q", obj.String(), key.Literal)
+	case frontend.KindArray:
+		if key.Kind != frontend.KindNumber {
+			return nil, fmt.Errorf("数组索引访问键必须是 number，实际为 %s", key.String())
+		}
+		if obj.Element == nil {
+			return &frontend.Type{Kind: frontend.KindNever}, nil
+		}
+		cp := *obj.Element
+		return &cp, nil
+	default:
+		return nil, fmt.Errorf("不支持对类型 %s 进行索引访问", obj.String())
+	}
+}
+
+type subPair struct {
+	a *frontend.Type
+	b *frontend.Type
+}
+
+// AssignableTo 以协归纳方式判定 src 是否可赋值给 dst（结构子类型）。
+func (e *Evaluator) AssignableTo(src, dst *frontend.Type) bool {
+	return e.assignableTo(src, dst, make(map[subPair]bool), 0)
+}
+
+func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool, depth int) bool {
+	if src == nil || dst == nil {
+		return src == dst
+	}
+	if depth > maxEvalDepth*2 {
+		return false
+	}
+	us := e.Resolve(src)
+	if us != nil && (us.Kind == frontend.KindIntersection || (us.Kind == frontend.KindNamed && len(us.TypeArgs) > 0)) {
+		if ev, err := e.evaluate(us, 0); err == nil && ev != nil {
+			us = ev
+		}
+	}
+	ud := e.Resolve(dst)
+	if ud != nil && (ud.Kind == frontend.KindIntersection || (ud.Kind == frontend.KindNamed && len(ud.TypeArgs) > 0)) {
+		if ev, err := e.evaluate(ud, 0); err == nil && ev != nil {
+			ud = ev
+		}
+	}
+	if us == nil || ud == nil {
+		return us == ud
+	}
+	if us.Kind == frontend.KindNever {
+		return true
+	}
+	if us.Kind == frontend.KindUnion {
+		for i := range us.Members {
+			if !e.assignableTo(&us.Members[i], ud, seen, depth+1) {
+				return false
+			}
+		}
+		return true
+	}
+	if ud.Kind == frontend.KindUnion {
+		for i := range ud.Members {
+			if e.assignableTo(us, &ud.Members[i], seen, depth+1) {
+				return true
+			}
+		}
+		return false
+	}
+	if us.Kind != ud.Kind {
+		return false
+	}
+
+	pair := subPair{a: us, b: ud}
+	if seen[pair] {
+		return true
+	}
+	switch us.Kind {
+	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap,
+		frontend.KindSet, frontend.KindPromise, frontend.KindTuple, frontend.KindFunction:
+		seen[pair] = true
+	}
+
+	switch us.Kind {
+	case frontend.KindString, frontend.KindNumber, frontend.KindBoolean:
+		if ud.Literal != "" {
+			return us.Literal == ud.Literal
+		}
+		return true
+	case frontend.KindVoid, frontend.KindNull, frontend.KindUndefined, frontend.KindError,
+		frontend.KindBytes, frontend.KindStringBuilder, frontend.KindBigInt, frontend.KindSymbol:
+		return true
+	case frontend.KindTypeParameter, frontend.KindNamed:
+		return us.Name == ud.Name
+	case frontend.KindArray, frontend.KindList, frontend.KindSet, frontend.KindPromise:
+		return e.assignableTo(us.Element, ud.Element, seen, depth+1)
+	case frontend.KindMap:
+		return e.assignableTo(us.Key, ud.Key, seen, depth+1) &&
+			e.assignableTo(ud.Key, us.Key, seen, depth+1) &&
+			e.assignableTo(us.Element, ud.Element, seen, depth+1)
+	case frontend.KindTuple:
+		if len(us.Elements) != len(ud.Elements) {
+			return false
+		}
+		for i := range us.Elements {
+			if !e.assignableTo(&us.Elements[i], &ud.Elements[i], seen, depth+1) {
+				return false
+			}
+		}
+		return true
+	case frontend.KindObject:
+		srcProps := make(map[string]frontend.Property, len(us.Properties))
+		for _, p := range us.Properties {
+			srcProps[p.Name] = p
+		}
+		for _, dp := range ud.Properties {
+			sp, ok := srcProps[dp.Name]
+			if !ok {
+				if dp.Optional {
+					continue
+				}
+				return false
+			}
+			if !dp.Optional && sp.Optional {
+				return false
+			}
+			if dp.Optional {
+				dstWithUndef := frontend.Type{
+					Kind:    frontend.KindUnion,
+					Members: []frontend.Type{dp.Type, {Kind: frontend.KindUndefined}},
+				}
+				if !e.assignableTo(&sp.Type, &dstWithUndef, seen, depth+1) {
+					return false
+				}
+			} else if !e.assignableTo(&sp.Type, &dp.Type, seen, depth+1) {
+				return false
+			}
+		}
+		return true
+	case frontend.KindFunction:
+		if ud.Result != nil && ud.Result.Kind != frontend.KindVoid {
+			if !e.assignableTo(us.Result, ud.Result, seen, depth+1) {
+				return false
+			}
+		}
+		minSrcParams := 0
+		for _, p := range us.Params {
+			if !p.Optional && !p.HasDefault && !p.Rest {
+				minSrcParams++
+			}
+		}
+		if minSrcParams > len(ud.Params) {
+			return false
+		}
+		n := len(us.Params)
+		if len(ud.Params) < n {
+			n = len(ud.Params)
+		}
+		for i := 0; i < n; i++ {
+			if !e.assignableTo(&ud.Params[i].Type, &us.Params[i].Type, seen, depth+1) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+// Narrow 将 base 类型按类型守卫目标 target 缩窄（用于 if (isTarget(x)) 的 then 分支）。
+func (e *Evaluator) Narrow(base, target *frontend.Type) *frontend.Type {
+	if base == nil {
+		return target
+	}
+	if target == nil {
+		return base
+	}
+	ub := e.Resolve(base)
+	ut := e.Resolve(target)
+	if ub.Kind == frontend.KindUnion {
+		var kept []frontend.Type
+		for i := range ub.Members {
+			if e.AssignableTo(&ub.Members[i], ut) {
+				kept = append(kept, ub.Members[i])
+			}
+		}
+		if len(kept) == 1 {
+			cp := kept[0]
+			return &cp
+		}
+		if len(kept) > 1 {
+			return &frontend.Type{Kind: frontend.KindUnion, Members: kept}
+		}
+	}
+	return ut
+}
+
+// Exclude 计算联合差集 `base \ excluded`（用于 if (isTarget(x)) 的 else 分支缩窄）。
+func (e *Evaluator) Exclude(base, excluded *frontend.Type) *frontend.Type {
+	if base == nil {
+		return &frontend.Type{Kind: frontend.KindNever}
+	}
+	if excluded == nil {
+		return base
+	}
+	ub := e.Resolve(base)
+	ue := e.Resolve(excluded)
+	if ub.Kind != frontend.KindUnion {
+		if e.AssignableTo(ub, ue) {
+			return &frontend.Type{Kind: frontend.KindNever}
+		}
+		return ub
+	}
+	var kept []frontend.Type
+	for i := range ub.Members {
+		if !e.AssignableTo(&ub.Members[i], ue) {
+			kept = append(kept, ub.Members[i])
+		}
+	}
+	if len(kept) == 0 {
+		return &frontend.Type{Kind: frontend.KindNever}
+	}
+	if len(kept) == 1 {
+		cp := kept[0]
+		return &cp
+	}
+	return &frontend.Type{Kind: frontend.KindUnion, Members: kept}
+}
