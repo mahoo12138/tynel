@@ -150,8 +150,8 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 		decl := &facts.Declarations[i]
 		c.declaration(decl)
 		switch decl.Kind {
-		case frontend.DeclClass:
-			// DeclClass.Body 存放不受支持特性标记，已在 declaration/checkClassDecl 检查。
+		case frontend.DeclClass, frontend.DeclEnum:
+			// DeclClass.Body 与 DeclEnum.Body 存放不受支持特性标记，已在 declaration 阶段检查。
 		case frontend.DeclParameter:
 			if decl.Pattern != nil && decl.Type != nil {
 				c.inFunction = true
@@ -362,6 +362,8 @@ func (c *checker) declaration(d *frontend.Declaration) {
 		c.declaredType(d.Result, d.Start, "方法 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
 	case frontend.DeclField, frontend.DeclStaticField:
 		c.declaredType(d.Type, d.Start, "字段 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+	case frontend.DeclEnum:
+		c.checkEnumDecl(d)
 	}
 }
 
@@ -412,14 +414,19 @@ func (c *checker) node(n *frontend.Node) {
 		// 类型声明由 Aliases 单独核对，这里不进入运行值。
 		return
 	case "ImportDeclaration":
-		// 命名导入、副作用导入与命名空间导入由模块符号表核对；默认导入仍拒绝。
-		if n.ImportKind == "default" {
-			c.report(n.Start, "cap.unsupported-syntax", "默认导入不在本阶段子集内；只支持命名导入、命名空间导入与副作用导入")
-		}
+		// 命名导入、默认导入、混合导入、命名空间导入与副作用导入均由模块符号表核对。
 		return
 	case "ExportDeclaration":
-		if n.Op == "star" {
-			c.report(n.Start, "cap.unsupported-syntax", "export * from 不在本阶段子集内；请使用具名再导出 export { ... } from")
+		// 具名导出、具名再导出与 export * from 均由模块符号表核对。
+		return
+	case "ExportAssignment":
+		if n.Op != "default" {
+			c.report(n.Start, "cap.unsupported-syntax", "export = 语法不在本阶段子集内；请使用 ESM 的 export default")
+		}
+		return
+	case "EnumDeclaration":
+		if n.Decl == 0 {
+			c.report(n.Start, "cap.unsupported-syntax", "局部 enum 不在本阶段子集内；只支持顶层 enum 声明")
 		}
 		return
 	case "Block":
@@ -429,7 +436,7 @@ func (c *checker) node(n *frontend.Node) {
 		return
 	case "ClassDeclaration":
 		if n.Decl == 0 {
-			c.report(n.Start, "cap.unsupported-syntax", "匿名类、默认导出类或局部类不在当前子集内")
+			c.report(n.Start, "cap.unsupported-syntax", "局部类不在当前子集内；只支持顶层类声明")
 		}
 		return
 	case "ThisKeyword":
@@ -763,6 +770,9 @@ func (c *checker) node(n *frontend.Node) {
 	case "PropertyAccessExpression":
 		if n.Op == "?." {
 			c.optionalAccess(n)
+			return
+		}
+		if c.enumMemberRead(n) {
 			return
 		}
 		if c.namespaceField(n) {
@@ -1494,6 +1504,8 @@ func (c *checker) identifier(n *frontend.Node) {
 		// 由 TypeScript 报「找不到名称」，能力检查不重复做作用域分析。
 	case frontend.DeclClass:
 		c.report(n.Start, "cap.unsupported-syntax", "类 %q 不能作为一等值传递，请通过 new %s(...) 或 %s.静态成员 使用", decl.Name, decl.Name, decl.Name)
+	case frontend.DeclEnum:
+		c.report(n.Start, "cap.unsupported-syntax", "枚举 %q 不能作为运行时对象值使用，请通过 %s.成员 访问", decl.Name, decl.Name)
 	}
 }
 
@@ -2933,6 +2945,10 @@ func (c *checker) indexAccess(n *frontend.Node) {
 		return
 	}
 	base, index := &n.Children[0], &n.Children[1]
+	if decl, ok := c.resolveEnumRef(base); ok {
+		c.report(n.Start, "cap.unsupported-syntax", "枚举 %q 不支持反向映射索引访问", decl.Name)
+		return
+	}
 	if base.Type == nil {
 		c.report(n.Start, "cap.bad-type", "索引访问的对象缺少类型摘要")
 		return

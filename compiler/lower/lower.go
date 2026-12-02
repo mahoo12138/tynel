@@ -681,8 +681,8 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 		case "TypeAliasDeclaration", "InterfaceDeclaration":
 			// 类型声明不产生运行时值；能力检查已经核对过类别。
 			continue
-		case "ImportDeclaration", "ExportDeclaration":
-			// 导入与再导出绑定由模块符号表核对；初始化体本身不产生运行时语句。
+		case "ImportDeclaration", "ExportDeclaration", "EnumDeclaration", "ExportAssignment":
+			// 导入、再导出、编译期枚举与默认导出绑定由模块符号表核对；初始化体本身不产生运行时语句。
 			continue
 		case "ClassDeclaration":
 			cls, ok := l.classesByID[stmt.Decl]
@@ -1992,6 +1992,9 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 	case "PropertyAccessExpression":
 		if n.Op == "?." {
 			return l.optionalAccess(n, sc, depth)
+		}
+		if eExpr, handled, err := l.tryEnumMemberRead(n); handled {
+			return eExpr, nil, err
 		}
 		if gExpr, handled, err := l.tryStaticFieldRead(n); handled {
 			return gExpr, nil, err
@@ -3444,7 +3447,8 @@ func (l *lowerer) directCall(n, callee *frontend.Node, decl *frontend.Declaratio
 	if err != nil {
 		return nil, nil, err
 	}
-	return &nir.Expr{Op: nir.OpCall, Function: decl.Name, Args: exprs, Pos: l.pos(n.Start)}, pre, nil
+	callExpr := &nir.Expr{Op: nir.OpCall, Function: decl.Name, Args: exprs, Pos: l.pos(n.Start)}
+	return l.coerceCallResult(n, decl, callExpr, pre, sc)
 }
 
 // fillOptionalArgs 为省略的尾部可选参数补一个 undefined，并包成参数声明的

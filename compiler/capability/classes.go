@@ -17,6 +17,11 @@ func (c *checker) indexClasses() {
 		case frontend.DeclClass:
 			c.classesByID[d.ID] = d
 			c.classByName[d.Name] = append(c.classByName[d.Name], d)
+			if d.Type != nil {
+				if resolved := c.facts.ResolveType(d.Type); resolved.Name != "" && resolved.Name != d.Name {
+					c.classByName[resolved.Name] = append(c.classByName[resolved.Name], d)
+				}
+			}
 		case frontend.DeclConstructor, frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField:
 			if d.Owner != 0 {
 				c.classMembers[d.Owner] = append(c.classMembers[d.Owner], d)

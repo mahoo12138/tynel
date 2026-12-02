@@ -79,6 +79,21 @@ func (f *Facts) Validate() error {
 			if len(d.Parameters) > 0 {
 				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "类 %q 不应带参数列表", d.Name)
 			}
+		case DeclEnum:
+			if len(d.Parameters) > 0 {
+				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "枚举 %q 不应带参数列表", d.Name)
+			}
+			for _, m := range d.EnumMembers {
+				if m.Name == "" || m.Start < 0 || m.Length <= 0 {
+					return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "枚举 %q 的成员缺少名字或位置不合法", d.Name)
+				}
+				if m.Kind != KindNumber && m.Kind != KindString {
+					return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "枚举 %q 的成员 %q 类型 %q 不合法", d.Name, m.Name, m.Kind)
+				}
+				if m.Kind == KindNumber && (len(m.Bits) != 18 || !strings.HasPrefix(m.Bits, "0x")) {
+					return diagnostic.New(diagnostic.Internal, "facts.bad-bits", "枚举 %q 的成员 %q 缺少合法位模式", d.Name, m.Name)
+				}
+			}
 		case DeclStdlib:
 			if d.Module == "" {
 				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "标准库声明 %q 缺少 Module", d.Name)
@@ -326,7 +341,12 @@ func (f *Facts) Validate() error {
 			}
 		}
 		}
-		if callee.Result == nil || f.ResolveType(&call.Result).Kind != f.ResolveType(callee.Result).Kind {
+		if callee.Result == nil {
+			return diagnostic.New(diagnostic.Internal, "facts.result-type", "调用 %q 的函数声明缺少返回类型摘要", callee.Name)
+		}
+		callRes := f.ResolveType(&call.Result)
+		calleeRes := f.ResolveType(callee.Result)
+		if callRes.Kind != calleeRes.Kind && !f.memberOfUnion(&call.Result, calleeRes) && !(callRes.Kind == KindObject && calleeRes.Kind == KindError) {
 			return diagnostic.New(diagnostic.Internal, "facts.result-type", "调用 %q 的返回类型摘要与函数声明不一致", callee.Name)
 		}
 	}
@@ -487,8 +507,8 @@ func (f *Facts) validateNode(n *Node, depth int, nodes *int, typeTableIDs map[in
 			return diagnostic.New(diagnostic.Internal, "facts.unknown-target", "%s 引用了不存在的声明 ID %d", n.Kind, n.Decl)
 		}
 		if decl.Kind != DeclConst && decl.Kind != DeclLocal && decl.Kind != DeclLet &&
-			decl.Kind != DeclModuleLet && decl.Kind != DeclVar && decl.Kind != DeclClass {
-			return diagnostic.New(diagnostic.Internal, "facts.bad-decl-ref", "%s 引用的声明 %q 不是常量、局部值或类", n.Kind, decl.Name)
+			decl.Kind != DeclModuleLet && decl.Kind != DeclVar && decl.Kind != DeclClass && decl.Kind != DeclEnum {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-decl-ref", "%s 引用的声明 %q 不是常量、局部值、类或枚举", n.Kind, decl.Name)
 		}
 	}
 	if n.Bits != "" {
@@ -554,6 +574,8 @@ func (k DeclKind) String() string {
 		return "实例字段"
 	case DeclStaticField:
 		return "静态字段"
+	case DeclEnum:
+		return "枚举"
 	}
 	return string(k)
 }

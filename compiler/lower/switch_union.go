@@ -222,7 +222,7 @@ func (l *lowerer) isExhaustiveSwitch(disc *frontend.Node, groups []switchGroup) 
 				seen["false"] = true
 			case "StringLiteral", "NoSubstitutionTemplateLiteral":
 				seen[e.Name] = true
-			case "NumericLiteral":
+			case "NumericLiteral", "PropertyAccessExpression":
 				if e.Type != nil && e.Type.Literal != "" {
 					seen[e.Type.Literal] = true
 				}

@@ -919,17 +919,10 @@ func TestConsoleIdentity(t *testing.T) {
 	wantCode(t, check(t, consoleFacts(2, "", false)), "cap.shadowed-console")
 }
 
-// TestImportShapes 确认默认导入被拒绝，命名导入、命名空间导入与副作用导入
-// 放行。命名空间导入的 console 走模块成员解析，不会冒充内置 console。
+// TestImportShapes 确认默认导入、命名导入、命名空间导入与副作用导入均放行，
+// 交由模块符号表核对绑定。
 func TestImportShapes(t *testing.T) {
-	facts := base()
-	imp := node("ImportDeclaration")
-	imp.ImportKind = "default"
-	module := node("Block", imp)
-	facts.Module = &module
-	wantCode(t, check(t, facts), "cap.unsupported-syntax")
-
-	for _, kind := range []string{"named", "namespace", "side-effect"} {
+	for _, kind := range []string{"default", "named", "namespace", "side-effect"} {
 		facts := base()
 		imp := node("ImportDeclaration")
 		imp.ImportKind = kind

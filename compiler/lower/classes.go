@@ -45,6 +45,11 @@ func (l *lowerer) indexClasses() {
 		case frontend.DeclClass:
 			l.classesByID[d.ID] = d
 			l.classByName[d.Name] = append(l.classByName[d.Name], d)
+			if d.Type != nil {
+				if resolved := l.facts.ResolveType(d.Type); resolved.Name != "" && resolved.Name != d.Name {
+					l.classByName[resolved.Name] = append(l.classByName[resolved.Name], d)
+				}
+			}
 		case frontend.DeclConstructor, frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField:
 			if d.Owner != 0 {
 				l.classMembers[d.Owner] = append(l.classMembers[d.Owner], d)
@@ -1571,12 +1576,14 @@ func (l *lowerer) tryClassMethodCall(n, callee *frontend.Node, sc *scope, depth 
 		allArgs := make([]nir.Expr, 0, len(argExprs)+1)
 		allArgs = append(allArgs, *l.thisExpr(base.Start))
 		allArgs = append(allArgs, argExprs...)
-		return &nir.Expr{
+		callExpr := &nir.Expr{
 			Op:       nir.OpCall,
 			Function: l.classMethodName(ancCls, ancMeth),
 			Args:     allArgs,
 			Pos:      l.pos(n.Start),
-		}, argPre, true, nil
+		}
+		res, outPre, err := l.coerceCallResult(n, ancMeth, callExpr, argPre, sc)
+		return res, outPre, true, err
 	}
 
 	// 1. 静态方法调用（支持继承的静态方法）
@@ -1586,12 +1593,14 @@ func (l *lowerer) tryClassMethodCall(n, callee *frontend.Node, sc *scope, depth 
 			if err != nil {
 				return nil, nil, true, err
 			}
-			return &nir.Expr{
+			callExpr := &nir.Expr{
 				Op:       nir.OpCall,
 				Function: l.classMethodName(ownerCls, meth),
 				Args:     exprs,
 				Pos:      l.pos(n.Start),
-			}, pre, true, nil
+			}
+			res, outPre, err := l.coerceCallResult(n, meth, callExpr, pre, sc)
+			return res, outPre, true, err
 		}
 		return nil, nil, false, nil
 	}
@@ -1636,12 +1645,14 @@ func (l *lowerer) tryClassMethodCall(n, callee *frontend.Node, sc *scope, depth 
 			targetFn = vName
 		}
 	}
-	return &nir.Expr{
+	callExpr := &nir.Expr{
 		Op:       nir.OpCall,
 		Function: targetFn,
 		Args:     allArgs,
 		Pos:      l.pos(n.Start),
-	}, pre, true, nil
+	}
+	res, outPre, err := l.coerceCallResult(n, meth, callExpr, pre, sc)
+	return res, outPre, true, err
 }
 
 // tryStaticFieldRead 尝试将 Foo.field 或静态方法内 this.field 降级为 OpGlobal（支持继承静态字段）。

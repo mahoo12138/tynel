@@ -33,12 +33,13 @@ const (
 	DeclMethod      DeclKind = "method"
 	DeclField       DeclKind = "field"
 	DeclStaticField DeclKind = "static-field"
+	DeclEnum        DeclKind = "enum"
 )
 
 func (k DeclKind) valid() bool {
 	switch k {
 	case DeclFunction, DeclParameter, DeclConst, DeclLocal, DeclLet, DeclModuleLet, DeclVar, DeclStdlib,
-		DeclClass, DeclConstructor, DeclMethod, DeclField, DeclStaticField:
+		DeclClass, DeclConstructor, DeclMethod, DeclField, DeclStaticField, DeclEnum:
 		return true
 	}
 	return false
@@ -100,35 +101,46 @@ type Export struct {
 	Length     int    `json:"length"`
 }
 
+// EnumMember 是确定性 enum 的一个编译期常量成员。
+type EnumMember struct {
+	Name        string `json:"name"`
+	Kind        Kind   `json:"kind"`
+	Bits        string `json:"bits,omitempty"`
+	StringValue string `json:"stringValue,omitempty"`
+	Start       int    `json:"start"`
+	Length      int    `json:"length"`
+}
+
 // Declaration 是一个声明。ID 在模块内唯一；跨模块身份是 Module 加 ID。
 //
 // Optional、HasDefault、Rest 与 Pattern 只属于 DeclParameter：Optional 是 `?`，
 // HasDefault 表示参数带默认值初始化表达式（挂在 Body 上），Rest 表示尾部
 // 剩余参数（...args: T[]），Pattern 表示对象/元组参数解构模式。
 type Declaration struct {
-	ID            int      `json:"id"`
-	Module        string   `json:"module,omitempty"`
-	Exported      bool     `json:"exported,omitempty"`
-	Owner         int      `json:"owner,omitempty"`
-	Static        bool     `json:"static,omitempty"`
-	Abstract      bool     `json:"abstract,omitempty"`
-	BaseClass     int      `json:"baseClass,omitempty"`
-	BaseModule    string   `json:"baseModule,omitempty"`
-	BaseName      string   `json:"baseName,omitempty"`
-	Kind          DeclKind `json:"kind"`
-	Name          string   `json:"name"`
-	Start         int      `json:"start"`
-	Length        int      `json:"length"`
-	Type          *Type    `json:"type,omitempty"`
-	Result        *Type    `json:"result,omitempty"`
-	Parameters    []int    `json:"parameters,omitempty"`
-	Body          *Node    `json:"body,omitempty"`
-	Pattern       *Node    `json:"pattern,omitempty"`
-	Mutable       bool     `json:"mutable,omitempty"`
-	Optional      bool     `json:"optional,omitempty"`
-	HasDefault    bool     `json:"hasDefault,omitempty"`
-	Rest          bool     `json:"rest,omitempty"`
-	ParamProperty bool     `json:"paramProperty,omitempty"`
+	ID            int          `json:"id"`
+	Module        string       `json:"module,omitempty"`
+	Exported      bool         `json:"exported,omitempty"`
+	Owner         int          `json:"owner,omitempty"`
+	Static        bool         `json:"static,omitempty"`
+	Abstract      bool         `json:"abstract,omitempty"`
+	BaseClass     int          `json:"baseClass,omitempty"`
+	BaseModule    string       `json:"baseModule,omitempty"`
+	BaseName      string       `json:"baseName,omitempty"`
+	Kind          DeclKind     `json:"kind"`
+	Name          string       `json:"name"`
+	Start         int          `json:"start"`
+	Length        int          `json:"length"`
+	Type          *Type        `json:"type,omitempty"`
+	Result        *Type        `json:"result,omitempty"`
+	Parameters    []int        `json:"parameters,omitempty"`
+	EnumMembers   []EnumMember `json:"enumMembers,omitempty"`
+	Body          *Node        `json:"body,omitempty"`
+	Pattern       *Node        `json:"pattern,omitempty"`
+	Mutable       bool         `json:"mutable,omitempty"`
+	Optional      bool         `json:"optional,omitempty"`
+	HasDefault    bool         `json:"hasDefault,omitempty"`
+	Rest          bool         `json:"rest,omitempty"`
+	ParamProperty bool         `json:"paramProperty,omitempty"`
 }
 
 // Alias 是一个类型别名或接口声明。Kind 是类型空间的归类：number、boolean、

@@ -85,30 +85,40 @@ type factExport struct {
 	Length     int    `json:"length"`
 }
 
+type factEnumMember struct {
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Bits        string `json:"bits,omitempty"`
+	StringValue string `json:"stringValue,omitempty"`
+	Start       int    `json:"start"`
+	Length      int    `json:"length"`
+}
+
 type factDeclaration struct {
-	ID            int       `json:"id"`
-	Module        string    `json:"module,omitempty"`
-	Exported      bool      `json:"exported,omitempty"`
-	Owner         int       `json:"owner,omitempty"`
-	Static        bool      `json:"static,omitempty"`
-	Abstract      bool      `json:"abstract,omitempty"`
-	BaseClass     int       `json:"baseClass,omitempty"`
-	BaseModule    string    `json:"baseModule,omitempty"`
-	BaseName      string    `json:"baseName,omitempty"`
-	Kind          string    `json:"kind"`
-	Name          string    `json:"name"`
-	Start         int       `json:"start"`
-	Length        int       `json:"length"`
-	Type          *factType `json:"type,omitempty"`
-	Result        *factType `json:"result,omitempty"`
-	Parameters    []int     `json:"parameters,omitempty"`
-	Body          *factNode `json:"body,omitempty"`
-	Pattern       *factNode `json:"pattern,omitempty"`
-	Mutable       bool      `json:"mutable,omitempty"`
-	Optional      bool      `json:"optional,omitempty"`
-	HasDefault    bool      `json:"hasDefault,omitempty"`
-	Rest          bool      `json:"rest,omitempty"`
-	ParamProperty bool      `json:"paramProperty,omitempty"`
+	ID            int              `json:"id"`
+	Module        string           `json:"module,omitempty"`
+	Exported      bool             `json:"exported,omitempty"`
+	Owner         int              `json:"owner,omitempty"`
+	Static        bool             `json:"static,omitempty"`
+	Abstract      bool             `json:"abstract,omitempty"`
+	BaseClass     int              `json:"baseClass,omitempty"`
+	BaseModule    string           `json:"baseModule,omitempty"`
+	BaseName      string           `json:"baseName,omitempty"`
+	Kind          string           `json:"kind"`
+	Name          string           `json:"name"`
+	Start         int              `json:"start"`
+	Length        int              `json:"length"`
+	Type          *factType        `json:"type,omitempty"`
+	Result        *factType        `json:"result,omitempty"`
+	Parameters    []int            `json:"parameters,omitempty"`
+	EnumMembers   []factEnumMember `json:"enumMembers,omitempty"`
+	Body          *factNode        `json:"body,omitempty"`
+	Pattern       *factNode        `json:"pattern,omitempty"`
+	Mutable       bool             `json:"mutable,omitempty"`
+	Optional      bool             `json:"optional,omitempty"`
+	HasDefault    bool             `json:"hasDefault,omitempty"`
+	Rest          bool             `json:"rest,omitempty"`
+	ParamProperty bool             `json:"paramProperty,omitempty"`
 }
 
 // factNode 是函数体或初始化表达式的语法骨架。
@@ -321,6 +331,41 @@ type pending struct {
 	isFunc  bool
 	isProp  bool
 	isClass bool
+	isExpr  bool
+}
+
+// hasFunctionImplementation 报告同名函数符号是否在同一文件内具有实现体。
+func (b *factBuilder) hasFunctionImplementation(node *ast.Node) bool {
+	if node == nil || node.Name() == nil {
+		return false
+	}
+	sym := b.checker.GetSymbolAtLocation(node.Name())
+	if sym == nil {
+		return false
+	}
+	for _, d := range sym.Declarations {
+		if ast.IsFunctionDeclaration(d) && d.Body() != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// hasMethodImplementation 报告同名类方法符号是否具有实现体。
+func (b *factBuilder) hasMethodImplementation(nameNode *ast.Node) bool {
+	if nameNode == nil {
+		return false
+	}
+	sym := b.checker.GetSymbolAtLocation(nameNode)
+	if sym == nil {
+		return false
+	}
+	for _, d := range sym.Declarations {
+		if ast.IsMethodDeclaration(d) && d.Body() != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // collect 分两趟：先登记所有顶层声明，再遍历函数体与初始化表达式。
@@ -333,20 +378,44 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 	module := &factNode{Kind: "Block", Start: 0, Length: len(file.Text())}
 	for _, stmt := range file.Statements.Nodes {
 		switch {
-		// 只有顶层具名函数进声明表。匿名函数声明（export default function(){}）
-		// 的名字是 nil，declareFunction 会对它解引用崩溃；默认导出本身也不在子集
-		// 内。这两类都落到下面的模块体骨架路径，由能力检查按 cap.unsupported-syntax
-		// 拒绝，而不是在前端事实提取阶段 panic。
-		case ast.IsFunctionDeclaration(stmt) && stmt.Name() != nil && !ast.HasSyntacticModifier(stmt, ast.ModifierFlagsDefault):
-			queue = append(queue, b.declareFunction(stmt, ast.HasSyntacticModifier(stmt, ast.ModifierFlagsExport)))
-		case ast.IsClassDeclaration(stmt) && stmt.Name() != nil && !ast.HasSyntacticModifier(stmt, ast.ModifierFlagsDefault):
-			clsIdx, items := b.declareClass(stmt, ast.HasSyntacticModifier(stmt, ast.ModifierFlagsExport))
+		case ast.IsFunctionDeclaration(stmt):
+			// 同文件内的非 ambient 函数重载签名不单独生成 DeclFunction，由实现体承载唯一 NIR 函数。
+			if stmt.Body() == nil && !ast.HasSyntacticModifier(stmt, ast.ModifierFlagsAmbient) && b.hasFunctionImplementation(stmt) {
+				continue
+			}
+			isDefault := ast.HasSyntacticModifier(stmt, ast.ModifierFlagsDefault)
+			exported := ast.HasSyntacticModifier(stmt, ast.ModifierFlagsExport)
+			if stmt.Name() == nil && !isDefault {
+				index := len(module.Children)
+				module.Children = append(module.Children, factNode{})
+				deferred = append(deferred, deferredNode{index: index, node: stmt})
+				continue
+			}
+			queue = append(queue, b.declareFunction(stmt, exported, isDefault))
+		case ast.IsClassDeclaration(stmt):
+			isDefault := ast.HasSyntacticModifier(stmt, ast.ModifierFlagsDefault)
+			exported := ast.HasSyntacticModifier(stmt, ast.ModifierFlagsExport)
+			if stmt.Name() == nil && !isDefault {
+				index := len(module.Children)
+				module.Children = append(module.Children, factNode{})
+				deferred = append(deferred, deferredNode{index: index, node: stmt})
+				continue
+			}
+			clsIdx, items := b.declareClass(stmt, exported, isDefault)
 			queue = append(queue, items...)
 			module.Children = append(module.Children, factNode{
 				Kind:   "ClassDeclaration",
 				Start:  b.startOf(stmt),
 				Length: stmt.End() - b.startOf(stmt),
 				Decl:   b.payload.Declarations[clsIdx].ID,
+			})
+		case ast.IsEnumDeclaration(stmt):
+			enumID := b.declareEnum(stmt, ast.HasSyntacticModifier(stmt, ast.ModifierFlagsExport))
+			module.Children = append(module.Children, factNode{
+				Kind:   "EnumDeclaration",
+				Start:  b.startOf(stmt),
+				Length: stmt.End() - b.startOf(stmt),
+				Decl:   enumID,
 			})
 		case ast.IsVariableStatement(stmt):
 			list := stmt.AsVariableStatement().DeclarationList.AsVariableDeclarationList()
@@ -392,6 +461,10 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 				TypeOnly: exportIsTypeOnly(stmt.AsExportDeclaration()),
 			})
 			deferred = append(deferred, deferredNode{index: index, node: stmt})
+		case ast.IsExportAssignment(stmt):
+			index := len(module.Children)
+			module.Children = append(module.Children, factNode{})
+			deferred = append(deferred, deferredNode{index: index, node: stmt})
 		case ast.IsTypeAliasDeclaration(stmt), ast.IsInterfaceDeclaration(stmt):
 			b.declareAlias(stmt)
 			module.Children = append(module.Children, factNode{
@@ -412,6 +485,10 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 			b.declareExport(item.node)
 			continue
 		}
+		if ast.IsExportAssignment(item.node) {
+			b.declareExportAssignment(item.node, module, item.index, &queue)
+			continue
+		}
 		if node := b.bodyNode(item.node); node != nil {
 			module.Children[item.index] = *node
 		}
@@ -426,20 +503,259 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 			b.fillFunction(item)
 		case item.isProp:
 			b.fillProperty(item)
+		case item.isExpr:
+			b.fillExprConst(item)
 		default:
 			b.fillVariable(item)
 		}
 	}
 }
 
+// declareEnum 登记顶层 enum 及其编译期常量成员；const enum 与非常量成员初始化器
+// 作为标记子节点挂在 DeclEnum.Body 上，交由能力检查按源码位置拒绝。
+func (b *factBuilder) declareEnum(node *ast.Node, exported bool) int {
+	ed := node.AsEnumDeclaration()
+	name := ed.Name()
+	sym := b.checker.GetSymbolAtLocation(name)
+	enumID := b.declare(sym)
+	b.declNameNodes[name] = true
+
+	enumBody := &factNode{
+		Kind:   "EnumBody",
+		Start:  b.startOf(node),
+		Length: node.End() - b.startOf(node),
+	}
+	if ast.HasSyntacticModifier(node, ast.ModifierFlagsConst) {
+		enumBody.Children = append(enumBody.Children, factNode{
+			Kind:   "ConstEnum",
+			Start:  b.startOf(node),
+			Length: node.End() - b.startOf(node),
+		})
+	}
+	var members []factEnumMember
+	hasNextNum := true
+	nextNum := 0.0
+	if ed.Members != nil {
+		for _, mNode := range ed.Members.Nodes {
+			m := mNode.AsEnumMember()
+			mName := propertyName(m.Name())
+			if mName == "" {
+				enumBody.Children = append(enumBody.Children, factNode{
+					Kind:   "ComputedEnumMember",
+					Start:  b.startOf(mNode),
+					Length: mNode.End() - b.startOf(mNode),
+				})
+				hasNextNum = false
+				continue
+			}
+			if m.Name() != nil {
+				b.declNameNodes[m.Name()] = true
+			}
+			start := b.startOf(mNode)
+			length := mNode.End() - start
+			if m.Initializer == nil {
+				if !hasNextNum {
+					enumBody.Children = append(enumBody.Children, factNode{
+						Kind:   "ComputedEnumMember",
+						Name:   mName,
+						Start:  start,
+						Length: length,
+					})
+					continue
+				}
+				val := nextNum
+				nextNum = val + 1
+				members = append(members, factEnumMember{
+					Name:   mName,
+					Kind:   "number",
+					Bits:   fmt.Sprintf("0x%016x", math.Float64bits(val)),
+					Start:  start,
+					Length: length,
+				})
+				continue
+			}
+			init := m.Initializer
+			for ast.IsParenthesizedExpression(init) {
+				init = init.AsParenthesizedExpression().Expression
+			}
+			switch {
+			case ast.IsNumericLiteral(init):
+				bits, err := numericBits(init.Text())
+				if err != nil {
+					b.err = fmt.Errorf("枚举成员 %q 的数字字面量 %q 无法解析：%w", mName, init.Text(), err)
+					return enumID
+				}
+				v := math.Float64frombits(bits)
+				hasNextNum = true
+				nextNum = v + 1
+				members = append(members, factEnumMember{
+					Name:   mName,
+					Kind:   "number",
+					Bits:   fmt.Sprintf("0x%016x", bits),
+					Start:  start,
+					Length: length,
+				})
+			case ast.IsPrefixUnaryExpression(init) &&
+				(init.AsPrefixUnaryExpression().Operator == ast.KindMinusToken || init.AsPrefixUnaryExpression().Operator == ast.KindPlusToken) &&
+				ast.IsNumericLiteral(init.AsPrefixUnaryExpression().Operand):
+				op := init.AsPrefixUnaryExpression().Operator
+				operand := init.AsPrefixUnaryExpression().Operand
+				bits, err := numericBits(operand.Text())
+				if err != nil {
+					b.err = fmt.Errorf("枚举成员 %q 的数字字面量 %q 无法解析：%w", mName, operand.Text(), err)
+					return enumID
+				}
+				if op == ast.KindMinusToken {
+					bits ^= 1 << 63
+				}
+				v := math.Float64frombits(bits)
+				hasNextNum = true
+				nextNum = v + 1
+				members = append(members, factEnumMember{
+					Name:   mName,
+					Kind:   "number",
+					Bits:   fmt.Sprintf("0x%016x", bits),
+					Start:  start,
+					Length: length,
+				})
+			case ast.IsStringLiteralLike(init):
+				hasNextNum = false
+				members = append(members, factEnumMember{
+					Name:        mName,
+					Kind:        "string",
+					StringValue: init.Text(),
+					Start:       start,
+					Length:      length,
+				})
+			default:
+				hasNextNum = false
+				enumBody.Children = append(enumBody.Children, factNode{
+					Kind:   "ComputedEnumMember",
+					Name:   mName,
+					Start:  b.startOf(init),
+					Length: init.End() - b.startOf(init),
+				})
+			}
+		}
+	}
+	decl := factDeclaration{
+		ID:          enumID,
+		Module:      b.file.FileName(),
+		Exported:    exported,
+		Kind:        "enum",
+		Name:        name.Text(),
+		Start:       b.startOf(node),
+		Length:      node.End() - b.startOf(node),
+		EnumMembers: members,
+	}
+	if len(enumBody.Children) > 0 {
+		decl.Body = enumBody
+	}
+	b.payload.Declarations = append(b.payload.Declarations, decl)
+	if exported {
+		b.payload.Exports = append(b.payload.Exports, factExport{
+			Name:   name.Text(),
+			ID:     enumID,
+			Start:  decl.Start,
+			Length: decl.Length,
+		})
+	}
+	return enumID
+}
+
+// declareExportAssignment 处理 export default expr（以及拒绝 export = expr）。
+func (b *factBuilder) declareExportAssignment(node *ast.Node, module *factNode, index int, queue *[]pending) {
+	ea := node.AsExportAssignment()
+	start := b.startOf(node)
+	length := node.End() - start
+	if ea.IsExportEquals || ea.Expression == nil {
+		module.Children[index] = factNode{
+			Kind:   "ExportAssignment",
+			Op:     "=",
+			Start:  start,
+			Length: length,
+		}
+		return
+	}
+	if ast.IsIdentifier(ea.Expression) {
+		sym := b.checker.GetSymbolAtLocation(ea.Expression)
+		if id := b.lookup(sym); id != 0 {
+			b.payload.Exports = append(b.payload.Exports, factExport{
+				Name:   "default",
+				ID:     id,
+				Start:  start,
+				Length: length,
+			})
+			module.Children[index] = factNode{
+				Kind:   "ExportAssignment",
+				Op:     "default",
+				Start:  start,
+				Length: length,
+			}
+			return
+		}
+	}
+	// 任意表达式默认导出：合成为只读模块常量 $default 并按源码位置初始化。
+	b.nextID++
+	id := b.nextID
+	typ := b.typeOf(b.checker.GetTypeAtLocation(ea.Expression))
+	declIdx := len(b.payload.Declarations)
+	b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
+		ID:       id,
+		Module:   b.file.FileName(),
+		Exported: true,
+		Kind:     "const",
+		Name:     "$default",
+		Start:    start,
+		Length:   length,
+		Type:     &typ,
+	})
+	b.payload.Exports = append(b.payload.Exports, factExport{
+		Name:   "default",
+		ID:     id,
+		Start:  start,
+		Length: length,
+	})
+	module.Children[index] = factNode{
+		Kind:   "Const",
+		Start:  start,
+		Length: length,
+		Decl:   id,
+	}
+	*queue = append(*queue, pending{index: declIdx, node: ea.Expression, isExpr: true})
+}
+
+func (b *factBuilder) fillExprConst(item pending) {
+	if item.node == nil {
+		return
+	}
+	b.declareLocals(item.node)
+	b.payload.Declarations[item.index].Body = b.bodyNode(item.node)
+	b.walk(item.node)
+}
+
 // declareClass 登记顶层类及其字段、构造器与方法声明；不受支持的类特性记入
 // DeclClass.Body 骨架节点，交由能力检查按源码位置拒绝。
-func (b *factBuilder) declareClass(node *ast.Node, exported bool) (int, []pending) {
+func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (int, []pending) {
 	cls := node.AsClassDeclaration()
 	name := cls.Name()
-	sym := b.checker.GetSymbolAtLocation(name)
-	classID := b.declare(sym)
-	b.declNameNodes[name] = true
+	var sym *ast.Symbol
+	var classID int
+	className := "$default"
+	if name != nil {
+		sym = b.checker.GetSymbolAtLocation(name)
+		classID = b.declare(sym)
+		className = name.Text()
+		b.declNameNodes[name] = true
+	} else {
+		sym = b.checker.GetSymbolAtLocation(node)
+		if sym != nil {
+			classID = b.declare(sym)
+		} else {
+			b.nextID++
+			classID = b.nextID
+		}
+	}
 
 	var instType factType
 	if sym != nil {
@@ -471,17 +787,24 @@ func (b *factBuilder) declareClass(node *ast.Node, exported bool) (int, []pendin
 	b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
 		ID:       classID,
 		Module:   b.file.FileName(),
-		Exported: exported,
+		Exported: exported || isDefault,
 		Abstract: isAbstractClass,
 		Kind:     "class",
-		Name:     name.Text(),
+		Name:     className,
 		Start:    b.startOf(node),
 		Length:   node.End() - b.startOf(node),
 		Type:     &instType,
 	})
-	if exported {
+	if isDefault {
 		b.payload.Exports = append(b.payload.Exports, factExport{
-			Name:   name.Text(),
+			Name:   "default",
+			ID:     classID,
+			Start:  b.startOf(node),
+			Length: node.End() - b.startOf(node),
+		})
+	} else if exported {
+		b.payload.Exports = append(b.payload.Exports, factExport{
+			Name:   className,
 			ID:     classID,
 			Start:  b.startOf(node),
 			Length: node.End() - b.startOf(node),
@@ -627,6 +950,10 @@ func (b *factBuilder) declareClass(node *ast.Node, exported bool) (int, []pendin
 				}
 				isStatic := ast.HasSyntacticModifier(m, ast.ModifierFlagsStatic)
 				isAbstractMeth := ast.HasSyntacticModifier(m, ast.ModifierFlagsAbstract)
+				// 类方法重载签名跳过，仅由实现体承载唯一 NIR 方法。
+				if !isAbstractMeth && m.Body() == nil && b.hasMethodImplementation(mNameNode) {
+					continue
+				}
 				mID := b.declare(b.checker.GetSymbolAtLocation(mNameNode))
 				b.declNameNodes[mNameNode] = true
 				mDecl := factDeclaration{
@@ -640,7 +967,10 @@ func (b *factBuilder) declareClass(node *ast.Node, exported bool) (int, []pendin
 					Start:    b.startOf(m),
 					Length:   m.End() - b.startOf(m),
 				}
-				if sigs := b.checker.GetSignaturesOfType(b.checker.GetTypeAtLocation(m), checker.SignatureKindCall); len(sigs) > 0 {
+				if sig := b.checker.GetSignatureFromDeclaration(m); sig != nil {
+					result := b.typeOf(b.checker.GetReturnTypeOfSignature(sig))
+					mDecl.Result = &result
+				} else if sigs := b.checker.GetSignaturesOfType(b.checker.GetTypeAtLocation(m), checker.SignatureKindCall); len(sigs) > 0 {
 					result := b.typeOf(b.checker.GetReturnTypeOfSignature(sigs[0]))
 					mDecl.Result = &result
 				} else {
@@ -802,7 +1132,20 @@ func (b *factBuilder) declareExport(node *ast.Node) {
 		}
 	}
 	clause := decl.ExportClause
-	if clause == nil || clause.Kind != ast.KindNamedExports {
+	if clause == nil {
+		if module != "" {
+			b.payload.Exports = append(b.payload.Exports, factExport{
+				Name:       "*",
+				FromModule: module,
+				FromName:   "*",
+				TypeOnly:   exportIsTypeOnly(decl),
+				Start:      b.startOf(node),
+				Length:     node.End() - b.startOf(node),
+			})
+		}
+		return
+	}
+	if clause.Kind != ast.KindNamedExports {
 		return
 	}
 	for _, element := range clause.AsNamedExports().Elements.Nodes {
@@ -871,7 +1214,20 @@ func (b *factBuilder) declareImport(node *ast.Node) {
 		Start:    b.startOf(node),
 		Length:   node.End() - b.startOf(node),
 	})
-	if clause == nil || clause.AsImportClause().NamedBindings == nil {
+	if clause == nil {
+		return
+	}
+	if defName := clause.Name(); defName != nil && defName.Text() != "" {
+		b.payload.Imports = append(b.payload.Imports, factImport{
+			Local:    defName.Text(),
+			Imported: "default",
+			Module:   module,
+			TypeOnly: clause.IsTypeOnly(),
+			Start:    b.startOf(defName),
+			Length:   defName.End() - b.startOf(defName),
+		})
+	}
+	if clause.AsImportClause().NamedBindings == nil {
 		return
 	}
 	named := clause.AsImportClause().NamedBindings
@@ -963,23 +1319,39 @@ func (b *factBuilder) declareAlias(node *ast.Node) {
 }
 
 // declareFunction 只登记签名与参数，不碰函数体。
-func (b *factBuilder) declareFunction(node *ast.Node, exported bool) pending {
+func (b *factBuilder) declareFunction(node *ast.Node, exported, isDefault bool) pending {
 	fn := node.AsFunctionDeclaration()
 	name := fn.Name()
+	var fnID int
+	fnName := "$default"
+	if name != nil {
+		fnID = b.declare(b.checker.GetSymbolAtLocation(name))
+		fnName = name.Text()
+		b.declNameNodes[name] = true
+	} else {
+		if sym := b.checker.GetSymbolAtLocation(node); sym != nil {
+			fnID = b.declare(sym)
+		} else {
+			b.nextID++
+			fnID = b.nextID
+		}
+	}
 	decl := factDeclaration{
-		ID:       b.declare(b.checker.GetSymbolAtLocation(name)),
+		ID:       fnID,
 		Module:   b.file.FileName(),
-		Exported: exported,
+		Exported: exported || isDefault,
 		Kind:     "function",
-		Name:     name.Text(),
+		Name:     fnName,
 		Start:    b.startOf(node),
 		Length:   node.End() - b.startOf(node),
 	}
-	b.declNameNodes[name] = true
 
-	// 返回类型从调用签名取，而不是从源码里的类型注解文本取：注解可能缺失，
-	// 而签名是检查器算出来的结果。
-	if sigs := b.checker.GetSignaturesOfType(b.checker.GetTypeAtLocation(node), checker.SignatureKindCall); len(sigs) > 0 {
+	// 优先从当前声明本身取实现签名（含函数重载实现体的完整联合返回类型），
+	// 缺失时再回退到调用类型签名。
+	if sig := b.checker.GetSignatureFromDeclaration(node); sig != nil {
+		result := b.typeOf(b.checker.GetReturnTypeOfSignature(sig))
+		decl.Result = &result
+	} else if sigs := b.checker.GetSignaturesOfType(b.checker.GetTypeAtLocation(node), checker.SignatureKindCall); len(sigs) > 0 {
 		result := b.typeOf(b.checker.GetReturnTypeOfSignature(sigs[0]))
 		decl.Result = &result
 	}
@@ -1019,7 +1391,14 @@ func (b *factBuilder) declareFunction(node *ast.Node, exported bool) pending {
 
 	b.payload.Declarations = append(b.payload.Declarations, decl)
 	b.payload.Declarations = append(b.payload.Declarations, params...)
-	if exported {
+	if isDefault {
+		b.payload.Exports = append(b.payload.Exports, factExport{
+			Name:   "default",
+			ID:     decl.ID,
+			Start:  decl.Start,
+			Length: decl.Length,
+		})
+	} else if exported {
 		b.payload.Exports = append(b.payload.Exports, factExport{
 			Name:   decl.Name,
 			ID:     decl.ID,
@@ -1284,6 +1663,9 @@ func (b *factBuilder) target(sym *ast.Symbol) (module, name string) {
 		file := ast.GetSourceFileOfNode(decl)
 		if file == nil {
 			continue
+		}
+		if ast.IsExportAssignment(decl) || ast.HasSyntacticModifier(decl, ast.ModifierFlagsDefault) {
+			return b.normalizeModule(file.FileName()), "default"
 		}
 		if declName := decl.Name(); declName != nil {
 			return b.normalizeModule(file.FileName()), declName.Text()
@@ -1702,6 +2084,11 @@ func (b *factTypeBuilder) symbolName(t *checker.Type) string {
 	}
 	if strings.HasPrefix(sym.Name, ast.InternalSymbolNamePrefix) {
 		return ""
+	}
+	if sym.Name == "default" && sym.ValueDeclaration != nil {
+		if name := sym.ValueDeclaration.Name(); name != nil && name.Text() != "" {
+			return name.Text()
+		}
 	}
 	return sym.Name
 }

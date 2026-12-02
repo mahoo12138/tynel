@@ -55,15 +55,121 @@ func Build(entry *frontend.Facts, deps []*frontend.Facts) (*Table, error) {
 		t.Modules[facts.ModulePath] = facts
 	}
 
+	starExports := map[string][]frontend.Export{}
 	for path, facts := range t.Modules {
 		exports := map[string]frontend.Export{}
 		for _, exp := range facts.Exports {
+			if exp.Name == "*" && exp.FromModule != "" {
+				starExports[path] = append(starExports[path], exp)
+				continue
+			}
 			if _, exists := exports[exp.Name]; exists {
 				return nil, diagnostic.New(diagnostic.Source, "module.duplicate-export", "模块 %s 重复导出 %q", path, exp.Name)
 			}
 			exports[exp.Name] = exp
 		}
 		t.Exports[path] = exports
+	}
+
+	// 展开 export * from：遵循 ESM 规则跳过 default、允许显式导出遮蔽通配导出、
+	// 允许菱形指向同一目标、拒绝指向不同目标的同名冲突。
+	var expandAll func(modPath string, visiting map[string]bool) (map[string]Ref, error)
+	expandedCache := map[string]map[string]Ref{}
+	expandAll = func(modPath string, visiting map[string]bool) (map[string]Ref, error) {
+		if cached, ok := expandedCache[modPath]; ok {
+			return cached, nil
+		}
+		if visiting[modPath] {
+			return nil, diagnostic.New(diagnostic.Source, "module.reexport-cycle", "模块 %s 存在循环 export * 再导出", modPath)
+		}
+		visiting[modPath] = true
+		defer delete(visiting, modPath)
+
+		if mod, ok := stdlib.Lookup(modPath); ok {
+			out := map[string]Ref{}
+			for _, exp := range mod.Exports {
+				if exp.TypeOnly {
+					continue
+				}
+				out[exp.Name] = Ref{Module: mod.Specifier, ID: 0, Name: exp.Name}
+			}
+			expandedCache[modPath] = out
+			return out, nil
+		}
+		if _, ok := t.Modules[modPath]; !ok {
+			return nil, diagnostic.New(diagnostic.Source, "module.missing-module", "模块 %s 不存在", modPath)
+		}
+		out := map[string]Ref{}
+		explicit := t.Exports[modPath]
+		// 先展开星号再导出并检测不同星号来源之间的冲突。
+		starResolved := map[string]Ref{}
+		starFrom := map[string]frontend.Export{}
+		for _, se := range starExports[modPath] {
+			if se.TypeOnly {
+				continue
+			}
+			sub, err := expandAll(se.FromModule, visiting)
+			if err != nil {
+				return nil, err
+			}
+			for name, ref := range sub {
+				if name == "default" {
+					continue
+				}
+				if _, shadowed := explicit[name]; shadowed {
+					continue
+				}
+				if prev, exists := starResolved[name]; exists && prev != ref {
+					return nil, diagnostic.New(diagnostic.Source, "module.duplicate-export", "模块 %s 通过 export * 重复导出冲突符号 %q", modPath, name)
+				}
+				starResolved[name] = ref
+				starFrom[name] = frontend.Export{
+					Name:       name,
+					FromModule: se.FromModule,
+					FromName:   name,
+					Start:      se.Start,
+					Length:     se.Length,
+				}
+			}
+		}
+		for name, exp := range starFrom {
+			explicit[name] = exp
+			out[name] = starResolved[name]
+		}
+		// 显式导出覆盖星号导出。
+		for name, exp := range explicit {
+			if _, fromStar := starFrom[name]; fromStar || exp.TypeOnly {
+				continue
+			}
+			if exp.FromModule != "" {
+				fromName := exp.FromName
+				if fromName == "" {
+					fromName = exp.Name
+				}
+				ref, err := t.resolveExport(exp.FromModule, fromName, map[string]bool{})
+				if err != nil {
+					return nil, err
+				}
+				out[name] = ref
+			} else {
+				out[name] = Ref{Module: modPath, ID: exp.ID, Name: exp.Name}
+			}
+		}
+		expandedCache[modPath] = out
+		return out, nil
+	}
+	paths := make([]string, 0, len(t.Modules))
+	for path := range t.Modules {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		if len(starExports[path]) == 0 {
+			continue
+		}
+		if _, err := expandAll(path, map[string]bool{}); err != nil {
+			return nil, err
+		}
 	}
 
 	// 校验所有再导出链（含循环检测与缺失目标）。
