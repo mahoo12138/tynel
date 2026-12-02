@@ -249,8 +249,8 @@ func TestBuildStdlibCompletenessDeterminismAndNoHTMLSanitize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc1.Modules) != len(stdlib.Modules()) || len(doc1.Modules) != 15 {
-		t.Fatalf("标准库模块数为 %d，期望 15", len(doc1.Modules))
+	if len(doc1.Modules) != len(stdlib.Modules()) || len(doc1.Modules) != 16 {
+		t.Fatalf("标准库模块数为 %d，期望 16", len(doc1.Modules))
 	}
 
 	nativeCount := 0

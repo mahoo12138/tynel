@@ -5,8 +5,8 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "d4b0e883de16f5b74d334ad3659ca84b5dc1fc00b998951c43440c1e390e0f7e",
-  "digest": "f60008c6a669c2989888cbf5f3daa891641007b50b56ba4f23bd0248c56ef722",
+  "nativeDigest": "218fe07df434677233cf398b17cf721f645e51a76196fed5a92558ed20bc2861",
+  "digest": "5e105483b6846ec6a06dc85a4a4941b97fc2010101dc3d48c560c27d5ce06531",
   "modules": [
     {
       "specifier": "@tynel/async",
@@ -1124,6 +1124,98 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.math.trunc"
+        }
+      ]
+    },
+    {
+      "specifier": "@tynel/net",
+      "virtualPath": "/__tynel__/stdlib/net.d.ts",
+      "sha256": "6a91e22484c5f95659f8a2c00ae11f892ede8cf8c631cfdc073b28b57ff12f5d",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "exports": [
+        {
+          "name": "NetReadResult",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "NetResult",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "NetStatus",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "TcpConn",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "TcpListener",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "dnsLookup",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.dns_lookup"
+        },
+        {
+          "name": "tcpAccept",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.tcp_accept"
+        },
+        {
+          "name": "tcpClose",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.tcp_close"
+        },
+        {
+          "name": "tcpConnect",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.tcp_connect"
+        },
+        {
+          "name": "tcpListen",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.tcp_listen"
+        },
+        {
+          "name": "tcpListenerClose",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.tcp_listener_close"
+        },
+        {
+          "name": "tcpRead",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.tcp_read"
+        },
+        {
+          "name": "tcpWrite",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.tcp_write"
+        },
+        {
+          "name": "tlsConnect",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.net.tls_connect"
         }
       ]
     },

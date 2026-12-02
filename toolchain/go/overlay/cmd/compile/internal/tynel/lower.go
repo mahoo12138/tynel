@@ -1130,6 +1130,38 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 				return irNewCall(epos, target.Nname, args), nil
 			}
 		}
+		if _, isNetWrap := netAsyncSupportMap[e.Function]; isNetWrap {
+			var paramObjID typeID
+			if e.Function == "tynel.net.tcp_accept" || e.Function == "tynel.net.tcp_listener_close" ||
+				e.Function == "tynel.net.tcp_read" || e.Function == "tynel.net.tcp_write" ||
+				e.Function == "tynel.net.tcp_close" {
+				if len(e.Args) < 1 {
+					return nil, errAtf(epos, "%s 缺少参数", e.Function)
+				}
+				argType, err := b.exprType(&e.Args[0], sc)
+				if err != nil {
+					return nil, errAt(epos, err)
+				}
+				info, ok := b.support.byPointer[argType]
+				if !ok {
+					return nil, errAtf(epos, "%s 参数不是已知对象类型", e.Function)
+				}
+				paramObjID = typeID(info.id)
+			}
+			target, err := b.support.netAsyncHelper(b.target, e.Function, paramObjID, e.Type, irDefaultPos())
+			if err != nil {
+				return nil, errAt(epos, err)
+			}
+			args := make([]irNode, 0, len(e.Args))
+			for i := range e.Args {
+				a, err := b.expr(&e.Args[i], sc, epos)
+				if err != nil {
+					return nil, errAt(epos, err)
+				}
+				args = append(args, a)
+			}
+			return irNewCall(epos, target.Nname, args), nil
+		}
 		if len(e.TypeArgs) > 0 && strings.HasPrefix(e.Function, "tynel.collections.") {
 			// 共享集合助手保持合成位置，避免因首次调用点次序引入位置漂移；
 			// 调用点本身（下方 irNewCall）携带真实 TypeScript 位置。

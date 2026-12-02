@@ -2351,6 +2351,147 @@
       "doc": "向零截断小数部分"
     },
     {
+      "id": "tynel.net.dns_lookup",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool,value:array<string>}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步解析主机名为 IP 地址数组"
+    },
+    {
+      "id": "tynel.net.tcp_accept",
+      "paramSpecs": [
+        "object{_id:number,_tcpListenerBrand:string,addr:string}"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool,value:object{_id:number,_tcpConnBrand:string,localAddr:string,remoteAddr:string}}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步接受入站 TCP 连接"
+    },
+    {
+      "id": "tynel.net.tcp_close",
+      "paramSpecs": [
+        "object{_id:number,_tcpConnBrand:string,localAddr:string,remoteAddr:string}"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步幂等关闭 TCP/TLS 连接并释放句柄"
+    },
+    {
+      "id": "tynel.net.tcp_connect",
+      "paramSpecs": [
+        "string",
+        "number"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool,value:object{_id:number,_tcpConnBrand:string,localAddr:string,remoteAddr:string}}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步建立出站 TCP 连接"
+    },
+    {
+      "id": "tynel.net.tcp_listen",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool,value:object{_id:number,_tcpListenerBrand:string,addr:string}}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步监听指定 TCP 地址"
+    },
+    {
+      "id": "tynel.net.tcp_listener_close",
+      "paramSpecs": [
+        "object{_id:number,_tcpListenerBrand:string,addr:string}"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步幂等关闭 TCP 监听器并释放句柄"
+    },
+    {
+      "id": "tynel.net.tcp_read",
+      "paramSpecs": [
+        "object{_id:number,_tcpConnBrand:string,localAddr:string,remoteAddr:string}",
+        "number"
+      ],
+      "resultSpec": "promise<object{data:bytes,eof:bool,error:string,ok:bool}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步从连接读取最多 maxBytes 字节"
+    },
+    {
+      "id": "tynel.net.tcp_write",
+      "paramSpecs": [
+        "object{_id:number,_tcpConnBrand:string,localAddr:string,remoteAddr:string}",
+        "bytes"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool,value:number}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步向连接写入全部字节并返回写入长度"
+    },
+    {
+      "id": "tynel.net.tls_connect",
+      "paramSpecs": [
+        "string",
+        "string",
+        "bool",
+        "number"
+      ],
+      "resultSpec": "promise<object{error:string,ok:bool,value:object{_id:number,_tcpConnBrand:string,localAddr:string,remoteAddr:string}}>",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步建立出站 TLS 连接并返回统一连接句柄"
+    },
+    {
       "id": "tynel.path.basename",
       "params": [
         4

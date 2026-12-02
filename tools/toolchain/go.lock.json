@@ -66,7 +66,7 @@
   "fork": {
     "toolchainVersion": "tynel-toolchain/1",
     "manifest": "toolchain/go/patches/manifest.json",
-    "patchSetSha256": "0bfd090430e09b63022c2830d8f698f2907f22ee6ebc1ffaac28f0f9df18c376",
+    "patchSetSha256": "d4f52b7a3b943d7c583c609f8887470d413bf68c14a240027f053f5f3f37b8d0",
     "patches": [
       {
         "id": "0001-gc-tynel-inject",

@@ -213,12 +213,21 @@ func TestNativeABIDispatchCompletenessAndDisjointness(t *testing.T) {
 		}
 		seen[id] = "async"
 	}
-	if len(nativeSupportMap) != 124 || len(objectNativeSupportMap) != 56 || len(polymorphicCollectionNatives) != 37 || len(jsonFactoryNatives) != 6 || len(asyncWrappedNatives) != 12 {
-		t.Fatalf("分派表数量异常：direct=%d object=%d collection=%d jsonFactory=%d async=%d",
-			len(nativeSupportMap), len(objectNativeSupportMap), len(polymorphicCollectionNatives), len(jsonFactoryNatives), len(asyncWrappedNatives))
+	for id, fn := range netAsyncSupportMap {
+		if fn == "" {
+			t.Errorf("netAsyncSupportMap[%q] 为空", id)
+		}
+		if prev, dup := seen[id]; dup {
+			t.Errorf("Native ID %q 同时出现在 %s 与 netAsyncSupportMap", id, prev)
+		}
+		seen[id] = "net"
 	}
-	if len(seen) != 235 {
-		t.Fatalf("Native ABI v1 绑定总数为 %d，期望 235", len(seen))
+	if len(nativeSupportMap) != 124 || len(objectNativeSupportMap) != 56 || len(polymorphicCollectionNatives) != 37 || len(jsonFactoryNatives) != 6 || len(asyncWrappedNatives) != 12 || len(netAsyncSupportMap) != 9 {
+		t.Fatalf("分派表数量异常：direct=%d object=%d collection=%d jsonFactory=%d async=%d net=%d",
+			len(nativeSupportMap), len(objectNativeSupportMap), len(polymorphicCollectionNatives), len(jsonFactoryNatives), len(asyncWrappedNatives), len(netAsyncSupportMap))
+	}
+	if len(seen) != 244 {
+		t.Fatalf("Native ABI v1 绑定总数为 %d，期望 244", len(seen))
 	}
 }
 

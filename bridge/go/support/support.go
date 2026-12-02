@@ -18,6 +18,7 @@ import (
 	rtio "github.com/Mahoo12138/tynel/runtime/io"
 	rtjson "github.com/Mahoo12138/tynel/runtime/json"
 	rtmath "github.com/Mahoo12138/tynel/runtime/math"
+	rtnet "github.com/Mahoo12138/tynel/runtime/net"
 	rtpath "github.com/Mahoo12138/tynel/runtime/path"
 	rtprocess "github.com/Mahoo12138/tynel/runtime/process"
 	rtregex "github.com/Mahoo12138/tynel/runtime/regex"
@@ -631,4 +632,64 @@ func tynelRegexSplit(pattern, input tynelString, limit float64) []tynelString {
 }
 func tynelRegexEscape(literal tynelString) tynelString {
 	return tynelrt.StringFromUTF8(rtregex.Escape(literal.ToUTF8()))
+}
+
+// Native ABI v1: @tynel/net（runtime/net）。
+func tynelNetDnsLookup(host tynelString) (bool, []tynelString, tynelString) {
+	ok, addrs, errMsg := rtnet.DnsLookup(host.ToUTF8())
+	if !ok {
+		return false, nil, tynelrt.StringFromUTF8(errMsg)
+	}
+	out := make([]tynelString, len(addrs))
+	for i := range addrs {
+		out[i] = tynelrt.StringFromUTF8(addrs[i])
+	}
+	return true, out, tynelString{}
+}
+func tynelNetTcpListen(addr tynelString) (bool, float64, tynelString, tynelString) {
+	ok, id, bound, errMsg := rtnet.TcpListen(addr.ToUTF8())
+	if !ok {
+		return false, 0, tynelString{}, tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, id, tynelrt.StringFromUTF8(bound), tynelString{}
+}
+func tynelNetTcpAccept(listenerID float64) (bool, float64, tynelString, tynelString, tynelString) {
+	ok, cid, local, remote, errMsg := rtnet.TcpAccept(listenerID)
+	if !ok {
+		return false, 0, tynelString{}, tynelString{}, tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, cid, tynelrt.StringFromUTF8(local), tynelrt.StringFromUTF8(remote), tynelString{}
+}
+func tynelNetTcpListenerClose(listenerID float64) (bool, tynelString) {
+	ok, errMsg := rtnet.TcpListenerClose(listenerID)
+	return ok, tynelrt.StringFromUTF8(errMsg)
+}
+func tynelNetTcpConnect(addr tynelString, timeoutMs float64) (bool, float64, tynelString, tynelString, tynelString) {
+	ok, cid, local, remote, errMsg := rtnet.TcpConnect(addr.ToUTF8(), timeoutMs)
+	if !ok {
+		return false, 0, tynelString{}, tynelString{}, tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, cid, tynelrt.StringFromUTF8(local), tynelrt.StringFromUTF8(remote), tynelString{}
+}
+func tynelNetTlsConnect(addr, serverName tynelString, insecureSkipVerify bool, timeoutMs float64) (bool, float64, tynelString, tynelString, tynelString) {
+	ok, cid, local, remote, errMsg := rtnet.TlsConnect(addr.ToUTF8(), serverName.ToUTF8(), insecureSkipVerify, timeoutMs)
+	if !ok {
+		return false, 0, tynelString{}, tynelString{}, tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, cid, tynelrt.StringFromUTF8(local), tynelrt.StringFromUTF8(remote), tynelString{}
+}
+func tynelNetTcpRead(connID, maxBytes float64) (bool, *tynelBytes, bool, tynelString) {
+	ok, data, eof, errMsg := rtnet.TcpRead(connID, maxBytes)
+	if !ok {
+		return false, rtbytes.FromSlice(nil), eof, tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, rtbytes.FromSlice(data), eof, tynelString{}
+}
+func tynelNetTcpWrite(connID float64, data *tynelBytes) (bool, float64, tynelString) {
+	ok, n, errMsg := rtnet.TcpWrite(connID, data.Data())
+	return ok, n, tynelrt.StringFromUTF8(errMsg)
+}
+func tynelNetTcpClose(connID float64) (bool, tynelString) {
+	ok, errMsg := rtnet.TcpClose(connID)
+	return ok, tynelrt.StringFromUTF8(errMsg)
 }

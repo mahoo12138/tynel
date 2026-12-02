@@ -139,6 +139,7 @@ type supportSymbols struct {
 	collStableSort *irName
 	natives        map[string]*irName
 	objectNatives     map[string]*irName
+	netNatives        map[string]*irName
 	stringType        *irType
 	stringBuilderType *irType
 	bytesType         *irType
@@ -331,6 +332,7 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		building:      make(map[int]bool),
 		natives:       make(map[string]*irName, len(nativeSupportMap)),
 		objectNatives: make(map[string]*irName, len(objectNativeSupportMap)),
+		netNatives:    make(map[string]*irName, len(netAsyncSupportMap)),
 	}
 	for _, def := range defs {
 		s.defs[def.ID] = def
@@ -438,6 +440,13 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 			return nil, err
 		}
 		s.objectNatives[id] = fn
+	}
+	for id, fnName := range netAsyncSupportMap {
+		fn, err := lookup(fnName)
+		if err != nil {
+			return nil, err
+		}
+		s.netNatives[id] = fn
 	}
 	typeName, err := lookup(supportStringType)
 	if err != nil {

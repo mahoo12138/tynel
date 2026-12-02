@@ -82,6 +82,9 @@ var encodingDeclaration []byte
 //go:embed declarations/regex.d.ts
 var regexDeclaration []byte
 
+//go:embed declarations/net.d.ts
+var netDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
@@ -590,6 +593,29 @@ func buildCatalog() map[string]*Module {
 	}
 	regexMod.SHA256 = hashModule(regexMod)
 
+	netMod := buildNativeModule("@tynel/net", "/__tynel__/stdlib/net.d.ts", netDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"dnsLookup", "tynel.net.dns_lookup"},
+		{"tcpListen", "tynel.net.tcp_listen"},
+		{"tcpAccept", "tynel.net.tcp_accept"},
+		{"tcpListenerClose", "tynel.net.tcp_listener_close"},
+		{"tcpConnect", "tynel.net.tcp_connect"},
+		{"tlsConnect", "tynel.net.tls_connect"},
+		{"tcpRead", "tynel.net.tcp_read"},
+		{"tcpWrite", "tynel.net.tcp_write"},
+		{"tcpClose", "tynel.net.tcp_close"},
+	})
+	for _, typeName := range []string{"TcpListener", "TcpConn", "NetResult", "NetStatus", "NetReadResult"} {
+		netMod.Exports[typeName] = Export{
+			Name:     typeName,
+			Kind:     ExportType,
+			TypeOnly: true,
+		}
+	}
+	netMod.SHA256 = hashModule(netMod)
+
 	return map[string]*Module{
 		mathMod.Specifier:        mathMod,
 		textMod.Specifier:        textMod,
@@ -606,6 +632,7 @@ func buildCatalog() map[string]*Module {
 		asyncMod.Specifier:       asyncMod,
 		encodingMod.Specifier:    encodingMod,
 		regexMod.Specifier:       regexMod,
+		netMod.Specifier:         netMod,
 	}
 }
 

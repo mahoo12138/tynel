@@ -89,6 +89,12 @@
       "target": "src/cmd/compile/internal/tynel/promises.go",
       "subsystem": "compile",
       "reason": "S8.1 语言级 Promise.all 与 Promise.allSettled 类型安全 Go IR 助手生成。"
+    },
+    {
+      "source": "toolchain/go/overlay/cmd/compile/internal/tynel/net.go",
+      "target": "src/cmd/compile/internal/tynel/net.go",
+      "subsystem": "compile",
+      "reason": "S8.5/S8.6 @tynel/net 异步网络与 HTTP 原语的静态 Go IR 包装函数生成。"
     }
   ]
 }

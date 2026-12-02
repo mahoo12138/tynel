@@ -300,6 +300,10 @@ func buildRegistry() map[string]Binding {
 		queryEntrySpec   = "object{key:string,value:string}"
 		regexSpec        = "object{_pattern:string,_regexBrand:string}"
 		regexMatchSpec   = "object{end:number,groups:array<string>,matched:bool,start:number,text:string}"
+		tcpListenerSpec  = "object{_id:number,_tcpListenerBrand:string,addr:string}"
+		tcpConnSpec      = "object{_id:number,_tcpConnBrand:string,localAddr:string,remoteAddr:string}"
+		netStatusSpec    = "object{error:string,ok:bool}"
+		netReadResultSpec = "object{data:bytes,eof:bool,error:string,ok:bool}"
 	)
 	fsResultSpec := func(valSpec string) string {
 		return "object{code:string,error:string,ok:bool,value:" + valSpec + "}"
@@ -326,6 +330,9 @@ func buildRegistry() map[string]Binding {
 		return "object{error:string,ok:bool,value:" + valSpec + "}"
 	}
 	regexResultSpec := func(valSpec string) string {
+		return "object{error:string,ok:bool,value:" + valSpec + "}"
+	}
+	netResultSpec := func(valSpec string) string {
 		return "object{error:string,ok:bool,value:" + valSpec + "}"
 	}
 
@@ -514,6 +521,17 @@ func buildRegistry() map[string]Binding {
 		{"tynel.regex.replace_all", nil, []string{regexSpec, "string", "string"}, "string", EffectPure, "替换全部非重叠匹配（支持 $1/${1}/$$ 捕获组展开）"},
 		{"tynel.regex.split", nil, []string{regexSpec, "string", "number"}, "array<string>", EffectAlloc, "按正则拆分输入字符串（limit <= 0 返回全部）"},
 		{"tynel.regex.test", nil, []string{regexSpec, "string"}, "bool", EffectPure, "判定输入字符串中是否存在匹配"},
+
+		// @tynel/net core (9)
+		{"tynel.net.dns_lookup", nil, []string{"string"}, "promise<" + netResultSpec("array<string>") + ">", EffectIO, "异步解析主机名为 IP 地址数组"},
+		{"tynel.net.tcp_accept", nil, []string{tcpListenerSpec}, "promise<" + netResultSpec(tcpConnSpec) + ">", EffectIO, "异步接受入站 TCP 连接"},
+		{"tynel.net.tcp_close", nil, []string{tcpConnSpec}, "promise<" + netStatusSpec + ">", EffectIO, "异步幂等关闭 TCP/TLS 连接并释放句柄"},
+		{"tynel.net.tcp_connect", nil, []string{"string", "number"}, "promise<" + netResultSpec(tcpConnSpec) + ">", EffectIO, "异步建立出站 TCP 连接"},
+		{"tynel.net.tcp_listen", nil, []string{"string"}, "promise<" + netResultSpec(tcpListenerSpec) + ">", EffectIO, "异步监听指定 TCP 地址"},
+		{"tynel.net.tcp_listener_close", nil, []string{tcpListenerSpec}, "promise<" + netStatusSpec + ">", EffectIO, "异步幂等关闭 TCP 监听器并释放句柄"},
+		{"tynel.net.tcp_read", nil, []string{tcpConnSpec, "number"}, "promise<" + netReadResultSpec + ">", EffectIO, "异步从连接读取最多 maxBytes 字节"},
+		{"tynel.net.tcp_write", nil, []string{tcpConnSpec, "bytes"}, "promise<" + netResultSpec("number") + ">", EffectIO, "异步向连接写入全部字节并返回写入长度"},
+		{"tynel.net.tls_connect", nil, []string{"string", "string", "bool", "number"}, "promise<" + netResultSpec(tcpConnSpec) + ">", EffectIO, "异步建立出站 TLS 连接并返回统一连接句柄"},
 	}
 
 	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(clockSpecs)+len(specBindings))
