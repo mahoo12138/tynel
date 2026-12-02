@@ -1055,13 +1055,28 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 	}
 }
 
+// mangle 将任意合法 Tynel 标识符单射编码为安全 C99 标识符后缀（v1）：
+//   - 空串           → "_e"
+//   - ASCII 字母数字 → 原样保留
+//   - 原始下划线 '_' → "_z"
+//   - 其他 Unicode   → "_u<hex>q"（'q' 非十六进制字符，自定界且不产生连续 "__"）
+//
+// 所有调用方统一拼接非下划线命名空间前缀（fn_/p_/l_/g_/f_），因此不会与
+// C99 关键字、数字开头标识符或实现保留前缀（_A.._Z / __）冲突，且编码严格可逆。
 func mangle(s string) string {
+	if s == "" {
+		return "_e"
+	}
 	var b strings.Builder
+	b.Grow(len(s))
 	for _, r := range s {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'):
 			b.WriteRune(r)
-		} else {
-			fmt.Fprintf(&b, "_x%x_", r)
+		case r == '_':
+			b.WriteString("_z")
+		default:
+			fmt.Fprintf(&b, "_u%xq", r)
 		}
 	}
 	return b.String()
