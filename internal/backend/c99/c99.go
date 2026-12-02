@@ -336,7 +336,7 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	args := []string{"-std=c99", "-O2"}
+	args := []string{"-std=c99", "-pedantic-errors", "-O2"}
 	args = append(args, extraFlags...)
 	args = append(args, "-o", req.OutputPath, srcFile, "-lm")
 	cmd := exec.CommandContext(ctx, ccBin, args...)
@@ -761,7 +761,11 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		uExpr, _, err := e.emitExpr(st.Value)
+		uExpr, uType, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		uCT, err := e.cType(uType)
 		if err != nil {
 			return "", err
 		}
@@ -769,8 +773,8 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		e.tmpIdx++
 		tU := fmt.Sprintf("_unw_%d", e.tmpIdx)
 		fmt.Fprintf(&b, "%s%s l_%s;\n", indent, ct, mangle(st.Name))
-		fmt.Fprintf(&b, "%s{ __typeof__(%s) %s = %s; if (%s->tag != %d) tynel_data_error(); l_%s = %s->v.m_%d; }\n",
-			indent, uExpr, tU, uExpr, tU, st.Type, mangle(st.Name), tU, st.Type)
+		fmt.Fprintf(&b, "%s{ %s %s = %s; if (%s->tag != %d) tynel_data_error(); l_%s = %s->v.m_%d; }\n",
+			indent, uCT, tU, uExpr, tU, st.Type, mangle(st.Name), tU, st.Type)
 	case nir.OpIf:
 		cond, _, err := e.emitExpr(st.Cond)
 		if err != nil {
