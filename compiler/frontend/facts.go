@@ -122,6 +122,8 @@ type Declaration struct {
 	Exported      bool         `json:"exported,omitempty"`
 	Owner         int          `json:"owner,omitempty"`
 	Static        bool         `json:"static,omitempty"`
+	Async         bool         `json:"async,omitempty"`
+	Generator     bool         `json:"generator,omitempty"`
 	Abstract      bool         `json:"abstract,omitempty"`
 	BaseClass     int          `json:"baseClass,omitempty"`
 	BaseModule    string       `json:"baseModule,omitempty"`

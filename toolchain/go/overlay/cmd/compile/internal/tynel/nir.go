@@ -40,8 +40,8 @@ func decodeModule(data []byte) (*module, error) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, err
 	}
-	if m.SchemaVersion < 1 || m.SchemaVersion > 5 {
-		return nil, fmt.Errorf("NIR schemaVersion 为 %d，只接受 1..5", m.SchemaVersion)
+	if m.SchemaVersion < 1 || m.SchemaVersion > 6 {
+		return nil, fmt.Errorf("NIR schemaVersion 为 %d，只接受 1..6", m.SchemaVersion)
 	}
 	if len(m.Functions) == 0 {
 		return nil, fmt.Errorf("NIR 没有函数")
@@ -137,6 +137,7 @@ type function struct {
 	Name   string  `json:"name"`
 	Params []param `json:"params"`
 	Result typeID  `json:"result"`
+	Async  bool    `json:"async,omitempty"`
 	Body   []stmt  `json:"body"`
 	Pos    *nirPos `json:"pos,omitempty"`
 }
@@ -353,7 +354,7 @@ func moduleHasThrow(m *module) bool {
 		return false
 	}
 	for _, f := range m.Functions {
-		if stmtsHaveThrow(f.Body) {
+		if f.Async || stmtsHaveThrow(f.Body) {
 			return true
 		}
 	}
@@ -365,26 +366,49 @@ func stmtsHaveThrow(stmts []stmt) bool {
 		switch s.Op {
 		case "throw":
 			return true
+		case "let", "return", "discard", "print", "set", "setGlobal":
+			if exprHasAsyncThrow(s.Value) {
+				return true
+			}
 		case "if":
-			if stmtsHaveThrow(s.Then) || stmtsHaveThrow(s.Else) {
+			if exprHasAsyncThrow(s.Cond) || stmtsHaveThrow(s.Then) || stmtsHaveThrow(s.Else) {
 				return true
 			}
 		case "while":
-			if stmtsHaveThrow(s.CondPre) || stmtsHaveThrow(s.Body) {
+			if stmtsHaveThrow(s.CondPre) || exprHasAsyncThrow(s.Cond) || stmtsHaveThrow(s.Body) {
 				return true
 			}
 		case "short":
-			if stmtsHaveThrow(s.Right) {
+			if exprHasAsyncThrow(s.Left) || stmtsHaveThrow(s.Right) || exprHasAsyncThrow(s.Value) {
 				return true
 			}
 		case "select":
-			if stmtsHaveThrow(s.Then) || stmtsHaveThrow(s.Else) {
+			if exprHasAsyncThrow(s.Cond) || stmtsHaveThrow(s.Then) || stmtsHaveThrow(s.Else) || exprHasAsyncThrow(s.ThenValue) || exprHasAsyncThrow(s.ElseValue) {
 				return true
 			}
 		case "try":
 			if stmtsHaveThrow(s.Body) || (s.HasCatch && stmtsHaveThrow(s.Catch)) || (s.HasFinally && stmtsHaveThrow(s.Finally)) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func exprHasAsyncThrow(e *expr) bool {
+	if e == nil {
+		return false
+	}
+	switch e.Op {
+	case "await", "promiseReject":
+		return true
+	}
+	if exprHasAsyncThrow(e.Operand) || exprHasAsyncThrow(e.Left) || exprHasAsyncThrow(e.Right) || exprHasAsyncThrow(e.Callee) {
+		return true
+	}
+	for i := range e.Args {
+		if exprHasAsyncThrow(&e.Args[i]) {
+			return true
 		}
 	}
 	return false

@@ -43,6 +43,7 @@ const VALID_TYPE_KINDS: string[] = [
   "intersection",
   "function",
   "error",
+  "promise",
 ];
 
 function strCmp(a: string, b: string): number {
@@ -305,7 +306,7 @@ function run(): void {
 
   const sv = getNum(root, "schemaVersion");
   let schemaVersion = 0;
-  if (sv === undefined || (sv !== 1 && sv !== 2 && sv !== 3 && sv !== 4 && sv !== 5)) {
+  if (sv === undefined || (sv !== 1 && sv !== 2 && sv !== 3 && sv !== 4 && sv !== 5 && sv !== 6)) {
     addErr("bad-schema-version");
   } else {
     schemaVersion = sv;
@@ -352,8 +353,9 @@ function run(): void {
         if (td.kind !== "object") {
           continue;
         }
+        const kind = getStr(td.entries, "kind");
         const elem = getNum(td.entries, "element");
-        if (elem !== undefined && !isValidTypeRef(elem, typeIds, false)) {
+        if (elem !== undefined && !isValidTypeRef(elem, typeIds, kind === "promise")) {
           addErr(`bad-type-ref:${elem}`);
         }
         const keyT = getNum(td.entries, "key");

@@ -247,6 +247,7 @@ type lowerer struct {
 	initializedGlobals map[int]bool    // 初始化体中已完成写入的 const 声明 ID
 	types              *typeTable      // 事实类型 → NIR 类型 ID
 	result             int             // 当前正在降低的函数的返回类型 ID
+	inAsync            bool            // 当前函数/方法/箭头函数是否为 async
 	temp               int             // 短路结果与实参物化的临时名序号
 	reserved           map[string]bool // 用户声明占用的名字，临时名必须绕开
 	loops              []loopFrame     // 当前函数内由内到外的循环
@@ -506,7 +507,16 @@ func (l *lowerer) function(decl *frontend.Declaration) (*nir.Function, error) {
 	fn := &nir.Function{
 		Name:   decl.Name,
 		Result: resultID,
+		Async:  decl.Async,
 		Pos:    l.pos(decl.Start),
+	}
+	bodyResult := fn.Result
+	if decl.Async {
+		pDef := l.types.promiseDef(fn.Result)
+		if pDef == nil {
+			return nil, l.fail(decl.Start, "lower.bad-type", "async 函数 %q 返回类型必须是 Promise<T>", decl.Name)
+		}
+		bodyResult = pDef.Element
 	}
 	l.beginDebugFunction(decl.Name)
 	sc := l.rootScope(decl.Start, decl.Length)
@@ -546,8 +556,12 @@ func (l *lowerer) function(decl *frontend.Declaration) (*nir.Function, error) {
 	if decl.Body == nil {
 		return nil, l.fail(decl.Start, "lower.missing-body", "函数 %q 没有函数体", decl.Name)
 	}
-	l.result = fn.Result
-	defer func() { l.result = 0 }()
+	l.result = bodyResult
+	l.inAsync = decl.Async
+	defer func() {
+		l.result = 0
+		l.inAsync = false
+	}()
 	var prologue []nir.Stmt
 	for _, pe := range entries {
 		param := pe.decl
@@ -577,7 +591,7 @@ func (l *lowerer) function(decl *frontend.Declaration) (*nir.Function, error) {
 			prologue = append(prologue, bindStmts...)
 		}
 	}
-	body, err := l.block(decl.Body, sc, fn.Result)
+	body, err := l.block(decl.Body, sc, bodyResult)
 	if err != nil {
 		return nil, err
 	}
@@ -791,9 +805,24 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 			return nil, l.fail(stmt.Start, "lower.bad-arity", "return 有 %d 个值", len(stmt.Children))
 		}
 		if l.result == nir.TypeVoid {
+			if l.inAsync && stmt.Children[0].Type != nil && l.facts.ResolveType(stmt.Children[0].Type).Kind == frontend.KindPromise {
+				val, pre, err := l.expr(&stmt.Children[0], sc, 1)
+				if err != nil {
+					return nil, err
+				}
+				pre = append(pre, nir.Stmt{Op: nir.OpDiscard, Value: &nir.Expr{Op: nir.OpAwait, Type: nir.TypeVoid, Operand: val, Pos: l.pos(stmt.Start)}, Pos: l.pos(stmt.Start)})
+				return append(pre, nir.Stmt{Op: nir.OpReturn, Pos: l.pos(stmt.Start)}), nil
+			}
 			return nil, l.fail(stmt.Start, "lower.void-value", "void 函数的 return 不能带返回值")
 		}
-		value, pre, err := l.valueAs(&stmt.Children[0], l.result, "返回值", sc, 1)
+		var value *nir.Expr
+		var pre []nir.Stmt
+		var err error
+		if l.inAsync {
+			value, pre, err = l.asyncReturnValue(&stmt.Children[0], l.result, "返回值", sc, 1)
+		} else {
+			value, pre, err = l.valueAs(&stmt.Children[0], l.result, "返回值", sc, 1)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1981,6 +2010,8 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		return l.conditional(n, sc, depth)
 	case "CallExpression":
 		return l.call(n, sc, depth)
+	case "AwaitExpression":
+		return l.awaitExpr(n, sc, depth)
 	case "NewExpression":
 		return l.newExpression(n, sc, depth)
 	case "ObjectLiteralExpression":
@@ -3184,6 +3215,9 @@ func (l *lowerer) call(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 			}
 		}
 	} else if callee.Kind == "PropertyAccessExpression" {
+		if res, pre, handled, err := l.tryPromiseStaticCall(n, callee, sc, depth); handled {
+			return res, pre, err
+		}
 		if res, pre, handled, err := l.tryClassMethodCall(n, callee, sc, depth); handled {
 			return res, pre, err
 		}
@@ -3562,15 +3596,15 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 		return instance, nil
 	}
 	name := l.instanceName(decl.Name, typeIDs)
-	fn := &nir.Function{Name: name, Pos: l.pos(decl.Start)}
+	fn := &nir.Function{Name: name, Async: decl.Async, Pos: l.pos(decl.Start)}
 	instance := &genericInstance{name: name, fn: fn}
 	l.genericInstances[key] = instance
 
-	savedResult, savedDebug, savedScope, savedLoops, savedLabels := l.result, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels
+	savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels := l.result, l.inAsync, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels
 	savedSnapshot, savedModule, savedInit := l.snapshot, l.currentModule, l.inInit
 	savedSubst, savedArrows, savedArrowLocals, savedArrowBindings := l.types.subst, l.arrowParams, l.arrowParamLocals, l.arrowParamBindings
 	restore := func() {
-		l.result, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels = savedResult, savedDebug, savedScope, savedLoops, savedLabels
+		l.result, l.inAsync, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels = savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels
 		l.snapshot, l.currentModule, l.inInit = savedSnapshot, savedModule, savedInit
 		l.types.subst, l.arrowParams, l.arrowParamLocals, l.arrowParamBindings = savedSubst, savedArrows, savedArrowLocals, savedArrowBindings
 	}
@@ -3604,6 +3638,16 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 		return nil, l.fail(decl.Start, "lower.bad-type", "泛型函数 %q 的返回类型：%v", decl.Name, err)
 	}
 	fn.Result = resultID
+	bodyResult := resultID
+	if decl.Async {
+		pDef := l.types.promiseDef(resultID)
+		if pDef == nil {
+			l.finishDebugFunction()
+			restore()
+			return nil, l.fail(decl.Start, "lower.bad-type", "async 泛型函数 %q 返回类型必须是 Promise<T>", decl.Name)
+		}
+		bodyResult = pDef.Element
+	}
 	sc := l.rootScope(decl.Start, decl.Length)
 	sc.params = make(map[int]string, len(decl.Parameters))
 	for _, id := range decl.Parameters {
@@ -3623,8 +3667,9 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 		sc.params[id] = param.Name
 		l.addDebugLocal(sc, param.Name, param.Name, nir.DebugLocalParameter, paramID, l.pos(param.Start), false)
 	}
-	l.result = resultID
-	body, err := l.block(decl.Body, sc, resultID)
+	l.result = bodyResult
+	l.inAsync = decl.Async
+	body, err := l.block(decl.Body, sc, bodyResult)
 	if err != nil {
 		l.finishDebugFunction()
 		restore()
@@ -3912,12 +3957,21 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 		return nil, nil, err
 	}
 
+	isAsync := strings.Contains(n.Op, "async")
+	bodyResult := def.Result
+	if isAsync {
+		pDef := l.types.promiseDef(def.Result)
+		if pDef == nil {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "async %s返回类型必须是 Promise<T>", label)
+		}
+		bodyResult = pDef.Element
+	}
 	name := l.arrowName()
-	savedResult, savedDebug, savedScope, savedLoops, savedLabels := l.result, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels
+	savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels := l.result, l.inAsync, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels
 	l.loops = nil
 	l.nextLoopLabels = nil
 	l.beginDebugFunction(name)
-	fn := &nir.Function{Name: name, Result: def.Result, Pos: l.pos(n.Start)}
+	fn := &nir.Function{Name: name, Result: def.Result, Async: isAsync, Pos: l.pos(n.Start)}
 	sc := l.rootScope(n.Start, n.Length)
 	sc.params = map[int]string{}
 	paramLocals := make(map[string]string)
@@ -3970,12 +4024,12 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 		valTypeID, err := l.types.id(&resolved.Params[i].Type)
 		if err != nil {
 			l.finishDebugFunction()
-			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+			l.restoreFunctionState(savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "%s参数：%v", label, err)
 		}
 		if valTypeID == nir.TypeVoid {
 			l.finishDebugFunction()
-			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+			l.restoreFunctionState(savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "%s参数不能是 void", label)
 		}
 		var initNode, patNode *frontend.Node
@@ -4018,7 +4072,8 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 		l.arrowParamLocals = l.arrowParamLocals[:len(l.arrowParamLocals)-1]
 		l.arrowParamBindings = l.arrowParamBindings[:len(l.arrowParamBindings)-1]
 	}
-	l.result = def.Result
+	l.result = bodyResult
+	l.inAsync = isAsync
 	var prologue []nir.Stmt
 	for _, pe := range entries {
 		var valExpr *nir.Expr
@@ -4031,7 +4086,7 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 			if err != nil {
 				popArrow()
 				l.finishDebugFunction()
-				l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+				l.restoreFunctionState(savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels)
 				return nil, nil, err
 			}
 			prologue = append(prologue, stmts...)
@@ -4048,27 +4103,27 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 			if err != nil {
 				popArrow()
 				l.finishDebugFunction()
-				l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+				l.restoreFunctionState(savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels)
 				return nil, nil, err
 			}
 			prologue = append(prologue, bindStmts...)
 		}
 	}
 	if bodyNode.Kind == "Block" {
-		body, err := l.block(bodyNode, sc, def.Result)
+		body, err := l.block(bodyNode, sc, bodyResult)
 		popArrow()
 		if err != nil {
 			l.finishDebugFunction()
-			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+			l.restoreFunctionState(savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, err
 		}
 		fn.Body = append(prologue, body...)
-	} else if def.Result == nir.TypeVoid {
+	} else if bodyResult == nir.TypeVoid {
 		arg, isLog, err := l.consoleLog(bodyNode)
 		if err != nil {
 			popArrow()
 			l.finishDebugFunction()
-			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+			l.restoreFunctionState(savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, err
 		}
 		if isLog {
@@ -4076,7 +4131,7 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 			popArrow()
 			if err != nil {
 				l.finishDebugFunction()
-				l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+				l.restoreFunctionState(savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels)
 				return nil, nil, err
 			}
 			fn.Body = append(prologue, pre...)
@@ -4089,8 +4144,11 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 			popArrow()
 			if err != nil {
 				l.finishDebugFunction()
-				l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+				l.restoreFunctionState(savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels)
 				return nil, nil, err
+			}
+			if isAsync && bodyNode.Type != nil && l.facts.ResolveType(bodyNode.Type).Kind == frontend.KindPromise {
+				value = &nir.Expr{Op: nir.OpAwait, Type: nir.TypeVoid, Operand: value, Pos: l.pos(bodyNode.Start)}
 			}
 			fn.Body = append(prologue, pre...)
 			fn.Body = append(fn.Body,
@@ -4099,18 +4157,25 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 			)
 		}
 	} else {
-		value, pre, err := l.valueAs(bodyNode, def.Result, label+"返回值", sc, depth+1)
+		var value *nir.Expr
+		var pre []nir.Stmt
+		var err error
+		if isAsync {
+			value, pre, err = l.asyncReturnValue(bodyNode, bodyResult, label+"返回值", sc, depth+1)
+		} else {
+			value, pre, err = l.valueAs(bodyNode, bodyResult, label+"返回值", sc, depth+1)
+		}
 		popArrow()
 		if err != nil {
 			l.finishDebugFunction()
-			l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+			l.restoreFunctionState(savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels)
 			return nil, nil, err
 		}
 		fn.Body = append(prologue, pre...)
 		fn.Body = append(fn.Body, nir.Stmt{Op: nir.OpReturn, Value: value, Pos: l.pos(bodyNode.Start)})
 	}
 	l.finishDebugFunction()
-	l.restoreFunctionState(savedResult, savedDebug, savedScope, savedLoops, savedLabels)
+	l.restoreFunctionState(savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels)
 	l.lifted = append(l.lifted, *fn)
 	if len(captures) == 0 {
 		return &nir.Expr{Op: nir.OpFunc, Function: name, Type: funcID, Pos: l.pos(n.Start)}, nil, nil
@@ -4132,8 +4197,9 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 	return localExpr(cloName, l.pos(n.Start)), pre, nil
 }
 
-func (l *lowerer) restoreFunctionState(result int, debug *nir.DebugFunction, scope int, loops []loopFrame, labels []string) {
+func (l *lowerer) restoreFunctionState(result int, inAsync bool, debug *nir.DebugFunction, scope int, loops []loopFrame, labels []string) {
 	l.result = result
+	l.inAsync = inAsync
 	l.debugFn = debug
 	l.nextScope = scope
 	l.loops = loops
@@ -4356,6 +4422,10 @@ func (l *lowerer) valueAs(n *frontend.Node, want int, what string, sc *scope, de
 			return l.wrapValue(value, want, n.Start, sc, pre)
 		}
 	}
+	if l.types.isPromise(want) && l.isPromiseRejectCall(n) {
+		val, pre, _, err := l.lowerPromiseReject(n, n.Children[1:], want, sc, depth)
+		return val, pre, err
+	}
 	got, err := l.valueReadType(n)
 	if err != nil {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "%s：%v", what, err)
@@ -4489,6 +4559,8 @@ func (l *lowerer) typeLabel(id int) string {
 				return "Bytes"
 			case nir.TypeKindError:
 				return "Error"
+			case nir.TypeKindPromise:
+				return fmt.Sprintf("promise#%d", id)
 			case nir.TypeKindTuple:
 				return fmt.Sprintf("tuple#%d", id)
 			case nir.TypeKindUnion:

@@ -40,6 +40,12 @@ type tynelJsonValue = rtjson.Value
 // tynelError 与 tynelrt.Error 共享同一 GC 可见结构体物理布局。
 type tynelError = tynelrt.Error
 
+// tynelPromise 与 tynelrt.Promise 共享同一 GC 可见结构体物理布局。
+type tynelPromise = tynelrt.Promise
+
+// tynelPromiseSettledItem 与 tynelrt.PromiseSettledItem 共享同一 GC 可见结构体物理布局。
+type tynelPromiseSettledItem = tynelrt.PromiseSettledItem
+
 // 核心字符串、数值与边界检查支持（runtime/tynelrt）。
 func tynelStringFromUTF8(v string) tynelString       { return tynelrt.StringFromUTF8(v) }
 func tynelStringConcat(a, b tynelString) tynelString { return tynelrt.StringConcat(a, b) }
@@ -81,6 +87,24 @@ func tynelErrorRunTry(body func(), hasCatch bool, catchFn func(*tynelError), has
 	tynelrt.ErrorRunTry(body, hasCatch, catchFn, hasFinally, finallyFn)
 }
 func tynelErrorRunMain(entry func()) { tynelrt.ErrorRunMain(entry) }
+
+// 语言级 Promise 与 async/await 支持（runtime/tynelrt）。
+func tynelPromiseGo(fn func() any) *tynelPromise             { return tynelrt.PromiseGo(fn) }
+func tynelPromiseAwait(p *tynelPromise) any                  { return tynelrt.PromiseAwait(p) }
+func tynelPromiseResolved(val any) *tynelPromise             { return tynelrt.PromiseResolved(val) }
+func tynelPromiseRejected(err *tynelError) *tynelPromise     { return tynelrt.PromiseRejected(err) }
+func tynelPromiseAllRaw(items []*tynelPromise) *tynelPromise { return tynelrt.PromiseAllRaw(items) }
+func tynelPromiseRaceRaw(items []*tynelPromise) *tynelPromise {
+	return tynelrt.PromiseRaceRaw(items)
+}
+func tynelPromiseAllSettledRaw(items []*tynelPromise) *tynelPromise {
+	return tynelrt.PromiseAllSettledRaw(items)
+}
+func tynelPromiseSettledFulfilled(item tynelPromiseSettledItem) bool { return item.Fulfilled }
+func tynelPromiseSettledValue(item tynelPromiseSettledItem) any      { return item.Value }
+func tynelPromiseSettledReason(item tynelPromiseSettledItem) *tynelError {
+	return item.Reason
+}
 
 // Native ABI v1: @tynel/math（runtime/math）。
 func tynelMathAbs(x float64) float64         { return rtmath.Abs(x) }

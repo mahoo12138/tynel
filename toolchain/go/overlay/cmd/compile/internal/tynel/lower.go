@@ -52,11 +52,24 @@ type bodyBuilder struct {
 	jumpTargets map[int]bool // 被 break / continue 指向的循环 id
 	closures    []*closureFrame
 	tryStack    []*tryContext
+	asyncFunc   bool
 }
 
 func buildBody(target *irPkg, fn *irFunc, f function, funcs map[string]*irFunc, globals map[string]*irName, support *supportSymbols, pm *posMapper, pos, endPos irPos) error {
 	var resType *irType
-	if results := fn.Type().Results(); len(results) == 1 {
+	if f.Async {
+		pDef, ok := support.defs[int(f.Result)]
+		if !ok || pDef.Kind != "promise" {
+			return errAtf(pos, "async 函数 %q 的返回类型 id %d 不是 promise", f.Name, f.Result)
+		}
+		if pDef.Element != typeVoid {
+			var err error
+			resType, err = goType(pDef.Element, support)
+			if err != nil {
+				return errAtf(pos, "async 函数 %q 的 Promise 元素类型：%w", f.Name, err)
+			}
+		}
+	} else if results := fn.Type().Results(); len(results) == 1 {
 		resType = results[0].Type
 	}
 	b := &bodyBuilder{
@@ -73,6 +86,7 @@ func buildBody(target *irPkg, fn *irFunc, f function, funcs map[string]*irFunc, 
 		params:      make(map[string]*irName, len(f.Params)),
 		used:        make(map[string]bool),
 		jumpTargets: make(map[int]bool),
+		asyncFunc:   f.Async,
 	}
 	collectJumpTargets(f.Body, b.jumpTargets)
 	root := &localScope{names: make(map[string]*irName)}
@@ -82,6 +96,29 @@ func buildBody(target *irPkg, fn *irFunc, f function, funcs map[string]*irFunc, 
 		}
 		b.params[p.Name] = fn.Dcl[i]
 		b.used[p.Name] = true
+	}
+	if f.Async {
+		cloSig := irNewSignature(nil, []*irField{irNewField(pos, nil, irTypeAny())})
+		clo := irNewClosureFunc(pos, cloSig, fn, target)
+		frame := &closureFrame{
+			fn:       clo,
+			used:     make(map[string]bool),
+			captured: make(map[*irName]*irName),
+		}
+		b.fn = clo
+		b.used = frame.used
+		b.closures = append(b.closures, frame)
+		cloBody, err := b.stmts(f.Body, root)
+		b.closures = b.closures[:len(b.closures)-1]
+		b.fn = fn
+		if err != nil {
+			return err
+		}
+		cloBody = append(cloBody, irNewReturn(endPos, []irNode{irNewNil(endPos, irTypeAny())}))
+		clo.Body = cloBody
+		cloExpr := irTypecheckClosure(clo)
+		fn.Body = []irNode{irNewReturn(pos, []irNode{irNewCall(pos, support.promiseGo, []irNode{cloExpr})})}
+		return nil
 	}
 	body, err := b.stmts(f.Body, root)
 	if err != nil {
@@ -861,6 +898,76 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 			return nil, errAt(epos, err)
 		}
 		return irNewCall(epos, b.support.errorClassID, []irNode{x}), nil
+	case "await":
+		if e.Operand == nil || e.Type == 0 {
+			return nil, errAtf(epos, "await 缺少 operand 或 type")
+		}
+		x, err := b.expr(e.Operand, sc, epos)
+		if err != nil {
+			return nil, errAt(epos, err)
+		}
+		call := irNewCall(epos, b.support.promiseAwait, []irNode{x})
+		if e.Type == typeVoid {
+			return call, nil
+		}
+		resType, err := goType(e.Type, b.support)
+		if err != nil {
+			return nil, errAt(epos, err)
+		}
+		return irNewTypeAssert(epos, call, resType), nil
+	case "promiseResolve":
+		if e.Operand == nil {
+			return irNewCall(epos, b.support.promiseResolved, []irNode{irNewNil(epos, irTypeAny())}), nil
+		}
+		x, err := b.expr(e.Operand, sc, epos)
+		if err != nil {
+			return nil, errAt(epos, err)
+		}
+		return irNewCall(epos, b.support.promiseResolved, []irNode{x}), nil
+	case "promiseReject":
+		if e.Operand == nil {
+			return nil, errAtf(epos, "promiseReject 缺少 operand")
+		}
+		x, err := b.expr(e.Operand, sc, epos)
+		if err != nil {
+			return nil, errAt(epos, err)
+		}
+		return irNewCall(epos, b.support.promiseRejected, []irNode{x}), nil
+	case "promiseAll":
+		if e.Operand == nil || e.Type == 0 {
+			return nil, errAtf(epos, "promiseAll 缺少 operand 或 type")
+		}
+		helper, err := b.support.promiseAllHelper(b.target, e.Type, irDefaultPos())
+		if err != nil {
+			return nil, errAt(epos, err)
+		}
+		x, err := b.expr(e.Operand, sc, epos)
+		if err != nil {
+			return nil, errAt(epos, err)
+		}
+		return irNewCall(epos, helper.Nname, []irNode{x}), nil
+	case "promiseRace":
+		if e.Operand == nil {
+			return nil, errAtf(epos, "promiseRace 缺少 operand")
+		}
+		x, err := b.expr(e.Operand, sc, epos)
+		if err != nil {
+			return nil, errAt(epos, err)
+		}
+		return irNewCall(epos, b.support.promiseRaceRaw, []irNode{x}), nil
+	case "promiseAllSettled":
+		if e.Operand == nil || e.Type == 0 {
+			return nil, errAtf(epos, "promiseAllSettled 缺少 operand 或 type")
+		}
+		helper, err := b.support.promiseAllSettledHelper(b.target, e.Type, irDefaultPos())
+		if err != nil {
+			return nil, errAt(epos, err)
+		}
+		x, err := b.expr(e.Operand, sc, epos)
+		if err != nil {
+			return nil, errAt(epos, err)
+		}
+		return irNewCall(epos, helper.Nname, []irNode{x}), nil
 	case "field":
 		baseType, err := b.exprType(e.Operand, sc)
 		if err != nil {
@@ -1199,6 +1306,13 @@ func (b *bodyBuilder) exprType(e *expr, sc *localScope) (*irType, error) {
 		return b.support.errorPtrType, nil
 	case "errorClassId":
 		return irTypeFloat64(), nil
+	case "await":
+		if e.Type == typeVoid {
+			return nil, fmt.Errorf("void await 没有值类型")
+		}
+		return goType(e.Type, b.support)
+	case "promiseResolve", "promiseReject", "promiseAll", "promiseRace", "promiseAllSettled":
+		return b.support.promisePtrType, nil
 	case "field":
 		baseType, err := b.exprType(e.Operand, sc)
 		if err != nil {
@@ -1266,7 +1380,7 @@ func (b *bodyBuilder) isVoidCall(e *expr) bool {
 	if e == nil {
 		return false
 	}
-	if e.Op == "invoke" || e.Op == "native" {
+	if e.Op == "invoke" || e.Op == "native" || e.Op == "await" {
 		return e.Type == typeVoid
 	}
 	if e.Op != "call" {

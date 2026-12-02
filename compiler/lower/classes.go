@@ -1251,7 +1251,16 @@ func (l *lowerer) lowerClassMethod(cls, meth *frontend.Declaration) (*nir.Functi
 	fn := &nir.Function{
 		Name:   fnName,
 		Result: resultID,
+		Async:  meth.Async,
 		Pos:    l.pos(meth.Start),
+	}
+	bodyResult := resultID
+	if meth.Async {
+		pDef := l.types.promiseDef(resultID)
+		if pDef == nil {
+			return nil, l.fail(meth.Start, "lower.bad-type", "async 方法 %s.%s 返回类型必须是 Promise<T>", cls.Name, meth.Name)
+		}
+		bodyResult = pDef.Element
 	}
 	l.beginDebugFunction(fnName)
 	sc := l.rootScope(meth.Start, meth.Length)
@@ -1259,7 +1268,7 @@ func (l *lowerer) lowerClassMethod(cls, meth *frontend.Declaration) (*nir.Functi
 
 	savedClass, savedStatic, savedCtor := l.currentClass, l.inStaticMethod, l.inConstructor
 	savedThisName, savedThisParam, savedThisType := l.thisName, l.thisIsParam, l.thisType
-	savedResult := l.result
+	savedResult, savedAsync := l.result, l.inAsync
 	l.currentClass = cls.ID
 	l.inStaticMethod = meth.Static
 	l.inConstructor = false
@@ -1276,11 +1285,12 @@ func (l *lowerer) lowerClassMethod(cls, meth *frontend.Declaration) (*nir.Functi
 		l.thisIsParam = false
 		l.thisType = 0
 	}
-	l.result = resultID
+	l.result = bodyResult
+	l.inAsync = meth.Async
 	defer func() {
 		l.currentClass, l.inStaticMethod, l.inConstructor = savedClass, savedStatic, savedCtor
 		l.thisName, l.thisIsParam, l.thisType = savedThisName, savedThisParam, savedThisType
-		l.result = savedResult
+		l.result, l.inAsync = savedResult, savedAsync
 	}()
 
 	type paramEntry struct {
@@ -1343,7 +1353,7 @@ func (l *lowerer) lowerClassMethod(cls, meth *frontend.Declaration) (*nir.Functi
 		}
 	}
 
-	body, err := l.block(meth.Body, sc, resultID)
+	body, err := l.block(meth.Body, sc, bodyResult)
 	if err != nil {
 		return nil, err
 	}

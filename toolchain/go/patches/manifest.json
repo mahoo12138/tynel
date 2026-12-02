@@ -83,6 +83,12 @@
       "target": "src/cmd/compile/internal/tynel/errors.go",
       "subsystem": "compile",
       "reason": "S7.1 内置 Error 字段访问、throw 与 try/catch/finally 闭包捕获及跨闭包控制流调度降级。"
+    },
+    {
+      "source": "toolchain/go/overlay/cmd/compile/internal/tynel/promises.go",
+      "target": "src/cmd/compile/internal/tynel/promises.go",
+      "subsystem": "compile",
+      "reason": "S8.1 语言级 Promise.all 与 Promise.allSettled 类型安全 Go IR 助手生成。"
     }
   ]
 }

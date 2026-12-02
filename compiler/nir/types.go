@@ -16,6 +16,7 @@ const (
 	TypeKindStringBuilder = "stringBuilder"
 	TypeKindBytes         = "bytes"
 	TypeKindError         = "error"
+	TypeKindPromise       = "promise"
 	TypeKindTuple         = "tuple"
 	TypeKindUnion     = "union"
 	TypeKindIntersect = "intersection"
@@ -77,7 +78,7 @@ func typeName(id int) string {
 // validTypeKind 报告类型定义种类是否认识。
 func validTypeKind(kind string) bool {
 	switch kind {
-	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindError, TypeKindTuple, TypeKindUnion, TypeKindIntersect, TypeKindFunction:
+	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindError, TypeKindPromise, TypeKindTuple, TypeKindUnion, TypeKindIntersect, TypeKindFunction:
 		return true
 	}
 	return false
@@ -128,6 +129,12 @@ func isBytesType(index map[int]*TypeDef, id int) bool {
 func isErrorType(index map[int]*TypeDef, id int) bool {
 	def, ok := index[id]
 	return ok && def.Kind == TypeKindError
+}
+
+// isPromiseType 报告类型 ID 是否指向一个 promise 类型。
+func isPromiseType(index map[int]*TypeDef, id int) bool {
+	def, ok := index[id]
+	return ok && def.Kind == TypeKindPromise
 }
 
 // MatchNativePattern 核对具体 NIR 类型 ID 是否匹配已用 typeArgs 实例化后的
@@ -446,7 +453,7 @@ func checkTypeFields(def *TypeDef, path string, index map[int]*TypeDef, nodes *i
 	if def.Kind != TypeKindMap && def.Key != 0 {
 		return failField("key")
 	}
-	if def.Kind != TypeKindArray && def.Kind != TypeKindList && def.Kind != TypeKindMap && def.Kind != TypeKindSet && def.Element != 0 {
+	if def.Kind != TypeKindArray && def.Kind != TypeKindList && def.Kind != TypeKindMap && def.Kind != TypeKindSet && def.Kind != TypeKindPromise && def.Element != 0 {
 		return failField("element")
 	}
 	if def.Kind != TypeKindTuple && len(def.Elements) > 0 {
@@ -482,6 +489,13 @@ func checkTypeFields(def *TypeDef, path string, index map[int]*TypeDef, nodes *i
 			return badf("nir.type-shape", "%s 的 %s 缺少 element", path, def.Kind)
 		}
 		if err := failRef("element", def.Element, false); err != nil {
+			return err
+		}
+	case TypeKindPromise:
+		if def.Element == 0 {
+			return badf("nir.type-shape", "%s 的 promise 缺少 element", path)
+		}
+		if err := failRef("element", def.Element, true); err != nil {
 			return err
 		}
 	case TypeKindSet:

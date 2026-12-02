@@ -66,6 +66,7 @@ func irTypeInt() *irType     { return types.Types[types.TINT] }
 func irTypeInt32() *irType   { return types.Types[types.TINT32] }
 func irTypeUint64() *irType  { return types.Types[types.TUINT64] }
 func irTypeString() *irType  { return types.Types[types.TSTRING] }
+func irTypeAny() *irType     { return types.AnyType }
 
 func irIsStructType(t *irType) bool { return t != nil && t.Kind() == types.TSTRUCT }
 func irIsSliceType(t *irType) bool  { return t != nil && t.Kind() == types.TSLICE }
@@ -238,6 +239,10 @@ func irLitBool(pos irPos, v bool) irNode {
 
 func irLitString(pos irPos, v string) irNode {
 	return ir.NewBasicLit(pos, types.Types[types.TSTRING], constant.MakeString(v))
+}
+
+func irNewNil(pos irPos, typ *irType) irNode {
+	return ir.NewNilExpr(pos, typ)
 }
 
 // ---- 表达式与语句节点 ----

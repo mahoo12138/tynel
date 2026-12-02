@@ -100,6 +100,8 @@ type factDeclaration struct {
 	Exported      bool             `json:"exported,omitempty"`
 	Owner         int              `json:"owner,omitempty"`
 	Static        bool             `json:"static,omitempty"`
+	Async         bool             `json:"async,omitempty"`
+	Generator     bool             `json:"generator,omitempty"`
 	Abstract      bool             `json:"abstract,omitempty"`
 	BaseClass     int              `json:"baseClass,omitempty"`
 	BaseModule    string           `json:"baseModule,omitempty"`
@@ -949,6 +951,8 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 					continue
 				}
 				isStatic := ast.HasSyntacticModifier(m, ast.ModifierFlagsStatic)
+				isAsyncMeth := ast.HasSyntacticModifier(m, ast.ModifierFlagsAsync)
+				isGenMeth := meth.AsteriskToken != nil
 				isAbstractMeth := ast.HasSyntacticModifier(m, ast.ModifierFlagsAbstract)
 				// 类方法重载签名跳过，仅由实现体承载唯一 NIR 方法。
 				if !isAbstractMeth && m.Body() == nil && b.hasMethodImplementation(mNameNode) {
@@ -957,15 +961,17 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 				mID := b.declare(b.checker.GetSymbolAtLocation(mNameNode))
 				b.declNameNodes[mNameNode] = true
 				mDecl := factDeclaration{
-					ID:       mID,
-					Module:   b.file.FileName(),
-					Owner:    classID,
-					Static:   isStatic,
-					Abstract: isAbstractMeth,
-					Kind:     "method",
-					Name:     mName,
-					Start:    b.startOf(m),
-					Length:   m.End() - b.startOf(m),
+					ID:        mID,
+					Module:    b.file.FileName(),
+					Owner:     classID,
+					Static:    isStatic,
+					Async:     isAsyncMeth,
+					Generator: isGenMeth,
+					Abstract:  isAbstractMeth,
+					Kind:      "method",
+					Name:      mName,
+					Start:     b.startOf(m),
+					Length:    m.End() - b.startOf(m),
 				}
 				if sig := b.checker.GetSignatureFromDeclaration(m); sig != nil {
 					result := b.typeOf(b.checker.GetReturnTypeOfSignature(sig))
@@ -1337,13 +1343,15 @@ func (b *factBuilder) declareFunction(node *ast.Node, exported, isDefault bool) 
 		}
 	}
 	decl := factDeclaration{
-		ID:       fnID,
-		Module:   b.file.FileName(),
-		Exported: exported || isDefault,
-		Kind:     "function",
-		Name:     fnName,
-		Start:    b.startOf(node),
-		Length:   node.End() - b.startOf(node),
+		ID:        fnID,
+		Module:    b.file.FileName(),
+		Exported:  exported || isDefault,
+		Async:     ast.HasSyntacticModifier(node, ast.ModifierFlagsAsync),
+		Generator: fn.AsteriskToken != nil,
+		Kind:      "function",
+		Name:      fnName,
+		Start:     b.startOf(node),
+		Length:    node.End() - b.startOf(node),
 	}
 
 	// 优先从当前声明本身取实现签名（含函数重载实现体的完整联合返回类型），
@@ -1907,6 +1915,9 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 	if isBuiltinErrorType(t) {
 		return factType{Kind: "error"}
 	}
+	if elem, ok := b.builtinPromiseType(t, depth); ok {
+		return factType{Kind: "promise", Element: &elem}
+	}
 	if coll, ok := b.stdlibCollectionType(t, depth); ok {
 		return coll
 	}
@@ -1930,13 +1941,55 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 		if len(out.Properties) >= maxFactTypeProperties {
 			break
 		}
+		propType := b.build(b.checker.GetTypeOfSymbol(prop), depth+1)
+		if isBundledPromiseRejectedReason(t, prop) {
+			propType = factType{Kind: "error"}
+		}
 		out.Properties = append(out.Properties, factProperty{
 			Name:     prop.Name,
 			Optional: prop.Flags&ast.SymbolFlagsOptional != 0,
-			Type:     b.build(b.checker.GetTypeOfSymbol(prop), depth+1),
+			Type:     propType,
 		})
 	}
 	return out
+}
+
+func (b *factTypeBuilder) builtinPromiseType(t *checker.Type, depth int) (factType, bool) {
+	sym := t.Symbol()
+	if sym == nil || sym.Name != "Promise" {
+		return factType{}, false
+	}
+	isBundled := false
+	for _, decl := range sym.Declarations {
+		if file := ast.GetSourceFileOfNode(decl); file != nil && strings.HasPrefix(file.FileName(), "bundled:") {
+			isBundled = true
+			break
+		}
+	}
+	if !isBundled {
+		return factType{}, false
+	}
+	args := b.checker.GetTypeArguments(t)
+	if len(args) != 1 {
+		return factType{}, false
+	}
+	return b.build(args[0], depth+1), true
+}
+
+func isBundledPromiseRejectedReason(t *checker.Type, prop *ast.Symbol) bool {
+	if prop == nil || prop.Name != "reason" {
+		return false
+	}
+	sym := t.Symbol()
+	if sym == nil || sym.Name != "PromiseRejectedResult" {
+		return false
+	}
+	for _, decl := range sym.Declarations {
+		if file := ast.GetSourceFileOfNode(decl); file != nil && strings.HasPrefix(file.FileName(), "bundled:") {
+			return true
+		}
+	}
+	return false
 }
 
 func isBundledErrorCause(prop *ast.Symbol) bool {
@@ -2146,6 +2199,12 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		// 括号不改变求值顺序，也不该在骨架里占一层；直接返回里面的表达式。
 		return b.bodyNode(node.AsParenthesizedExpression().Expression)
 	case ast.IsArrowFunction(node), ast.IsFunctionExpression(node):
+		if ast.HasSyntacticModifier(node, ast.ModifierFlagsAsync) {
+			out.Op = "async"
+		}
+		if ast.IsFunctionExpression(node) && node.AsFunctionExpression().AsteriskToken != nil {
+			out.Op = out.Op + "*"
+		}
 		// 函数体的 Block 被 ast.IsStatement 当成「函数体」排除，不会出现在通用
 		// 子节点遍历里；这里显式收一次。若参数带默认值或解构模式，紧随函数体
 		// 之后附带 Parameter 骨架节点，不破坏既有单子节点约定。
@@ -2223,6 +2282,9 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 						strTyp := factType{Kind: "string"}
 						out.Type = &strTyp
 					}
+				} else if child.Type != nil && child.Type.Kind == "object" && child.Type.Name == "PromiseRejectedResult" && out.Name == "reason" && (out.Type == nil || out.Type.Kind == "any") {
+					errTyp := factType{Kind: "error"}
+					out.Type = &errTyp
 				} else if child.Type != nil && child.Type.Kind == "string" && out.Name == "length" && (out.Type == nil || out.Type.Kind == "any") {
 					numTyp := factType{Kind: "number"}
 					out.Type = &numTyp
@@ -2230,6 +2292,10 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 			}
 		}
 		return out
+	case node.Kind == ast.KindForOfStatement:
+		if node.AsForInOrOfStatement().AwaitModifier != nil {
+			out.Op = "await"
+		}
 	case node.Kind == ast.KindTryStatement:
 		ts := node.AsTryStatement()
 		if ts.TryBlock != nil {

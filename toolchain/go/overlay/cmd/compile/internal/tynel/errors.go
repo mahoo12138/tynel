@@ -69,6 +69,9 @@ func (b *bodyBuilder) emitReturn(s stmt, sc *localScope, spos irPos) (irNode, er
 			if !validNIRPos(s.Pos) {
 				retPos = b.endPos
 			}
+			if b.asyncFunc {
+				return irNewReturn(retPos, []irNode{irNewNil(retPos, irTypeAny())}), nil
+			}
 			return irNewReturn(retPos, nil), nil
 		}
 		v, err := b.expr(s.Value, sc, spos)
@@ -92,6 +95,9 @@ func (b *bodyBuilder) emitReturn(s stmt, sc *localScope, spos irPos) (irNode, er
 func (b *bodyBuilder) emitReturnNode(val irNode, spos irPos) irNode {
 	if len(b.tryStack) == 0 {
 		if val == nil {
+			if b.asyncFunc {
+				return irNewReturn(spos, []irNode{irNewNil(spos, irTypeAny())})
+			}
 			return irNewReturn(spos, nil)
 		}
 		return irNewReturn(spos, []irNode{val})

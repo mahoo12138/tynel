@@ -103,6 +103,10 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 				c.report(alias.Start, "cap.bad-type", "集合类型 %q 的%s", alias.Name, reason)
 			}
 		case frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError:
+		case frontend.KindPromise:
+			if reason := c.promiseProblem(alias.Type, 0); reason != "" {
+				c.report(alias.Start, "cap.bad-type", "Promise 类型 %q 的%s", alias.Name, reason)
+			}
 		case frontend.KindTuple:
 			if reason := c.tupleProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "元组类型 %q 的%s", alias.Name, reason)
@@ -202,12 +206,18 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 				c.currentClass = decl.Owner
 				c.inStaticMethod = decl.Static
 				c.inFunction = true
+				c.inAsync = decl.Async
 				c.loopDepth = 0
 				c.switchDepth = 0
 				c.labels = nil
-				c.resultType = decl.Result
+				if decl.Async {
+					c.resultType = c.asyncUnwrapResult(decl.Result)
+				} else {
+					c.resultType = decl.Result
+				}
 				c.node(decl.Body)
 				c.inFunction = false
+				c.inAsync = false
 				c.resultType = nil
 				c.currentClass = 0
 				c.inStaticMethod = false
@@ -215,12 +225,18 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 		default:
 			if decl.Body != nil {
 				c.inFunction = decl.Kind == frontend.DeclFunction
+				c.inAsync = decl.Kind == frontend.DeclFunction && decl.Async
 				c.loopDepth = 0
 				c.switchDepth = 0
 				c.labels = nil
-				c.resultType = decl.Result
+				if c.inAsync {
+					c.resultType = c.asyncUnwrapResult(decl.Result)
+				} else {
+					c.resultType = decl.Result
+				}
 				c.node(decl.Body)
 				c.inFunction = false
+				c.inAsync = false
 				c.resultType = nil
 			}
 		}
@@ -247,6 +263,7 @@ type checker struct {
 	findings       []*diagnostic.Diagnostic
 	err            error
 	inFunction     bool
+	inAsync        bool
 	loopDepth      int
 	switchDepth    int
 	labels         []string
@@ -295,13 +312,17 @@ func (c *checker) declaration(d *frontend.Declaration) {
 			c.report(d.Start, "cap.entry-name", "用户函数不能占用固定入口名 %q", EntryName)
 			return
 		}
+		if d.Generator {
+			c.report(d.Start, "cap.unsupported-syntax", "生成器函数 %q 不在当前子集内", d.Name)
+			return
+		}
 		if d.Body == nil {
 			// ambient 声明与重载签名只有类型、没有实现。降低阶段需要函数体，
 			// 提前在能力层拒绝，避免合法 TypeScript 写法变成内部故障。
 			c.report(d.Start, "cap.unsupported-declaration", "函数 %q 只有声明没有实现（ambient 或重载签名），本阶段不支持", d.Name)
 			return
 		}
-		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
+		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
 	case frontend.DeclParameter:
 		if d.HasDefault && c.genericParams[d.ID] {
 			c.report(d.Start, "cap.unsupported-parameter", "泛型函数的默认参数 %q 本阶段不支持", d.Name)
@@ -331,19 +352,19 @@ func (c *checker) declaration(d *frontend.Declaration) {
 				return
 			}
 		}
-		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	case frontend.DeclConst:
 		if d.Body == nil {
 			// declare const 只有类型声明，没有初始化表达式；入口降低需要值。
 			c.report(d.Start, "cap.unsupported-declaration", "常量 %q 没有初始化表达式（ambient 声明），本阶段不支持", d.Name)
 			return
 		}
-		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 		if d.Body.Type != nil && d.Body.Type.Kind == frontend.KindVoid {
 			c.report(d.Body.Start, "cap.void-value", "常量 %q 的初始值是 void 调用，没有可用的值", d.Name)
 		}
 	case frontend.DeclLocal, frontend.DeclLet:
-		c.declaredType(d.Type, d.Start, "局部值 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "局部值 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	case frontend.DeclModuleLet:
 		c.report(d.Start, "cap.module-let", "模块级 let %q 不在本阶段子集内；模块体只接受 const", d.Name)
 	case frontend.DeclVar:
@@ -355,13 +376,17 @@ func (c *checker) declaration(d *frontend.Declaration) {
 			c.report(d.Start, "cap.unsupported-declaration", "构造器缺少实现体")
 		}
 	case frontend.DeclMethod:
+		if d.Generator {
+			c.report(d.Start, "cap.unsupported-syntax", "生成器方法 %q 不在当前子集内", d.Name)
+			return
+		}
 		if d.Body == nil && !d.Abstract {
 			c.report(d.Start, "cap.unsupported-declaration", "方法 %q 缺少实现体", d.Name)
 			return
 		}
-		c.declaredType(d.Result, d.Start, "方法 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
+		c.declaredType(d.Result, d.Start, "方法 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
 	case frontend.DeclField, frontend.DeclStaticField:
-		c.declaredType(d.Type, d.Start, "字段 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "字段 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	case frontend.DeclEnum:
 		c.checkEnumDecl(d)
 	}
@@ -453,7 +478,11 @@ func (c *checker) node(n *frontend.Node) {
 			value := &n.Children[0]
 			c.valueNode(value, "返回值")
 			if c.resultType != nil {
-				c.checkSameShape(value, c.resultType, "返回值")
+				if c.inAsync && value.Type != nil && c.facts.ResolveType(value.Type).Kind == frontend.KindPromise {
+					// async 函数允许 return 另一个 Promise<T>（降低阶段自动 await 解包）。
+				} else {
+					c.checkSameShape(value, c.resultType, "返回值")
+				}
 			}
 		}
 	case "ExpressionStatement":
@@ -696,7 +725,7 @@ func (c *checker) node(n *frontend.Node) {
 				c.report(n.Start, "cap.bad-type", "严格相等 %q 需要两侧同类型，实际为 %s 与 %s", n.Op, describeType(leftType), describeType(rightType))
 				return
 			}
-			if !isValueKind(leftType.Kind) && leftType.Kind != frontend.KindObject && leftType.Kind != frontend.KindList && leftType.Kind != frontend.KindMap && leftType.Kind != frontend.KindSet && leftType.Kind != frontend.KindStringBuilder && leftType.Kind != frontend.KindBytes && leftType.Kind != frontend.KindError {
+			if !isValueKind(leftType.Kind) && leftType.Kind != frontend.KindObject && leftType.Kind != frontend.KindList && leftType.Kind != frontend.KindMap && leftType.Kind != frontend.KindSet && leftType.Kind != frontend.KindStringBuilder && leftType.Kind != frontend.KindBytes && leftType.Kind != frontend.KindError && leftType.Kind != frontend.KindPromise {
 				c.report(n.Start, "cap.bad-type", "严格相等 %q 只支持标量、对象引用或集合引用；数组和元组尚未实现身份比较，实际为 %s", n.Op, describeType(leftType))
 				return
 			}
@@ -826,6 +855,8 @@ func (c *checker) node(n *frontend.Node) {
 		c.tryStatement(n)
 	case "ThrowStatement":
 		c.throwStatement(n)
+	case "AwaitExpression":
+		c.awaitExpression(n)
 	case "ForInStatement":
 		c.report(n.Start, "cap.unsupported-syntax", "控制流 %s 不在本阶段子集内", n.Kind)
 	case "NewExpression":
@@ -922,6 +953,9 @@ func (c *checker) assignableToSubst(got, want *frontend.Type, subst map[string]f
 	}
 	g := c.facts.ResolveType(got)
 	w := c.facts.ResolveType(want)
+	if g.Kind == frontend.KindPromise && w.Kind == frontend.KindPromise && g.Element != nil && c.facts.ResolveType(g.Element).Kind == frontend.KindNever {
+		return true
+	}
 	if c.isTypeSubclassOf(g, w) {
 		return true
 	}
@@ -1405,6 +1439,10 @@ func (c *checker) forStatement(n *frontend.Node) {
 // 循环变量必须是单个 const 或 let，元素类型与声明类型一致；循环体按普通
 // 语句检查，break / continue 仍由 loopDepth 约束。
 func (c *checker) forOfStatement(n *frontend.Node) {
+	if n.Op == "await" {
+		c.report(n.Start, "cap.unsupported-syntax", "for await...of 不在当前子集内")
+		return
+	}
 	if !c.inFunction {
 		c.report(n.Start, "cap.unsupported-syntax", "模块级 for...of 不在本阶段子集内")
 		return
@@ -1735,6 +1773,9 @@ func (c *checker) call(n *frontend.Node) {
 		}
 		c.report(n.Start, "cap.unknown-callee", "调用目标 %q 不是本文件里声明的函数", callee.Name)
 	case "PropertyAccessExpression":
+		if c.promiseCall(n, callee, args) {
+			return
+		}
 		if c.namespaceCall(n, callee, args) {
 			return
 		}
@@ -2106,7 +2147,7 @@ func (c *checker) checkArrayLiteralShape(value *frontend.Node, want *frontend.Ty
 // 的类别核对负责，这里不重复。
 func expectComposite(k frontend.Kind) frontend.Kind {
 	switch k {
-	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindTuple:
+	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple:
 		return k
 	}
 	return ""
@@ -2489,6 +2530,8 @@ func (c *checker) checkValue(t *frontend.Type, st *typeCheckState) string {
 		return c.checkSet(resolved, st)
 	case frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError:
 		return ""
+	case frontend.KindPromise:
+		return c.checkPromise(resolved, st)
 	case frontend.KindTuple:
 		return c.checkTuple(resolved, st)
 	case frontend.KindUnion:
@@ -2763,6 +2806,10 @@ func (c *checker) anonymousFunction(n *frontend.Node) {
 	if n.Kind == "FunctionExpression" {
 		label = "函数表达式"
 	}
+	if strings.Contains(n.Op, "*") {
+		c.report(n.Start, "cap.unsupported-syntax", "生成器%s不在当前子集内", label)
+		return
+	}
 	if n.Type == nil || n.Type.Kind != frontend.KindFunction {
 		c.report(n.Start, "cap.bad-type", "%s缺少函数类型摘要", label)
 		return
@@ -2813,22 +2860,34 @@ func (c *checker) anonymousFunction(n *frontend.Node) {
 			}
 		}
 	}
+	isAsync := strings.Contains(n.Op, "async")
+	bodyResult := resolved.Result
+	if isAsync {
+		bodyResult = c.asyncUnwrapResult(resolved.Result)
+	}
+	savedResult, savedInFunction, savedInAsync, savedLoopDepth, savedSwitchDepth, savedLabels := c.resultType, c.inFunction, c.inAsync, c.loopDepth, c.switchDepth, c.labels
+	c.resultType = bodyResult
+	c.inFunction = true
+	c.inAsync = isAsync
+	c.loopDepth = 0
+	c.switchDepth = 0
+	c.labels = nil
+	defer func() {
+		c.resultType, c.inFunction, c.inAsync, c.loopDepth, c.switchDepth, c.labels = savedResult, savedInFunction, savedInAsync, savedLoopDepth, savedSwitchDepth, savedLabels
+	}()
 	if body.Kind == "Block" {
-		savedResult, savedInFunction, savedLoopDepth, savedSwitchDepth, savedLabels := c.resultType, c.inFunction, c.loopDepth, c.switchDepth, c.labels
-		c.resultType = resolved.Result
-		c.inFunction = true
-		c.loopDepth = 0
-		c.switchDepth = 0
-		c.labels = nil
-		c.node(body)
-		c.resultType, c.inFunction, c.loopDepth, c.switchDepth, c.labels = savedResult, savedInFunction, savedLoopDepth, savedSwitchDepth, savedLabels
-		return
-	}
-	if resolved.Result != nil && resolved.Result.Kind == frontend.KindVoid {
 		c.node(body)
 		return
 	}
-	c.typedValue(body, resolved.Result, label+"返回值")
+	if bodyResult != nil && bodyResult.Kind == frontend.KindVoid {
+		c.node(body)
+		return
+	}
+	if isAsync && body.Type != nil && c.facts.ResolveType(body.Type).Kind == frontend.KindPromise {
+		c.valueNode(body, label+"返回值")
+		return
+	}
+	c.typedValue(body, bodyResult, label+"返回值")
 }
 
 // anonymousCapture 报告匿名函数是否引用了外层局部值。顶层函数声明不是捕获：

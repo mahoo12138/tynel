@@ -110,6 +110,8 @@ func (t *typeTable) idDepth(typ *frontend.Type, depth int) (int, error) {
 		return t.bytesType(), nil
 	case frontend.KindError:
 		return t.errorType(), nil
+	case frontend.KindPromise:
+		return t.promise(resolved, depth)
 	case frontend.KindTuple:
 		return t.tuple(resolved, depth)
 	case frontend.KindUnion:
@@ -188,6 +190,8 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 		def, key = nir.TypeDef{Kind: nir.TypeKindBytes}, "bytes"
 	case frontend.KindError:
 		def, key = nir.TypeDef{Kind: nir.TypeKindError}, "error"
+	case frontend.KindPromise:
+		def, key, err = t.buildPromise(resolved, depth)
 	case frontend.KindTuple:
 		def, key, err = t.buildTuple(resolved, depth)
 	case frontend.KindUnion:
@@ -250,7 +254,7 @@ func (t *typeTable) comparable(id int) bool {
 	case nir.TypeNumber, nir.TypeBool, nir.TypeString:
 		return true
 	}
-	return t.isObject(id) || t.isList(id) || t.isMap(id) || t.isSet(id) || t.isStringBuilder(id) || t.isBytes(id) || t.isError(id)
+	return t.isObject(id) || t.isList(id) || t.isMap(id) || t.isSet(id) || t.isStringBuilder(id) || t.isBytes(id) || t.isError(id) || t.isPromise(id)
 }
 
 func (t *typeTable) isObject(id int) bool {
@@ -320,6 +324,41 @@ func (t *typeTable) isError(id int) bool {
 
 func (t *typeTable) errorType() int {
 	return t.intern(nir.TypeDef{Kind: nir.TypeKindError}, "error")
+}
+
+func (t *typeTable) promiseDef(id int) *nir.TypeDef {
+	return t.defOf(id, nir.TypeKindPromise)
+}
+
+func (t *typeTable) isPromise(id int) bool {
+	return t.promiseDef(id) != nil
+}
+
+func (t *typeTable) promise(typ *frontend.Type, depth int) (int, error) {
+	def, key, err := t.buildPromise(typ, depth)
+	if err != nil {
+		return 0, err
+	}
+	return t.intern(def, key), nil
+}
+
+func (t *typeTable) buildPromise(typ *frontend.Type, depth int) (nir.TypeDef, string, error) {
+	if typ.Element == nil {
+		return nir.TypeDef{}, "", fmt.Errorf("Promise 缺少元素类型")
+	}
+	elemResolved := t.facts.ResolveType(typ.Element)
+	var element int
+	if elemResolved != nil && elemResolved.Kind == frontend.KindNever {
+		element = nir.TypeVoid
+	} else {
+		var err error
+		element, err = t.idDepth(typ.Element, depth+1)
+		if err != nil {
+			return nir.TypeDef{}, "", fmt.Errorf("Promise 元素：%w", err)
+		}
+	}
+	key := fmt.Sprintf("promise{%d}", element)
+	return nir.TypeDef{Kind: nir.TypeKindPromise, Element: element}, key, nil
 }
 
 // findOrCreateJsonValueID 查找已注册的 @tynel/json JsonValue 6 成员联合类型 ID；

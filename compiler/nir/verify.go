@@ -90,8 +90,23 @@ type checker struct {
 
 // function 检查一个函数体。返回值类型与参数表在这一层确定，表达式只做类型
 // 推导，不生成任何东西。
+func (c *checker) bodyReturnType(f *Function) (int, error) {
+	if !f.Async {
+		return f.Result, nil
+	}
+	pDef, ok := c.types[f.Result]
+	if !ok || pDef.Kind != TypeKindPromise {
+		return 0, failAt("nir.type-kind", f.Pos, "async 函数 %q 的返回类型必须是 promise，实际为 %s", f.Name, typeName(f.Result))
+	}
+	return pDef.Element, nil
+}
+
 func (c *checker) function(f *Function) error {
 	c.loops = c.loops[:0]
+	retType, err := c.bodyReturnType(f)
+	if err != nil {
+		return err
+	}
 	root := &scope{params: make(map[string]int, len(f.Params)), names: make(map[string]int), mutable: make(map[string]bool)}
 	for i := range f.Params {
 		p := &f.Params[i]
@@ -109,37 +124,41 @@ func (c *checker) function(f *Function) error {
 
 	// 有值函数必须覆盖所有返回路径；只有一条 return 不够，if 的两臂都结束
 	// 才算完整。完整规则见 returns.go。
-	if f.Result != TypeVoid && !BlockReturns(f.Body) {
+	if retType != TypeVoid && !BlockReturns(f.Body) {
 		pos := FirstMissingReturn(f.Body)
 		if pos == nil {
 			pos = f.Pos
 		}
-		return failAt("nir.missing-return", pos, "函数 %q 返回 %s，但有路径没有 return", f.Name, typeName(f.Result))
+		return failAt("nir.missing-return", pos, "函数 %q 返回 %s，但有路径没有 return", f.Name, typeName(retType))
 	}
 	return nil
 }
 
 // stmts 检查一个语句块。sc 是该块的可见名字；if 的两条分支各自开一个子作用域。
 func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
+	retType, err := c.bodyReturnType(f)
+	if err != nil {
+		return err
+	}
 	for i := range stmts {
 		s := &stmts[i]
 		switch s.Op {
 		case OpReturn:
-			if f.Result == TypeVoid {
+			if retType == TypeVoid {
 				if s.Value != nil {
 					return failAt("nir.result-type", s.Pos, "void 函数 %q 的 return 不能带返回值", f.Name)
 				}
 				continue
 			}
 			if s.Value == nil {
-				return failAt("nir.result-type", s.Pos, "函数 %q 返回 %s，return 必须带值", f.Name, typeName(f.Result))
+				return failAt("nir.result-type", s.Pos, "函数 %q 返回 %s，return 必须带值", f.Name, typeName(retType))
 			}
 			got, err := c.exprType(s.Value, sc)
 			if err != nil {
 				return err
 			}
-			if got != f.Result {
-				return failAt("nir.result-type", s.Pos, "函数 %q 声明返回 %s，实际返回 %s", f.Name, typeName(f.Result), typeName(got))
+			if got != retType {
+				return failAt("nir.result-type", s.Pos, "函数 %q 声明返回 %s，实际返回 %s", f.Name, typeName(retType), typeName(got))
 			}
 		case OpPrint:
 			got, err := c.exprType(s.Value, sc)
@@ -634,7 +653,7 @@ func (c *checker) valueType(id int) bool {
 		return false
 	}
 	switch def.Kind {
-	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindError, TypeKindTuple, TypeKindUnion, TypeKindFunction:
+	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindError, TypeKindPromise, TypeKindTuple, TypeKindUnion, TypeKindFunction:
 		return true
 	}
 	return false
@@ -812,6 +831,132 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.operand-type", e.Operand.Pos, "errorClassId 的 operand 必须是 error 类型，实际为 %s", typeName(got))
 		}
 		return TypeNumber, nil
+	case OpAwait:
+		if e.Operand == nil || e.Type == 0 {
+			return 0, failAt("nir.missing", e.Pos, "await 缺少 operand 或 type")
+		}
+		got, err := c.exprType(e.Operand, sc)
+		if err != nil {
+			return 0, err
+		}
+		pDef, ok := c.types[got]
+		if !ok || pDef.Kind != TypeKindPromise {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "await 的操作数必须是 promise 类型，实际为 %s", typeName(got))
+		}
+		if e.Type != pDef.Element {
+			return 0, failAt("nir.result-type", e.Pos, "await 的结果类型声明为 %s，实际 promise 元素为 %s", typeName(e.Type), typeName(pDef.Element))
+		}
+		return pDef.Element, nil
+	case OpPromiseResolve:
+		pDef, ok := c.types[e.Type]
+		if !ok || pDef.Kind != TypeKindPromise {
+			return 0, failAt("nir.type-kind", e.Pos, "promiseResolve 的 type 必须是 promise 类型，实际为 %s", typeName(e.Type))
+		}
+		if pDef.Element == TypeVoid {
+			if e.Operand != nil {
+				return 0, failAt("nir.operand-type", e.Operand.Pos, "Promise<void> 的 promiseResolve 不能带 operand")
+			}
+			return e.Type, nil
+		}
+		if e.Operand == nil {
+			return 0, failAt("nir.missing", e.Pos, "promiseResolve 缺少 operand")
+		}
+		got, err := c.exprType(e.Operand, sc)
+		if err != nil {
+			return 0, err
+		}
+		if got != pDef.Element {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "promiseResolve 需要 %s，实际为 %s", typeName(pDef.Element), typeName(got))
+		}
+		return e.Type, nil
+	case OpPromiseReject:
+		pDef, ok := c.types[e.Type]
+		if !ok || pDef.Kind != TypeKindPromise {
+			return 0, failAt("nir.type-kind", e.Pos, "promiseReject 的 type 必须是 promise 类型，实际为 %s", typeName(e.Type))
+		}
+		_ = pDef
+		if e.Operand == nil {
+			return 0, failAt("nir.missing", e.Pos, "promiseReject 缺少 operand")
+		}
+		got, err := c.exprType(e.Operand, sc)
+		if err != nil {
+			return 0, err
+		}
+		if !isErrorType(c.types, got) {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "promiseReject 的操作数必须是 error 类型，实际为 %s", typeName(got))
+		}
+		return e.Type, nil
+	case OpPromiseAll:
+		pDef, ok := c.types[e.Type]
+		if !ok || pDef.Kind != TypeKindPromise {
+			return 0, failAt("nir.type-kind", e.Pos, "promiseAll 的 type 必须是 promise 类型，实际为 %s", typeName(e.Type))
+		}
+		resArr, ok := c.types[pDef.Element]
+		if !ok || resArr.Kind != TypeKindArray {
+			return 0, failAt("nir.type-kind", e.Pos, "promiseAll 的结果 promise 元素必须是 array 类型，实际为 %s", typeName(pDef.Element))
+		}
+		if e.Operand == nil {
+			return 0, failAt("nir.missing", e.Pos, "promiseAll 缺少 operand")
+		}
+		got, err := c.exprType(e.Operand, sc)
+		if err != nil {
+			return 0, err
+		}
+		inArr, ok := c.types[got]
+		if !ok || inArr.Kind != TypeKindArray {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "promiseAll 的操作数必须是 array 类型，实际为 %s", typeName(got))
+		}
+		inProm, ok := c.types[inArr.Element]
+		if !ok || inProm.Kind != TypeKindPromise || inProm.Element != resArr.Element {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "promiseAll 的元素类型与结果不匹配")
+		}
+		return e.Type, nil
+	case OpPromiseRace:
+		pDef, ok := c.types[e.Type]
+		if !ok || pDef.Kind != TypeKindPromise {
+			return 0, failAt("nir.type-kind", e.Pos, "promiseRace 的 type 必须是 promise 类型，实际为 %s", typeName(e.Type))
+		}
+		if e.Operand == nil {
+			return 0, failAt("nir.missing", e.Pos, "promiseRace 缺少 operand")
+		}
+		got, err := c.exprType(e.Operand, sc)
+		if err != nil {
+			return 0, err
+		}
+		inArr, ok := c.types[got]
+		if !ok || inArr.Kind != TypeKindArray {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "promiseRace 的操作数必须是 array 类型，实际为 %s", typeName(got))
+		}
+		inProm, ok := c.types[inArr.Element]
+		if !ok || inProm.Kind != TypeKindPromise || inProm.Element != pDef.Element {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "promiseRace 的元素类型与结果不匹配")
+		}
+		return e.Type, nil
+	case OpPromiseAllSettled:
+		pDef, ok := c.types[e.Type]
+		if !ok || pDef.Kind != TypeKindPromise {
+			return 0, failAt("nir.type-kind", e.Pos, "promiseAllSettled 的 type 必须是 promise 类型，实际为 %s", typeName(e.Type))
+		}
+		resArr, ok := c.types[pDef.Element]
+		if !ok || resArr.Kind != TypeKindArray {
+			return 0, failAt("nir.type-kind", e.Pos, "promiseAllSettled 的结果 promise 元素必须是 array 类型，实际为 %s", typeName(pDef.Element))
+		}
+		if e.Operand == nil {
+			return 0, failAt("nir.missing", e.Pos, "promiseAllSettled 缺少 operand")
+		}
+		got, err := c.exprType(e.Operand, sc)
+		if err != nil {
+			return 0, err
+		}
+		inArr, ok := c.types[got]
+		if !ok || inArr.Kind != TypeKindArray {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "promiseAllSettled 的操作数必须是 array 类型，实际为 %s", typeName(got))
+		}
+		inProm, ok := c.types[inArr.Element]
+		if !ok || inProm.Kind != TypeKindPromise {
+			return 0, failAt("nir.operand-type", e.Operand.Pos, "promiseAllSettled 的数组元素必须是 promise 类型")
+		}
+		return e.Type, nil
 	case OpCall:
 		target, ok := c.funcs[e.Function]
 		if !ok {
@@ -1056,7 +1201,7 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.operand-type", e.Pos,
 				"严格相等 %q 需要两侧同类型，实际为 %s 与 %s", e.Operator, typeName(left), typeName(right))
 		}
-		if left != TypeNumber && left != TypeBool && left != TypeString && !isObjectType(c.types, left) && !isListType(c.types, left) && !isMapType(c.types, left) && !isSetType(c.types, left) && !isStringBuilderType(c.types, left) && !isBytesType(c.types, left) && !isErrorType(c.types, left) {
+		if left != TypeNumber && left != TypeBool && left != TypeString && !isObjectType(c.types, left) && !isListType(c.types, left) && !isMapType(c.types, left) && !isSetType(c.types, left) && !isStringBuilderType(c.types, left) && !isBytesType(c.types, left) && !isErrorType(c.types, left) && !isPromiseType(c.types, left) {
 			return 0, failAt("nir.operand-type", e.Pos,
 				"严格相等 %q 只接受标量、对象引用或集合引用，实际为 %s", e.Operator, typeName(left))
 		}

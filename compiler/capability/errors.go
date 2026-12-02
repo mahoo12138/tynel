@@ -23,6 +23,10 @@ func (c *checker) newExpression(n *frontend.Node) {
 	}
 	callee := &n.Children[0]
 	args := n.Children[1:]
+	if callee.Kind == "Identifier" && callee.Name == "Promise" && c.builtinConsole(callee) {
+		c.report(n.Start, "cap.unsupported-syntax", "new Promise(...) 不在当前子集内，请使用 async 函数或 Promise.resolve/reject")
+		return
+	}
 	if callee.Kind != "Identifier" || !isBuiltinErrorCtorName(callee.Name) {
 		c.classNewExpression(n)
 		return

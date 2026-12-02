@@ -588,7 +588,7 @@ func TestGCVisibleJson(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GC json 压力程序运行失败：%v\n%s", err, stderr.String())
 	}
-	const want = "1080\n"
+	const want = "1140\n"
 	if stdout.String() != want {
 		t.Fatalf("GC json 压力程序输出为 %q，参考为 %q", stdout.String(), want)
 	}

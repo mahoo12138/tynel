@@ -80,7 +80,7 @@ func DecodeBytes(data []byte, limits Limits) (*Module, error) {
 	}
 
 	var module *Module
-	if header.SchemaVersion == 3 || header.SchemaVersion == 4 || header.SchemaVersion == SchemaVersion {
+	if header.SchemaVersion >= 3 && header.SchemaVersion <= SchemaVersion {
 		dec := json.NewDecoder(bytes.NewReader(data))
 		dec.DisallowUnknownFields()
 		var current Module
@@ -935,6 +935,38 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 			}
 			if e.Operand == nil {
 				return badf("nir.missing", "%s 的 errorClassId 缺少 operand", it.path)
+			}
+			stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
+		case OpAwait:
+			if err := onlyFields(e, it.path, "operand,type"); err != nil {
+				return err
+			}
+			if e.Type == 0 {
+				return badf("nir.missing", "%s 的 await 缺少 type", it.path)
+			}
+			if e.Operand == nil {
+				return badf("nir.missing", "%s 的 await 缺少 operand", it.path)
+			}
+			stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
+		case OpPromiseResolve:
+			if err := onlyFields(e, it.path, "operand,type"); err != nil {
+				return err
+			}
+			if e.Type == 0 {
+				return badf("nir.missing", "%s 的 promiseResolve 缺少 type", it.path)
+			}
+			if e.Operand != nil {
+				stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
+			}
+		case OpPromiseReject, OpPromiseAll, OpPromiseRace, OpPromiseAllSettled:
+			if err := onlyFields(e, it.path, "operand,type"); err != nil {
+				return err
+			}
+			if e.Type == 0 {
+				return badf("nir.missing", "%s 的 %s 缺少 type", it.path, e.Op)
+			}
+			if e.Operand == nil {
+				return badf("nir.missing", "%s 的 %s 缺少 operand", it.path, e.Op)
 			}
 			stack = append(stack, item{e.Operand, it.path + ".operand", it.depth + 1})
 		case OpParam, OpLocal, OpGlobal:

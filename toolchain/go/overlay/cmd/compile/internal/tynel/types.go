@@ -77,6 +77,19 @@ const (
 	supportErrorThrow    = "tynelErrorThrow"
 	supportErrorRunTry   = "tynelErrorRunTry"
 	supportErrorRunMain  = "tynelErrorRunMain"
+
+	supportPromiseType             = "tynelPromise"
+	supportPromiseSettledItemType  = "tynelPromiseSettledItem"
+	supportPromiseGo               = "tynelPromiseGo"
+	supportPromiseAwait            = "tynelPromiseAwait"
+	supportPromiseResolved         = "tynelPromiseResolved"
+	supportPromiseRejected         = "tynelPromiseRejected"
+	supportPromiseAllRaw           = "tynelPromiseAllRaw"
+	supportPromiseRaceRaw          = "tynelPromiseRaceRaw"
+	supportPromiseAllSettledRaw    = "tynelPromiseAllSettledRaw"
+	supportPromiseSettledFulfilled = "tynelPromiseSettledFulfilled"
+	supportPromiseSettledValue     = "tynelPromiseSettledValue"
+	supportPromiseSettledReason    = "tynelPromiseSettledReason"
 )
 
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
@@ -147,9 +160,22 @@ type supportSymbols struct {
 	errorAttach       *irName
 	errorSetName      *irName
 	errorPayload      *irName
-	errorThrow        *irName
-	errorRunTry       *irName
-	errorRunMain      *irName
+	errorThrow              *irName
+	errorRunTry             *irName
+	errorRunMain            *irName
+	promiseType             *irType
+	promisePtrType          *irType
+	promiseSettledItemType  *irType
+	promiseGo               *irName
+	promiseAwait            *irName
+	promiseResolved         *irName
+	promiseRejected         *irName
+	promiseAllRaw           *irName
+	promiseRaceRaw          *irName
+	promiseAllSettledRaw    *irName
+	promiseSettledFulfilled *irName
+	promiseSettledValue     *irName
+	promiseSettledReason    *irName
 	defs           map[int]typeDef
 	objects        map[int]*objectInfo
 	byPointer      map[*irType]*objectInfo
@@ -353,6 +379,16 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportErrorThrow, &s.errorThrow},
 		{supportErrorRunTry, &s.errorRunTry},
 		{supportErrorRunMain, &s.errorRunMain},
+		{supportPromiseGo, &s.promiseGo},
+		{supportPromiseAwait, &s.promiseAwait},
+		{supportPromiseResolved, &s.promiseResolved},
+		{supportPromiseRejected, &s.promiseRejected},
+		{supportPromiseAllRaw, &s.promiseAllRaw},
+		{supportPromiseRaceRaw, &s.promiseRaceRaw},
+		{supportPromiseAllSettledRaw, &s.promiseAllSettledRaw},
+		{supportPromiseSettledFulfilled, &s.promiseSettledFulfilled},
+		{supportPromiseSettledValue, &s.promiseSettledValue},
+		{supportPromiseSettledReason, &s.promiseSettledReason},
 	} {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err
@@ -413,6 +449,23 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportErrorType)
 	}
 	s.errorPtrType = irNewPtr(s.errorType)
+	promTypeName, err := lookup(supportPromiseType)
+	if err != nil {
+		return nil, err
+	}
+	s.promiseType = promTypeName.Type()
+	if !irIsStructType(s.promiseType) {
+		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportPromiseType)
+	}
+	s.promisePtrType = irNewPtr(s.promiseType)
+	settledTypeName, err := lookup(supportPromiseSettledItemType)
+	if err != nil {
+		return nil, err
+	}
+	s.promiseSettledItemType = settledTypeName.Type()
+	if !irIsStructType(s.promiseSettledItemType) {
+		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportPromiseSettledItemType)
+	}
 	irDeferCheckSize()
 	defer irResumeCheckSize()
 	for _, def := range defs {
@@ -539,6 +592,8 @@ func (s *supportSymbols) typeFor(id typeID) (*irType, error) {
 		return irNewPtr(s.bytesType), nil
 	case "error":
 		return s.errorPtrType, nil
+	case "promise":
+		return s.promisePtrType, nil
 	case "tuple":
 		info, err := s.tuple(id)
 		if err != nil {

@@ -25,8 +25,9 @@ import (
 // SchemaVersion 是当前文件格式版本。格式不兼容时递增，旧文件必须被拒绝，
 // 不能靠缺省值兼容。版本 2 增加可选的 debug 段；版本 3 把类型字段从类型名
 // 改成模块级类型表里的整数 ID；版本 4 增加对象字段/数组元素写入等 Stage 6B 节点；
-// 版本 5 增加内置错误类型与 newError/throw/try 异常控制流节点。
-const SchemaVersion = 5
+// 版本 5 增加内置错误类型与 newError/throw/try 异常控制流节点；
+// 版本 6 增加 Promise<T>、async 函数标记、await 与 Promise 组合原语。
+const SchemaVersion = 6
 
 // 内置类型 ID。它们由格式保留，不需要在 types 表里重复声明，也不能被覆盖。
 // 复合类型从 FirstComposite 开始由模块的 types 表定义。
@@ -66,8 +67,14 @@ const (
 	OpCompare   = "compare"
 	OpNot          = "not"
 	OpUnary        = "unary"
-	OpNewError     = "newError"
-	OpErrorClassID = "errorClassId"
+	OpNewError          = "newError"
+	OpErrorClassID      = "errorClassId"
+	OpAwait             = "await"
+	OpPromiseResolve    = "promiseResolve"
+	OpPromiseReject     = "promiseReject"
+	OpPromiseAll        = "promiseAll"
+	OpPromiseRace       = "promiseRace"
+	OpPromiseAllSettled = "promiseAllSettled"
 )
 
 // IsBuiltinErrorName 报告 name 是否为受支持的内置 Error 及其标准子类构造器名。
@@ -163,6 +170,7 @@ type Function struct {
 	Name   string  `json:"name"`
 	Params []Param `json:"params"`
 	Result int     `json:"result"`
+	Async  bool    `json:"async,omitempty"`
 	Body   []Stmt  `json:"body"`
 	Pos    *Pos    `json:"pos,omitempty"`
 }
