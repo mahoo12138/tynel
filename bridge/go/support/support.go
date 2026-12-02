@@ -13,6 +13,7 @@ import (
 	rtbytes "github.com/Mahoo12138/tynel/runtime/bytes"
 	rtcollections "github.com/Mahoo12138/tynel/runtime/collections"
 	rtcrypto "github.com/Mahoo12138/tynel/runtime/crypto"
+	rtencoding "github.com/Mahoo12138/tynel/runtime/encoding"
 	rtfs "github.com/Mahoo12138/tynel/runtime/fs"
 	rtio "github.com/Mahoo12138/tynel/runtime/io"
 	rtjson "github.com/Mahoo12138/tynel/runtime/json"
@@ -74,10 +75,10 @@ func tynelErrorNew(message tynelString) *tynelError { return tynelrt.ErrorNew(me
 func tynelErrorNewNamed(name, message tynelString) *tynelError {
 	return tynelrt.ErrorNewNamed(name, message)
 }
-func tynelErrorName(e *tynelError) tynelString      { return tynelrt.ErrorName(e) }
-func tynelErrorMessage(e *tynelError) tynelString   { return tynelrt.ErrorMessage(e) }
-func tynelErrorStack(e *tynelError) tynelString     { return tynelrt.ErrorStack(e) }
-func tynelErrorClassID(e *tynelError) float64       { return tynelrt.ErrorClassID(e) }
+func tynelErrorName(e *tynelError) tynelString    { return tynelrt.ErrorName(e) }
+func tynelErrorMessage(e *tynelError) tynelString { return tynelrt.ErrorMessage(e) }
+func tynelErrorStack(e *tynelError) tynelString   { return tynelrt.ErrorStack(e) }
+func tynelErrorClassID(e *tynelError) float64     { return tynelrt.ErrorClassID(e) }
 func tynelErrorAttach(e *tynelError, classID float64, payload any) {
 	tynelrt.ErrorAttach(e, classID, payload)
 }
@@ -106,9 +107,9 @@ func tynelPromiseSettledValue(item tynelPromiseSettledItem) any      { return it
 func tynelPromiseSettledReason(item tynelPromiseSettledItem) *tynelError {
 	return item.Reason
 }
-func tynelPromiseNew() *tynelPromise                         { return tynelrt.PromiseNew() }
-func tynelPromiseResolve(p *tynelPromise, val any)           { tynelrt.PromiseResolve(p, val) }
-func tynelPromiseReject(p *tynelPromise, err *tynelError)    { tynelrt.PromiseReject(p, err) }
+func tynelPromiseNew() *tynelPromise                      { return tynelrt.PromiseNew() }
+func tynelPromiseResolve(p *tynelPromise, val any)        { tynelrt.PromiseResolve(p, val) }
+func tynelPromiseReject(p *tynelPromise, err *tynelError) { tynelrt.PromiseReject(p, err) }
 
 // Native ABI v1: @tynel/async（runtime/async）。
 func tynelAsyncSleep(ms float64) *tynelPromise { return rtasync.Sleep(ms) }
@@ -484,4 +485,90 @@ func tynelJsonStringify(v *tynelJsonValue) (bool, tynelString, tynelString, floa
 }
 func tynelJsonStringifyPretty(v *tynelJsonValue, indent float64) (bool, tynelString, tynelString, float64, float64, float64) {
 	return rtjson.StringifyPretty(v, indent)
+}
+
+// Native ABI v1: @tynel/encoding（runtime/encoding）。
+func tynelEncodingBase64Encode(b *tynelBytes) tynelString {
+	return tynelrt.StringFromUTF8(rtencoding.Base64Encode(b.Data()))
+}
+func tynelEncodingBase64Decode(s tynelString) (bool, *tynelBytes, tynelString) {
+	ok, out, errMsg := rtencoding.Base64Decode(s.ToUTF8())
+	if !ok {
+		return false, rtbytes.FromSlice(nil), tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, rtbytes.FromSlice(out), tynelString{}
+}
+func tynelEncodingBase64UrlEncode(b *tynelBytes) tynelString {
+	return tynelrt.StringFromUTF8(rtencoding.Base64UrlEncode(b.Data()))
+}
+func tynelEncodingBase64UrlDecode(s tynelString) (bool, *tynelBytes, tynelString) {
+	ok, out, errMsg := rtencoding.Base64UrlDecode(s.ToUTF8())
+	if !ok {
+		return false, rtbytes.FromSlice(nil), tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, rtbytes.FromSlice(out), tynelString{}
+}
+func tynelEncodingHexEncode(b *tynelBytes) tynelString {
+	return tynelrt.StringFromUTF8(rtencoding.HexEncode(b.Data()))
+}
+func tynelEncodingHexDecode(s tynelString) (bool, *tynelBytes, tynelString) {
+	ok, out, errMsg := rtencoding.HexDecode(s.ToUTF8())
+	if !ok {
+		return false, rtbytes.FromSlice(nil), tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, rtbytes.FromSlice(out), tynelString{}
+}
+func tynelEncodingUtf8Encode(s tynelString) *tynelBytes {
+	return rtbytes.FromSlice(rtencoding.Utf8Encode(s.ToUTF8()))
+}
+func tynelEncodingUtf8Decode(b *tynelBytes) (bool, tynelString, tynelString) {
+	ok, out, errMsg := rtencoding.Utf8Decode(b.Data())
+	if !ok {
+		return false, tynelString{}, tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, tynelrt.StringFromUTF8(out), tynelString{}
+}
+func tynelEncodingUrlEncodeComponent(s tynelString) tynelString {
+	return tynelrt.StringFromUTF8(rtencoding.UrlEncodeComponent(s.ToUTF8()))
+}
+func tynelEncodingUrlDecodeComponent(s tynelString) (bool, tynelString, tynelString) {
+	ok, out, errMsg := rtencoding.UrlDecodeComponent(s.ToUTF8())
+	if !ok {
+		return false, tynelString{}, tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, tynelrt.StringFromUTF8(out), tynelString{}
+}
+func tynelEncodingUrlEncodeQuery(s tynelString) tynelString {
+	return tynelrt.StringFromUTF8(rtencoding.UrlEncodeQuery(s.ToUTF8()))
+}
+func tynelEncodingUrlDecodeQuery(s tynelString) (bool, tynelString, tynelString) {
+	ok, out, errMsg := rtencoding.UrlDecodeQuery(s.ToUTF8())
+	if !ok {
+		return false, tynelString{}, tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, tynelrt.StringFromUTF8(out), tynelString{}
+}
+func tynelEncodingQueryParse(raw tynelString) (bool, []tynelString, []tynelString, tynelString) {
+	ok, keys, vals, errMsg := rtencoding.QueryParse(raw.ToUTF8())
+	if !ok {
+		return false, nil, nil, tynelrt.StringFromUTF8(errMsg)
+	}
+	kOut := make([]tynelString, len(keys))
+	vOut := make([]tynelString, len(vals))
+	for i := range keys {
+		kOut[i] = tynelrt.StringFromUTF8(keys[i])
+		vOut[i] = tynelrt.StringFromUTF8(vals[i])
+	}
+	return true, kOut, vOut, tynelString{}
+}
+func tynelEncodingQueryStringify(keys, vals []tynelString) tynelString {
+	kIn := make([]string, len(keys))
+	vIn := make([]string, len(vals))
+	for i := range keys {
+		kIn[i] = keys[i].ToUTF8()
+	}
+	for i := range vals {
+		vIn[i] = vals[i].ToUTF8()
+	}
+	return tynelrt.StringFromUTF8(rtencoding.QueryStringify(kIn, vIn))
 }

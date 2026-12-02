@@ -297,6 +297,7 @@ func buildRegistry() map[string]Binding {
 		cancelSourceSpec = "object{_cancelSourceBrand:string,_signal:promise<void>}"
 		cancelTokenSpec  = "object{_cancelTokenBrand:string,_signal:promise<void>}"
 		deferredSpec     = "object{_promise:promise<T>}"
+		queryEntrySpec   = "object{key:string,value:string}"
 	)
 	fsResultSpec := func(valSpec string) string {
 		return "object{code:string,error:string,ok:bool,value:" + valSpec + "}"
@@ -317,6 +318,9 @@ func buildRegistry() map[string]Binding {
 		return "object{eof:bool,error:string,ok:bool,value:" + valSpec + "}"
 	}
 	processResultSpec := func(valSpec string) string {
+		return "object{error:string,ok:bool,value:" + valSpec + "}"
+	}
+	encodingResultSpec := func(valSpec string) string {
 		return "object{error:string,ok:bool,value:" + valSpec + "}"
 	}
 
@@ -477,6 +481,22 @@ func buildRegistry() map[string]Binding {
 		{"tynel.async.sleep_cancellable", nil, []string{"number", cancelTokenSpec}, "promise<void>", EffectClock, "支持取消令牌的异步非阻塞休眠（取消时以 AbortError 提前拒绝）"},
 		{"tynel.async.with_timeout", []string{"T"}, []string{"promise<T>", "number"}, "promise<T>", EffectClock, "为 Promise<T> 附加毫秒超时上限，超时以 Error(timeout) 拒绝"},
 		{"tynel.async.yield_now", nil, []string{}, "promise<void>", EffectClock, "主动让出调度时间片一次并落定为 Promise<void>"},
+
+		// @tynel/encoding (14)
+		{"tynel.encoding.base64_decode", nil, []string{"string"}, encodingResultSpec("bytes"), EffectAlloc, "严格解码 RFC 4648 标准 Base64 字符串为 Bytes"},
+		{"tynel.encoding.base64_encode", nil, []string{"bytes"}, "string", EffectRead, "按 RFC 4648 标准 Base64（含 = 填充）编码 Bytes"},
+		{"tynel.encoding.base64_url_decode", nil, []string{"string"}, encodingResultSpec("bytes"), EffectAlloc, "严格解码 RFC 4648 URL-safe Base64（兼容带填充或无填充）为 Bytes"},
+		{"tynel.encoding.base64_url_encode", nil, []string{"bytes"}, "string", EffectRead, "按 RFC 4648 URL-safe 无填充 Base64 编码 Bytes"},
+		{"tynel.encoding.hex_decode", nil, []string{"string"}, encodingResultSpec("bytes"), EffectAlloc, "严格解码偶数长度十六进制字符串为 Bytes"},
+		{"tynel.encoding.hex_encode", nil, []string{"bytes"}, "string", EffectRead, "将 Bytes 编码为小写十六进制字符串"},
+		{"tynel.encoding.query_parse", nil, []string{"string"}, encodingResultSpec("array<" + queryEntrySpec + ">"), EffectAlloc, "解析 URL 查询串（跳过可选 ?）并保序返回 QueryEntry[]"},
+		{"tynel.encoding.query_stringify", nil, []string{"array<" + queryEntrySpec + ">"}, "string", EffectPure, "将 QueryEntry[] 按出现顺序编码为 application/x-www-form-urlencoded 查询串"},
+		{"tynel.encoding.url_decode_component", nil, []string{"string"}, encodingResultSpec("string"), EffectPure, "严格解码 RFC 3986 percent-encoding（不把 + 转为空格）"},
+		{"tynel.encoding.url_decode_query", nil, []string{"string"}, encodingResultSpec("string"), EffectPure, "按 application/x-www-form-urlencoded 严格解码查询参数分量"},
+		{"tynel.encoding.url_encode_component", nil, []string{"string"}, "string", EffectPure, "按 RFC 3986 percent-encoding 编码（保留 A-Za-z0-9-_.~）"},
+		{"tynel.encoding.url_encode_query", nil, []string{"string"}, "string", EffectPure, "按 application/x-www-form-urlencoded 编码查询参数分量"},
+		{"tynel.encoding.utf8_decode", nil, []string{"bytes"}, encodingResultSpec("string"), EffectRead, "严格校验 UTF-8 并将 Bytes 解码为字符串"},
+		{"tynel.encoding.utf8_encode", nil, []string{"string"}, "bytes", EffectAlloc, "将 UTF-16 字符串编码为 UTF-8 字节缓冲 Bytes"},
 	}
 
 	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(clockSpecs)+len(specBindings))

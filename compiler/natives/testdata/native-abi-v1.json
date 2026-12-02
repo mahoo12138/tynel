@@ -1299,6 +1299,216 @@
       "doc": "计算 UTF-8 编码字符串的 SHA-256 摘要并返回 64 字符小写十六进制串"
     },
     {
+      "id": "tynel.encoding.base64_decode",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:bytes}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "严格解码 RFC 4648 标准 Base64 字符串为 Bytes"
+    },
+    {
+      "id": "tynel.encoding.base64_encode",
+      "paramSpecs": [
+        "bytes"
+      ],
+      "resultSpec": "string",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 RFC 4648 标准 Base64（含 = 填充）编码 Bytes"
+    },
+    {
+      "id": "tynel.encoding.base64_url_decode",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:bytes}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "严格解码 RFC 4648 URL-safe Base64（兼容带填充或无填充）为 Bytes"
+    },
+    {
+      "id": "tynel.encoding.base64_url_encode",
+      "paramSpecs": [
+        "bytes"
+      ],
+      "resultSpec": "string",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 RFC 4648 URL-safe 无填充 Base64 编码 Bytes"
+    },
+    {
+      "id": "tynel.encoding.hex_decode",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:bytes}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "严格解码偶数长度十六进制字符串为 Bytes"
+    },
+    {
+      "id": "tynel.encoding.hex_encode",
+      "paramSpecs": [
+        "bytes"
+      ],
+      "resultSpec": "string",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将 Bytes 编码为小写十六进制字符串"
+    },
+    {
+      "id": "tynel.encoding.query_parse",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:array<object{key:string,value:string}>}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "解析 URL 查询串（跳过可选 ?）并保序返回 QueryEntry[]"
+    },
+    {
+      "id": "tynel.encoding.query_stringify",
+      "paramSpecs": [
+        "array<object{key:string,value:string}>"
+      ],
+      "resultSpec": "string",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将 QueryEntry[] 按出现顺序编码为 application/x-www-form-urlencoded 查询串"
+    },
+    {
+      "id": "tynel.encoding.url_decode_component",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:string}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "严格解码 RFC 3986 percent-encoding（不把 + 转为空格）"
+    },
+    {
+      "id": "tynel.encoding.url_decode_query",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:string}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 application/x-www-form-urlencoded 严格解码查询参数分量"
+    },
+    {
+      "id": "tynel.encoding.url_encode_component",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "string",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 RFC 3986 percent-encoding 编码（保留 A-Za-z0-9-_.~）"
+    },
+    {
+      "id": "tynel.encoding.url_encode_query",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "string",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 application/x-www-form-urlencoded 编码查询参数分量"
+    },
+    {
+      "id": "tynel.encoding.utf8_decode",
+      "paramSpecs": [
+        "bytes"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:string}",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "严格校验 UTF-8 并将 Bytes 解码为字符串"
+    },
+    {
+      "id": "tynel.encoding.utf8_encode",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "bytes",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将 UTF-16 字符串编码为 UTF-8 字节缓冲 Bytes"
+    },
+    {
       "id": "tynel.fs.append_text_file",
       "paramSpecs": [
         "string",

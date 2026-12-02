@@ -1222,8 +1222,24 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 					return nil, errAtf(epos, "%s 参数不是已知对象类型", e.Function)
 				}
 				paramObjTypeID = typeID(info.id)
+			} else if e.Function == "tynel.encoding.query_stringify" {
+				if len(e.Args) != 1 {
+					return nil, errAtf(epos, "%s 缺少参数", e.Function)
+				}
+				argType, err := b.exprType(&e.Args[0], sc)
+				if err != nil {
+					return nil, errAt(epos, err)
+				}
+				if !irIsSliceType(argType) {
+					return nil, errAtf(epos, "%s 参数不是数组类型", e.Function)
+				}
+				info, ok := b.support.byPointer[argType.Elem()]
+				if !ok {
+					return nil, errAtf(epos, "%s 参数元素不是已知对象类型", e.Function)
+				}
+				paramObjTypeID = typeID(info.id)
 			}
-			if e.Function != "tynel.path.format" {
+			if e.Function != "tynel.path.format" && e.Function != "tynel.encoding.query_stringify" {
 				resultObjTypeID = e.Type
 			}
 			target, err := b.support.objectNativeHelper(e.Function, paramObjTypeID, resultObjTypeID, irDefaultPos())

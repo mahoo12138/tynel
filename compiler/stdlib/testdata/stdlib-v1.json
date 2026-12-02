@@ -5,8 +5,8 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "73d9541b33070c3121fa58d0a94caefae4a89da828b1873b21b8e6b987a3edb8",
-  "digest": "a3687323ce7ac1bc956421e672d09746b2dce0b1d885e49207ff28fdf33febf1",
+  "nativeDigest": "63a581c3792fec7535acf243604c467dcbf565d91cfd1e2429352eca43d45c48",
+  "digest": "d77077ba48f6705880d5504b317a7f8bf11bb7000d593cf2b80ef8440e1aeb0b",
   "modules": [
     {
       "specifier": "@tynel/async",
@@ -529,6 +529,113 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.crypto.sha256_string_hex"
+        }
+      ]
+    },
+    {
+      "specifier": "@tynel/encoding",
+      "virtualPath": "/__tynel__/stdlib/encoding.d.ts",
+      "sha256": "5adb11a13c63b4c568cf96a5dc7f591ab31092cbd4a39f20f283cbf25fde96bc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "exports": [
+        {
+          "name": "EncodingResult",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "QueryEntry",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "base64Decode",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.base64_decode"
+        },
+        {
+          "name": "base64Encode",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.base64_encode"
+        },
+        {
+          "name": "base64UrlDecode",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.base64_url_decode"
+        },
+        {
+          "name": "base64UrlEncode",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.base64_url_encode"
+        },
+        {
+          "name": "hexDecode",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.hex_decode"
+        },
+        {
+          "name": "hexEncode",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.hex_encode"
+        },
+        {
+          "name": "queryParse",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.query_parse"
+        },
+        {
+          "name": "queryStringify",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.query_stringify"
+        },
+        {
+          "name": "urlDecodeComponent",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.url_decode_component"
+        },
+        {
+          "name": "urlDecodeQuery",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.url_decode_query"
+        },
+        {
+          "name": "urlEncodeComponent",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.url_encode_component"
+        },
+        {
+          "name": "urlEncodeQuery",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.url_encode_query"
+        },
+        {
+          "name": "utf8Decode",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.utf8_decode"
+        },
+        {
+          "name": "utf8Encode",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.encoding.utf8_encode"
         }
       ]
     },

@@ -76,6 +76,9 @@ var jsonDeclaration []byte
 //go:embed declarations/async.d.ts
 var asyncDeclaration []byte
 
+//go:embed declarations/encoding.d.ts
+var encodingDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
@@ -532,6 +535,34 @@ func buildCatalog() map[string]*Module {
 	}
 	asyncMod.SHA256 = hashModule(asyncMod)
 
+	encodingMod := buildNativeModule("@tynel/encoding", "/__tynel__/stdlib/encoding.d.ts", encodingDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"base64Encode", "tynel.encoding.base64_encode"},
+		{"base64Decode", "tynel.encoding.base64_decode"},
+		{"base64UrlEncode", "tynel.encoding.base64_url_encode"},
+		{"base64UrlDecode", "tynel.encoding.base64_url_decode"},
+		{"hexEncode", "tynel.encoding.hex_encode"},
+		{"hexDecode", "tynel.encoding.hex_decode"},
+		{"utf8Encode", "tynel.encoding.utf8_encode"},
+		{"utf8Decode", "tynel.encoding.utf8_decode"},
+		{"urlEncodeComponent", "tynel.encoding.url_encode_component"},
+		{"urlDecodeComponent", "tynel.encoding.url_decode_component"},
+		{"urlEncodeQuery", "tynel.encoding.url_encode_query"},
+		{"urlDecodeQuery", "tynel.encoding.url_decode_query"},
+		{"queryParse", "tynel.encoding.query_parse"},
+		{"queryStringify", "tynel.encoding.query_stringify"},
+	})
+	for _, typeName := range []string{"EncodingResult", "QueryEntry"} {
+		encodingMod.Exports[typeName] = Export{
+			Name:     typeName,
+			Kind:     ExportType,
+			TypeOnly: true,
+		}
+	}
+	encodingMod.SHA256 = hashModule(encodingMod)
+
 	return map[string]*Module{
 		mathMod.Specifier:        mathMod,
 		textMod.Specifier:        textMod,
@@ -546,6 +577,7 @@ func buildCatalog() map[string]*Module {
 		cryptoMod.Specifier:      cryptoMod,
 		jsonMod.Specifier:        jsonMod,
 		asyncMod.Specifier:       asyncMod,
+		encodingMod.Specifier:    encodingMod,
 	}
 }
 

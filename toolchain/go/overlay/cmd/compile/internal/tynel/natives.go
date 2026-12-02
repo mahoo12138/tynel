@@ -136,6 +136,13 @@ var nativeSupportMap = map[string]string{
 	"tynel.async.sleep":        "tynelAsyncSleep",
 	"tynel.async.yield_now":    "tynelAsyncYieldNow",
 	"tynel.async.with_timeout": "tynelAsyncWithTimeout",
+
+	"tynel.encoding.base64_encode":        "tynelEncodingBase64Encode",
+	"tynel.encoding.base64_url_encode":    "tynelEncodingBase64UrlEncode",
+	"tynel.encoding.hex_encode":           "tynelEncodingHexEncode",
+	"tynel.encoding.utf8_encode":          "tynelEncodingUtf8Encode",
+	"tynel.encoding.url_encode_component": "tynelEncodingUrlEncodeComponent",
+	"tynel.encoding.url_encode_query":     "tynelEncodingUrlEncodeQuery",
 }
 
 // objectNativeSupportMap 记录由后端生成对象参数/结果包装器的支持函数。
@@ -176,9 +183,17 @@ var objectNativeSupportMap = map[string]string{
 	"tynel.io.read_stdin_all":         "tynelIOReadStdinAll",
 	"tynel.io.read_stdin_line":        "tynelIOReadStdinLine",
 	"tynel.io.read_stdin_bytes":       "tynelIOReadStdinBytes",
-	"tynel.process.get_env":           "tynelProcessGetEnv",
-	"tynel.process.cwd":               "tynelProcessCwd",
-	"tynel.process.exec":              "tynelProcessExec",
+	"tynel.process.get_env":               "tynelProcessGetEnv",
+	"tynel.process.cwd":                   "tynelProcessCwd",
+	"tynel.process.exec":                  "tynelProcessExec",
+	"tynel.encoding.base64_decode":        "tynelEncodingBase64Decode",
+	"tynel.encoding.base64_url_decode":    "tynelEncodingBase64UrlDecode",
+	"tynel.encoding.hex_decode":           "tynelEncodingHexDecode",
+	"tynel.encoding.utf8_decode":          "tynelEncodingUtf8Decode",
+	"tynel.encoding.url_decode_component": "tynelEncodingUrlDecodeComponent",
+	"tynel.encoding.url_decode_query":     "tynelEncodingUrlDecodeQuery",
+	"tynel.encoding.query_parse":          "tynelEncodingQueryParse",
+	"tynel.encoding.query_stringify":      "tynelEncodingQueryStringify",
 }
 
 // jsonFactoryNatives 列出由 Go Fork 直接构造 JsonValue 判别联合的 6 项工厂原语。
@@ -275,10 +290,13 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 		paramTypes, resultType = []*irType{strType, strType}, info.ptrType
 	case "tynel.fs.write_bytes_file":
 		paramTypes, resultType = []*irType{strType, bytesPtrType}, info.ptrType
-	case "tynel.bytes.bytes_to_utf8":
+	case "tynel.bytes.bytes_to_utf8", "tynel.encoding.utf8_decode":
 		paramTypes, resultType = []*irType{bytesPtrType}, info.ptrType
-	case "tynel.bytes.bytes_from_hex":
+	case "tynel.bytes.bytes_from_hex", "tynel.encoding.base64_decode", "tynel.encoding.base64_url_decode", "tynel.encoding.hex_decode",
+		"tynel.encoding.url_decode_component", "tynel.encoding.url_decode_query", "tynel.encoding.query_parse":
 		paramTypes, resultType = []*irType{strType}, info.ptrType
+	case "tynel.encoding.query_stringify":
+		paramTypes, resultType = []*irType{irNewSlice(paramInfo.ptrType)}, strType
 	case "tynel.time.to_utc_date_time", "tynel.time.format_utc_iso":
 		paramTypes, resultType = []*irType{floatType}, info.ptrType
 	case "tynel.time.parse_utc_iso", "tynel.text.parse_number":
@@ -342,6 +360,35 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 		body = []irNode{
 			irNewReturn(pos, []irNode{irNewCall(pos, supportSym, args)}),
 		}
+	} else if nativeID == "tynel.encoding.query_stringify" {
+		entries := fn.Dcl[0]
+		n := newLocal("n", irTypeInt())
+		keys := newLocal("keys", strSliceType)
+		vals := newLocal("vals", strSliceType)
+		idx := newLocal("i", irTypeInt())
+		item := newLocal("item", paramInfo.ptrType)
+		kSel, err := dotField(item, paramInfo, "key")
+		if err != nil {
+			return nil, err
+		}
+		vSel, err := dotField(item, paramInfo, "value")
+		if err != nil {
+			return nil, err
+		}
+		body = []irNode{
+			irNewAssign(pos, n, irNewLen(pos, entries)),
+			irNewAssign(pos, keys, irNewMakeSlice(pos, strSliceType, n)),
+			irNewAssign(pos, vals, irNewMakeSlice(pos, strSliceType, n)),
+			irNewAssign(pos, idx, irLitInt(pos, 0)),
+			irNewFor(pos, []irNode{
+				irNewIf(pos, irNewNot(pos, irNewBinary(pos, irOpLT, idx, n)), []irNode{irNewBreak(pos, nil)}, nil),
+				irNewAssign(pos, item, irNewIndex(pos, entries, idx)),
+				irNewAssign(pos, irNewIndex(pos, keys, idx), kSel),
+				irNewAssign(pos, irNewIndex(pos, vals, idx), vSel),
+				irNewAssign(pos, idx, irNewBinary(pos, irOpAdd, idx, irLitInt(pos, 1))),
+			}, nil),
+			irNewReturn(pos, []irNode{irNewCall(pos, supportSym, []irNode{keys, vals})}),
+		}
 	} else {
 		callArgs := paramArgs
 		if nativeID == "tynel.time.from_utc_date_time" {
@@ -387,7 +434,8 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 				{"ok", boolType}, {"isFile", boolType}, {"isDir", boolType}, {"size", floatType},
 				{"code", strType}, {"err", strType},
 			}
-		case "tynel.time.format_utc_iso", "tynel.bytes.bytes_to_utf8", "tynel.process.cwd":
+		case "tynel.time.format_utc_iso", "tynel.bytes.bytes_to_utf8", "tynel.process.cwd",
+			"tynel.encoding.utf8_decode", "tynel.encoding.url_decode_component", "tynel.encoding.url_decode_query":
 			slots = []retSlot{{"ok", boolType}, {"val", strType}, {"err", strType}}
 		case "tynel.io.read_stdin_all", "tynel.io.read_stdin_line":
 			slots = []retSlot{{"ok", boolType}, {"val", strType}, {"eof", boolType}, {"err", strType}}
@@ -395,8 +443,10 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 			slots = []retSlot{{"ok", boolType}, {"val", bytesPtrType}, {"eof", boolType}, {"err", strType}}
 		case "tynel.process.exec":
 			slots = []retSlot{{"ok", boolType}, {"exitCode", floatType}, {"stdout", strType}, {"stderr", strType}, {"timedOut", boolType}, {"errorMessage", strType}}
-		case "tynel.bytes.bytes_from_hex":
+		case "tynel.bytes.bytes_from_hex", "tynel.encoding.base64_decode", "tynel.encoding.base64_url_decode", "tynel.encoding.hex_decode":
 			slots = []retSlot{{"ok", boolType}, {"val", bytesPtrType}, {"err", strType}}
+		case "tynel.encoding.query_parse":
+			slots = []retSlot{{"ok", boolType}, {"keys", strSliceType}, {"vals", strSliceType}, {"err", strType}}
 		case "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time",
 			"tynel.text.parse_number", "tynel.text.parse_int_radix",
 			"tynel.text.utf8_offset_to_utf16", "tynel.text.utf16_offset_to_utf8":
@@ -505,7 +555,9 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 		case "tynel.time.format_utc_iso", "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time",
 			"tynel.text.parse_number", "tynel.text.parse_int_radix",
 			"tynel.text.utf8_offset_to_utf16", "tynel.text.utf16_offset_to_utf8",
-			"tynel.bytes.bytes_to_utf8", "tynel.bytes.bytes_from_hex", "tynel.process.cwd":
+			"tynel.bytes.bytes_to_utf8", "tynel.bytes.bytes_from_hex", "tynel.process.cwd",
+			"tynel.encoding.base64_decode", "tynel.encoding.base64_url_decode", "tynel.encoding.hex_decode",
+			"tynel.encoding.utf8_decode", "tynel.encoding.url_decode_component", "tynel.encoding.url_decode_query":
 			assigns, err := assignFields(res, info, []struct {
 				name string
 				val  irNode
@@ -516,6 +568,50 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 				return nil, err
 			}
 			body = append(body, assigns...)
+		case "tynel.encoding.query_parse":
+			valType, ok := info.fieldTypes["value"]
+			if !ok || !irIsSliceType(valType) {
+				return nil, fmt.Errorf("%s 目标对象缺少数组字段 value", nativeID)
+			}
+			entryInfo, ok := s.byPointer[valType.Elem()]
+			if !ok {
+				return nil, fmt.Errorf("%s 的 value 元素不是已知对象类型", nativeID)
+			}
+			n := newLocal("qn", irTypeInt())
+			entries := newLocal("qentries", valType)
+			idx := newLocal("qi", irTypeInt())
+			entry := newLocal("qitem", entryInfo.ptrType)
+			kSel, err := dotField(entry, entryInfo, "key")
+			if err != nil {
+				return nil, err
+			}
+			vSel, err := dotField(entry, entryInfo, "value")
+			if err != nil {
+				return nil, err
+			}
+			body = append(body,
+				irNewAssign(pos, n, irNewLen(pos, vars[1])),
+				irNewAssign(pos, entries, irNewMakeSlice(pos, valType, n)),
+				irNewAssign(pos, idx, irLitInt(pos, 0)),
+				irNewFor(pos, []irNode{
+					irNewIf(pos, irNewNot(pos, irNewBinary(pos, irOpLT, idx, n)), []irNode{irNewBreak(pos, nil)}, nil),
+					irNewAssign(pos, entry, irNewAlloc(pos, entryInfo.structType)),
+					irNewAssign(pos, kSel, irNewIndex(pos, vars[1], idx)),
+					irNewAssign(pos, vSel, irNewIndex(pos, vars[2], idx)),
+					irNewAssign(pos, irNewIndex(pos, entries, idx), entry),
+					irNewAssign(pos, idx, irNewBinary(pos, irOpAdd, idx, irLitInt(pos, 1))),
+				}, nil),
+			)
+			resAssigns, err := assignFields(res, info, []struct {
+				name string
+				val  irNode
+			}{
+				{"ok", vars[0]}, {"value", entries}, {"error", vars[3]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, resAssigns...)
 		case "tynel.time.to_utc_date_time":
 			valType, ok := info.fieldTypes["value"]
 			if !ok {
