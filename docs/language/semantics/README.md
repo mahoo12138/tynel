@@ -76,9 +76,9 @@
 | 泛型表示（扩展） | 已确认（泛型接口与类型别名规划于 `S6B.4`） | 泛型接口与泛型别名单态化（`S6B.4`）；显式类型实参、默认类型参数与约束驱动操作 | [泛型 RFC](generics.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
 | 一元取负 `-x`、取余 `%` 与 32 位位运算 | 已计划（`S6B.2`） | `math.Mod` 与 `-0`/`NaN` 边界、ECMA-262 `ToInt32`/`ToUint32` 与移位掩码（`S6B.2`）；`bigint` 与定宽整数继续延后 | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
 | 模板插值与工程级 `@tynel/*` 标准库扩展 | 已计划（`S6B.6`、`S6B.8`–`S6B.12`） | 模板插值格式化边界（`S6B.6`）；`Map`/`Set` `SameValueZero`（`S6B.8`）；`StringBuilder`/UTF-8 换算（`S6B.9`）；`Bytes`/SHA-256/`fs` 二进制（`S6B.10`）；无反射 `JsonValue`（`S6B.11`）；stdin 与受控 `exec`（`S6B.12`） | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
-| 异步与 Promise | 未定义（规划于 Stage 8） | `Promise<T>` 语义；受控调度器；`async` / `await` 求值顺序；与 `@tynel/net` 及原生 I/O 的关系 | [ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) |
+| 异步与 Promise | RFC 草案（规划于 `S8.1`–`S8.2`） | `Promise<T>` 语义；受控调度器；`async` / `await` 求值顺序；与 `@tynel/net` 及原生 I/O 的关系 | [异步与并发 RFC](async-concurrency.md)、[Stage 8 计划](../../plans/stage-8.md) |
 | 内存管理与 GC（预览） | 已确认（Runtime ABI v2 解耦规划于 Stage 10） | ABI v1 已固定 GC 可见指针布局与退出状态；Stage 10 抽离 Runtime ABI v2 并解耦 Go 内部布局绑定 | [Runtime ABI v1](../../reference/runtime-abi.md)、[ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) |
-| 用户态并发 | 未定义（规划于 Stage 8） | 结构化并发任务模型、取消与超时；不向公共语言面暴露 goroutine 或 channel | [ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) |
+| 用户态并发 | RFC 草案（规划于 `S8.2`） | 结构化并发任务模型、取消与超时；不向公共语言面暴露 goroutine 或 channel | [异步与并发 RFC](async-concurrency.md)、[Stage 8 计划](../../plans/stage-8.md) |
 | FFI 与 Native ABI | 部分定义（Stage 6B/7 保持 196 项绑定零破坏兼容） | `tynel-native-abi/1` 向后兼容增补；通用 C FFI 与跨语言生命周期待后续切片 | [Stage 7 综合验收](../../validation/stage-7-errors-and-syntax.md) |
 | 高级类型演算与自有类型检查器 | 已计划（规划于 Stage 9） | 自有 Checker 下的交叉/`keyof`/索引访问/映射类型与泛型约束（Stage 9）；`bigint` 延后 | [ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) |
 
