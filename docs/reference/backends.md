@@ -15,4 +15,4 @@
 - **编译器方言与工具链**：严格生成 ISO C99 代码，使用 `-std=c99 -pedantic-errors -O2 -lm` 编译，不使用 `__typeof__` 等编译器扩展。非宿主目标仅在配置 `TYNEL_C99_CC_<GOOS>_<GOARCH>` 或 macOS `clang -arch` 可用时构建，否则构建前返回 `build.unsupported-target`。
 - **符号与字面量布局**：标识符经严格单射 `mangle()` 编码（`_e` / `_z` / `_u<hex>q`）；UTF-16 字符串字面量提升为文件级 `static const uint16_t` 常量池。
 - **内存模型**：使用进程级分块 Arena（`TynelArena` + `TynelAllocator`）承载对象、数组、元组、联合盒值与字符串拼接，退出时通过 `tynel_runtime_shutdown` / `atexit` 统一释放；明确声明 `gc: unsupported` 与 `arena-short-lived: supported`。
-- **特性边界**：构建前通过 `backend.CheckModuleSupport` 校验 `FeatureMatrix`；支持基础标量、控制流、对象、数组、元组、联合与字符串，明确在编译前拒绝 `async`/`Promise`、闭包、异常、Native ABI 与集合类型。
+- **特性边界**：构建前通过 `backend.CheckModuleSupport` 校验 `FeatureMatrix`；支持基础标量、控制流、对象、数组、元组、联合、字符串、一等函数与闭包（`OpFunc`/`OpClosure`/`OpInvoke`/`OpAlloc`，统一 `TynelClosure` 与静态 thunk/环境结构体）以及异常控制流（`OpTry`/`OpThrow`/`OpNewError`/`OpErrorClassID`/`OpErrorAttach`/`OpErrorSetName`/`OpErrorUnwrap`，基于 `<setjmp.h>` 与 `TynelError`，未捕获异常触发退出码 `8`），明确在编译前拒绝 `async`/`Promise`、Native ABI 与集合类型。
