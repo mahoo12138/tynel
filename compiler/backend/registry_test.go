@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-type stubBackend struct{ name string }
+type regStubBackend struct{ name string }
 
-func (s stubBackend) Name() string                       { return s.name }
-func (s stubBackend) Prepare(string) (*Prepared, error)  { return &Prepared{Backend: s.name}, nil }
-func (s stubBackend) VerifyPostBuild(*Prepared) error    { return nil }
-func (s stubBackend) Build(context.Context, *Prepared, Request) (*Result, error) {
+func (s regStubBackend) Name() string                       { return s.name }
+func (s regStubBackend) Prepare(string) (*Prepared, error)  { return &Prepared{Backend: s.name}, nil }
+func (s regStubBackend) VerifyPostBuild(*Prepared) error    { return nil }
+func (s regStubBackend) Build(context.Context, *Prepared, Request) (*Result, error) {
 	return &Result{}, nil
 }
 
@@ -22,7 +22,7 @@ func TestBackendRegistry(t *testing.T) {
 		RequiresGoRuntime: false,
 		Targets:           []string{"darwin/arm64"},
 	}
-	Register(caps, func() Backend { return stubBackend{name: "test-stub"} })
+	Register(caps, func() Backend { return regStubBackend{name: "test-stub"} })
 
 	gotCaps, ok := Describe("test-stub")
 	if !ok || gotCaps.ABIVersion != "tynel-runtime-abi/2" || gotCaps.RequiresGoRuntime {
