@@ -1233,7 +1233,8 @@ export async function load(url, context, nextLoad) {
         "export const jsonObject = (entries) => ({ kind: 'object', entries });",
         "const toAst = (v) => { if (v === null) return jsonNull(); if (typeof v === 'boolean') return jsonBool(v); if (typeof v === 'number') return jsonNumber(v); if (typeof v === 'string') return jsonString(v); if (Array.isArray(v)) return jsonArray({ items: v.map(toAst), cap: v.length }); const m = new Map(); for (const [k, val] of Object.entries(v)) m.set(k, toAst(val)); return jsonObject(m); };",
         "const fromAst = (v, depth) => { if (depth > 1024) throw new Error('depth'); if (v.kind === 'null') return null; if (v.kind === 'boolean') return v.value; if (v.kind === 'number') { if (!Number.isFinite(v.value)) throw new Error('non-finite'); return Object.is(v.value, -0) ? 0 : v.value; } if (v.kind === 'string') return v.value; if (v.kind === 'array') return v.items.items.map((x) => fromAst(x, depth + 1)); const obj = {}; const ks = Array.from(v.entries.keys()).sort(); for (const k of ks) obj[k] = fromAst(v.entries.get(k), depth + 1); return obj; };",
-        "export const parseJson = (s) => { try { return { ok: true, value: toAst(JSON.parse(s)), errorMessage: '', offset: 0, line: 0, column: 0 }; } catch (e) { return { ok: false, value: jsonNull(), errorMessage: String(e), offset: 0, line: 1, column: 1 }; } };",
+        "const calcPos = (s, e) => { const msg = String(e); const mPos = /position (\\d+)/.exec(msg); const mLC = /line (\\d+) column (\\d+)/.exec(msg); const offset = mPos ? Number(mPos[1]) : 0; if (mLC) return { offset, line: Number(mLC[1]), column: Number(mLC[2]) }; let line = 1, col = 1; for (let i = 0; i < offset && i < s.length; i++) { if (s[i] === '\\n') { line++; col = 1; } else { col++; } } return { offset, line, column: col }; };",
+        "export const parseJson = (s) => { try { return { ok: true, value: toAst(JSON.parse(s)), errorMessage: '', offset: 0, line: 0, column: 0 }; } catch (e) { const p = calcPos(s, e); return { ok: false, value: jsonNull(), errorMessage: String(e), offset: p.offset, line: p.line, column: p.column }; } };",
         "export const stringifyJson = (v) => { try { return { ok: true, value: JSON.stringify(fromAst(v, 0)), errorMessage: '', offset: 0, line: 0, column: 0 }; } catch (e) { return { ok: false, value: '', errorMessage: String(e), offset: 0, line: 0, column: 0 }; } };",
         "export const stringifyJsonPretty = (v, indent) => { if (!Number.isInteger(indent) || indent < 0 || indent > 16) return { ok: false, value: '', errorMessage: 'bad indent', offset: 0, line: 0, column: 0 }; try { return { ok: true, value: JSON.stringify(fromAst(v, 0), null, indent), errorMessage: '', offset: 0, line: 0, column: 0 }; } catch (e) { return { ok: false, value: '', errorMessage: String(e), offset: 0, line: 0, column: 0 }; } };",
       ].join("\n"),
@@ -1268,6 +1269,8 @@ func runNodeWithArgs(t *testing.T, node string, args ...string) string {
 
 // normalizeSpelling 把 Tynel 的特殊值拼写换成 JavaScript 的写法。
 func normalizeSpelling(out string) string {
+	out = strings.ReplaceAll(out, "-Infinity", "-Inf")
+	out = strings.ReplaceAll(out, "+Infinity", "+Inf")
 	out = strings.ReplaceAll(out, "-Inf", "-Infinity")
 	out = strings.ReplaceAll(out, "+Inf", "Infinity")
 	return out
