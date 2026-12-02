@@ -10,9 +10,9 @@
 NIR（Native Intermediate Representation）是 Tynel 前端与原生后端之间唯一的交接契约：
 
 1. 前端（`compiler/frontend`、`compiler/sema`、`compiler/capability`、`compiler/lower`）将 TypeScript 程序降低为符合本规范的 JSON 文档，不向后端传递任何 `tsgo` 或 AST 指针。
-2. 后端（`compiler/backend` 与 Go 编译器前端桥接）只消费经过 `nir.DecodeBytes` 与 `nir.Verify` 校验的 `nir.Module`，不反向依赖前端。
+2. 原生后端（`compiler/backend` 及其具体实现，如 `gofork`、`c99`）只消费经过 `nir.DecodeBytes` 与 `nir.Verify` 校验的 `nir.Module`，不反向依赖前端。
 3. 所有数值字面量以 IEEE 754 binary64 16 位十六进制位模式（`0x` + 16 位小写十六进制）表示，确保 `-0`、`NaN`、`+Inf`、`-Inf` 在 JSON 往返与跨平台构建中零精度漂移。
-4. 全部复合值在后端映射为 Go 强类型指针、切片、映射或结构体，严禁隐藏指针（`uintptr`）、`any`、`reflect` 与 `unsafe.Pointer`，保证 Go 垃圾回收器在 `GOGC=1` 下 100% 可见。
+4. 本规范只定义语言级语义、值类别、控制流、类型约束与验证规则，不规定具体后端的内存布局或垃圾回收实现；各后端的物理表示与运行时契约见 [Runtime ABI v2 规范](runtime-abi-v2.md) 与 [原生后端实现规范](backends.md)。
 
 ## 2. 版本与演进策略
 

@@ -27,12 +27,21 @@ Runtime ABI v2 将 Tynel 的值表示、对象头、集合缓冲、闭包、异�
 | `error` | `TynelError*` | `TynelObjectHeader header; int32_t class_id; TynelString name, message, stack;` | `name.data`、`message.data`、`stack.data` |
 | `promise` | `TynelPromise*` | `TynelObjectHeader header; int32_t state; void* value; TynelError* err;` | `value`、`err` |
 
-## 3. 内存管理与 GC 边界
+## 3. 内存管理与 GC 边界（实现状态标注）
 
 - **对象头（`TynelObjectHeader`）**：每个堆分配对象以 `{ uint32_t type_id; uint32_t gc_flags; }` 开头，允许运行时与 GC 精确识别类型描述符与标记位。
 - **禁止隐藏指针**：任何存活对象地址不得编码进 `uintptr_t`、`double` 或整数位域。
-- **分配接口（`TynelAllocator`）**：运行时通过 `alloc(size, type_id)` 与 `realloc_slice(ptr, elem_size, new_cap)` 申请内存，不假设底层必须是 Go 堆。
+- **分配接口（`TynelAllocator`）**：导出至 `<tynel_abi_v2.h>` 的标准虚表结构为 `{ void* ctx; void* (*alloc_obj)(void* ctx, size_t size, uint32_t type_id); void* (*alloc_raw)(void* ctx, size_t size); void (*destroy)(void* ctx); }`。
+- **实现状态区分**：
+  - `gofork-gc`（**implemented**）：由 Go Fork 后端与 `runtime/tynelrt` 实现，通过强类型指针映射接入 Go GC（`GOGC=1` 验证通过）。
+  - `c99-arena`（**implemented, process-scoped**）：由 C99 后端实现，采用分块 Arena（`TynelArena`）管理全部堆对象与字符串拼接缓冲并在进程退出时统一释放，适用于短生命周期 CLI 程序，不支持长运行常驻服务的在线回收。
+  - `future-precise-gc`（**planned**）：跨后端精确标记清除 GC 仍在规划中，当前不宣称已支持。
 
-## 4. C99 头文件自动化导出
+## 4. 跨后端数值格式化契约
+
+- `OpPrint(number)` 统一采用**最短可回读十进制表示**（等效 `strconv.FormatFloat(v, 'g', -1, 64)`，指数边界 `exp < -4` 或 `exp >= 6` 使用科学计数法 `e±XX`）。
+- 四个特殊值拼写与大小写固定为：`NaN`、`+Inf`、`-Inf`、`-0`。
+
+## 5. C99 头文件自动化导出
 
 `compiler/abi.EmitCHeader()` 从 `abi.CurrentV2()` 确定性生成 `<tynel_abi_v2.h>`，直接供 `internal/backend/c99` 与未来 LLVM / Cranelift 后端共享，保证规范文档、Go 契约结构与原生头文件三方永不漂移。
