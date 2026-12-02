@@ -10,6 +10,10 @@ import (
 // DefaultBackend 是默认原生后端标识。
 const DefaultBackend = "gofork"
 
+// KnownBuiltins 是 Tynel 已知的内置原生后端集合。
+// 若某个发行构建未编入其中某项，Create 会返回 build.backend-not-compiled 以便与未知名称区分。
+var KnownBuiltins = []string{DefaultBackend, "c99"}
+
 // Capabilities 描述一个原生后端的契约版本、运行时依赖与目标平台能力。
 type Capabilities struct {
 	Name              string   `json:"name"`
@@ -42,12 +46,35 @@ func Register(caps Capabilities, factory Factory) {
 	registry[caps.Name] = entry{caps: caps, factory: factory}
 }
 
+// Unregister 从全局后端注册表注销具名后端（主要用于测试未编入/动态卸载场景）。
+func Unregister(name string) {
+	regMu.Lock()
+	defer regMu.Unlock()
+	delete(registry, name)
+}
+
+// IsKnownBuiltin 判断名称是否属于 Tynel 已知的内置原生后端集合。
+func IsKnownBuiltin(name string) bool {
+	for _, b := range KnownBuiltins {
+		if b == name {
+			return true
+		}
+	}
+	return false
+}
+
 // Create 按名称实例化已注册的原生后端。
+// 区分三类错误：未知名称（build.unknown-backend）、未编入当前二进制的内置后端（build.backend-not-compiled），
+// 以及已注册但运行时工具链不可用（由 Backend.Prepare 返回环境诊断）。
 func Create(name string) (Backend, Capabilities, error) {
 	regMu.RLock()
 	e, ok := registry[name]
 	regMu.RUnlock()
 	if !ok {
+		if IsKnownBuiltin(name) {
+			return nil, Capabilities{}, diagnostic.New(diagnostic.Capability, "build.backend-not-compiled",
+				"内置原生后端 %q 未编译进当前二进制；已注册后端：%v", name, RegisteredNames())
+		}
 		return nil, Capabilities{}, diagnostic.New(diagnostic.Usage, "build.unknown-backend",
 			"未知的原生后端 %q；已注册后端：%v", name, RegisteredNames())
 	}

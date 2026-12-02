@@ -16,6 +16,7 @@ import (
 )
 
 func TestC99BackendBuildsZeroGoNativeBinary(t *testing.T) {
+	Register()
 	be := New()
 	prep, err := be.Prepare("")
 	if err != nil {

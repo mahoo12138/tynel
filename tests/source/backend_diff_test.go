@@ -18,7 +18,7 @@ func TestS103DifferentialGoForkVsC99Backend(t *testing.T) {
 	dir := t.TempDir()
 	outDir := t.TempDir()
 
-	// 确保 c99 后端已完成注册
+	// 内置后端（含 c99）已由 internal/build.Run 显式注册，无需依赖测试包导入副作用。
 	_ = c99.BackendName
 
 	cases := []struct {

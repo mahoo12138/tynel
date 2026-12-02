@@ -145,7 +145,8 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 		inputSHA = sha256Hex(data)
 	}
 
-	// 2. 准备原生后端：校验工具链、戳记、运行时与工具路由。
+	// 2. 显式注册内置原生后端并准备选定后端：校验工具链、戳记、运行时与工具路由。
+	registerBuiltinBackends()
 	be := opts.Backend
 	backendABI := abi.VersionString()
 	if be == nil {

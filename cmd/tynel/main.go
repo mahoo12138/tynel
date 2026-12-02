@@ -142,6 +142,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func runContext(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	registerBuiltinBackends()
 	mode, rest, err := takeDiagnostics(args)
 	if err != nil {
 		_ = diagnostic.Write(stderr, err)

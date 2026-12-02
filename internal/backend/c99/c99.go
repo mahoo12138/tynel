@@ -28,14 +28,20 @@ import (
 
 const BackendName = "c99"
 
-func init() {
-	backend.Register(backend.Capabilities{
+// Capabilities 返回 C99 后端的能力描述。
+func Capabilities() backend.Capabilities {
+	return backend.Capabilities{
 		Name:              BackendName,
 		ABIVersion:        abi.VersionV2String(),
 		NIRContract:       nir.ContractVersion,
 		RequiresGoRuntime: false,
 		Targets:           []string{runtime.GOOS + "/" + runtime.GOARCH},
-	}, func() backend.Backend {
+	}
+}
+
+// Register 显式向全局后端注册表注册 C99 内置后端。
+func Register() {
+	backend.Register(Capabilities(), func() backend.Backend {
 		return New()
 	})
 }

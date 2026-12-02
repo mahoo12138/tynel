@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Mahoo12138/tynel/compiler/abi"
 	"github.com/Mahoo12138/tynel/compiler/backend"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/compiler/nir"
 	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
 
@@ -28,6 +30,30 @@ const (
 	// 关闭 cgo 让产物不依赖宿主 C 编译器，构建环境完全由锁定输入决定。
 	CGOEnabled = "0"
 )
+
+// Capabilities 返回 Go Fork 后端的能力描述。
+func Capabilities() backend.Capabilities {
+	return backend.Capabilities{
+		Name:              Name,
+		ABIVersion:        abi.VersionString(),
+		NIRContract:       nir.ContractVersion,
+		RequiresGoRuntime: true,
+		Targets: []string{
+			"darwin/arm64",
+			"darwin/amd64",
+			"linux/amd64",
+			"linux/arm64",
+			"windows/amd64",
+		},
+	}
+}
+
+// Register 显式向全局后端注册表注册 Go Fork 内置后端。
+func Register() {
+	backend.Register(Capabilities(), func() backend.Backend {
+		return New(nil)
+	})
+}
 
 // Backend 是基于 Tynel Go Fork 与编译型 toolexec 的原生构建后端。
 type Backend struct {
