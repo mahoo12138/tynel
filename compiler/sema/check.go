@@ -39,16 +39,34 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 		return nil
 	}
 	c := &checker{
-		snap:  snap,
-		facts: facts,
-		eval:  NewEvaluator(facts),
-		decls: make(map[int]*frontend.Declaration, len(facts.Declarations)),
+		snap:         snap,
+		facts:        facts,
+		eval:         NewEvaluator(facts),
+		decls:        make(map[int]*frontend.Declaration, len(facts.Declarations)),
+		classesByID:  make(map[int]*frontend.Declaration),
+		classMembers: make(map[int][]*frontend.Declaration),
+		callNodes:    make(map[int]*frontend.Node),
 	}
 	for i := range facts.Declarations {
 		d := &facts.Declarations[i]
 		c.decls[d.ID] = d
+		switch d.Kind {
+		case frontend.DeclClass:
+			c.classesByID[d.ID] = d
+		case frontend.DeclConstructor, frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField:
+			if d.Owner != 0 {
+				c.classMembers[d.Owner] = append(c.classMembers[d.Owner], d)
+			}
+		}
+		if d.Body != nil {
+			c.indexCallNodes(d.Body)
+		}
+	}
+	if facts.Module != nil {
+		c.indexCallNodes(facts.Module)
 	}
 	c.checkAliases()
+	c.checkClasses()
 	c.checkCalls()
 	c.checkDeclarations()
 	if facts.Module != nil {
@@ -58,11 +76,28 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 }
 
 type checker struct {
-	snap     *source.Snapshot
-	facts    *frontend.Facts
-	eval     *Evaluator
-	decls    map[int]*frontend.Declaration
-	findings []Finding
+	snap         *source.Snapshot
+	facts        *frontend.Facts
+	eval         *Evaluator
+	decls        map[int]*frontend.Declaration
+	classesByID  map[int]*frontend.Declaration
+	classMembers map[int][]*frontend.Declaration
+	callNodes    map[int]*frontend.Node
+	findings     []Finding
+}
+
+func (c *checker) indexCallNodes(n *frontend.Node) {
+	if n == nil {
+		return
+	}
+	if n.Kind == "CallExpression" && n.Start > 0 {
+		if _, exists := c.callNodes[n.Start]; !exists {
+			c.callNodes[n.Start] = n
+		}
+	}
+	for i := range n.Children {
+		c.indexCallNodes(&n.Children[i])
+	}
 }
 
 func (c *checker) report(start int, code, format string, args ...any) {
@@ -103,6 +138,227 @@ func (c *checker) checkAliases() {
 //     `sema.unsupported-generic` 诊断而非静默放过。
 const GenericCoverageNote = "supported: arity, positional/container/object/tuple/function/nullable/recursive inference, extends constraints, parameter & return instantiation; rejected with sema.unsupported-generic: spread args, uninferable return-only type params, intersection inference"
 
+func (c *checker) checkClasses() {
+	for id, cls := range c.classesByID {
+		// 1. 继承环路检测
+		visited := map[int]bool{id: true}
+		curID := cls.BaseClass
+		cycle := false
+		for curID != 0 {
+			if visited[curID] {
+				c.report(cls.Start, "sema.inheritance-cycle", "类 %q 的继承链存在循环", cls.Name)
+				cycle = true
+				break
+			}
+			visited[curID] = true
+			base := c.classesByID[curID]
+			if base == nil {
+				break
+			}
+			curID = base.BaseClass
+		}
+		if cycle {
+			continue
+		}
+
+		// 2. 具体子类必须实现祖先类的全部 abstract 方法
+		if !cls.Abstract && cls.BaseClass != 0 {
+			implemented := make(map[string]bool)
+			ancID := id
+			ancVisited := make(map[int]bool)
+			for ancID != 0 && !ancVisited[ancID] {
+				ancVisited[ancID] = true
+				for _, m := range c.classMembers[ancID] {
+					if m.Kind == frontend.DeclMethod && !m.Static && !m.Abstract {
+						implemented[m.Name] = true
+					}
+				}
+				anc := c.classesByID[ancID]
+				if anc == nil {
+					break
+				}
+				ancID = anc.BaseClass
+			}
+			ancID = cls.BaseClass
+			ancVisited = make(map[int]bool)
+			for ancID != 0 && !ancVisited[ancID] {
+				ancVisited[ancID] = true
+				for _, m := range c.classMembers[ancID] {
+					if m.Kind == frontend.DeclMethod && !m.Static && m.Abstract && !implemented[m.Name] {
+						c.report(cls.Start, "sema.missing-abstract-impl", "具体类 %q 未实现抽象方法 %q", cls.Name, m.Name)
+					}
+				}
+				anc := c.classesByID[ancID]
+				if anc == nil {
+					break
+				}
+				ancID = anc.BaseClass
+			}
+		}
+
+		// 3. 覆写方法签名兼容性检查 & 派生类构造器 super(...) 检查
+		if cls.BaseClass != 0 {
+			for _, m := range c.classMembers[id] {
+				switch m.Kind {
+				case frontend.DeclMethod:
+					if m.Static {
+						continue
+					}
+					if baseMeth := c.findAncestorMethod(cls.BaseClass, m.Name); baseMeth != nil {
+						c.checkMethodOverride(cls, m, baseMeth)
+					}
+				case frontend.DeclConstructor:
+					if m.Body != nil {
+						c.checkDerivedConstructorSuper(cls, m)
+					}
+				}
+			}
+		}
+	}
+}
+
+func (c *checker) findAncestorMethod(startClassID int, name string) *frontend.Declaration {
+	visited := make(map[int]bool)
+	curID := startClassID
+	for curID != 0 && !visited[curID] {
+		visited[curID] = true
+		for _, m := range c.classMembers[curID] {
+			if m.Kind == frontend.DeclMethod && !m.Static && m.Name == name {
+				return m
+			}
+		}
+		cls := c.classesByID[curID]
+		if cls == nil {
+			break
+		}
+		curID = cls.BaseClass
+	}
+	return nil
+}
+
+func (c *checker) findConstructorChain(classID int) *frontend.Declaration {
+	visited := make(map[int]bool)
+	curID := classID
+	for curID != 0 && !visited[curID] {
+		visited[curID] = true
+		for _, m := range c.classMembers[curID] {
+			if m.Kind == frontend.DeclConstructor {
+				return m
+			}
+		}
+		cls := c.classesByID[curID]
+		if cls == nil {
+			break
+		}
+		curID = cls.BaseClass
+	}
+	return nil
+}
+
+func (c *checker) checkMethodOverride(cls, derived, base *frontend.Declaration) {
+	if derived.Result != nil && base.Result != nil &&
+		!c.facts.ContainsTypeParameter(derived.Result) && !c.facts.ContainsTypeParameter(base.Result) {
+		if !c.eval.AssignableTo(derived.Result, base.Result) {
+			c.report(derived.Start, "sema.override-mismatch", "类 %q 覆写方法 %q 的返回类型 %s 与基类返回类型 %s 不兼容",
+				cls.Name, derived.Name, derived.Result.String(), base.Result.String())
+		}
+	}
+	minDerived, _, _ := c.paramArity(derived)
+	if minDerived > len(base.Parameters) {
+		c.report(derived.Start, "sema.override-mismatch", "类 %q 覆写方法 %q 的必填参数数量多于基类方法", cls.Name, derived.Name)
+		return
+	}
+	limit := len(derived.Parameters)
+	if len(base.Parameters) < limit {
+		limit = len(base.Parameters)
+	}
+	for i := 0; i < limit; i++ {
+		dp := c.decls[derived.Parameters[i]]
+		bp := c.decls[base.Parameters[i]]
+		if dp == nil || bp == nil || dp.Type == nil || bp.Type == nil {
+			continue
+		}
+		if c.facts.ContainsTypeParameter(dp.Type) || c.facts.ContainsTypeParameter(bp.Type) {
+			continue
+		}
+		if !c.eval.AssignableTo(bp.Type, dp.Type) && !c.eval.AssignableTo(dp.Type, bp.Type) {
+			c.report(derived.Start, "sema.override-mismatch", "类 %q 覆写方法 %q 第 %d 个参数类型 %s 与基类参数类型 %s 不兼容",
+				cls.Name, derived.Name, i+1, dp.Type.String(), bp.Type.String())
+		}
+	}
+}
+
+func (c *checker) checkDerivedConstructorSuper(cls, ctor *frontend.Declaration) {
+	superCall := findSuperCallNode(ctor.Body)
+	if superCall == nil {
+		c.report(ctor.Start, "sema.missing-super-call", "派生类 %q 的构造器必须调用 super(...)", cls.Name)
+		return
+	}
+	baseCtor := c.findConstructorChain(cls.BaseClass)
+	if baseCtor == nil {
+		return
+	}
+	args := superCall.Children[1:]
+	minArgs, maxArgs, hasRest := c.paramArity(baseCtor)
+	if len(args) < minArgs || (!hasRest && len(args) > maxArgs) {
+		c.report(superCall.Start, "sema.arg-count", "super(...) 期望 %d..%d 个实参，实际传入 %d 个", minArgs, maxArgs, len(args))
+		return
+	}
+	for i := range args {
+		expected := c.expectedParamType(baseCtor, i)
+		if expected == nil || c.facts.ContainsTypeParameter(expected) {
+			continue
+		}
+		got := args[i].Type
+		if got != nil && !c.eval.AssignableTo(got, expected) {
+			c.report(superCall.Start, "sema.type-mismatch", "super(...) 第 %d 个实参类型 %s 不能赋值给形参类型 %s",
+				i+1, got.String(), expected.String())
+		}
+	}
+}
+
+func findSuperCallNode(n *frontend.Node) *frontend.Node {
+	if n == nil {
+		return nil
+	}
+	if n.Kind == "CallExpression" && len(n.Children) >= 1 && n.Children[0].Kind == "SuperKeyword" {
+		return n
+	}
+	for i := range n.Children {
+		if found := findSuperCallNode(&n.Children[i]); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func (c *checker) methodReceiverSubst(call *frontend.Call, decl *frontend.Declaration) map[string]frontend.Type {
+	if decl == nil || decl.Kind != frontend.DeclMethod || decl.Owner == 0 || decl.Static {
+		return nil
+	}
+	ownerCls := c.classesByID[decl.Owner]
+	if ownerCls == nil || ownerCls.Type == nil || !c.facts.ContainsTypeParameter(ownerCls.Type) {
+		return nil
+	}
+	callNode := c.callNodes[call.Start]
+	if callNode == nil || len(callNode.Children) < 1 {
+		return nil
+	}
+	calleeNode := &callNode.Children[0]
+	if calleeNode.Kind != "PropertyAccessExpression" || len(calleeNode.Children) < 1 {
+		return nil
+	}
+	recvType := calleeNode.Children[0].Type
+	if recvType == nil || c.facts.ContainsTypeParameter(recvType) {
+		return nil
+	}
+	subst, ok := c.facts.InferTypeParams([]frontend.Type{*ownerCls.Type}, []frontend.Type{*recvType})
+	if !ok || len(subst) == 0 {
+		return nil
+	}
+	return subst
+}
+
 func (c *checker) checkCalls() {
 	for i := range c.facts.Calls {
 		call := &c.facts.Calls[i]
@@ -126,8 +382,9 @@ func (c *checker) checkCalls() {
 			c.report(call.Start, "sema.arg-count", "调用 %q 期望 %d..%d 个实参，实际传入 %d 个", decl.Name, minArgs, maxArgs, gotArgs)
 			continue
 		}
+		preSubst := c.methodReceiverSubst(call, decl)
 		if len(typeParams) > 0 {
-			c.checkGenericCall(call, decl, typeParams)
+			c.checkGenericCallWithPreSubst(call, decl, typeParams, preSubst)
 			continue
 		}
 		for idx, argType := range call.Arguments {
@@ -164,12 +421,68 @@ func (c *checker) expectedParamType(decl *frontend.Declaration, idx int) *fronte
 	return expected
 }
 
-func (c *checker) checkGenericCall(call *frontend.Call, decl *frontend.Declaration, typeParams []string) {
+func substitutePartialType(t *frontend.Type, subst map[string]frontend.Type) *frontend.Type {
+	if t == nil || len(subst) == 0 {
+		return t
+	}
+	if t.Kind == frontend.KindTypeParameter {
+		if bound, ok := subst[t.Name]; ok {
+			cp := bound
+			return &cp
+		}
+		return t
+	}
+	out := *t
+	if t.Key != nil {
+		out.Key = substitutePartialType(t.Key, subst)
+	}
+	if t.Element != nil {
+		out.Element = substitutePartialType(t.Element, subst)
+	}
+	if len(t.Elements) > 0 {
+		out.Elements = make([]frontend.Type, len(t.Elements))
+		for i := range t.Elements {
+			out.Elements[i] = *substitutePartialType(&t.Elements[i], subst)
+		}
+	}
+	if len(t.Members) > 0 {
+		out.Members = make([]frontend.Type, len(t.Members))
+		for i := range t.Members {
+			out.Members[i] = *substitutePartialType(&t.Members[i], subst)
+		}
+	}
+	if len(t.TypeArgs) > 0 {
+		out.TypeArgs = make([]frontend.Type, len(t.TypeArgs))
+		for i := range t.TypeArgs {
+			out.TypeArgs[i] = *substitutePartialType(&t.TypeArgs[i], subst)
+		}
+	}
+	if len(t.Properties) > 0 {
+		out.Properties = make([]frontend.Property, len(t.Properties))
+		for i := range t.Properties {
+			out.Properties[i] = t.Properties[i]
+			out.Properties[i].Type = *substitutePartialType(&t.Properties[i].Type, subst)
+		}
+	}
+	if len(t.Params) > 0 {
+		out.Params = make([]frontend.Field, len(t.Params))
+		for i := range t.Params {
+			out.Params[i] = t.Params[i]
+			out.Params[i].Type = *substitutePartialType(&t.Params[i].Type, subst)
+		}
+	}
+	if t.Result != nil {
+		out.Result = substitutePartialType(t.Result, subst)
+	}
+	return &out
+}
+
+func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *frontend.Declaration, typeParams []string, preSubst map[string]frontend.Type) {
 	paramTypes := make([]frontend.Type, len(call.Arguments))
 	hasConcreteMismatch := false
 	hasUnsupportedPattern := false
 	for idx, argType := range call.Arguments {
-		expected := c.expectedParamType(decl, idx)
+		expected := substitutePartialType(c.expectedParamType(decl, idx), preSubst)
 		if expected == nil {
 			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 第 %d 个形参缺少类型摘要，无法独立验证", decl.Name, idx+1)
 			return
@@ -195,17 +508,30 @@ func (c *checker) checkGenericCall(call *frontend.Call, decl *frontend.Declarati
 		return
 	}
 
-	subst, ok := c.facts.InferTypeParams(paramTypes, call.Arguments)
+	inferred, ok := c.facts.InferTypeParams(paramTypes, call.Arguments)
 	if !ok {
 		c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 的实参类型无法与形参签名统一", decl.Name)
 		return
+	}
+	subst := make(map[string]frontend.Type, len(preSubst)+len(inferred))
+	for k, v := range preSubst {
+		subst[k] = v
+	}
+	for k, v := range inferred {
+		if existing, exists := subst[k]; exists && !c.eval.sameExact(&existing, &v) {
+			c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 中类型参数 %q 推断冲突（%s vs %s）",
+				decl.Name, k, existing.String(), v.String())
+			return
+		}
+		subst[k] = v
 	}
 
 	// 若仍有仅出现在返回类型中的类型参数，尝试从调用点已知返回类型补全；否则明确拒绝而非静默跳过。
 	for _, tp := range typeParams {
 		if _, bound := subst[tp]; !bound {
 			if decl.Result != nil && call.Result.Kind != "" && call.Result.Kind != frontend.KindAny {
-				if extra, ok := c.facts.InferTypeParams([]frontend.Type{*decl.Result}, []frontend.Type{call.Result}); ok {
+				partialRes := substitutePartialType(decl.Result, subst)
+				if extra, ok := c.facts.InferTypeParams([]frontend.Type{*partialRes}, []frontend.Type{call.Result}); ok {
 					for k, v := range extra {
 						if _, exists := subst[k]; !exists {
 							subst[k] = v
@@ -918,6 +1244,16 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 			return
 		}
+	case "NewExpression":
+		for i := range n.Children {
+			c.checkNode(&n.Children[i], expectedRet, isAsync, env)
+		}
+		if len(n.Children) >= 1 && n.Children[0].Target > 0 {
+			if cls, ok := c.classesByID[n.Children[0].Target]; ok {
+				c.checkNewClassExpression(n, cls, env)
+			}
+		}
+		return
 	case "CallExpression":
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], expectedRet, isAsync, env)
@@ -1162,4 +1498,91 @@ func clauseTerminates(clause *frontend.Node) bool {
 		}
 	}
 	return false
+}
+
+func (c *checker) checkNewClassExpression(n *frontend.Node, cls *frontend.Declaration, env map[int]*frontend.Type) {
+	if cls.Abstract {
+		c.report(n.Start, "sema.abstract-instantiation", "不能实例化抽象类 %q", cls.Name)
+		return
+	}
+	var classSubst map[string]frontend.Type
+	if cls.Type != nil && n.Type != nil && c.facts.ContainsTypeParameter(cls.Type) && !c.facts.ContainsTypeParameter(n.Type) {
+		if subst, ok := c.facts.InferTypeParams([]frontend.Type{*cls.Type}, []frontend.Type{*n.Type}); ok && len(subst) > 0 {
+			classSubst = subst
+			constraints := make(map[string]*frontend.Type)
+			seenRef := make(map[int]bool)
+			var walkConstraint func(*frontend.Type)
+			walkConstraint = func(t *frontend.Type) {
+				if t == nil {
+					return
+				}
+				if t.Kind == frontend.KindRef {
+					if c.facts == nil || t.Ref <= 0 || seenRef[t.Ref] {
+						return
+					}
+					seenRef[t.Ref] = true
+					if entry, ok := c.facts.TypeByRef(t.Ref); ok {
+						walkConstraint(entry)
+					}
+					return
+				}
+				if t.Kind == frontend.KindTypeParameter && t.Name != "" && t.Constraint != nil {
+					if _, exists := constraints[t.Name]; !exists {
+						constraints[t.Name] = t.Constraint
+					}
+				}
+				walkConstraint(t.Key)
+				walkConstraint(t.Element)
+				for i := range t.Elements {
+					walkConstraint(&t.Elements[i])
+				}
+				for i := range t.Members {
+					walkConstraint(&t.Members[i])
+				}
+				for i := range t.TypeArgs {
+					walkConstraint(&t.TypeArgs[i])
+				}
+				for i := range t.Properties {
+					walkConstraint(&t.Properties[i].Type)
+				}
+				for i := range t.Params {
+					walkConstraint(&t.Params[i].Type)
+				}
+				walkConstraint(t.Result)
+			}
+			walkConstraint(cls.Type)
+			for tp, constraint := range constraints {
+				bound, ok := classSubst[tp]
+				if !ok || constraint == nil {
+					continue
+				}
+				instConstraint := substitutePartialType(constraint, classSubst)
+				if !c.facts.ContainsTypeParameter(instConstraint) && !c.eval.AssignableTo(&bound, instConstraint) {
+					c.report(n.Start, "sema.generic-constraint", "类型实参 %s 不满足类 %q 中类型参数 %q 的约束 %s",
+						bound.String(), cls.Name, tp, instConstraint.String())
+				}
+			}
+		}
+	}
+	ctor := c.findConstructorChain(cls.ID)
+	if ctor == nil {
+		return
+	}
+	args := n.Children[1:]
+	minArgs, maxArgs, hasRest := c.paramArity(ctor)
+	if len(args) < minArgs || (!hasRest && len(args) > maxArgs) {
+		c.report(n.Start, "sema.arg-count", "new %s(...) 期望 %d..%d 个实参，实际传入 %d 个", cls.Name, minArgs, maxArgs, len(args))
+		return
+	}
+	for i := range args {
+		expected := substitutePartialType(c.expectedParamType(ctor, i), classSubst)
+		if expected == nil || c.facts.ContainsTypeParameter(expected) {
+			continue
+		}
+		got := c.effectiveType(&args[i], env)
+		if got != nil && !c.eval.AssignableTo(got, expected) {
+			c.report(n.Start, "sema.type-mismatch", "new %s(...) 第 %d 个实参类型 %s 不能赋值给形参类型 %s",
+				cls.Name, i+1, got.String(), expected.String())
+		}
+	}
 }
