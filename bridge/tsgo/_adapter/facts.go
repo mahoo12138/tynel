@@ -27,6 +27,7 @@ type factType struct {
 	Name       string         `json:"name,omitempty"`
 	Literal    string         `json:"literal,omitempty"`
 	Ref        int            `json:"ref,omitempty"`
+	Constraint *factType      `json:"constraint,omitempty"`
 	TypeArgs   []factType     `json:"typeArgs,omitempty"`
 	Members    []factType     `json:"members,omitempty"`
 	Key        *factType      `json:"key,omitempty"`
@@ -1922,7 +1923,18 @@ func (b *factTypeBuilder) buildInner(t *checker.Type, depth int) factType {
 			}
 		}
 		if name := b.symbolName(t); name != "" {
-			return factType{Kind: "type-parameter", Name: name}
+			out := factType{Kind: "type-parameter", Name: name}
+			if !b.active[t] {
+				if base := b.checker.GetBaseConstraintOfType(t); base != nil {
+					b.active[t] = true
+					c := b.build(base, depth+1)
+					delete(b.active, t)
+					if c.Kind != "other" && c.Kind != "any" {
+						out.Constraint = &c
+					}
+				}
+			}
+			return out
 		}
 		return b.fallback(t)
 	case flags&checker.TypeFlagsObject != 0:

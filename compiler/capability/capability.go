@@ -120,6 +120,13 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 			} else if reason := c.unionProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "联合类型 %q 的%s", alias.Name, reason)
 			}
+		case frontend.KindIntersection:
+			flat, err := c.facts.FlattenIntersection(alias.Type)
+			if err != nil {
+				c.report(alias.Start, "cap.bad-type", "交叉类型 %q：%v", alias.Name, err)
+			} else if reason := c.objectProblem(flat, 0); reason != "" {
+				c.report(alias.Start, "cap.bad-type", "交叉类型 %q 的%s", alias.Name, reason)
+			}
 		case frontend.KindFunction:
 			if reason := c.functionProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "函数类型 %q 的%s", alias.Name, reason)
@@ -326,7 +333,7 @@ func (c *checker) declaration(d *frontend.Declaration) {
 			c.report(d.Start, "cap.unsupported-syntax", "断言函数类型谓词（asserts）%q 不在当前子集内；请使用 boolean 类型守卫 x is T", d.Name)
 			return
 		}
-		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
+		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
 	case frontend.DeclParameter:
 		if d.HasDefault && c.genericParams[d.ID] {
 			c.report(d.Start, "cap.unsupported-parameter", "泛型函数的默认参数 %q 本阶段不支持", d.Name)
@@ -356,19 +363,19 @@ func (c *checker) declaration(d *frontend.Declaration) {
 				return
 			}
 		}
-		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	case frontend.DeclConst:
 		if d.Body == nil {
 			// declare const 只有类型声明，没有初始化表达式；入口降低需要值。
 			c.report(d.Start, "cap.unsupported-declaration", "常量 %q 没有初始化表达式（ambient 声明），本阶段不支持", d.Name)
 			return
 		}
-		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 		if d.Body.Type != nil && d.Body.Type.Kind == frontend.KindVoid {
 			c.report(d.Body.Start, "cap.void-value", "常量 %q 的初始值是 void 调用，没有可用的值", d.Name)
 		}
 	case frontend.DeclLocal, frontend.DeclLet:
-		c.declaredType(d.Type, d.Start, "局部值 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "局部值 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	case frontend.DeclModuleLet:
 		c.report(d.Start, "cap.module-let", "模块级 let %q 不在本阶段子集内；模块体只接受 const", d.Name)
 	case frontend.DeclVar:
@@ -392,9 +399,9 @@ func (c *checker) declaration(d *frontend.Declaration) {
 			c.report(d.Start, "cap.unsupported-syntax", "断言方法类型谓词（asserts）%q 不在当前子集内；请使用 boolean 类型守卫 x is T", d.Name)
 			return
 		}
-		c.declaredType(d.Result, d.Start, "方法 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
+		c.declaredType(d.Result, d.Start, "方法 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
 	case frontend.DeclField, frontend.DeclStaticField:
-		c.declaredType(d.Type, d.Start, "字段 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "字段 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
 	case frontend.DeclEnum:
 		c.checkEnumDecl(d)
 	}
@@ -2046,7 +2053,17 @@ func (c *checker) checkSameShape(value *frontend.Node, want *frontend.Type, what
 		return
 	}
 	gotType := c.facts.ResolveType(value.Type)
+	if gotType.Kind == frontend.KindIntersection {
+		if flat, err := c.facts.FlattenIntersection(gotType); err == nil && flat != nil {
+			gotType = flat
+		}
+	}
 	wantType := c.facts.ResolveType(want)
+	if wantType.Kind == frontend.KindIntersection {
+		if flat, err := c.facts.FlattenIntersection(wantType); err == nil && flat != nil {
+			wantType = flat
+		}
+	}
 	if c.facts.SameType(gotType, wantType) || c.isTypeSubclassOf(gotType, wantType) {
 		return
 	}
@@ -2172,6 +2189,14 @@ func (c *checker) objectLiteral(n *frontend.Node) {
 		return
 	}
 	typ := c.facts.ResolveType(n.Type)
+	if typ.Kind == frontend.KindIntersection {
+		flat, err := c.facts.FlattenIntersection(typ)
+		if err != nil {
+			c.report(n.Start, "cap.bad-type", "对象字面量的交叉类型：%v", err)
+			return
+		}
+		typ = flat
+	}
 	if typ.Kind != frontend.KindObject {
 		c.report(n.Start, "cap.bad-type", "对象字面量的类型是 %s，不是静态对象", describeType(typ))
 		return
@@ -2241,6 +2266,17 @@ func (c *checker) objectField(n *frontend.Node) {
 		return
 	}
 	baseType := c.facts.ResolveType(base.Type)
+	if baseType.Kind == frontend.KindTypeParameter && baseType.Constraint != nil {
+		baseType = c.facts.ResolveType(baseType.Constraint)
+	}
+	if baseType.Kind == frontend.KindIntersection {
+		flat, err := c.facts.FlattenIntersection(baseType)
+		if err != nil {
+			c.report(base.Start, "cap.bad-type", "属性访问对象的交叉类型：%v", err)
+			return
+		}
+		baseType = flat
+	}
 	if baseType.Kind == frontend.KindUnion {
 		// 对象联合的公共属性访问（如判别联合的 node.kind）。
 		if reason := c.unionProblem(baseType, 0); reason != "" {
@@ -2531,6 +2567,12 @@ func (c *checker) checkValue(t *frontend.Type, st *typeCheckState) string {
 		return ""
 	case frontend.KindObject:
 		return c.checkObject(resolved, st)
+	case frontend.KindIntersection:
+		flat, err := c.facts.FlattenIntersection(resolved)
+		if err != nil {
+			return err.Error()
+		}
+		return c.checkObject(flat, st)
 	case frontend.KindArray:
 		return c.checkArray(resolved, st)
 	case frontend.KindList:

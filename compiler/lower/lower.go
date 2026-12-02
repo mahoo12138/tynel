@@ -1453,6 +1453,18 @@ func (l *lowerer) lowerFieldTarget(target *frontend.Node, sc *scope) (string, *n
 		return "", nil, nil, l.fail(base.Start, "lower.bad-type", "属性写入的对象缺少类型摘要")
 	}
 	baseType := l.facts.ResolveType(base.Type)
+	if baseType.Kind == frontend.KindTypeParameter && len(l.types.subst) > 0 {
+		if sub, err := l.substituteCurrent(baseType); err == nil && sub != nil {
+			baseType = l.facts.ResolveType(sub)
+		}
+	}
+	if baseType.Kind == frontend.KindIntersection {
+		flat, err := l.facts.FlattenIntersection(baseType)
+		if err != nil {
+			return "", nil, nil, l.fail(base.Start, "lower.bad-type", "属性写入对象的交叉类型：%v", err)
+		}
+		baseType = flat
+	}
 	if baseType.Kind != frontend.KindObject {
 		return "", nil, nil, l.fail(target.Start, "lower.assign-target", "属性写入只支持静态对象，实际为 %s", baseType.Kind)
 	}
@@ -2278,6 +2290,18 @@ func (l *lowerer) objectField(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "属性访问的对象缺少类型摘要")
 	}
 	baseType := l.facts.ResolveType(base.Type)
+	if baseType.Kind == frontend.KindTypeParameter && len(l.types.subst) > 0 {
+		if sub, err := l.substituteCurrent(baseType); err == nil && sub != nil {
+			baseType = l.facts.ResolveType(sub)
+		}
+	}
+	if baseType.Kind == frontend.KindIntersection {
+		flat, err := l.facts.FlattenIntersection(baseType)
+		if err != nil {
+			return nil, nil, l.fail(base.Start, "lower.bad-type", "属性访问对象的交叉类型：%v", err)
+		}
+		baseType = flat
+	}
 	if baseType.Kind == frontend.KindError {
 		return l.errorField(n, base, sc, depth)
 	}

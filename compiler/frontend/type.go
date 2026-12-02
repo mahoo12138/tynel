@@ -66,6 +66,7 @@ type Type struct {
 	Name       string     `json:"name,omitempty"`
 	Literal    string     `json:"literal,omitempty"`
 	Ref        int        `json:"ref,omitempty"`
+	Constraint *Type      `json:"constraint,omitempty"`
 	TypeArgs   []Type     `json:"typeArgs,omitempty"`
 	Members    []Type     `json:"members,omitempty"`
 	Key        *Type      `json:"key,omitempty"`
@@ -233,6 +234,57 @@ func (f *Facts) resolveType(t *Type, depth int, seenRef map[int]bool) *Type {
 	return t
 }
 
+// FlattenIntersection 将对象交叉类型（如 A & B）展平为单一规范化的 KindObject。
+// 同名属性要求类型等价（或一侧可选一侧必填时取必填），存在非对象成员或属性冲突时返回错误。
+func (f *Facts) FlattenIntersection(t *Type) (*Type, error) {
+	return f.flattenIntersection(t, 0)
+}
+
+func (f *Facts) flattenIntersection(t *Type, depth int) (*Type, error) {
+	if t == nil {
+		return nil, fmt.Errorf("缺少类型摘要")
+	}
+	if depth > maxTypeDepth {
+		return nil, fmt.Errorf("交叉类型嵌套超过 %d 层", maxTypeDepth)
+	}
+	r := f.ResolveType(t)
+	if r == nil {
+		return nil, fmt.Errorf("缺少类型摘要")
+	}
+	if r.Kind != KindIntersection {
+		return r, nil
+	}
+	merged := make(map[string]Property)
+	var order []string
+	for i := range r.Members {
+		m, err := f.flattenIntersection(&r.Members[i], depth+1)
+		if err != nil {
+			return nil, err
+		}
+		if m == nil || m.Kind != KindObject {
+			return nil, fmt.Errorf("交叉类型成员 %s 不是对象类型，无法展平", m.String())
+		}
+		for _, p := range m.Properties {
+			existing, ok := merged[p.Name]
+			if !ok {
+				merged[p.Name] = p
+				order = append(order, p.Name)
+				continue
+			}
+			if !f.SameType(&existing.Type, &p.Type) {
+				return nil, fmt.Errorf("交叉类型属性 %q 类型冲突：%s 与 %s", p.Name, existing.Type.String(), p.Type.String())
+			}
+			existing.Optional = existing.Optional && p.Optional
+			merged[p.Name] = existing
+		}
+	}
+	props := make([]Property, 0, len(order))
+	for _, name := range order {
+		props = append(props, merged[name])
+	}
+	return &Type{Kind: KindObject, Properties: props}, nil
+}
+
 // SameType 按结构比较两个类型摘要，忽略命名类型的名字。不含 TypeTable 上下文，
 // 仅适用于无 KindRef 的非递归类型；带递归类型时请使用 Facts.SameType。
 func SameType(a, b *Type) bool {
@@ -311,6 +363,16 @@ func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB m
 	ub, sb, _ := f.unwrapForSame(b, substB)
 	if ua == nil || ub == nil {
 		return ua == ub
+	}
+	if ua.Kind == KindIntersection {
+		if flat, err := f.FlattenIntersection(ua); err == nil && flat != nil {
+			ua = flat
+		}
+	}
+	if ub.Kind == KindIntersection {
+		if flat, err := f.FlattenIntersection(ub); err == nil && flat != nil {
+			ub = flat
+		}
 	}
 	if ua.Kind != ub.Kind {
 		return false
@@ -417,6 +479,10 @@ func RemapTypeRefs(t Type, offset int) Type {
 	out := t
 	if out.Kind == KindRef && out.Ref > 0 {
 		out.Ref += offset
+	}
+	if t.Constraint != nil {
+		c := RemapTypeRefs(*t.Constraint, offset)
+		out.Constraint = &c
 	}
 	if t.Key != nil {
 		k := RemapTypeRefs(*t.Key, offset)
@@ -546,6 +612,11 @@ func (f *Facts) validateType(t *Type, path string, depth int, nodes *int, typeTa
 		}
 	}
 
+	if t.Constraint != nil {
+		if err := f.validateType(t.Constraint, path+".constraint", depth+1, nodes, typeTableIDs); err != nil {
+			return err
+		}
+	}
 	if t.Key != nil {
 		if err := f.validateType(t.Key, path+".key", depth+1, nodes, typeTableIDs); err != nil {
 			return err

@@ -96,6 +96,12 @@ func (t *typeTable) idDepth(typ *frontend.Type, depth int) (int, error) {
 		return nir.TypeUndefined, nil
 	case frontend.KindObject:
 		return t.object(resolved, depth)
+	case frontend.KindIntersection:
+		flat, err := t.facts.FlattenIntersection(resolved)
+		if err != nil {
+			return 0, err
+		}
+		return t.object(flat, depth)
 	case frontend.KindArray:
 		return t.array(resolved, depth)
 	case frontend.KindList:
@@ -176,6 +182,13 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 	switch resolved.Kind {
 	case frontend.KindObject:
 		def, key, err = t.buildObject(resolved, depth)
+	case frontend.KindIntersection:
+		flat, ferr := t.facts.FlattenIntersection(resolved)
+		if ferr != nil {
+			err = ferr
+		} else {
+			def, key, err = t.buildObject(flat, depth)
+		}
 	case frontend.KindArray:
 		def, key, err = t.buildElementContainer(resolved, nir.TypeKindArray, "数组", depth)
 	case frontend.KindList:
