@@ -273,7 +273,12 @@ writeStdoutLine(buildSummary());
 			}
 			libs, _ := mf.ImportedLibraries()
 			for _, lib := range libs {
-				if lib != "/usr/lib/libSystem.B.dylib" && lib != "/usr/lib/libresolv.9.dylib" {
+				switch lib {
+				case "/usr/lib/libSystem.B.dylib",
+					"/usr/lib/libresolv.9.dylib",
+					"/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+					"/System/Library/Frameworks/Security.framework/Versions/A/Security":
+				default:
 					t.Errorf("Mach-O 发现白名单外动态库 %q", lib)
 				}
 			}

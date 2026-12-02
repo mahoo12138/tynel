@@ -883,6 +883,24 @@ func runNode(t *testing.T, node, file string) string {
 	return runNodeWithArgs(t, node, "--experimental-strip-types", file)
 }
 
+func tryRunNodeStripOnly(t *testing.T, node, file string) (string, bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "--experimental-strip-types", file)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if strings.Contains(stderr.String(), "ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX") {
+			t.Logf("Node strip-only 模式不支持该 TS 语法，跳过 Node 对照")
+			return "", false
+		}
+		t.Fatalf("node 运行 [--experimental-strip-types %s] 失败：%v\n%s", file, err, stderr.String())
+	}
+	return stdout.String(), true
+}
+
 func runNodeWithStdlib(t *testing.T, node, file string) string {
 	t.Helper()
 	dir := t.TempDir()

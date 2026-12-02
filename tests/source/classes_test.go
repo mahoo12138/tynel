@@ -165,7 +165,7 @@ run();
 		if err := os.WriteFile(f, []byte(src), 0o600); err != nil {
 			t.Fatalf("写入差分文件失败：%v", err)
 		}
-		if nodeOut := runNode(t, node, f); nodeOut != stdout {
+		if nodeOut, ok := tryRunNodeStripOnly(t, node, f); ok && nodeOut != stdout {
 			t.Fatalf("与 Node.js 输出不一致：\ntynel:\n%s\nnode:\n%s", stdout, nodeOut)
 		}
 	}
@@ -279,7 +279,7 @@ run();
 		if err := os.WriteFile(f, []byte(src), 0o600); err != nil {
 			t.Fatalf("写入差分文件失败：%v", err)
 		}
-		if nodeOut := runNode(t, node, f); nodeOut != stdout {
+		if nodeOut, ok := tryRunNodeStripOnly(t, node, f); ok && nodeOut != stdout {
 			t.Fatalf("GOGC=1 与 Node.js 输出不一致：\ntynel:\n%s\nnode:\n%s", stdout, nodeOut)
 		}
 	}

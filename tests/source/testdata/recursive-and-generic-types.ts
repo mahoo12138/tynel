@@ -1,4 +1,4 @@
-import { List, listGet, listLen, listNew, listPush } from "@tynel/collections";
+import { type List, listGet, listLen, listNew, listPush } from "@tynel/collections";
 
 // 1. 递归链表（深度 > 50）
 interface ListNode {
