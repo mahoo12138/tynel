@@ -86,6 +86,25 @@ console.log(greeting.length);
 console.log(greeting === "Hello, 世界😀");
 `,
 		},
+		{
+			name: "string_literal_return_lifetime",
+			src: `function greeting(): string {
+  return "hello";
+}
+
+function empty(): string {
+  return "";
+}
+
+function nested(): string {
+  return greeting() + " world";
+}
+
+console.log(greeting());
+console.log(empty());
+console.log(nested());
+`,
+		},
 	}
 
 	for _, tc := range cases {

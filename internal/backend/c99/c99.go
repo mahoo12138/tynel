@@ -364,6 +364,7 @@ func EmitC99(mod *nir.Module) (string, error) {
 		types:   make(map[int]*nir.TypeDef, len(mod.Types)),
 		funcs:   make(map[string]*nir.Function, len(mod.Functions)),
 		globals: make(map[string]int, len(mod.Globals)),
+		strPool: make(map[string]string),
 	}
 	for i := range mod.Types {
 		e.types[mod.Types[i].ID] = &mod.Types[i]
@@ -378,13 +379,15 @@ func EmitC99(mod *nir.Module) (string, error) {
 }
 
 type emitter struct {
-	mod     *nir.Module
-	types   map[int]*nir.TypeDef
-	funcs   map[string]*nir.Function
-	globals map[string]int
-	locals  map[string]int
-	params  map[string]int
-	tmpIdx  int
+	mod      *nir.Module
+	types    map[int]*nir.TypeDef
+	funcs    map[string]*nir.Function
+	globals  map[string]int
+	locals   map[string]int
+	params   map[string]int
+	tmpIdx   int
+	strPool  map[string]string
+	strDecls []string
 }
 
 func (e *emitter) emit() (string, error) {
@@ -476,7 +479,9 @@ func (e *emitter) emit() (string, error) {
 	}
 	b.WriteString("\n")
 
-	// 5. 函数体实现
+	// 5. 先生成函数体以收集字符串字面量，再在文件作用域输出静态常量池，
+	// 保证所有字符串字面量具备静态存储期，避免函数返回局部 compound literal 悬空指针。
+	var funcBuf strings.Builder
 	for i := range e.mod.Functions {
 		fn := &e.mod.Functions[i]
 		sig, err := e.funcSig(fn)
@@ -488,16 +493,25 @@ func (e *emitter) emit() (string, error) {
 		for _, p := range fn.Params {
 			e.params[p.Name] = p.Type
 		}
-		b.WriteString(sig + " {\n")
+		funcBuf.WriteString(sig + " {\n")
 		for _, st := range fn.Body {
 			code, err := e.emitStmt(st, "  ")
 			if err != nil {
 				return "", err
 			}
-			b.WriteString(code)
+			funcBuf.WriteString(code)
 		}
-		b.WriteString("}\n\n")
+		funcBuf.WriteString("}\n\n")
 	}
+
+	if len(e.strDecls) > 0 {
+		for _, decl := range e.strDecls {
+			b.WriteString(decl)
+			b.WriteByte('\n')
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString(funcBuf.String())
 
 	// 6. C 入口 main 调用 NIR Entry
 	fmt.Fprintf(&b, "int main(void) {\n  fn_%s();\n  return 0;\n}\n", mangle(e.mod.Entry))
@@ -893,11 +907,17 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 		if len(units) == 0 {
 			return "((TynelString){ NULL, 0 })", nir.TypeString, nil
 		}
-		var parts []string
-		for _, u := range units {
-			parts = append(parts, strconv.Itoa(int(u)))
+		sym, ok := e.strPool[s]
+		if !ok {
+			sym = fmt.Sprintf("tynel_str_lit_%d", len(e.strDecls))
+			parts := make([]string, len(units))
+			for i, u := range units {
+				parts[i] = strconv.Itoa(int(u))
+			}
+			e.strDecls = append(e.strDecls, fmt.Sprintf("static const uint16_t %s[%d] = {%s};", sym, len(units), strings.Join(parts, ",")))
+			e.strPool[s] = sym
 		}
-		return fmt.Sprintf("((TynelString){ (const uint16_t[]){%s}, %d })", strings.Join(parts, ","), len(units)), nir.TypeString, nil
+		return fmt.Sprintf("((TynelString){ %s, %d })", sym, len(units)), nir.TypeString, nil
 	case nir.OpNull:
 		return "((uint8_t)0)", nir.TypeNull, nil
 	case nir.OpUndefined:
