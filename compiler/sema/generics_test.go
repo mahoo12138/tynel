@@ -1,0 +1,117 @@
+package sema
+
+import (
+	"testing"
+
+	"github.com/Mahoo12138/tynel/compiler/frontend"
+)
+
+func TestSEMA003GenericCallCheckingAndControlledDiagnostics(t *testing.T) {
+	numT := frontend.Type{Kind: frontend.KindNumber}
+	strT := frontend.Type{Kind: frontend.KindString}
+	boolT := frontend.Type{Kind: frontend.KindBoolean}
+	tpT := frontend.Type{Kind: frontend.KindTypeParameter, Name: "T"}
+
+	// 1. 合法泛型调用：identity<T>(x: T): T 与 first<T>(xs: T[]): T
+	t.Run("valid_generic_calls_pass", func(t *testing.T) {
+		facts := &frontend.Facts{
+			File: "generic_ok.ts",
+			Declarations: []frontend.Declaration{
+				{ID: 1, Kind: frontend.DeclParameter, Name: "x", Type: &tpT},
+				{ID: 2, Kind: frontend.DeclFunction, Name: "id", Parameters: []int{1}, Result: &tpT},
+				{ID: 3, Kind: frontend.DeclParameter, Name: "xs", Type: &frontend.Type{Kind: frontend.KindArray, Element: &tpT}},
+				{ID: 4, Kind: frontend.DeclFunction, Name: "first", Parameters: []int{3}, Result: &tpT},
+			},
+			Calls: []frontend.Call{
+				{Start: 10, Callee: 2, Arguments: []frontend.Type{numT}, Result: numT},
+				{Start: 20, Callee: 4, Arguments: []frontend.Type{{Kind: frontend.KindArray, Element: &strT}}, Result: strT},
+			},
+		}
+		findings := Check(nil, facts)
+		if len(findings) != 0 {
+			t.Fatalf("expected no findings for valid generic calls, got: %+v", findings)
+		}
+	})
+
+	// 2. 泛型参数不统一 / 实参类型冲突（pair<T>(a: T, b: T) 传入 (number, string)）必须报 sema.type-mismatch
+	t.Run("mismatched_generic_arguments_rejected", func(t *testing.T) {
+		facts := &frontend.Facts{
+			File: "generic_mismatch.ts",
+			Declarations: []frontend.Declaration{
+				{ID: 1, Kind: frontend.DeclParameter, Name: "a", Type: &tpT},
+				{ID: 2, Kind: frontend.DeclParameter, Name: "b", Type: &tpT},
+				{ID: 3, Kind: frontend.DeclFunction, Name: "pair", Parameters: []int{1, 2}, Result: &tpT},
+			},
+			Calls: []frontend.Call{
+				{Start: 15, Callee: 3, Arguments: []frontend.Type{numT, strT}, Result: numT},
+			},
+		}
+		findings := Check(nil, facts)
+		if !hasFindingCode(findings, "sema.type-mismatch") {
+			t.Fatalf("expected sema.type-mismatch for pair(number, string), got: %+v", findings)
+		}
+	})
+
+	// 3. 泛型约束检查（T extends { id: number }）传入 { name: string } 必须报 sema.generic-constraint
+	t.Run("generic_constraint_violation_rejected", func(t *testing.T) {
+		constraintObj := frontend.Type{
+			Kind: frontend.KindObject,
+			Properties: []frontend.Property{
+				{Name: "id", Type: numT},
+			},
+		}
+		constrainedT := frontend.Type{
+			Kind:       frontend.KindTypeParameter,
+			Name:       "T",
+			Constraint: &constraintObj,
+		}
+		badArg := frontend.Type{
+			Kind: frontend.KindObject,
+			Properties: []frontend.Property{
+				{Name: "name", Type: strT},
+			},
+		}
+		facts := &frontend.Facts{
+			File: "generic_constraint.ts",
+			Declarations: []frontend.Declaration{
+				{ID: 1, Kind: frontend.DeclParameter, Name: "item", Type: &constrainedT},
+				{ID: 2, Kind: frontend.DeclFunction, Name: "getId", Parameters: []int{1}, Result: &numT},
+			},
+			Calls: []frontend.Call{
+				{Start: 25, Callee: 2, Arguments: []frontend.Type{badArg}, Result: numT},
+			},
+		}
+		findings := Check(nil, facts)
+		if !hasFindingCode(findings, "sema.generic-constraint") {
+			t.Fatalf("expected sema.generic-constraint, got: %+v", findings)
+		}
+	})
+
+	// 4. 暂不支持的泛型场景（spread 参数或无法推断的仅返回值类型参数）不得静默跳过，必须报 sema.unsupported-generic
+	t.Run("unsupported_generic_patterns_not_silently_skipped", func(t *testing.T) {
+		tpU := frontend.Type{Kind: frontend.KindTypeParameter, Name: "U"}
+		facts := &frontend.Facts{
+			File: "generic_unsupported.ts",
+			Declarations: []frontend.Declaration{
+				{ID: 1, Kind: frontend.DeclParameter, Name: "x", Type: &tpT},
+				{ID: 2, Kind: frontend.DeclFunction, Name: "spreadFn", Parameters: []int{1}, Result: &tpT},
+				{ID: 3, Kind: frontend.DeclParameter, Name: "flag", Type: &boolT},
+				{ID: 4, Kind: frontend.DeclFunction, Name: "retOnly", Parameters: []int{3}, Result: &tpU},
+			},
+			Calls: []frontend.Call{
+				{Start: 10, Callee: 2, HasSpread: true, Arguments: []frontend.Type{numT}, Result: numT},
+				{Start: 20, Callee: 4, Arguments: []frontend.Type{boolT}, Result: frontend.Type{Kind: frontend.KindAny}},
+			},
+		}
+		findings := Check(nil, facts)
+		count := 0
+		for _, f := range findings {
+			if f.Code == "sema.unsupported-generic" {
+				count++
+			}
+		}
+		if count != 2 {
+			t.Fatalf("expected 2 sema.unsupported-generic diagnostics, got %d: %+v", count, findings)
+		}
+	})
+}

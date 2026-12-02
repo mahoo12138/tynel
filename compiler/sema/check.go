@@ -95,17 +95,29 @@ func (c *checker) checkAliases() {
 	}
 }
 
+// GenericCoverageNote 描述 Tynel 独立语义层当前对泛型调用的检查覆盖边界：
+//   - 已支持：参数数量检查、位置/容器/对象/元组/函数/可空联合/KindRef 递归类型参数推断、
+//     类型参数约束（extends）校验、形参与返回类型实例化检查。
+//   - 受控诊断（不静默跳过）：含展开实参（spread）的泛型调用、含未实例化/仅返回值出现的
+//     类型参数且无上下文可推断的调用、含交叉类型模式推断的泛型调用，统一产出
+//     `sema.unsupported-generic` 诊断而非静默放过。
+const GenericCoverageNote = "supported: arity, positional/container/object/tuple/function/nullable/recursive inference, extends constraints, parameter & return instantiation; rejected with sema.unsupported-generic: spread args, uninferable return-only type params, intersection inference"
+
 func (c *checker) checkCalls() {
 	for i := range c.facts.Calls {
 		call := &c.facts.Calls[i]
-		if call.Callee == 0 || call.HasSpread {
+		if call.Callee == 0 {
 			continue
 		}
 		decl, ok := c.decls[call.Callee]
 		if !ok || (decl.Kind != frontend.DeclFunction && decl.Kind != frontend.DeclMethod) {
 			continue
 		}
-		if len(c.facts.TypeParametersOf(decl)) > 0 {
+		typeParams := c.facts.TypeParametersOf(decl)
+		if call.HasSpread {
+			if len(typeParams) > 0 {
+				c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 含展开实参（...），独立语义检查暂不支持", decl.Name)
+			}
 			continue
 		}
 		minArgs, maxArgs, hasRest := c.paramArity(decl)
@@ -114,23 +126,14 @@ func (c *checker) checkCalls() {
 			c.report(call.Start, "sema.arg-count", "调用 %q 期望 %d..%d 个实参，实际传入 %d 个", decl.Name, minArgs, maxArgs, gotArgs)
 			continue
 		}
+		if len(typeParams) > 0 {
+			c.checkGenericCall(call, decl, typeParams)
+			continue
+		}
 		for idx, argType := range call.Arguments {
-			paramDecl := c.paramAt(decl, idx)
-			if paramDecl == nil || paramDecl.Type == nil {
+			expected := c.expectedParamType(decl, idx)
+			if expected == nil {
 				continue
-			}
-			expected := paramDecl.Type
-			if paramDecl.Rest {
-				r := c.eval.Resolve(expected)
-				if r != nil && r.Kind == frontend.KindArray && r.Element != nil {
-					expected = r.Element
-				}
-			}
-			if paramDecl.Optional || paramDecl.HasDefault {
-				expected = &frontend.Type{
-					Kind:    frontend.KindUnion,
-					Members: []frontend.Type{*expected, {Kind: frontend.KindUndefined}},
-				}
 			}
 			if !c.eval.AssignableTo(&argType, expected) {
 				c.report(call.Start, "sema.type-mismatch", "调用 %q 第 %d 个实参类型 %s 不能赋值给形参类型 %s",
@@ -138,6 +141,181 @@ func (c *checker) checkCalls() {
 			}
 		}
 	}
+}
+
+func (c *checker) expectedParamType(decl *frontend.Declaration, idx int) *frontend.Type {
+	paramDecl := c.paramAt(decl, idx)
+	if paramDecl == nil || paramDecl.Type == nil {
+		return nil
+	}
+	expected := paramDecl.Type
+	if paramDecl.Rest {
+		r := c.eval.Resolve(expected)
+		if r != nil && r.Kind == frontend.KindArray && r.Element != nil {
+			expected = r.Element
+		}
+	}
+	if paramDecl.Optional || paramDecl.HasDefault {
+		expected = &frontend.Type{
+			Kind:    frontend.KindUnion,
+			Members: []frontend.Type{*expected, {Kind: frontend.KindUndefined}},
+		}
+	}
+	return expected
+}
+
+func (c *checker) checkGenericCall(call *frontend.Call, decl *frontend.Declaration, typeParams []string) {
+	paramTypes := make([]frontend.Type, len(call.Arguments))
+	hasConcreteMismatch := false
+	hasUnsupportedPattern := false
+	for idx, argType := range call.Arguments {
+		expected := c.expectedParamType(decl, idx)
+		if expected == nil {
+			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 第 %d 个形参缺少类型摘要，无法独立验证", decl.Name, idx+1)
+			return
+		}
+		resolved := c.eval.Resolve(expected)
+		if resolved != nil && resolved.Kind == frontend.KindIntersection {
+			hasUnsupportedPattern = true
+		}
+		if !c.facts.ContainsTypeParameter(expected) {
+			if !c.eval.AssignableTo(&argType, expected) {
+				c.report(call.Start, "sema.type-mismatch", "调用 %q 第 %d 个实参类型 %s 不能赋值给形参类型 %s",
+					decl.Name, idx+1, argType.String(), expected.String())
+				hasConcreteMismatch = true
+			}
+		}
+		paramTypes[idx] = *expected
+	}
+	if hasConcreteMismatch {
+		return
+	}
+	if hasUnsupportedPattern {
+		c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 包含暂不支持的交叉类型模式推断", decl.Name)
+		return
+	}
+
+	subst, ok := c.facts.InferTypeParams(paramTypes, call.Arguments)
+	if !ok {
+		c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 的实参类型无法与形参签名统一", decl.Name)
+		return
+	}
+
+	// 若仍有仅出现在返回类型中的类型参数，尝试从调用点已知返回类型补全；否则明确拒绝而非静默跳过。
+	for _, tp := range typeParams {
+		if _, bound := subst[tp]; !bound {
+			if decl.Result != nil && call.Result.Kind != "" && call.Result.Kind != frontend.KindAny {
+				if extra, ok := c.facts.InferTypeParams([]frontend.Type{*decl.Result}, []frontend.Type{call.Result}); ok {
+					for k, v := range extra {
+						if _, exists := subst[k]; !exists {
+							subst[k] = v
+						}
+					}
+				}
+			}
+		}
+		if _, bound := subst[tp]; !bound {
+			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 无法推断类型参数 %q，独立语义检查不能静默跳过", decl.Name, tp)
+			return
+		}
+	}
+
+	// 检查类型参数约束（extends）。
+	constraints := c.collectTypeParamConstraints(decl)
+	for _, tp := range typeParams {
+		constraint, hasConstraint := constraints[tp]
+		if !hasConstraint || constraint == nil {
+			continue
+		}
+		instConstraint, err := frontend.SubstituteType(constraint, subst)
+		if err != nil {
+			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 约束实例化失败：%v", decl.Name, err)
+			return
+		}
+		bound := subst[tp]
+		if !c.eval.AssignableTo(&bound, instConstraint) {
+			c.report(call.Start, "sema.generic-constraint", "类型实参 %s 不满足 %q 中类型参数 %q 的约束 %s",
+				bound.String(), decl.Name, tp, instConstraint.String())
+		}
+	}
+
+	// 用推断出的类型实参实例化每个形参并核对实参可赋值性。
+	for idx, argType := range call.Arguments {
+		expected := &paramTypes[idx]
+		instExpected, err := frontend.SubstituteType(expected, subst)
+		if err != nil {
+			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 形参实例化失败：%v", decl.Name, err)
+			return
+		}
+		if !c.eval.AssignableTo(&argType, instExpected) {
+			c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 第 %d 个实参类型 %s 不能赋值给实例化形参类型 %s",
+				decl.Name, idx+1, argType.String(), instExpected.String())
+		}
+	}
+
+	// 实例化返回类型并核对调用结果摘要（若非 void/any）。
+	if decl.Result != nil && decl.Result.Kind != frontend.KindVoid && call.Result.Kind != "" && call.Result.Kind != frontend.KindAny && call.Result.Kind != frontend.KindVoid {
+		instResult, err := frontend.SubstituteType(decl.Result, subst)
+		if err != nil {
+			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 返回类型实例化失败：%v", decl.Name, err)
+			return
+		}
+		if !c.eval.AssignableTo(instResult, &call.Result) {
+			c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 实例化返回类型 %s 与调用结果类型 %s 不兼容",
+				decl.Name, instResult.String(), call.Result.String())
+		}
+	}
+}
+
+func (c *checker) collectTypeParamConstraints(decl *frontend.Declaration) map[string]*frontend.Type {
+	out := make(map[string]*frontend.Type)
+	seenRef := make(map[int]bool)
+	var walk func(*frontend.Type)
+	walk = func(t *frontend.Type) {
+		if t == nil {
+			return
+		}
+		if t.Kind == frontend.KindRef {
+			if c.facts == nil || t.Ref <= 0 || seenRef[t.Ref] {
+				return
+			}
+			seenRef[t.Ref] = true
+			if entry, ok := c.facts.TypeByRef(t.Ref); ok {
+				walk(entry)
+			}
+			return
+		}
+		if t.Kind == frontend.KindTypeParameter && t.Name != "" && t.Constraint != nil {
+			if _, exists := out[t.Name]; !exists {
+				out[t.Name] = t.Constraint
+			}
+		}
+		walk(t.Key)
+		walk(t.Element)
+		for i := range t.Elements {
+			walk(&t.Elements[i])
+		}
+		for i := range t.Members {
+			walk(&t.Members[i])
+		}
+		for i := range t.TypeArgs {
+			walk(&t.TypeArgs[i])
+		}
+		for i := range t.Properties {
+			walk(&t.Properties[i].Type)
+		}
+		for i := range t.Params {
+			walk(&t.Params[i].Type)
+		}
+		walk(t.Result)
+	}
+	for _, pid := range decl.Parameters {
+		if p, ok := c.decls[pid]; ok {
+			walk(p.Type)
+		}
+	}
+	walk(decl.Result)
+	return out
 }
 
 func (c *checker) paramArity(decl *frontend.Declaration) (minArgs, maxArgs int, hasRest bool) {
