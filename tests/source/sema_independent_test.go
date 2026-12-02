@@ -113,6 +113,89 @@ console.log(f());
 `,
 			wantCode: "sema.type-mismatch",
 		},
+		{
+			name: "generic_arg_mismatch",
+			src: `function pair<T>(a: T, b: T): T { return a; }
+console.log(pair(1, "bad"));
+`,
+			wantCode: "sema.type-mismatch",
+		},
+		{
+			name: "generic_constraint_violation",
+			src: `function getId<T extends { id: number }>(item: T): number { return item.id; }
+console.log(getId({ name: "no-id" }));
+`,
+			wantCode: "sema.generic-constraint",
+		},
+		{
+			name: "readonly_property_write",
+			src: `interface Point { x: number; y: number; }
+function mutate(p: Readonly<Point>): void {
+  p.x = 10;
+}
+mutate({ x: 1, y: 2 });
+`,
+			wantCode: "sema.readonly-assign",
+		},
+		{
+			name: "class_method_arg_mismatch",
+			src: `class Counter {
+  val: number;
+  constructor(v: number) { this.val = v; }
+  add(n: number): number { return this.val + n; }
+}
+const c = new Counter(1);
+console.log(c.add("bad"));
+`,
+			wantCode: "sema.type-mismatch",
+		},
+		{
+			name: "missing_abstract_method",
+			src: `abstract class Shape {
+  abstract area(): number;
+}
+class BadShape extends Shape {
+  label(): string { return "bad"; }
+}
+const s = new BadShape();
+console.log(s.label());
+`,
+			wantCode: "sema.missing-abstract-impl",
+		},
+		{
+			name: "override_signature_mismatch",
+			src: `class Base {
+  greet(): string { return "hi"; }
+}
+class Sub extends Base {
+  greet(): number { return 42; }
+}
+console.log(new Sub().greet());
+`,
+			wantCode: "sema.override-mismatch",
+		},
+		{
+			name: "missing_super_call",
+			src: `class Base {
+  x: number;
+  constructor(x: number) { this.x = x; }
+}
+class Sub extends Base {
+  y: number;
+  constructor(y: number) { this.y = y; }
+}
+console.log(new Sub(1).y);
+`,
+			wantCode: "sema.missing-super-call",
+		},
+		{
+			name: "unknown_property_access",
+			src: `interface Box { val: number; }
+function read(b: Box): number { return b.missing; }
+console.log(read({ val: 1 }));
+`,
+			wantCode: "sema.unknown-property",
+		},
 	}
 
 	for _, tc := range negCases {
