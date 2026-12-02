@@ -176,9 +176,15 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 			backendABI = caps.ABIVersion
 		}
 	}
-	// 构建前置能力校验：先校验后端理论目标集合，避免为明显不支持的目标执行昂贵的 Prepare。
+	// 构建前置能力校验：先校验后端理论目标集合与 NIR 特性支持矩阵，
+	// 避免为不支持的目标或 NIR 操作执行昂贵的 Prepare 或半途触发编译器报错。
 	if opts.Target != "" && hasCaps && len(caps.Targets) > 0 {
 		if err := backend.ValidateTarget(be.Name(), opts.Target, caps.Targets); err != nil {
+			return nil, err
+		}
+	}
+	if hasCaps && caps.Features != nil {
+		if err := backend.CheckModuleSupport(be.Name(), caps.Features, module); err != nil {
 			return nil, err
 		}
 	}

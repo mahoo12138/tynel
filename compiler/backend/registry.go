@@ -14,16 +14,17 @@ const DefaultBackend = "gofork"
 // 若某个发行构建未编入其中某项，Create 会返回 build.backend-not-compiled 以便与未知名称区分。
 var KnownBuiltins = []string{DefaultBackend, "c99"}
 
-// Capabilities 描述一个原生后端的契约版本、运行时依赖与目标平台能力。
+// Capabilities 描述一个原生后端的契约版本、运行时依赖、目标平台与 NIR 特性支持矩阵。
 // Targets 表示后端理论支持的目标平台集合；AvailableTargets 表示当前宿主
 // 已安装工具链实际可构建的目标平台集合（若为空则由 Prepared.AvailableTargets 补充）。
 type Capabilities struct {
-	Name              string   `json:"name"`
-	ABIVersion        string   `json:"abiVersion"`
-	NIRContract       string   `json:"nirContract"`
-	RequiresGoRuntime bool     `json:"requiresGoRuntime"`
-	Targets           []string `json:"targets"`
-	AvailableTargets  []string `json:"availableTargets,omitempty"`
+	Name              string         `json:"name"`
+	ABIVersion        string         `json:"abiVersion"`
+	NIRContract       string         `json:"nirContract"`
+	RequiresGoRuntime bool           `json:"requiresGoRuntime"`
+	Targets           []string       `json:"targets"`
+	AvailableTargets  []string       `json:"availableTargets,omitempty"`
+	Features          *FeatureMatrix `json:"features,omitempty"`
 }
 
 // ValidateTarget 校验请求目标是否属于给定支持集合。

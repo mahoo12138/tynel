@@ -36,7 +36,103 @@ var theoreticalTargets = []string{
 	"linux/arm64",
 }
 
-// Capabilities 返回 C99 后端的能力描述（区分理论支持目标与本机工具链实际可用目标）。
+// FeatureMatrix 返回 C99 后端对 NIR v6 类型、语句操作码、表达式操作码与语言特性的支持矩阵。
+func FeatureMatrix() *backend.FeatureMatrix {
+	return &backend.FeatureMatrix{
+		TypeKinds: map[string]backend.SupportLevel{
+			nir.TypeKindObject:        backend.SupportFull,
+			nir.TypeKindArray:         backend.SupportFull,
+			nir.TypeKindTuple:         backend.SupportFull,
+			nir.TypeKindUnion:         backend.SupportFull,
+			nir.TypeKindList:          backend.SupportUnsupported,
+			nir.TypeKindMap:           backend.SupportUnsupported,
+			nir.TypeKindSet:           backend.SupportUnsupported,
+			nir.TypeKindStringBuilder: backend.SupportUnsupported,
+			nir.TypeKindBytes:         backend.SupportUnsupported,
+			nir.TypeKindError:         backend.SupportUnsupported,
+			nir.TypeKindPromise:       backend.SupportUnsupported,
+			nir.TypeKindIntersect:     backend.SupportUnsupported,
+			nir.TypeKindFunction:      backend.SupportUnsupported,
+		},
+		StmtOps: map[string]backend.SupportLevel{
+			nir.OpReturn:       backend.SupportFull,
+			nir.OpPrint:        backend.SupportFull,
+			nir.OpLet:          backend.SupportFull,
+			nir.OpDiscard:      backend.SupportFull,
+			nir.OpIf:           backend.SupportFull,
+			nir.OpShort:        backend.SupportFull,
+			nir.OpSelect:       backend.SupportFull,
+			nir.OpSet:          backend.SupportFull,
+			nir.OpSetGlobal:    backend.SupportFull,
+			nir.OpSetField:     backend.SupportFull,
+			nir.OpSetIndex:     backend.SupportFull,
+			nir.OpObject:       backend.SupportFull,
+			nir.OpArray:        backend.SupportFull,
+			nir.OpTuple:        backend.SupportFull,
+			nir.OpIndex:        backend.SupportFull,
+			nir.OpWrap:         backend.SupportFull,
+			nir.OpUnwrap:       backend.SupportFull,
+			nir.OpWhile:        backend.SupportFull,
+			nir.OpBreak:        backend.SupportFull,
+			nir.OpContinue:     backend.SupportFull,
+			nir.OpAlloc:        backend.SupportUnsupported,
+			nir.OpClosure:      backend.SupportUnsupported,
+			nir.OpThrow:        backend.SupportUnsupported,
+			nir.OpTry:          backend.SupportUnsupported,
+			nir.OpErrorAttach:  backend.SupportUnsupported,
+			nir.OpErrorSetName: backend.SupportUnsupported,
+			nir.OpErrorUnwrap:  backend.SupportUnsupported,
+		},
+		ExprOps: map[string]backend.SupportLevel{
+			nir.OpNumber:            backend.SupportFull,
+			nir.OpBool:              backend.SupportFull,
+			nir.OpString:            backend.SupportFull,
+			nir.OpNull:              backend.SupportFull,
+			nir.OpUndefined:         backend.SupportFull,
+			nir.OpParam:             backend.SupportFull,
+			nir.OpLocal:             backend.SupportFull,
+			nir.OpGlobal:            backend.SupportFull,
+			nir.OpCall:              backend.SupportFull,
+			nir.OpBinary:            backend.SupportFull,
+			nir.OpConcat:            backend.SupportFull,
+			nir.OpStrlen:            backend.SupportFull,
+			nir.OpLen:               backend.SupportFull,
+			nir.OpField:             backend.SupportFull,
+			nir.OpIs:                backend.SupportFull,
+			nir.OpCompare:           backend.SupportFull,
+			nir.OpNot:               backend.SupportFull,
+			nir.OpUnary:             backend.SupportFull,
+			nir.OpFunc:              backend.SupportUnsupported,
+			nir.OpInvoke:            backend.SupportUnsupported,
+			nir.OpNative:            backend.SupportUnsupported,
+			nir.OpToString:          backend.SupportUnsupported,
+			nir.OpNewError:          backend.SupportUnsupported,
+			nir.OpErrorClassID:      backend.SupportUnsupported,
+			nir.OpAwait:             backend.SupportUnsupported,
+			nir.OpPromiseResolve:    backend.SupportUnsupported,
+			nir.OpPromiseReject:     backend.SupportUnsupported,
+			nir.OpPromiseAll:        backend.SupportUnsupported,
+			nir.OpPromiseRace:       backend.SupportUnsupported,
+			nir.OpPromiseAllSettled: backend.SupportUnsupported,
+		},
+		Features: map[string]backend.SupportLevel{
+			"basic-types":  backend.SupportFull,
+			"control-flow": backend.SupportFull,
+			"objects":      backend.SupportFull,
+			"arrays":       backend.SupportFull,
+			"tuples":       backend.SupportFull,
+			"unions":       backend.SupportFull,
+			"strings":      backend.SupportFull,
+			"async":        backend.SupportUnsupported,
+			"closures":     backend.SupportUnsupported,
+			"exceptions":   backend.SupportUnsupported,
+			"native-abi":   backend.SupportUnsupported,
+			"collections":  backend.SupportUnsupported,
+		},
+	}
+}
+
+// Capabilities 返回 C99 后端的能力描述（区分理论支持目标、本机可用目标与 NIR 特性矩阵）。
 func Capabilities() backend.Capabilities {
 	var avail []string
 	if ccPath, err := exec.LookPath("cc"); err == nil {
@@ -49,6 +145,7 @@ func Capabilities() backend.Capabilities {
 		RequiresGoRuntime: false,
 		Targets:           append([]string{}, theoreticalTargets...),
 		AvailableTargets:  avail,
+		Features:          FeatureMatrix(),
 	}
 }
 
@@ -259,6 +356,9 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 
 // EmitC99 将已验证的 NIR Schema 6 模块翻译为自包含的 C99 源码（嵌入 Runtime ABI v2 头）。
 func EmitC99(mod *nir.Module) (string, error) {
+	if err := backend.CheckModuleSupport(BackendName, FeatureMatrix(), mod); err != nil {
+		return "", err
+	}
 	e := &emitter{
 		mod:     mod,
 		types:   make(map[int]*nir.TypeDef, len(mod.Types)),
