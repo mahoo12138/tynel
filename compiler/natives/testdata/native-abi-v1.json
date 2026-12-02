@@ -2647,6 +2647,167 @@
       "doc": "读取指定名称的环境变量；未设置返回 undefined，空值返回空串"
     },
     {
+      "id": "tynel.regex.compile",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:object{_pattern:string,_regexBrand:string}}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 RE2 线性时间语法编译正则表达式，非法语法返回 ok=false"
+    },
+    {
+      "id": "tynel.regex.compile_with_flags",
+      "paramSpecs": [
+        "string",
+        "string"
+      ],
+      "resultSpec": "object{error:string,ok:bool,value:object{_pattern:string,_regexBrand:string}}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按 RE2 语法与标准标志（i/m/s）编译正则表达式"
+    },
+    {
+      "id": "tynel.regex.escape",
+      "paramSpecs": [
+        "string"
+      ],
+      "resultSpec": "string",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "转义字面量中的所有正则元字符"
+    },
+    {
+      "id": "tynel.regex.find",
+      "paramSpecs": [
+        "object{_pattern:string,_regexBrand:string}",
+        "string"
+      ],
+      "resultSpec": "object{end:number,groups:array<string>,matched:bool,start:number,text:string}",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回首个匹配及捕获组（UTF-16 码元偏移）"
+    },
+    {
+      "id": "tynel.regex.find_all",
+      "paramSpecs": [
+        "object{_pattern:string,_regexBrand:string}",
+        "string",
+        "number"
+      ],
+      "resultSpec": "array<object{end:number,groups:array<string>,matched:bool,start:number,text:string}>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回最多 limit 个非重叠匹配（limit < 0 表示全部）"
+    },
+    {
+      "id": "tynel.regex.pattern",
+      "paramSpecs": [
+        "object{_pattern:string,_regexBrand:string}"
+      ],
+      "resultSpec": "string",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已编译正则的规范模式字符串"
+    },
+    {
+      "id": "tynel.regex.replace",
+      "paramSpecs": [
+        "object{_pattern:string,_regexBrand:string}",
+        "string",
+        "string"
+      ],
+      "resultSpec": "string",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "仅替换首个匹配（支持 $1/${1}/$$ 捕获组展开）"
+    },
+    {
+      "id": "tynel.regex.replace_all",
+      "paramSpecs": [
+        "object{_pattern:string,_regexBrand:string}",
+        "string",
+        "string"
+      ],
+      "resultSpec": "string",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "替换全部非重叠匹配（支持 $1/${1}/$$ 捕获组展开）"
+    },
+    {
+      "id": "tynel.regex.split",
+      "paramSpecs": [
+        "object{_pattern:string,_regexBrand:string}",
+        "string",
+        "number"
+      ],
+      "resultSpec": "array<string>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按正则拆分输入字符串（limit <= 0 返回全部）"
+    },
+    {
+      "id": "tynel.regex.test",
+      "paramSpecs": [
+        "object{_pattern:string,_regexBrand:string}",
+        "string"
+      ],
+      "resultSpec": "bool",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "判定输入字符串中是否存在匹配"
+    },
+    {
       "id": "tynel.test.assert",
       "params": [
         2,

@@ -1209,8 +1209,11 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 		}
 		if _, isObjWrap := objectNativeSupportMap[e.Function]; isObjWrap {
 			var paramObjTypeID, resultObjTypeID typeID
-			if e.Function == "tynel.path.format" || e.Function == "tynel.time.from_utc_date_time" || e.Function == "tynel.process.exec" {
-				if len(e.Args) != 1 {
+			if e.Function == "tynel.path.format" || e.Function == "tynel.time.from_utc_date_time" || e.Function == "tynel.process.exec" ||
+				e.Function == "tynel.regex.pattern" || e.Function == "tynel.regex.test" || e.Function == "tynel.regex.find" ||
+				e.Function == "tynel.regex.find_all" || e.Function == "tynel.regex.replace" || e.Function == "tynel.regex.replace_all" ||
+				e.Function == "tynel.regex.split" {
+				if len(e.Args) < 1 {
 					return nil, errAtf(epos, "%s 缺少参数", e.Function)
 				}
 				argType, err := b.exprType(&e.Args[0], sc)
@@ -1239,7 +1242,23 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 				}
 				paramObjTypeID = typeID(info.id)
 			}
-			if e.Function != "tynel.path.format" && e.Function != "tynel.encoding.query_stringify" {
+			if e.Function == "tynel.regex.find_all" {
+				resSliceType, err := b.support.typeFor(e.Type)
+				if err != nil {
+					return nil, errAt(epos, err)
+				}
+				if !irIsSliceType(resSliceType) {
+					return nil, errAtf(epos, "%s 返回类型不是数组", e.Function)
+				}
+				info, ok := b.support.byPointer[resSliceType.Elem()]
+				if !ok {
+					return nil, errAtf(epos, "%s 返回数组元素不是已知对象类型", e.Function)
+				}
+				resultObjTypeID = typeID(info.id)
+			} else if e.Function != "tynel.path.format" && e.Function != "tynel.encoding.query_stringify" &&
+				e.Function != "tynel.regex.pattern" && e.Function != "tynel.regex.test" &&
+				e.Function != "tynel.regex.replace" && e.Function != "tynel.regex.replace_all" &&
+				e.Function != "tynel.regex.split" {
 				resultObjTypeID = e.Type
 			}
 			target, err := b.support.objectNativeHelper(e.Function, paramObjTypeID, resultObjTypeID, irDefaultPos())

@@ -298,6 +298,8 @@ func buildRegistry() map[string]Binding {
 		cancelTokenSpec  = "object{_cancelTokenBrand:string,_signal:promise<void>}"
 		deferredSpec     = "object{_promise:promise<T>}"
 		queryEntrySpec   = "object{key:string,value:string}"
+		regexSpec        = "object{_pattern:string,_regexBrand:string}"
+		regexMatchSpec   = "object{end:number,groups:array<string>,matched:bool,start:number,text:string}"
 	)
 	fsResultSpec := func(valSpec string) string {
 		return "object{code:string,error:string,ok:bool,value:" + valSpec + "}"
@@ -321,6 +323,9 @@ func buildRegistry() map[string]Binding {
 		return "object{error:string,ok:bool,value:" + valSpec + "}"
 	}
 	encodingResultSpec := func(valSpec string) string {
+		return "object{error:string,ok:bool,value:" + valSpec + "}"
+	}
+	regexResultSpec := func(valSpec string) string {
 		return "object{error:string,ok:bool,value:" + valSpec + "}"
 	}
 
@@ -497,6 +502,18 @@ func buildRegistry() map[string]Binding {
 		{"tynel.encoding.url_encode_query", nil, []string{"string"}, "string", EffectPure, "按 application/x-www-form-urlencoded 编码查询参数分量"},
 		{"tynel.encoding.utf8_decode", nil, []string{"bytes"}, encodingResultSpec("string"), EffectRead, "严格校验 UTF-8 并将 Bytes 解码为字符串"},
 		{"tynel.encoding.utf8_encode", nil, []string{"string"}, "bytes", EffectAlloc, "将 UTF-16 字符串编码为 UTF-8 字节缓冲 Bytes"},
+
+		// @tynel/regex (10)
+		{"tynel.regex.compile", nil, []string{"string"}, regexResultSpec(regexSpec), EffectPure, "按 RE2 线性时间语法编译正则表达式，非法语法返回 ok=false"},
+		{"tynel.regex.compile_with_flags", nil, []string{"string", "string"}, regexResultSpec(regexSpec), EffectPure, "按 RE2 语法与标准标志（i/m/s）编译正则表达式"},
+		{"tynel.regex.escape", nil, []string{"string"}, "string", EffectPure, "转义字面量中的所有正则元字符"},
+		{"tynel.regex.find", nil, []string{regexSpec, "string"}, regexMatchSpec, EffectPure, "返回首个匹配及捕获组（UTF-16 码元偏移）"},
+		{"tynel.regex.find_all", nil, []string{regexSpec, "string", "number"}, "array<" + regexMatchSpec + ">", EffectAlloc, "返回最多 limit 个非重叠匹配（limit < 0 表示全部）"},
+		{"tynel.regex.pattern", nil, []string{regexSpec}, "string", EffectPure, "返回已编译正则的规范模式字符串"},
+		{"tynel.regex.replace", nil, []string{regexSpec, "string", "string"}, "string", EffectPure, "仅替换首个匹配（支持 $1/${1}/$$ 捕获组展开）"},
+		{"tynel.regex.replace_all", nil, []string{regexSpec, "string", "string"}, "string", EffectPure, "替换全部非重叠匹配（支持 $1/${1}/$$ 捕获组展开）"},
+		{"tynel.regex.split", nil, []string{regexSpec, "string", "number"}, "array<string>", EffectAlloc, "按正则拆分输入字符串（limit <= 0 返回全部）"},
+		{"tynel.regex.test", nil, []string{regexSpec, "string"}, "bool", EffectPure, "判定输入字符串中是否存在匹配"},
 	}
 
 	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(clockSpecs)+len(specBindings))

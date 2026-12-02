@@ -213,12 +213,12 @@ func TestNativeABIDispatchCompletenessAndDisjointness(t *testing.T) {
 		}
 		seen[id] = "async"
 	}
-	if len(nativeSupportMap) != 123 || len(objectNativeSupportMap) != 47 || len(polymorphicCollectionNatives) != 37 || len(jsonFactoryNatives) != 6 || len(asyncWrappedNatives) != 12 {
+	if len(nativeSupportMap) != 124 || len(objectNativeSupportMap) != 56 || len(polymorphicCollectionNatives) != 37 || len(jsonFactoryNatives) != 6 || len(asyncWrappedNatives) != 12 {
 		t.Fatalf("分派表数量异常：direct=%d object=%d collection=%d jsonFactory=%d async=%d",
 			len(nativeSupportMap), len(objectNativeSupportMap), len(polymorphicCollectionNatives), len(jsonFactoryNatives), len(asyncWrappedNatives))
 	}
-	if len(seen) != 225 {
-		t.Fatalf("Native ABI v1 绑定总数为 %d，期望 225", len(seen))
+	if len(seen) != 235 {
+		t.Fatalf("Native ABI v1 绑定总数为 %d，期望 235", len(seen))
 	}
 }
 

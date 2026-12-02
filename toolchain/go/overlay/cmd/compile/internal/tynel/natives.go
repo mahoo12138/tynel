@@ -143,6 +143,8 @@ var nativeSupportMap = map[string]string{
 	"tynel.encoding.utf8_encode":          "tynelEncodingUtf8Encode",
 	"tynel.encoding.url_encode_component": "tynelEncodingUrlEncodeComponent",
 	"tynel.encoding.url_encode_query":     "tynelEncodingUrlEncodeQuery",
+
+	"tynel.regex.escape": "tynelRegexEscape",
 }
 
 // objectNativeSupportMap 记录由后端生成对象参数/结果包装器的支持函数。
@@ -194,6 +196,15 @@ var objectNativeSupportMap = map[string]string{
 	"tynel.encoding.url_decode_query":     "tynelEncodingUrlDecodeQuery",
 	"tynel.encoding.query_parse":          "tynelEncodingQueryParse",
 	"tynel.encoding.query_stringify":      "tynelEncodingQueryStringify",
+	"tynel.regex.compile":                 "tynelRegexCompile",
+	"tynel.regex.compile_with_flags":      "tynelRegexCompileWithFlags",
+	"tynel.regex.pattern":                 "tynelRegexPattern",
+	"tynel.regex.test":                    "tynelRegexTest",
+	"tynel.regex.find":                    "tynelRegexFind",
+	"tynel.regex.find_all":                "tynelRegexFindAll",
+	"tynel.regex.replace":                 "tynelRegexReplace",
+	"tynel.regex.replace_all":             "tynelRegexReplaceAll",
+	"tynel.regex.split":                   "tynelRegexSplit",
 }
 
 // jsonFactoryNatives 列出由 Go Fork 直接构造 JsonValue 判别联合的 6 项工厂原语。
@@ -293,8 +304,23 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 	case "tynel.bytes.bytes_to_utf8", "tynel.encoding.utf8_decode":
 		paramTypes, resultType = []*irType{bytesPtrType}, info.ptrType
 	case "tynel.bytes.bytes_from_hex", "tynel.encoding.base64_decode", "tynel.encoding.base64_url_decode", "tynel.encoding.hex_decode",
-		"tynel.encoding.url_decode_component", "tynel.encoding.url_decode_query", "tynel.encoding.query_parse":
+		"tynel.encoding.url_decode_component", "tynel.encoding.url_decode_query", "tynel.encoding.query_parse",
+		"tynel.regex.compile":
 		paramTypes, resultType = []*irType{strType}, info.ptrType
+	case "tynel.regex.compile_with_flags":
+		paramTypes, resultType = []*irType{strType, strType}, info.ptrType
+	case "tynel.regex.pattern":
+		paramTypes, resultType = []*irType{paramInfo.ptrType}, strType
+	case "tynel.regex.test":
+		paramTypes, resultType = []*irType{paramInfo.ptrType, strType}, boolType
+	case "tynel.regex.find":
+		paramTypes, resultType = []*irType{paramInfo.ptrType, strType}, info.ptrType
+	case "tynel.regex.find_all":
+		paramTypes, resultType = []*irType{paramInfo.ptrType, strType, floatType}, irNewSlice(info.ptrType)
+	case "tynel.regex.replace", "tynel.regex.replace_all":
+		paramTypes, resultType = []*irType{paramInfo.ptrType, strType, strType}, strType
+	case "tynel.regex.split":
+		paramTypes, resultType = []*irType{paramInfo.ptrType, strType, floatType}, strSliceType
 	case "tynel.encoding.query_stringify":
 		paramTypes, resultType = []*irType{irNewSlice(paramInfo.ptrType)}, strType
 	case "tynel.time.to_utc_date_time", "tynel.time.format_utc_iso":
@@ -389,6 +415,81 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 			}, nil),
 			irNewReturn(pos, []irNode{irNewCall(pos, supportSym, []irNode{keys, vals})}),
 		}
+	} else if nativeID == "tynel.regex.pattern" || nativeID == "tynel.regex.test" ||
+		nativeID == "tynel.regex.replace" || nativeID == "tynel.regex.replace_all" ||
+		nativeID == "tynel.regex.split" {
+		patSel, err := dotField(fn.Dcl[0], paramInfo, "_pattern")
+		if err != nil {
+			return nil, err
+		}
+		callArgs := make([]irNode, len(paramArgs))
+		callArgs[0] = patSel
+		copy(callArgs[1:], paramArgs[1:])
+		body = []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, supportSym, callArgs)}),
+		}
+	} else if nativeID == "tynel.regex.find_all" {
+		patSel, err := dotField(fn.Dcl[0], paramInfo, "_pattern")
+		if err != nil {
+			return nil, err
+		}
+		floatSliceType := irNewSlice(floatType)
+		intSliceType := irNewSlice(irTypeInt())
+		matchSliceType := irNewSlice(info.ptrType)
+		textsV := newLocal("rtexts", strSliceType)
+		startsV := newLocal("rstarts", floatSliceType)
+		endsV := newLocal("rends", floatSliceType)
+		flatV := newLocal("rflat", strSliceType)
+		lensV := newLocal("rlens", intSliceType)
+		n := newLocal("rn", irTypeInt())
+		out := newLocal("rout", matchSliceType)
+		idx := newLocal("ri", irTypeInt())
+		gOff := newLocal("rgoff", irTypeInt())
+		gLen := newLocal("rglen", irTypeInt())
+		grps := newLocal("rgrps", strSliceType)
+		gJ := newLocal("rgj", irTypeInt())
+		mItem := newLocal("rm", info.ptrType)
+		mAssigns, err := assignFields(mItem, info, []struct {
+			name string
+			val  irNode
+		}{
+			{"matched", irLitBool(pos, true)},
+			{"text", irNewIndex(pos, textsV, idx)},
+			{"start", irNewIndex(pos, startsV, idx)},
+			{"end", irNewIndex(pos, endsV, idx)},
+			{"groups", grps},
+		})
+		if err != nil {
+			return nil, err
+		}
+		innerLoop := []irNode{
+			irNewAssign(pos, gLen, irNewIndex(pos, lensV, idx)),
+			irNewAssign(pos, grps, irNewMakeSlice(pos, strSliceType, gLen)),
+			irNewAssign(pos, gJ, irLitInt(pos, 0)),
+			irNewFor(pos, []irNode{
+				irNewIf(pos, irNewNot(pos, irNewBinary(pos, irOpLT, gJ, gLen)), []irNode{irNewBreak(pos, nil)}, nil),
+				irNewAssign(pos, irNewIndex(pos, grps, gJ), irNewIndex(pos, flatV, irNewBinary(pos, irOpAdd, gOff, gJ))),
+				irNewAssign(pos, gJ, irNewBinary(pos, irOpAdd, gJ, irLitInt(pos, 1))),
+			}, nil),
+			irNewAssign(pos, gOff, irNewBinary(pos, irOpAdd, gOff, gLen)),
+			irNewAssign(pos, mItem, irNewAlloc(pos, info.structType)),
+		}
+		innerLoop = append(innerLoop, mAssigns...)
+		innerLoop = append(innerLoop,
+			irNewAssign(pos, irNewIndex(pos, out, idx), mItem),
+			irNewAssign(pos, idx, irNewBinary(pos, irOpAdd, idx, irLitInt(pos, 1))),
+		)
+		body = []irNode{
+			irNewAssignMulti(pos, []irNode{textsV, startsV, endsV, flatV, lensV}, irNewCall(pos, supportSym, []irNode{patSel, fn.Dcl[1], fn.Dcl[2]})),
+			irNewAssign(pos, n, irNewLen(pos, textsV)),
+			irNewAssign(pos, out, irNewMakeSlice(pos, matchSliceType, n)),
+			irNewAssign(pos, idx, irLitInt(pos, 0)),
+			irNewAssign(pos, gOff, irLitInt(pos, 0)),
+			irNewFor(pos, append([]irNode{
+				irNewIf(pos, irNewNot(pos, irNewBinary(pos, irOpLT, idx, n)), []irNode{irNewBreak(pos, nil)}, nil),
+			}, innerLoop...), nil),
+			irNewReturn(pos, []irNode{out}),
+		}
 	} else {
 		callArgs := paramArgs
 		if nativeID == "tynel.time.from_utc_date_time" {
@@ -409,6 +510,12 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 				}
 				callArgs = append(callArgs, sel)
 			}
+		} else if nativeID == "tynel.regex.find" {
+			patSel, err := dotField(fn.Dcl[0], paramInfo, "_pattern")
+			if err != nil {
+				return nil, err
+			}
+			callArgs = []irNode{patSel, fn.Dcl[1]}
 		}
 
 		type retSlot struct {
@@ -447,6 +554,10 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 			slots = []retSlot{{"ok", boolType}, {"val", bytesPtrType}, {"err", strType}}
 		case "tynel.encoding.query_parse":
 			slots = []retSlot{{"ok", boolType}, {"keys", strSliceType}, {"vals", strSliceType}, {"err", strType}}
+		case "tynel.regex.compile", "tynel.regex.compile_with_flags":
+			slots = []retSlot{{"ok", boolType}, {"pat", strType}, {"err", strType}}
+		case "tynel.regex.find":
+			slots = []retSlot{{"matched", boolType}, {"text", strType}, {"start", floatType}, {"end", floatType}, {"groups", strSliceType}}
 		case "tynel.time.parse_utc_iso", "tynel.time.from_utc_date_time",
 			"tynel.text.parse_number", "tynel.text.parse_int_radix",
 			"tynel.text.utf8_offset_to_utf16", "tynel.text.utf16_offset_to_utf8":
@@ -612,6 +723,49 @@ func (s *supportSymbols) objectNativeHelper(nativeID string, paramObjTypeID, res
 				return nil, err
 			}
 			body = append(body, resAssigns...)
+		case "tynel.regex.compile", "tynel.regex.compile_with_flags":
+			valType, ok := info.fieldTypes["value"]
+			if !ok {
+				return nil, fmt.Errorf("%s 目标对象缺少 field value", nativeID)
+			}
+			reInfo, ok := s.byPointer[valType]
+			if !ok {
+				return nil, fmt.Errorf("%s 的 value 字段不是已知对象类型", nativeID)
+			}
+			reObj := newLocal("re", reInfo.ptrType)
+			body = append(body, irNewAssign(pos, reObj, irNewAlloc(pos, reInfo.structType)))
+			reAssigns, err := assignFields(reObj, reInfo, []struct {
+				name string
+				val  irNode
+			}{
+				{"_regexBrand", irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "regex")})},
+				{"_pattern", vars[1]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, reAssigns...)
+			resAssigns, err := assignFields(res, info, []struct {
+				name string
+				val  irNode
+			}{
+				{"ok", vars[0]}, {"value", reObj}, {"error", vars[2]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, resAssigns...)
+		case "tynel.regex.find":
+			assigns, err := assignFields(res, info, []struct {
+				name string
+				val  irNode
+			}{
+				{"matched", vars[0]}, {"text", vars[1]}, {"start", vars[2]}, {"end", vars[3]}, {"groups", vars[4]},
+			})
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, assigns...)
 		case "tynel.time.to_utc_date_time":
 			valType, ok := info.fieldTypes["value"]
 			if !ok {

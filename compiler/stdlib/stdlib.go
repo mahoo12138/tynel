@@ -79,6 +79,9 @@ var asyncDeclaration []byte
 //go:embed declarations/encoding.d.ts
 var encodingDeclaration []byte
 
+//go:embed declarations/regex.d.ts
+var regexDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
@@ -563,6 +566,30 @@ func buildCatalog() map[string]*Module {
 	}
 	encodingMod.SHA256 = hashModule(encodingMod)
 
+	regexMod := buildNativeModule("@tynel/regex", "/__tynel__/stdlib/regex.d.ts", regexDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"regexCompile", "tynel.regex.compile"},
+		{"regexCompileWithFlags", "tynel.regex.compile_with_flags"},
+		{"regexPattern", "tynel.regex.pattern"},
+		{"regexTest", "tynel.regex.test"},
+		{"regexFind", "tynel.regex.find"},
+		{"regexFindAll", "tynel.regex.find_all"},
+		{"regexReplace", "tynel.regex.replace"},
+		{"regexReplaceAll", "tynel.regex.replace_all"},
+		{"regexSplit", "tynel.regex.split"},
+		{"regexEscape", "tynel.regex.escape"},
+	})
+	for _, typeName := range []string{"Regex", "RegexResult", "RegexMatch"} {
+		regexMod.Exports[typeName] = Export{
+			Name:     typeName,
+			Kind:     ExportType,
+			TypeOnly: true,
+		}
+	}
+	regexMod.SHA256 = hashModule(regexMod)
+
 	return map[string]*Module{
 		mathMod.Specifier:        mathMod,
 		textMod.Specifier:        textMod,
@@ -578,6 +605,7 @@ func buildCatalog() map[string]*Module {
 		jsonMod.Specifier:        jsonMod,
 		asyncMod.Specifier:       asyncMod,
 		encodingMod.Specifier:    encodingMod,
+		regexMod.Specifier:       regexMod,
 	}
 }
 

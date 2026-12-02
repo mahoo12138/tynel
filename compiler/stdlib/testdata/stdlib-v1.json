@@ -5,8 +5,8 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "63a581c3792fec7535acf243604c467dcbf565d91cfd1e2429352eca43d45c48",
-  "digest": "d77077ba48f6705880d5504b317a7f8bf11bb7000d593cf2b80ef8440e1aeb0b",
+  "nativeDigest": "d4b0e883de16f5b74d334ad3659ca84b5dc1fc00b998951c43440c1e390e0f7e",
+  "digest": "f60008c6a669c2989888cbf5f3daa891641007b50b56ba4f23bd0248c56ef722",
   "modules": [
     {
       "specifier": "@tynel/async",
@@ -1300,6 +1300,94 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.process.get_env"
+        }
+      ]
+    },
+    {
+      "specifier": "@tynel/regex",
+      "virtualPath": "/__tynel__/stdlib/regex.d.ts",
+      "sha256": "018dd763cf044c9fc7c25411220107ed6387892abffae4c6f0c661b67c5f3da5",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "exports": [
+        {
+          "name": "Regex",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "RegexMatch",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "RegexResult",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "regexCompile",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.regex.compile"
+        },
+        {
+          "name": "regexCompileWithFlags",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.regex.compile_with_flags"
+        },
+        {
+          "name": "regexEscape",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.regex.escape"
+        },
+        {
+          "name": "regexFind",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.regex.find"
+        },
+        {
+          "name": "regexFindAll",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.regex.find_all"
+        },
+        {
+          "name": "regexPattern",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.regex.pattern"
+        },
+        {
+          "name": "regexReplace",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.regex.replace"
+        },
+        {
+          "name": "regexReplaceAll",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.regex.replace_all"
+        },
+        {
+          "name": "regexSplit",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.regex.split"
+        },
+        {
+          "name": "regexTest",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.regex.test"
         }
       ]
     },

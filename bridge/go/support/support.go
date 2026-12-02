@@ -20,6 +20,7 @@ import (
 	rtmath "github.com/Mahoo12138/tynel/runtime/math"
 	rtpath "github.com/Mahoo12138/tynel/runtime/path"
 	rtprocess "github.com/Mahoo12138/tynel/runtime/process"
+	rtregex "github.com/Mahoo12138/tynel/runtime/regex"
 	rttest "github.com/Mahoo12138/tynel/runtime/testrt"
 	rttext "github.com/Mahoo12138/tynel/runtime/text"
 	rttime "github.com/Mahoo12138/tynel/runtime/time"
@@ -571,4 +572,63 @@ func tynelEncodingQueryStringify(keys, vals []tynelString) tynelString {
 		vIn[i] = vals[i].ToUTF8()
 	}
 	return tynelrt.StringFromUTF8(rtencoding.QueryStringify(kIn, vIn))
+}
+
+// Native ABI v1: @tynel/regex（runtime/regex）。
+func tynelRegexCompile(pattern tynelString) (bool, tynelString, tynelString) {
+	ok, pat, errMsg := rtregex.Compile(pattern.ToUTF8())
+	if !ok {
+		return false, tynelString{}, tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, tynelrt.StringFromUTF8(pat), tynelString{}
+}
+func tynelRegexCompileWithFlags(pattern, flags tynelString) (bool, tynelString, tynelString) {
+	ok, pat, errMsg := rtregex.CompileWithFlags(pattern.ToUTF8(), flags.ToUTF8())
+	if !ok {
+		return false, tynelString{}, tynelrt.StringFromUTF8(errMsg)
+	}
+	return true, tynelrt.StringFromUTF8(pat), tynelString{}
+}
+func tynelRegexPattern(pattern tynelString) tynelString {
+	return tynelrt.StringFromUTF8(rtregex.Pattern(pattern.ToUTF8()))
+}
+func tynelRegexTest(pattern, input tynelString) bool {
+	return rtregex.Test(pattern.ToUTF8(), input.ToUTF8())
+}
+func tynelRegexFind(pattern, input tynelString) (bool, tynelString, float64, float64, []tynelString) {
+	matched, text, start, end, groups := rtregex.Find(pattern.ToUTF8(), input.ToUTF8())
+	gOut := make([]tynelString, len(groups))
+	for i := range groups {
+		gOut[i] = tynelrt.StringFromUTF8(groups[i])
+	}
+	return matched, tynelrt.StringFromUTF8(text), start, end, gOut
+}
+func tynelRegexFindAll(pattern, input tynelString, limit float64) ([]tynelString, []float64, []float64, []tynelString, []int) {
+	texts, starts, ends, flat, lens := rtregex.FindAll(pattern.ToUTF8(), input.ToUTF8(), limit)
+	tOut := make([]tynelString, len(texts))
+	for i := range texts {
+		tOut[i] = tynelrt.StringFromUTF8(texts[i])
+	}
+	fOut := make([]tynelString, len(flat))
+	for i := range flat {
+		fOut[i] = tynelrt.StringFromUTF8(flat[i])
+	}
+	return tOut, starts, ends, fOut, lens
+}
+func tynelRegexReplace(pattern, input, replacement tynelString) tynelString {
+	return tynelrt.StringFromUTF8(rtregex.Replace(pattern.ToUTF8(), input.ToUTF8(), replacement.ToUTF8()))
+}
+func tynelRegexReplaceAll(pattern, input, replacement tynelString) tynelString {
+	return tynelrt.StringFromUTF8(rtregex.ReplaceAll(pattern.ToUTF8(), input.ToUTF8(), replacement.ToUTF8()))
+}
+func tynelRegexSplit(pattern, input tynelString, limit float64) []tynelString {
+	parts := rtregex.Split(pattern.ToUTF8(), input.ToUTF8(), limit)
+	out := make([]tynelString, len(parts))
+	for i := range parts {
+		out[i] = tynelrt.StringFromUTF8(parts[i])
+	}
+	return out
+}
+func tynelRegexEscape(literal tynelString) tynelString {
+	return tynelrt.StringFromUTF8(rtregex.Escape(literal.ToUTF8()))
 }
