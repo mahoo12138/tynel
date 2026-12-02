@@ -144,6 +144,46 @@ console.log(c());
 console.log(c());
 `,
 		},
+		{
+			name: "exceptions_try_catch_finally",
+			src: `class AppError extends Error {
+  code: number;
+  constructor(msg: string, code: number) {
+    super(msg);
+    this.name = "AppError";
+    this.code = code;
+  }
+}
+
+function risky(flag: number): number {
+  try {
+    if (flag === 1) {
+      throw new TypeError("bad type");
+    }
+    if (flag === 2) {
+      throw new AppError("custom fail", 404);
+    }
+    return 77;
+  } catch (e) {
+    if (e instanceof AppError) {
+      console.log(e.name + ":" + e.message);
+      return e.code;
+    }
+    if (e instanceof TypeError) {
+      console.log(e.name + ":" + e.message);
+      return -1;
+    }
+    throw e;
+  } finally {
+    console.log("finally:" + (flag === 0 ? "ok" : "err"));
+  }
+}
+
+console.log(risky(0));
+console.log(risky(1));
+console.log(risky(2));
+`,
+		},
 	}
 
 	for _, tc := range cases {

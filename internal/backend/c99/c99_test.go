@@ -236,3 +236,189 @@ func TestC99003ArenaAllocationAndReleaseLoop(t *testing.T) {
 		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
 	}
 }
+
+func TestC99P2ExceptionControlFlowAndASan(t *testing.T) {
+	const (
+		tErr = 8
+		tBox = 9
+	)
+	num := func(v float64) *nir.Expr { e := nir.Number(v); return &e }
+	str := func(s string) *nir.Expr { e := nir.String(s); return &e }
+
+	// 1. 覆盖 try/catch/finally、rethrow、finally 保留 return、break 跨 try/finally、ErrorAttach/Unwrap/SetName/ClassID
+	mod := &nir.Module{
+		SchemaVersion: nir.SchemaVersion,
+		Types: []nir.TypeDef{
+			{ID: tErr, Kind: nir.TypeKindError},
+			{ID: tBox, Kind: nir.TypeKindObject, Name: "Payload", Properties: []nir.TypeProperty{{Name: "code", Type: nir.TypeNumber}}},
+		},
+		Entry: "main",
+		Functions: []nir.Function{
+			{
+				Name:   "retWithFinally",
+				Params: []nir.Param{},
+				Result: nir.TypeNumber,
+				Body: []nir.Stmt{
+					{
+						Op: nir.OpTry,
+						Body: []nir.Stmt{
+							{Op: nir.OpReturn, Value: num(10)},
+						},
+						HasFinally: true,
+						Finally: []nir.Stmt{
+							{Op: nir.OpPrint, Value: str("fin-keep-ret")},
+						},
+					},
+					{Op: nir.OpReturn, Value: num(0)},
+				},
+			},
+			{
+				Name:   "retOverrideFinally",
+				Params: []nir.Param{},
+				Result: nir.TypeNumber,
+				Body: []nir.Stmt{
+					{
+						Op: nir.OpTry,
+						Body: []nir.Stmt{
+							{Op: nir.OpThrow, Value: &nir.Expr{Op: nir.OpNewError, Type: tErr, Operand: str("boom")}},
+						},
+						HasFinally: true,
+						Finally: []nir.Stmt{
+							{Op: nir.OpReturn, Value: num(99)},
+						},
+					},
+					{Op: nir.OpReturn, Value: num(0)},
+				},
+			},
+			{
+				Name:   "main",
+				Params: []nir.Param{},
+				Result: nir.TypeVoid,
+				Body: []nir.Stmt{
+					{Op: nir.OpPrint, Value: &nir.Expr{Op: nir.OpCall, Function: "retWithFinally"}},
+					{Op: nir.OpPrint, Value: &nir.Expr{Op: nir.OpCall, Function: "retOverrideFinally"}},
+					// attach / setName / classID / unwrap
+					{
+						Op: nir.OpTry,
+						Body: []nir.Stmt{
+							{Op: nir.OpLet, Name: "e", Value: &nir.Expr{Op: nir.OpNewError, Name: "TypeError", Type: tErr, Operand: str("bad-arg")}},
+							{Op: nir.OpObject, Name: "p", Type: tBox, Fields: []nir.ObjectField{{Name: "code", Value: nir.Number(503)}}},
+							{Op: nir.OpErrorAttach, Object: &nir.Expr{Op: nir.OpLocal, Name: "e"}, Value: &nir.Expr{Op: nir.OpLocal, Name: "p"}, ID: 101},
+							{Op: nir.OpErrorSetName, Object: &nir.Expr{Op: nir.OpLocal, Name: "e"}, Value: str("CustomTypeError")},
+							{Op: nir.OpThrow, Value: &nir.Expr{Op: nir.OpLocal, Name: "e"}},
+						},
+						HasCatch:  true,
+						CatchName: "caught",
+						Type:      tErr,
+						Catch: []nir.Stmt{
+							{Op: nir.OpPrint, Value: &nir.Expr{Op: nir.OpField, Name: "name", Operand: &nir.Expr{Op: nir.OpLocal, Name: "caught"}}},
+							{Op: nir.OpPrint, Value: &nir.Expr{Op: nir.OpField, Name: "message", Operand: &nir.Expr{Op: nir.OpLocal, Name: "caught"}}},
+							{Op: nir.OpPrint, Value: &nir.Expr{Op: nir.OpErrorClassID, Operand: &nir.Expr{Op: nir.OpLocal, Name: "caught"}}},
+							{Op: nir.OpErrorUnwrap, Name: "unwrapped", Type: tBox, Value: &nir.Expr{Op: nir.OpLocal, Name: "caught"}},
+							{Op: nir.OpPrint, Value: &nir.Expr{Op: nir.OpField, Name: "code", Operand: &nir.Expr{Op: nir.OpLocal, Name: "unwrapped"}}},
+						},
+						HasFinally: true,
+						Finally: []nir.Stmt{
+							{Op: nir.OpPrint, Value: str("fin-after-catch")},
+						},
+					},
+					// break across try/finally
+					{Op: nir.OpLet, Name: "i", Mutable: true, Value: num(0)},
+					{
+						Op:   nir.OpWhile,
+						ID:   1,
+						Cond: &nir.Expr{Op: nir.OpCompare, Operator: "<", Left: &nir.Expr{Op: nir.OpLocal, Name: "i"}, Right: num(5)},
+						Body: []nir.Stmt{
+							{Op: nir.OpSet, Name: "i", Value: &nir.Expr{Op: nir.OpBinary, Operator: "+", Left: &nir.Expr{Op: nir.OpLocal, Name: "i"}, Right: num(1)}},
+							{
+								Op: nir.OpTry,
+								Body: []nir.Stmt{
+									{
+										Op:   nir.OpIf,
+										Cond: &nir.Expr{Op: nir.OpCompare, Operator: "===", Left: &nir.Expr{Op: nir.OpLocal, Name: "i"}, Right: num(2)},
+										Then: []nir.Stmt{{Op: nir.OpBreak, Target: 1}},
+									},
+								},
+								HasFinally: true,
+								Finally: []nir.Stmt{
+									{Op: nir.OpPrint, Value: &nir.Expr{Op: nir.OpLocal, Name: "i"}},
+								},
+							},
+						},
+					},
+					{Op: nir.OpReturn},
+				},
+			},
+		},
+	}
+
+	cSrc, err := EmitC99(mod)
+	if err != nil {
+		t.Fatalf("EmitC99 failed: %v", err)
+	}
+	ccPath, err := exec.LookPath("cc")
+	if err != nil {
+		t.Skip("找不到本机 C 编译器 cc")
+	}
+	dir := t.TempDir()
+	srcFile := filepath.Join(dir, "exc.c")
+	binFile := filepath.Join(dir, "exc")
+	if err := os.WriteFile(srcFile, []byte(cSrc), 0o600); err != nil {
+		t.Fatalf("write C file failed: %v", err)
+	}
+	if out, err := exec.Command(ccPath, "-std=c99", "-pedantic-errors", "-O2", "-fsanitize=address", "-o", binFile, srcFile, "-lm").CombinedOutput(); err != nil {
+		t.Fatalf("compile with ASan failed: %v\n%s", err, out)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command(binFile)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("run failed: %v\nstderr=%s", err, stderr.String())
+	}
+	want := "fin-keep-ret\n10\n99\nCustomTypeError\nbad-arg\n101\n503\nfin-after-catch\n1\n2\n"
+	if stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+	}
+
+	// 2. 验证未捕获异常触发退出码 8 (abi.UncaughtExceptionExit)
+	uncaughtMod := &nir.Module{
+		SchemaVersion: nir.SchemaVersion,
+		Types:         []nir.TypeDef{{ID: tErr, Kind: nir.TypeKindError}},
+		Entry:         "main",
+		Functions: []nir.Function{{
+			Name:   "main",
+			Params: []nir.Param{},
+			Result: nir.TypeVoid,
+			Body: []nir.Stmt{
+				{Op: nir.OpThrow, Value: &nir.Expr{Op: nir.OpNewError, Name: "RangeError", Type: tErr, Operand: str("out of range")}},
+				{Op: nir.OpReturn},
+			},
+		}},
+	}
+	uncaughtSrc, err := EmitC99(uncaughtMod)
+	if err != nil {
+		t.Fatalf("EmitC99 uncaught failed: %v", err)
+	}
+	uSrcFile := filepath.Join(dir, "uncaught.c")
+	uBinFile := filepath.Join(dir, "uncaught")
+	if err := os.WriteFile(uSrcFile, []byte(uncaughtSrc), 0o600); err != nil {
+		t.Fatalf("write uncaught C file failed: %v", err)
+	}
+	if out, err := exec.Command(ccPath, "-std=c99", "-pedantic-errors", "-O2", "-o", uBinFile, uSrcFile, "-lm").CombinedOutput(); err != nil {
+		t.Fatalf("compile uncaught failed: %v\n%s", err, out)
+	}
+	var uStderr bytes.Buffer
+	uCmd := exec.Command(uBinFile)
+	uCmd.Stderr = &uStderr
+	uErr := uCmd.Run()
+	if uErr == nil {
+		t.Fatal("expected non-zero exit code 8 for uncaught exception")
+	}
+	if exitErr, ok := uErr.(*exec.ExitError); !ok || exitErr.ExitCode() != abi.UncaughtExceptionExit {
+		t.Fatalf("exit code = %v, want %d (stderr=%q)", uErr, abi.UncaughtExceptionExit, uStderr.String())
+	}
+	if !strings.Contains(uStderr.String(), "RangeError: out of range") {
+		t.Fatalf("stderr = %q, want RangeError: out of range", uStderr.String())
+	}
+}

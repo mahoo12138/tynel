@@ -49,7 +49,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.TypeKindSet:           backend.SupportUnsupported,
 			nir.TypeKindStringBuilder: backend.SupportUnsupported,
 			nir.TypeKindBytes:         backend.SupportUnsupported,
-			nir.TypeKindError:         backend.SupportUnsupported,
+			nir.TypeKindError:         backend.SupportFull,
 			nir.TypeKindPromise:       backend.SupportUnsupported,
 			nir.TypeKindIntersect:     backend.SupportUnsupported,
 			nir.TypeKindFunction:      backend.SupportFull,
@@ -77,11 +77,11 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.OpContinue:     backend.SupportFull,
 			nir.OpAlloc:        backend.SupportFull,
 			nir.OpClosure:      backend.SupportFull,
-			nir.OpThrow:        backend.SupportUnsupported,
-			nir.OpTry:          backend.SupportUnsupported,
-			nir.OpErrorAttach:  backend.SupportUnsupported,
-			nir.OpErrorSetName: backend.SupportUnsupported,
-			nir.OpErrorUnwrap:  backend.SupportUnsupported,
+			nir.OpThrow:        backend.SupportFull,
+			nir.OpTry:          backend.SupportFull,
+			nir.OpErrorAttach:  backend.SupportFull,
+			nir.OpErrorSetName: backend.SupportFull,
+			nir.OpErrorUnwrap:  backend.SupportFull,
 		},
 		ExprOps: map[string]backend.SupportLevel{
 			nir.OpNumber:            backend.SupportFull,
@@ -106,8 +106,8 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.OpInvoke:            backend.SupportFull,
 			nir.OpNative:            backend.SupportUnsupported,
 			nir.OpToString:          backend.SupportUnsupported,
-			nir.OpNewError:          backend.SupportUnsupported,
-			nir.OpErrorClassID:      backend.SupportUnsupported,
+			nir.OpNewError:          backend.SupportFull,
+			nir.OpErrorClassID:      backend.SupportFull,
 			nir.OpAwait:             backend.SupportUnsupported,
 			nir.OpPromiseResolve:    backend.SupportUnsupported,
 			nir.OpPromiseReject:     backend.SupportUnsupported,
@@ -125,7 +125,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			"strings":      backend.SupportFull,
 			"async":             backend.SupportUnsupported,
 			"closures":          backend.SupportFull,
-			"exceptions":        backend.SupportUnsupported,
+			"exceptions":        backend.SupportFull,
 			"native-abi":        backend.SupportUnsupported,
 			"collections":       backend.SupportUnsupported,
 			"gc":                backend.SupportUnsupported,
@@ -381,25 +381,37 @@ func EmitC99(mod *nir.Module) (string, error) {
 	return e.emit()
 }
 
+type c99TryCtx struct {
+	id         int
+	actVar     string
+	targetVar  string
+	retVar     string
+	endLabel   string
+	innerLoops map[int]bool
+}
+
 type emitter struct {
-	mod      *nir.Module
-	types    map[int]*nir.TypeDef
-	funcs    map[string]*nir.Function
-	globals  map[string]int
-	locals   map[string]int
-	params   map[string]int
-	tmpIdx     int
-	cloIdx     int
-	strPool    map[string]string
-	strDecls   []string
-	funcThunks map[string]string
-	cloDecls   []string
+	mod           *nir.Module
+	types         map[int]*nir.TypeDef
+	funcs         map[string]*nir.Function
+	globals       map[string]int
+	locals        map[string]int
+	params        map[string]int
+	tmpIdx        int
+	cloIdx        int
+	tryIdx        int
+	curFuncResult int
+	tryStack      []*c99TryCtx
+	strPool       map[string]string
+	strDecls      []string
+	funcThunks    map[string]string
+	cloDecls      []string
 }
 
 func (e *emitter) emit() (string, error) {
 	var b strings.Builder
 	b.WriteString(abi.EmitCHeader())
-	b.WriteString("\n#include <math.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\n")
+	b.WriteString("\n#include <math.h>\n#include <setjmp.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\n")
 	b.WriteString(c99RuntimeHelpers)
 
 	// 1. 前向声明全部复合结构体
@@ -453,6 +465,8 @@ func (e *emitter) emit() (string, error) {
 			b.WriteString("  } v;\n};\n")
 		case nir.TypeKindArray:
 			// 使用统一 TynelSlice
+		case nir.TypeKindError:
+			// 使用 Runtime ABI v2 中的 TynelError
 		case nir.TypeKindFunction:
 			// 使用统一 TynelClosure，并为该签名的间接调用生成静态分发辅助函数。
 			retCT, err := e.cType(td.Result)
@@ -522,6 +536,8 @@ func (e *emitter) emit() (string, error) {
 		}
 		e.locals = make(map[string]int)
 		e.params = make(map[string]int, len(fn.Params))
+		e.curFuncResult = fn.Result
+		e.tryStack = nil
 		for _, p := range fn.Params {
 			e.params[p.Name] = p.Type
 		}
@@ -603,6 +619,8 @@ func (e *emitter) cType(id int) (string, error) {
 		return fmt.Sprintf("TynelUnion_%d*", td.ID), nil
 	case nir.TypeKindArray:
 		return "TynelSlice", nil
+	case nir.TypeKindError:
+		return "TynelError*", nil
 	case nir.TypeKindFunction:
 		return "TynelClosure", nil
 	default:
@@ -615,14 +633,14 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 	switch st.Op {
 	case nir.OpReturn:
 		if st.Value == nil {
-			b.WriteString(indent + "return;\n")
+			b.WriteString(e.emitReturnAction("", indent))
 			return b.String(), nil
 		}
 		expr, _, err := e.emitExpr(st.Value)
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "%sreturn %s;\n", indent, expr)
+		b.WriteString(e.emitReturnAction(expr, indent))
 	case nir.OpPrint:
 		expr, typ, err := e.emitExpr(st.Value)
 		if err != nil {
@@ -986,6 +1004,9 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		}
 		fmt.Fprintf(&b, "%s  l_%s = %s;\n%s}\n", indent, mangle(st.Name), ev, indent)
 	case nir.OpWhile:
+		if len(e.tryStack) > 0 {
+			e.tryStack[len(e.tryStack)-1].innerLoops[st.ID] = true
+		}
 		fmt.Fprintf(&b, "%swhile (1) {\n", indent)
 		fmt.Fprintf(&b, "%s_cont_%d:\n", indent, st.ID)
 		for _, s := range st.CondPre {
@@ -1009,13 +1030,347 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		}
 		fmt.Fprintf(&b, "%s}\n%s_break_%d: ;\n", indent, indent, st.ID)
 	case nir.OpBreak:
-		fmt.Fprintf(&b, "%sgoto _break_%d;\n", indent, st.Target)
+		b.WriteString(e.emitBranchAction("break", st.Target, indent))
 	case nir.OpContinue:
-		fmt.Fprintf(&b, "%sgoto _cont_%d;\n", indent, st.Target)
+		b.WriteString(e.emitBranchAction("continue", st.Target, indent))
+	case nir.OpThrow:
+		val, _, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%stynel_throw(%s);\n", indent, val)
+	case nir.OpErrorAttach:
+		obj, _, err := e.emitExpr(st.Object)
+		if err != nil {
+			return "", err
+		}
+		val, _, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%stynel_error_attach(%s, (void*)(%s), %d);\n", indent, obj, val, st.ID)
+	case nir.OpErrorSetName:
+		obj, _, err := e.emitExpr(st.Object)
+		if err != nil {
+			return "", err
+		}
+		val, _, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%stynel_error_set_name(%s, %s);\n", indent, obj, val)
+	case nir.OpErrorUnwrap:
+		val, _, err := e.emitExpr(st.Value)
+		if err != nil {
+			return "", err
+		}
+		ct, err := e.cType(st.Type)
+		if err != nil {
+			return "", err
+		}
+		e.locals[st.Name] = st.Type
+		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_error_unwrap(%s);\n", indent, ct, mangle(st.Name), ct, val)
+	case nir.OpTry:
+		code, err := e.emitTry(st, indent)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(code)
 	default:
 		return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-stmt", "C99 后端原型暂不支持语句操作码 %q", st.Op)
 	}
 	return b.String(), nil
+}
+
+func (e *emitter) emitReturnAction(expr, indent string) string {
+	if len(e.tryStack) == 0 {
+		if e.curFuncResult == nir.TypeVoid || expr == "" {
+			return indent + "return;\n"
+		}
+		return fmt.Sprintf("%sreturn %s;\n", indent, expr)
+	}
+	tc := e.tryStack[len(e.tryStack)-1]
+	var b strings.Builder
+	if e.curFuncResult != nir.TypeVoid && expr != "" && tc.retVar != "" {
+		fmt.Fprintf(&b, "%s%s = %s;\n", indent, tc.retVar, expr)
+	}
+	fmt.Fprintf(&b, "%s%s = 1;\n", indent, tc.actVar)
+	fmt.Fprintf(&b, "%sgoto %s;\n", indent, tc.endLabel)
+	return b.String()
+}
+
+func (e *emitter) emitBranchAction(op string, target int, indent string) string {
+	if len(e.tryStack) == 0 || e.tryStack[len(e.tryStack)-1].innerLoops[target] {
+		if op == "continue" {
+			return fmt.Sprintf("%sgoto _cont_%d;\n", indent, target)
+		}
+		return fmt.Sprintf("%sgoto _break_%d;\n", indent, target)
+	}
+	tc := e.tryStack[len(e.tryStack)-1]
+	actVal := 2
+	if op == "continue" {
+		actVal = 3
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s%s = %d;\n", indent, tc.actVar, actVal)
+	fmt.Fprintf(&b, "%s%s = %d;\n", indent, tc.targetVar, target)
+	fmt.Fprintf(&b, "%sgoto %s;\n", indent, tc.endLabel)
+	return b.String()
+}
+
+func (e *emitter) emitTry(st nir.Stmt, indent string) (string, error) {
+	if st.HasCatch && st.HasFinally {
+		inner := nir.Stmt{
+			Op:        nir.OpTry,
+			Body:      st.Body,
+			HasCatch:  true,
+			CatchName: st.CatchName,
+			Type:      st.Type,
+			Catch:     st.Catch,
+			Pos:       st.Pos,
+		}
+		outer := nir.Stmt{
+			Op:         nir.OpTry,
+			Body:       []nir.Stmt{inner},
+			HasFinally: true,
+			Finally:    st.Finally,
+			Pos:        st.Pos,
+		}
+		return e.emitTryFinally(outer, indent)
+	}
+	if st.HasFinally {
+		return e.emitTryFinally(st, indent)
+	}
+	if st.HasCatch {
+		return e.emitTryCatch(st, indent)
+	}
+	var b strings.Builder
+	for _, s := range st.Body {
+		code, err := e.emitStmt(s, indent)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(code)
+	}
+	return b.String(), nil
+}
+
+func (e *emitter) emitTryPrologue(b *strings.Builder, indent string, id int, actVar, tgtVar, retVar, errVar string) error {
+	fmt.Fprintf(b, "%s{\n", indent)
+	inner := indent + "  "
+	fmt.Fprintf(b, "%svolatile int %s = 0;\n", inner, actVar)
+	fmt.Fprintf(b, "%svolatile int %s = 0;\n", inner, tgtVar)
+	if e.curFuncResult != nir.TypeVoid {
+		retCT, err := e.cType(e.curFuncResult)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(b, "%s%s %s;\n", inner, retCT, retVar)
+	}
+	if errVar != "" {
+		fmt.Fprintf(b, "%sTynelError* volatile %s = NULL;\n", inner, errVar)
+	}
+	fmt.Fprintf(b, "%sTynelTryFrame _try_frame_%d;\n", inner, id)
+	fmt.Fprintf(b, "%s_try_frame_%d.prev = tynel_try_top;\n", inner, id)
+	fmt.Fprintf(b, "%s_try_frame_%d.caught = NULL;\n", inner, id)
+	fmt.Fprintf(b, "%stynel_try_top = &_try_frame_%d;\n", inner, id)
+	return nil
+}
+
+func (e *emitter) emitTryActionDispatch(b *strings.Builder, inner, actVar, tgtVar, retVar string, outerBreaks, outerContinues map[int]bool) {
+	fmt.Fprintf(b, "%sif (%s == 1) {\n", inner, actVar)
+	b.WriteString(e.emitReturnAction(retVar, inner+"  "))
+	fmt.Fprintf(b, "%s}\n", inner)
+	if len(outerBreaks) > 0 {
+		fmt.Fprintf(b, "%sif (%s == 2) {\n", inner, actVar)
+		for tid := range outerBreaks {
+			fmt.Fprintf(b, "%s  if (%s == %d) {\n", inner, tgtVar, tid)
+			b.WriteString(e.emitBranchAction("break", tid, inner+"    "))
+			fmt.Fprintf(b, "%s  }\n", inner)
+		}
+		fmt.Fprintf(b, "%s}\n", inner)
+	}
+	if len(outerContinues) > 0 {
+		fmt.Fprintf(b, "%sif (%s == 3) {\n", inner, actVar)
+		for tid := range outerContinues {
+			fmt.Fprintf(b, "%s  if (%s == %d) {\n", inner, tgtVar, tid)
+			b.WriteString(e.emitBranchAction("continue", tid, inner+"    "))
+			fmt.Fprintf(b, "%s  }\n", inner)
+		}
+		fmt.Fprintf(b, "%s}\n", inner)
+	}
+}
+
+func (e *emitter) emitTryCatch(st nir.Stmt, indent string) (string, error) {
+	e.tryIdx++
+	id := e.tryIdx
+	actVar := fmt.Sprintf("_try_act_%d", id)
+	tgtVar := fmt.Sprintf("_try_tgt_%d", id)
+	retVar := ""
+	if e.curFuncResult != nir.TypeVoid {
+		retVar = fmt.Sprintf("_try_ret_%d", id)
+	}
+	endLabel := fmt.Sprintf("_try_end_%d", id)
+
+	outerBreaks := make(map[int]bool)
+	outerContinues := make(map[int]bool)
+	collectC99OuterJumps(st.Body, map[int]bool{}, outerBreaks, outerContinues)
+
+	var b strings.Builder
+	if err := e.emitTryPrologue(&b, indent, id, actVar, tgtVar, retVar, ""); err != nil {
+		return "", err
+	}
+	inner := indent + "  "
+
+	ctx := &c99TryCtx{
+		id:         id,
+		actVar:     actVar,
+		targetVar:  tgtVar,
+		retVar:     retVar,
+		endLabel:   endLabel,
+		innerLoops: make(map[int]bool),
+	}
+	e.tryStack = append(e.tryStack, ctx)
+	fmt.Fprintf(&b, "%sif (setjmp(_try_frame_%d.env) == 0) {\n", inner, id)
+	for _, s := range st.Body {
+		code, err := e.emitStmt(s, inner+"  ")
+		if err != nil {
+			e.tryStack = e.tryStack[:len(e.tryStack)-1]
+			return "", err
+		}
+		b.WriteString(code)
+	}
+	e.tryStack = e.tryStack[:len(e.tryStack)-1]
+
+	fmt.Fprintf(&b, "%s} else {\n", inner)
+	if st.CatchName != "" {
+		prevType, hadPrev := e.locals[st.CatchName]
+		e.locals[st.CatchName] = st.Type
+		fmt.Fprintf(&b, "%s  TynelError* l_%s = _try_frame_%d.caught;\n", inner, mangle(st.CatchName), id)
+		for _, s := range st.Catch {
+			code, err := e.emitStmt(s, inner+"  ")
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(code)
+		}
+		if hadPrev {
+			e.locals[st.CatchName] = prevType
+		} else {
+			delete(e.locals, st.CatchName)
+		}
+	} else {
+		for _, s := range st.Catch {
+			code, err := e.emitStmt(s, inner+"  ")
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(code)
+		}
+	}
+	fmt.Fprintf(&b, "%s}\n", inner)
+	fmt.Fprintf(&b, "%s%s: ;\n", inner, endLabel)
+	fmt.Fprintf(&b, "%sif (tynel_try_top == &_try_frame_%d) tynel_try_top = _try_frame_%d.prev;\n", inner, id, id)
+	e.emitTryActionDispatch(&b, inner, actVar, tgtVar, retVar, outerBreaks, outerContinues)
+	fmt.Fprintf(&b, "%s}\n", indent)
+	return b.String(), nil
+}
+
+func (e *emitter) emitTryFinally(st nir.Stmt, indent string) (string, error) {
+	e.tryIdx++
+	id := e.tryIdx
+	actVar := fmt.Sprintf("_try_act_%d", id)
+	tgtVar := fmt.Sprintf("_try_tgt_%d", id)
+	retVar := ""
+	if e.curFuncResult != nir.TypeVoid {
+		retVar = fmt.Sprintf("_try_ret_%d", id)
+	}
+	errVar := fmt.Sprintf("_try_err_%d", id)
+	endLabel := fmt.Sprintf("_try_fin_%d", id)
+
+	outerBreaks := make(map[int]bool)
+	outerContinues := make(map[int]bool)
+	collectC99OuterJumps(st.Body, map[int]bool{}, outerBreaks, outerContinues)
+
+	var b strings.Builder
+	if err := e.emitTryPrologue(&b, indent, id, actVar, tgtVar, retVar, errVar); err != nil {
+		return "", err
+	}
+	inner := indent + "  "
+
+	ctx := &c99TryCtx{
+		id:         id,
+		actVar:     actVar,
+		targetVar:  tgtVar,
+		retVar:     retVar,
+		endLabel:   endLabel,
+		innerLoops: make(map[int]bool),
+	}
+	e.tryStack = append(e.tryStack, ctx)
+	fmt.Fprintf(&b, "%sif (setjmp(_try_frame_%d.env) == 0) {\n", inner, id)
+	for _, s := range st.Body {
+		code, err := e.emitStmt(s, inner+"  ")
+		if err != nil {
+			e.tryStack = e.tryStack[:len(e.tryStack)-1]
+			return "", err
+		}
+		b.WriteString(code)
+	}
+	e.tryStack = e.tryStack[:len(e.tryStack)-1]
+
+	fmt.Fprintf(&b, "%s} else {\n", inner)
+	fmt.Fprintf(&b, "%s  %s = _try_frame_%d.caught;\n", inner, errVar, id)
+	fmt.Fprintf(&b, "%s  %s = 4;\n", inner, actVar)
+	fmt.Fprintf(&b, "%s}\n", inner)
+	fmt.Fprintf(&b, "%s%s: ;\n", inner, endLabel)
+	fmt.Fprintf(&b, "%sif (tynel_try_top == &_try_frame_%d) tynel_try_top = _try_frame_%d.prev;\n", inner, id, id)
+
+	for _, s := range st.Finally {
+		code, err := e.emitStmt(s, inner)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(code)
+	}
+
+	fmt.Fprintf(&b, "%sif (%s == 4) tynel_throw(%s);\n", inner, actVar, errVar)
+	e.emitTryActionDispatch(&b, inner, actVar, tgtVar, retVar, outerBreaks, outerContinues)
+	fmt.Fprintf(&b, "%s}\n", indent)
+	return b.String(), nil
+}
+
+func collectC99OuterJumps(stmts []nir.Stmt, localLoops, breaks, continues map[int]bool) {
+	for _, s := range stmts {
+		switch s.Op {
+		case nir.OpBreak:
+			if !localLoops[s.Target] {
+				breaks[s.Target] = true
+			}
+		case nir.OpContinue:
+			if !localLoops[s.Target] {
+				continues[s.Target] = true
+			}
+		case nir.OpIf:
+			collectC99OuterJumps(s.Then, localLoops, breaks, continues)
+			collectC99OuterJumps(s.Else, localLoops, breaks, continues)
+		case nir.OpWhile:
+			collectC99OuterJumps(s.CondPre, localLoops, breaks, continues)
+			next := make(map[int]bool, len(localLoops)+1)
+			for k, v := range localLoops {
+				next[k] = v
+			}
+			next[s.ID] = true
+			collectC99OuterJumps(s.Body, next, breaks, continues)
+		case nir.OpTry:
+			collectC99OuterJumps(s.Body, localLoops, breaks, continues)
+			if s.HasCatch {
+				collectC99OuterJumps(s.Catch, localLoops, breaks, continues)
+			}
+			if s.HasFinally {
+				collectC99OuterJumps(s.Finally, localLoops, breaks, continues)
+			}
+		}
+	}
 }
 
 func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
@@ -1215,6 +1570,12 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 			return "", 0, err
 		}
 		td := e.types[objType]
+		if td.Kind == nir.TypeKindError {
+			switch ex.Name {
+			case "name", "message", "stack":
+				return fmt.Sprintf("((%s)->%s)", obj, ex.Name), nir.TypeString, nil
+			}
+		}
 		propType := 0
 		for _, p := range td.Properties {
 			if p.Name == ex.Name {
@@ -1229,6 +1590,38 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 			return "", 0, err
 		}
 		return fmt.Sprintf("((uint8_t)((%s)->tag == %d))", u, ex.Type), nir.TypeBool, nil
+	case nir.OpNewError:
+		msg, _, err := e.emitExpr(ex.Operand)
+		if err != nil {
+			return "", 0, err
+		}
+		errName := ex.Name
+		if errName == "" {
+			errName = "Error"
+		}
+		strLit := nir.String(errName)
+		nameExpr, _, err := e.emitExpr(&strLit)
+		if err != nil {
+			return "", 0, err
+		}
+		classID := 0
+		switch errName {
+		case "TypeError":
+			classID = 1
+		case "RangeError":
+			classID = 2
+		case "SyntaxError":
+			classID = 3
+		case "ReferenceError":
+			classID = 4
+		}
+		return fmt.Sprintf("tynel_new_error(%d, %d, %s, %s)", ex.Type, classID, nameExpr, msg), ex.Type, nil
+	case nir.OpErrorClassID:
+		op, _, err := e.emitExpr(ex.Operand)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("((double)(%s)->class_id)", op), nir.TypeNumber, nil
 	default:
 		return "", 0, diagnostic.New(diagnostic.Capability, "c99.unsupported-expr", "C99 后端原型暂不支持表达式操作码 %q", ex.Op)
 	}
@@ -1443,6 +1836,97 @@ static void* tynel_alloc(size_t size, uint32_t type_id) {
 
 static void tynel_data_error(void) {
   exit(TYNEL_EXIT_DATA_ERROR);
+}
+
+typedef struct TynelErrorBox {
+  TynelError err;
+  void* payload;
+} TynelErrorBox;
+
+typedef struct TynelTryFrame {
+  jmp_buf env;
+  struct TynelTryFrame* prev;
+  TynelError* caught;
+} TynelTryFrame;
+
+static TynelTryFrame* tynel_try_top = NULL;
+
+static TynelError* tynel_new_error(uint32_t type_id, int32_t class_id, TynelString name, TynelString message) {
+  TynelErrorBox* box = (TynelErrorBox*)tynel_alloc(sizeof(TynelErrorBox), type_id);
+  box->err.class_id = class_id;
+  box->err.name = name;
+  box->err.message = message;
+  box->err.stack = (TynelString){ NULL, 0 };
+  box->payload = NULL;
+  return &box->err;
+}
+
+static void tynel_error_attach(TynelError* err, void* payload, int32_t class_id) {
+  if (!err) tynel_data_error();
+  TynelErrorBox* box = (TynelErrorBox*)err;
+  box->err.class_id = class_id;
+  box->payload = payload;
+}
+
+static void tynel_error_set_name(TynelError* err, TynelString name) {
+  if (!err) tynel_data_error();
+  err->name = name;
+}
+
+static void* tynel_error_unwrap(TynelError* err) {
+  if (!err) tynel_data_error();
+  TynelErrorBox* box = (TynelErrorBox*)err;
+  if (!box->payload) tynel_data_error();
+  return box->payload;
+}
+
+static void tynel_fprint_utf16(FILE* out, TynelString s) {
+  for (int32_t i = 0; i < s.length; i++) {
+    uint32_t cp = s.data[i];
+    if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < s.length) {
+      uint32_t lo = s.data[i + 1];
+      if (lo >= 0xDC00 && lo <= 0xDFFF) {
+        cp = 0x10000 + (((cp - 0xD800) << 10) | (lo - 0xDC00));
+        i++;
+      }
+    }
+    if (cp < 0x80) {
+      fputc((int)cp, out);
+    } else if (cp < 0x800) {
+      fputc((int)(0xC0 | (cp >> 6)), out);
+      fputc((int)(0x80 | (cp & 0x3F)), out);
+    } else if (cp < 0x10000) {
+      fputc((int)(0xE0 | (cp >> 12)), out);
+      fputc((int)(0x80 | ((cp >> 6) & 0x3F)), out);
+      fputc((int)(0x80 | (cp & 0x3F)), out);
+    } else {
+      fputc((int)(0xF0 | (cp >> 18)), out);
+      fputc((int)(0x80 | ((cp >> 12) & 0x3F)), out);
+      fputc((int)(0x80 | ((cp >> 6) & 0x3F)), out);
+      fputc((int)(0x80 | (cp & 0x3F)), out);
+    }
+  }
+}
+
+static void tynel_throw(TynelError* err) {
+  if (tynel_try_top) {
+    TynelTryFrame* top = tynel_try_top;
+    top->caught = err;
+    tynel_try_top = top->prev;
+    longjmp(top->env, 1);
+  }
+  fputs("Uncaught ", stderr);
+  if (err && err->name.length > 0) {
+    tynel_fprint_utf16(stderr, err->name);
+  } else {
+    fputs("Error", stderr);
+  }
+  if (err && err->message.length > 0) {
+    fputs(": ", stderr);
+    tynel_fprint_utf16(stderr, err->message);
+  }
+  fputc('\n', stderr);
+  exit(TYNEL_EXIT_UNCAUGHT_EXCEPTION);
 }
 
 static double tynel_from_bits(uint64_t bits) {
