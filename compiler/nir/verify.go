@@ -1041,6 +1041,9 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 		}
 		for i, ta := range e.TypeArgs {
 			if ta == TypeVoid {
+				if e.Function == "tynel.async.with_timeout" {
+					continue
+				}
 				return 0, failAt("nir.type-void", e.Pos, "原生调用 %q 的第 %d 个类型实参不能是 void", e.Function, i+1)
 			}
 			if !c.valueType(ta) {

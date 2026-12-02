@@ -3350,7 +3350,13 @@ func (l *lowerer) nativeCall(n *frontend.Node, nativeID string, sc *scope, depth
 		typeArgs = make([]int, 0, len(binding.TypeParams))
 		for _, tp := range binding.TypeParams {
 			bound := subst[tp]
-			id, err := l.valueTypeID(&bound)
+			var id int
+			var err error
+			if binding.ID == "tynel.async.with_timeout" && l.facts.ResolveType(&bound).Kind == frontend.KindVoid {
+				id = nir.TypeVoid
+			} else {
+				id, err = l.valueTypeID(&bound)
+			}
 			if err != nil {
 				return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 类型实参 %q：%v", nativeID, tp, err)
 			}

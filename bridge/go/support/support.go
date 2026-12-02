@@ -9,6 +9,7 @@
 package main
 
 import (
+	rtasync "github.com/Mahoo12138/tynel/runtime/async"
 	rtbytes "github.com/Mahoo12138/tynel/runtime/bytes"
 	rtcollections "github.com/Mahoo12138/tynel/runtime/collections"
 	rtcrypto "github.com/Mahoo12138/tynel/runtime/crypto"
@@ -104,6 +105,35 @@ func tynelPromiseSettledFulfilled(item tynelPromiseSettledItem) bool { return it
 func tynelPromiseSettledValue(item tynelPromiseSettledItem) any      { return item.Value }
 func tynelPromiseSettledReason(item tynelPromiseSettledItem) *tynelError {
 	return item.Reason
+}
+func tynelPromiseNew() *tynelPromise                         { return tynelrt.PromiseNew() }
+func tynelPromiseResolve(p *tynelPromise, val any)           { tynelrt.PromiseResolve(p, val) }
+func tynelPromiseReject(p *tynelPromise, err *tynelError)    { tynelrt.PromiseReject(p, err) }
+
+// Native ABI v1: @tynel/async（runtime/async）。
+func tynelAsyncSleep(ms float64) *tynelPromise { return rtasync.Sleep(ms) }
+func tynelAsyncSleepCancellable(ms float64, sig *tynelPromise) *tynelPromise {
+	return rtasync.SleepCancellable(ms, sig)
+}
+func tynelAsyncYieldNow() *tynelPromise { return rtasync.YieldNow() }
+func tynelAsyncWithTimeout(p *tynelPromise, ms float64) *tynelPromise {
+	return rtasync.WithTimeout(p, ms)
+}
+func tynelAsyncCancelSourceNew() *tynelPromise { return rtasync.CancelSourceNew() }
+func tynelAsyncCancelSourceCancel(sig *tynelPromise, reason tynelString) {
+	rtasync.CancelSourceCancel(sig, reason)
+}
+func tynelAsyncCancelTokenIsCancelled(sig *tynelPromise) bool {
+	return rtasync.CancelTokenIsCancelled(sig)
+}
+func tynelAsyncCancelTokenReason(sig *tynelPromise) (tynelString, bool) {
+	return rtasync.CancelTokenReason(sig)
+}
+func tynelAsyncCancelTokenThrowIfCancelled(sig *tynelPromise) {
+	rtasync.CancelTokenThrowIfCancelled(sig)
+}
+func tynelAsyncMapConcurrentRaw(n int, limit float64, invoke func(int) *tynelPromise) *tynelPromise {
+	return rtasync.MapConcurrentRaw(n, limit, invoke)
 }
 
 // Native ABI v1: @tynel/math（runtime/math）。

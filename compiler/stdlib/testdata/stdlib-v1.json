@@ -5,9 +5,127 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "21dccfae9c4500562b1ff23c115454151e740ebe80eaf3b62946bcaea81fc807",
-  "digest": "91ce3996d0ea0e93213337a36d203d0b3c69293f45513e7caa545b1d7fd4b95a",
+  "nativeDigest": "73d9541b33070c3121fa58d0a94caefae4a89da828b1873b21b8e6b987a3edb8",
+  "digest": "a3687323ce7ac1bc956421e672d09746b2dce0b1d885e49207ff28fdf33febf1",
   "modules": [
+    {
+      "specifier": "@tynel/async",
+      "virtualPath": "/__tynel__/stdlib/async.d.ts",
+      "sha256": "08ed841b5105e68b16c5a27fb8981106844cfc2e0e1af8a5f647004c9674ee18",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "exports": [
+        {
+          "name": "CancellationSource",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "CancellationToken",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "Deferred",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "cancelSourceCancel",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.cancel_source_cancel"
+        },
+        {
+          "name": "cancelSourceNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.cancel_source_new"
+        },
+        {
+          "name": "cancelSourceToken",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.cancel_source_token"
+        },
+        {
+          "name": "cancelTokenIsCancelled",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.cancel_token_is_cancelled"
+        },
+        {
+          "name": "cancelTokenReason",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.cancel_token_reason"
+        },
+        {
+          "name": "cancelTokenThrowIfCancelled",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.cancel_token_throw_if_cancelled"
+        },
+        {
+          "name": "deferredNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.deferred_new"
+        },
+        {
+          "name": "deferredPromise",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.deferred_promise"
+        },
+        {
+          "name": "deferredReject",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.deferred_reject"
+        },
+        {
+          "name": "deferredResolve",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.deferred_resolve"
+        },
+        {
+          "name": "mapConcurrent",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.map_concurrent"
+        },
+        {
+          "name": "sleep",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.sleep"
+        },
+        {
+          "name": "sleepCancellable",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.sleep_cancellable"
+        },
+        {
+          "name": "withTimeout",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.with_timeout"
+        },
+        {
+          "name": "yieldNow",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.yield_now"
+        }
+      ]
+    },
     {
       "specifier": "@tynel/bytes",
       "virtualPath": "/__tynel__/stdlib/bytes.d.ts",

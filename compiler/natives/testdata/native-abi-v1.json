@@ -47,6 +47,251 @@
   ],
   "bindings": [
     {
+      "id": "tynel.async.cancel_source_cancel",
+      "paramSpecs": [
+        "object{_cancelSourceBrand:string,_signal:promise<void>}",
+        "string"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等触发取消源，以 AbortError 与指定原因拒绝内部取消信号"
+    },
+    {
+      "id": "tynel.async.cancel_source_new",
+      "paramSpecs": [],
+      "resultSpec": "object{_cancelSourceBrand:string,_signal:promise<void>}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建新的未取消 CancellationSource"
+    },
+    {
+      "id": "tynel.async.cancel_source_token",
+      "paramSpecs": [
+        "object{_cancelSourceBrand:string,_signal:promise<void>}"
+      ],
+      "resultSpec": "object{_cancelTokenBrand:string,_signal:promise<void>}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "从 CancellationSource 派生只读 CancellationToken"
+    },
+    {
+      "id": "tynel.async.cancel_token_is_cancelled",
+      "paramSpecs": [
+        "object{_cancelTokenBrand:string,_signal:promise<void>}"
+      ],
+      "resultSpec": "bool",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "非阻塞查询 CancellationToken 是否已取消"
+    },
+    {
+      "id": "tynel.async.cancel_token_reason",
+      "paramSpecs": [
+        "object{_cancelTokenBrand:string,_signal:promise<void>}"
+      ],
+      "resultSpec": "optional<string>",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "若已取消返回取消原因文本，否则返回 undefined"
+    },
+    {
+      "id": "tynel.async.cancel_token_throw_if_cancelled",
+      "paramSpecs": [
+        "object{_cancelTokenBrand:string,_signal:promise<void>}"
+      ],
+      "resultSpec": "void",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "若 CancellationToken 已取消则立即抛出 AbortError"
+    },
+    {
+      "id": "tynel.async.deferred_new",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [],
+      "resultSpec": "object{_promise:promise<T>}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建新的 pending 状态 Deferred<T>"
+    },
+    {
+      "id": "tynel.async.deferred_promise",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_promise:promise<T>}"
+      ],
+      "resultSpec": "promise<T>",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回 Deferred<T> 关联的 Promise<T>"
+    },
+    {
+      "id": "tynel.async.deferred_reject",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_promise:promise<T>}",
+        "error"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等以受控 Error 拒绝 Deferred<T>"
+    },
+    {
+      "id": "tynel.async.deferred_resolve",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_promise:promise<T>}",
+        "T"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等以成功值落定 Deferred<T>"
+    },
+    {
+      "id": "tynel.async.map_concurrent",
+      "typeParams": [
+        "T",
+        "R"
+      ],
+      "paramSpecs": [
+        "array<T>",
+        "number",
+        "fn(T)=>promise<R>"
+      ],
+      "resultSpec": "promise<array<R>>",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "以最大并发度 limit 并发执行 fn(item) 并保序返回 Promise<R[]>"
+    },
+    {
+      "id": "tynel.async.sleep",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "promise<void>",
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步非阻塞休眠指定毫秒数（非法时长以 RangeError 拒绝）"
+    },
+    {
+      "id": "tynel.async.sleep_cancellable",
+      "paramSpecs": [
+        "number",
+        "object{_cancelTokenBrand:string,_signal:promise<void>}"
+      ],
+      "resultSpec": "promise<void>",
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "支持取消令牌的异步非阻塞休眠（取消时以 AbortError 提前拒绝）"
+    },
+    {
+      "id": "tynel.async.with_timeout",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "promise<T>",
+        "number"
+      ],
+      "resultSpec": "promise<T>",
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "为 Promise<T> 附加毫秒超时上限，超时以 Error(timeout) 拒绝"
+    },
+    {
+      "id": "tynel.async.yield_now",
+      "paramSpecs": [],
+      "resultSpec": "promise<void>",
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "主动让出调度时间片一次并落定为 Promise<void>"
+    },
+    {
       "id": "tynel.bytes.bytes_append",
       "paramSpecs": [
         "bytes",

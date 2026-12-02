@@ -90,6 +90,17 @@ const (
 	supportPromiseSettledFulfilled = "tynelPromiseSettledFulfilled"
 	supportPromiseSettledValue     = "tynelPromiseSettledValue"
 	supportPromiseSettledReason    = "tynelPromiseSettledReason"
+	supportPromiseNew              = "tynelPromiseNew"
+	supportPromiseResolve          = "tynelPromiseResolve"
+	supportPromiseReject           = "tynelPromiseReject"
+
+	supportAsyncSleepCancellable            = "tynelAsyncSleepCancellable"
+	supportAsyncCancelSourceNew             = "tynelAsyncCancelSourceNew"
+	supportAsyncCancelSourceCancel          = "tynelAsyncCancelSourceCancel"
+	supportAsyncCancelTokenIsCancelled      = "tynelAsyncCancelTokenIsCancelled"
+	supportAsyncCancelTokenReason           = "tynelAsyncCancelTokenReason"
+	supportAsyncCancelTokenThrowIfCancelled = "tynelAsyncCancelTokenThrowIfCancelled"
+	supportAsyncMapConcurrentRaw            = "tynelAsyncMapConcurrentRaw"
 )
 
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
@@ -173,9 +184,19 @@ type supportSymbols struct {
 	promiseAllRaw           *irName
 	promiseRaceRaw          *irName
 	promiseAllSettledRaw    *irName
-	promiseSettledFulfilled *irName
-	promiseSettledValue     *irName
-	promiseSettledReason    *irName
+	promiseSettledFulfilled      *irName
+	promiseSettledValue          *irName
+	promiseSettledReason         *irName
+	promiseNew                   *irName
+	promiseResolve               *irName
+	promiseReject                *irName
+	asyncSleepCancellable        *irName
+	asyncCancelSourceNew         *irName
+	asyncCancelSourceCancel      *irName
+	asyncCancelTokenIsCancelled  *irName
+	asyncCancelTokenReason       *irName
+	asyncCancelTokenThrowIfCanc  *irName
+	asyncMapConcurrentRaw        *irName
 	defs           map[int]typeDef
 	objects        map[int]*objectInfo
 	byPointer      map[*irType]*objectInfo
@@ -389,6 +410,16 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportPromiseSettledFulfilled, &s.promiseSettledFulfilled},
 		{supportPromiseSettledValue, &s.promiseSettledValue},
 		{supportPromiseSettledReason, &s.promiseSettledReason},
+		{supportPromiseNew, &s.promiseNew},
+		{supportPromiseResolve, &s.promiseResolve},
+		{supportPromiseReject, &s.promiseReject},
+		{supportAsyncSleepCancellable, &s.asyncSleepCancellable},
+		{supportAsyncCancelSourceNew, &s.asyncCancelSourceNew},
+		{supportAsyncCancelSourceCancel, &s.asyncCancelSourceCancel},
+		{supportAsyncCancelTokenIsCancelled, &s.asyncCancelTokenIsCancelled},
+		{supportAsyncCancelTokenReason, &s.asyncCancelTokenReason},
+		{supportAsyncCancelTokenThrowIfCancelled, &s.asyncCancelTokenThrowIfCanc},
+		{supportAsyncMapConcurrentRaw, &s.asyncMapConcurrentRaw},
 	} {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err

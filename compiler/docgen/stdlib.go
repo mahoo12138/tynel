@@ -453,6 +453,7 @@ func stdlibTypeSummary(spec, name string) string {
 }
 
 var stdlibModuleSummaries = map[string]string{
+	"@tynel/async":       "不暴露 goroutine 或 Go channel 的受控异步调度、超时、取消令牌、Deferred<T> 与受限并发原语。",
 	"@tynel/bytes":       "GC 可见可变字节缓冲 Bytes 及 UTF-8/Hex/U32 二进制编解码原语。",
 	"@tynel/collections": "动态可变引用列表 List<T> 与不可变同质数组辅助操作集合。",
 	"@tynel/crypto":      "纯 Go 实现的 SHA-256 摘要计算原语（零 CGO，全目标可用）。",
@@ -486,6 +487,9 @@ var stdlibConstSummaries = map[string]string{
 }
 
 var stdlibTypeSummaries = map[string]string{
+	"@tynel/async#CancellationSource": "受控协作式取消源，用于派生只读取消令牌并幂等触发取消。",
+	"@tynel/async#CancellationToken":  "只读协作式取消令牌，供异步任务查询取消状态与原因。",
+	"@tynel/async#Deferred":           "类型安全的显式延迟落定容器，持有可由外部 resolve/reject 的 Promise<T>。",
 	"@tynel/bytes#Bytes":        "带独立引用身份的 GC 可见可变字节缓冲（仅存在于编译器类型空间，通过 bytes* 原语操作）。",
 	"@tynel/bytes#BytesResult":  "带泛型返回值与显式错误描述的字节编解码结果对象。",
 	"@tynel/collections#List":   "带独立引用身份的可变容量泛型动态列表（仅存在于编译器类型空间，通过列表原语操作）。",

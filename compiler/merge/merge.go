@@ -444,6 +444,10 @@ func patternToFrontendType(pat natives.TypePattern) *frontend.Type {
 		return &frontend.Type{Kind: frontend.KindBytes}
 	case natives.PatternJsonValue:
 		return &frontend.Type{Kind: frontend.KindNamed, Name: "JsonValue"}
+	case natives.PatternError:
+		return &frontend.Type{Kind: frontend.KindError}
+	case natives.PatternPromise:
+		return &frontend.Type{Kind: frontend.KindPromise, Element: patternToFrontendType(*pat.Element)}
 	case natives.PatternMap:
 		return &frontend.Type{Kind: frontend.KindMap, Key: patternToFrontendType(*pat.Key), Element: patternToFrontendType(*pat.Element)}
 	case natives.PatternOptional:

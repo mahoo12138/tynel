@@ -193,6 +193,16 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 		if s == "JsonValue" {
 			return natives.TypePattern{Kind: natives.PatternJsonValue}, nil
 		}
+		if s == "Error" {
+			return natives.TypePattern{Kind: natives.PatternError}, nil
+		}
+		if strings.HasPrefix(s, "Promise<") && strings.HasSuffix(s, ">") {
+			elem, err := resolveTS(s[len("Promise<"):len(s)-1], typeParams, ifaceSubst, true)
+			if err != nil {
+				return natives.TypePattern{}, err
+			}
+			return natives.TypePattern{Kind: natives.PatternPromise, Element: &elem}, nil
+		}
 		baseName := s
 		var argStr string
 		if open := strings.IndexByte(s, '<'); open > 0 && strings.HasSuffix(s, ">") {
@@ -316,8 +326,8 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 }
 
 func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
-	if got := len(Modules()); got != 12 {
-		t.Fatalf("内置标准库模块总数应为 12，实际 %d", got)
+	if got := len(Modules()); got != 13 {
+		t.Fatalf("内置标准库模块总数应为 13，实际 %d", got)
 	}
 	if VersionString() != "tynel-stdlib/1" {
 		t.Fatalf("标准库版本标识应为 tynel-stdlib/1，实际 %q", VersionString())
@@ -334,6 +344,7 @@ func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/bytes", 18)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/crypto", 3)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/json", 17)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/async", 18)
 }
 
 func TestSnapshotMatchesFixture(t *testing.T) {

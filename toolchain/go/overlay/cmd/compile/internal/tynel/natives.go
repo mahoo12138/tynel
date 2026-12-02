@@ -132,6 +132,10 @@ var nativeSupportMap = map[string]string{
 	"tynel.crypto.sha256_bytes":      "tynelCryptoSha256Bytes",
 	"tynel.crypto.sha256_hex":        "tynelCryptoSha256Hex",
 	"tynel.crypto.sha256_string_hex": "tynelCryptoSha256StringHex",
+
+	"tynel.async.sleep":        "tynelAsyncSleep",
+	"tynel.async.yield_now":    "tynelAsyncYieldNow",
+	"tynel.async.with_timeout": "tynelAsyncWithTimeout",
 }
 
 // objectNativeSupportMap 记录由后端生成对象参数/结果包装器的支持函数。

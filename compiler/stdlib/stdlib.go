@@ -73,6 +73,9 @@ var cryptoDeclaration []byte
 //go:embed declarations/json.d.ts
 var jsonDeclaration []byte
 
+//go:embed declarations/async.d.ts
+var asyncDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
@@ -500,6 +503,35 @@ func buildCatalog() map[string]*Module {
 	}
 	jsonMod.SHA256 = hashModule(jsonMod)
 
+	asyncMod := buildNativeModule("@tynel/async", "/__tynel__/stdlib/async.d.ts", asyncDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"sleep", "tynel.async.sleep"},
+		{"sleepCancellable", "tynel.async.sleep_cancellable"},
+		{"yieldNow", "tynel.async.yield_now"},
+		{"withTimeout", "tynel.async.with_timeout"},
+		{"cancelSourceNew", "tynel.async.cancel_source_new"},
+		{"cancelSourceToken", "tynel.async.cancel_source_token"},
+		{"cancelSourceCancel", "tynel.async.cancel_source_cancel"},
+		{"cancelTokenIsCancelled", "tynel.async.cancel_token_is_cancelled"},
+		{"cancelTokenReason", "tynel.async.cancel_token_reason"},
+		{"cancelTokenThrowIfCancelled", "tynel.async.cancel_token_throw_if_cancelled"},
+		{"deferredNew", "tynel.async.deferred_new"},
+		{"deferredPromise", "tynel.async.deferred_promise"},
+		{"deferredResolve", "tynel.async.deferred_resolve"},
+		{"deferredReject", "tynel.async.deferred_reject"},
+		{"mapConcurrent", "tynel.async.map_concurrent"},
+	})
+	for _, typeName := range []string{"CancellationSource", "CancellationToken", "Deferred"} {
+		asyncMod.Exports[typeName] = Export{
+			Name:     typeName,
+			Kind:     ExportType,
+			TypeOnly: true,
+		}
+	}
+	asyncMod.SHA256 = hashModule(asyncMod)
+
 	return map[string]*Module{
 		mathMod.Specifier:        mathMod,
 		textMod.Specifier:        textMod,
@@ -513,6 +545,7 @@ func buildCatalog() map[string]*Module {
 		bytesMod.Specifier:       bytesMod,
 		cryptoMod.Specifier:      cryptoMod,
 		jsonMod.Specifier:        jsonMod,
+		asyncMod.Specifier:       asyncMod,
 	}
 }
 

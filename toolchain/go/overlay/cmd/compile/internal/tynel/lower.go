@@ -1097,6 +1097,39 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 		}
 		return irNewCall(epos, base, args), nil
 	case "native":
+		if strings.HasPrefix(e.Function, "tynel.async.") {
+			if _, isDirect := b.support.natives[e.Function]; !isDirect {
+				var paramObjID typeID
+				if len(e.Args) > 0 {
+					argIdx := 0
+					if e.Function == "tynel.async.sleep_cancellable" {
+						argIdx = 1
+					}
+					if argIdx < len(e.Args) && e.Function != "tynel.async.map_concurrent" {
+						argType, err := b.exprType(&e.Args[argIdx], sc)
+						if err != nil {
+							return nil, errAt(epos, err)
+						}
+						if info, ok := b.support.byPointer[argType]; ok {
+							paramObjID = typeID(info.id)
+						}
+					}
+				}
+				target, err := b.support.asyncNativeHelper(b.target, e.Function, e.TypeArgs, paramObjID, e.Type, irDefaultPos())
+				if err != nil {
+					return nil, errAt(epos, err)
+				}
+				args := make([]irNode, 0, len(e.Args))
+				for i := range e.Args {
+					a, err := b.expr(&e.Args[i], sc, epos)
+					if err != nil {
+						return nil, errAt(epos, err)
+					}
+					args = append(args, a)
+				}
+				return irNewCall(epos, target.Nname, args), nil
+			}
+		}
 		if len(e.TypeArgs) > 0 && strings.HasPrefix(e.Function, "tynel.collections.") {
 			// 共享集合助手保持合成位置，避免因首次调用点次序引入位置漂移；
 			// 调用点本身（下方 irNewCall）携带真实 TypeScript 位置。

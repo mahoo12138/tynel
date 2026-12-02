@@ -292,8 +292,11 @@ func buildRegistry() map[string]Binding {
 		fsStatusSpec    = "object{code:string,error:string,ok:bool}"
 		fsStatSpec      = "object{isDir:bool,isFile:bool,size:number}"
 		utcDateTimeSpec = "object{day:number,hour:number,millisecond:number,minute:number,month:number,second:number,weekday:number,year:number}"
-		execOptionsSpec = "object{args:array<string>,clearEnv:bool,cwd:string,env:array<string>,program:string,stdin:string,timeoutMs:number}"
-		execResultSpec  = "object{errorMessage:string,exitCode:number,ok:bool,stderr:string,stdout:string,timedOut:bool}"
+		execOptionsSpec  = "object{args:array<string>,clearEnv:bool,cwd:string,env:array<string>,program:string,stdin:string,timeoutMs:number}"
+		execResultSpec   = "object{errorMessage:string,exitCode:number,ok:bool,stderr:string,stdout:string,timedOut:bool}"
+		cancelSourceSpec = "object{_cancelSourceBrand:string,_signal:promise<void>}"
+		cancelTokenSpec  = "object{_cancelTokenBrand:string,_signal:promise<void>}"
+		deferredSpec     = "object{_promise:promise<T>}"
 	)
 	fsResultSpec := func(valSpec string) string {
 		return "object{code:string,error:string,ok:bool,value:" + valSpec + "}"
@@ -457,6 +460,23 @@ func buildRegistry() map[string]Binding {
 		{"tynel.process.env_keys", nil, []string{}, "array<string>", EffectProcess, "返回当前进程环境变量键名的去重字典序数组"},
 		{"tynel.process.cwd", nil, []string{}, processResultSpec("string"), EffectProcess, "读取当前进程工作目录，返回 ProcessResult<string>"},
 		{"tynel.process.exec", nil, []string{execOptionsSpec}, execResultSpec, EffectProcess, "以受控参数、工作目录、环境与超时同步执行子进程，返回扁平 ExecResult"},
+
+		// @tynel/async (15)
+		{"tynel.async.cancel_source_cancel", nil, []string{cancelSourceSpec, "string"}, "void", EffectMutate, "幂等触发取消源，以 AbortError 与指定原因拒绝内部取消信号"},
+		{"tynel.async.cancel_source_new", nil, []string{}, cancelSourceSpec, EffectAlloc, "创建新的未取消 CancellationSource"},
+		{"tynel.async.cancel_source_token", nil, []string{cancelSourceSpec}, cancelTokenSpec, EffectAlloc, "从 CancellationSource 派生只读 CancellationToken"},
+		{"tynel.async.cancel_token_is_cancelled", nil, []string{cancelTokenSpec}, "bool", EffectRead, "非阻塞查询 CancellationToken 是否已取消"},
+		{"tynel.async.cancel_token_reason", nil, []string{cancelTokenSpec}, "optional<string>", EffectRead, "若已取消返回取消原因文本，否则返回 undefined"},
+		{"tynel.async.cancel_token_throw_if_cancelled", nil, []string{cancelTokenSpec}, "void", EffectRead, "若 CancellationToken 已取消则立即抛出 AbortError"},
+		{"tynel.async.deferred_new", []string{"T"}, []string{}, deferredSpec, EffectAlloc, "创建新的 pending 状态 Deferred<T>"},
+		{"tynel.async.deferred_promise", []string{"T"}, []string{deferredSpec}, "promise<T>", EffectRead, "返回 Deferred<T> 关联的 Promise<T>"},
+		{"tynel.async.deferred_reject", []string{"T"}, []string{deferredSpec, "error"}, "void", EffectMutate, "幂等以受控 Error 拒绝 Deferred<T>"},
+		{"tynel.async.deferred_resolve", []string{"T"}, []string{deferredSpec, "T"}, "void", EffectMutate, "幂等以成功值落定 Deferred<T>"},
+		{"tynel.async.map_concurrent", []string{"T", "R"}, []string{"array<T>", "number", "fn(T)=>promise<R>"}, "promise<array<R>>", EffectAlloc, "以最大并发度 limit 并发执行 fn(item) 并保序返回 Promise<R[]>"},
+		{"tynel.async.sleep", nil, []string{"number"}, "promise<void>", EffectClock, "异步非阻塞休眠指定毫秒数（非法时长以 RangeError 拒绝）"},
+		{"tynel.async.sleep_cancellable", nil, []string{"number", cancelTokenSpec}, "promise<void>", EffectClock, "支持取消令牌的异步非阻塞休眠（取消时以 AbortError 提前拒绝）"},
+		{"tynel.async.with_timeout", []string{"T"}, []string{"promise<T>", "number"}, "promise<T>", EffectClock, "为 Promise<T> 附加毫秒超时上限，超时以 Error(timeout) 拒绝"},
+		{"tynel.async.yield_now", nil, []string{}, "promise<void>", EffectClock, "主动让出调度时间片一次并落定为 Promise<void>"},
 	}
 
 	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(clockSpecs)+len(specBindings))

@@ -167,6 +167,11 @@ func MatchNativePattern(index map[int]*TypeDef, got int, pat natives.TypePattern
 		return ok && def.Kind == TypeKindBytes
 	case natives.PatternJsonValue:
 		return isJsonValueType(index, got)
+	case natives.PatternError:
+		return isErrorType(index, got)
+	case natives.PatternPromise:
+		def, ok := index[got]
+		return ok && def.Kind == TypeKindPromise && pat.Element != nil && MatchNativePattern(index, def.Element, *pat.Element, typeArgs, typeParams)
 	case natives.PatternMap:
 		def, ok := index[got]
 		return ok && def.Kind == TypeKindMap && pat.Key != nil && pat.Element != nil &&
@@ -279,6 +284,13 @@ func describeNativePattern(pat natives.TypePattern, typeArgs []int, typeParams [
 		return "bytes"
 	case natives.PatternJsonValue:
 		return "JsonValue"
+	case natives.PatternError:
+		return "error"
+	case natives.PatternPromise:
+		if pat.Element != nil {
+			return "promise<" + describeNativePattern(*pat.Element, typeArgs, typeParams) + ">"
+		}
+		return "promise"
 	case natives.PatternMap:
 		if pat.Key != nil && pat.Element != nil {
 			return "map<" + describeNativePattern(*pat.Key, typeArgs, typeParams) + "," + describeNativePattern(*pat.Element, typeArgs, typeParams) + ">"

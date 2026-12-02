@@ -1658,6 +1658,9 @@ func (c *checker) stdlibCall(n *frontend.Node, mod *stdlib.Module, exp stdlib.Ex
 		}
 		for _, tp := range binding.TypeParams {
 			bound := subst[tp]
+			if binding.ID == "tynel.async.with_timeout" && c.facts.ResolveType(&bound).Kind == frontend.KindVoid {
+				continue
+			}
 			if reason := c.valueProblem(&bound, 0); reason != "" {
 				c.report(n.Start, "cap.bad-type", "调用 %q 的类型实参 %s %s", exp.Name, describeType(&bound), reason)
 				return

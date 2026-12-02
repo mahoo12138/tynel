@@ -178,7 +178,7 @@ func (f *Facts) unifyType(param, actual *Type, subst map[string]Type, seen map[s
 		return false
 	}
 	switch up.Kind {
-	case KindArray, KindList, KindSet:
+	case KindArray, KindList, KindSet, KindPromise:
 		return f.unifyType(up.Element, ua.Element, subst, seen, depth+1)
 	case KindMap:
 		return f.unifyType(up.Key, ua.Key, subst, seen, depth+1) &&
@@ -492,6 +492,10 @@ func bindNativePattern(facts *Facts, pat natives.TypePattern, actual *Type, subs
 		return actual.Kind == KindBytes
 	case natives.PatternJsonValue:
 		return actual.Kind == KindUnion && len(actual.Members) == 6
+	case natives.PatternError:
+		return actual.Kind == KindError
+	case natives.PatternPromise:
+		return actual.Kind == KindPromise && pat.Element != nil && bindNativePattern(facts, *pat.Element, actual.Element, subst, depth+1)
 	case natives.PatternOptional:
 		if pat.Element == nil || actual.Kind != KindUnion {
 			return false
@@ -593,6 +597,14 @@ func InstantiateNativePattern(pat natives.TypePattern, subst map[string]Type) (*
 		return &Type{Kind: KindBytes}, nil
 	case natives.PatternJsonValue:
 		return nil, fmt.Errorf("jsonValue 模式需在调用上下文解析")
+	case natives.PatternError:
+		return &Type{Kind: KindError}, nil
+	case natives.PatternPromise:
+		elem, err := InstantiateNativePattern(*pat.Element, subst)
+		if err != nil {
+			return nil, err
+		}
+		return &Type{Kind: KindPromise, Element: elem}, nil
 	case natives.PatternOptional:
 		elem, err := InstantiateNativePattern(*pat.Element, subst)
 		if err != nil {

@@ -42,6 +42,27 @@ func PromiseReject(p *Promise, err *Error) {
 	})
 }
 
+// Done 返回在 Promise 落定后关闭的只读通知通道（仅限 runtime 内部组合原语使用）。
+func (p *Promise) Done() <-chan struct{} {
+	if p == nil {
+		return nil
+	}
+	return p.done
+}
+
+// Peek 非阻塞读取 Promise 当前落定状态：(val, err, settled)。
+func (p *Promise) Peek() (any, *Error, bool) {
+	if p == nil {
+		return nil, nil, false
+	}
+	select {
+	case <-p.done:
+		return p.val, p.err, true
+	default:
+		return nil, nil, false
+	}
+}
+
 // PromiseResolved 返回一个已成功落定的 Promise。
 func PromiseResolved(val any) *Promise {
 	p := PromiseNew()
