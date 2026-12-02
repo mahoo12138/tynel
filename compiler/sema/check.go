@@ -624,8 +624,21 @@ func (c *checker) extractNarrowings(cond *frontend.Node, env map[int]*frontend.T
 			}
 		}
 	case "CallExpression":
-		if len(cond.Children) >= 2 && cond.Children[0].Kind == "Identifier" && cond.Children[0].Target > 0 {
-			if callee, ok := c.decls[cond.Children[0].Target]; ok && callee.TypePredicate != nil {
+		if len(cond.Children) >= 2 {
+			var callee *frontend.Declaration
+			calleeNode := &cond.Children[0]
+			if calleeNode.Target > 0 {
+				callee = c.decls[calleeNode.Target]
+			} else if calleeNode.Kind == "PropertyAccessExpression" && calleeNode.Name != "" {
+				for i := range c.facts.Declarations {
+					d := &c.facts.Declarations[i]
+					if d.Kind == frontend.DeclMethod && d.Name == calleeNode.Name && d.TypePredicate != nil {
+						callee = d
+						break
+					}
+				}
+			}
+			if callee != nil && callee.TypePredicate != nil {
 				tp := callee.TypePredicate
 				if tp.Kind == "identifier" && tp.Type != nil {
 					argIdx := 1 + tp.ParameterIndex

@@ -1,43 +1,43 @@
-package backend
+package nircheck
 
 import (
 	"errors"
 	"strings"
 	"testing"
 
+	"github.com/Mahoo12138/tynel/compiler/backend"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/nir"
 )
 
 func TestCheckModuleSupportDiagnostics(t *testing.T) {
-	limited := &FeatureMatrix{
-		TypeKinds: map[string]SupportLevel{
-			nir.TypeKindObject:  SupportFull,
-			nir.TypeKindPromise: SupportUnsupported,
+	limited := &backend.FeatureMatrix{
+		TypeKinds: map[string]backend.SupportLevel{
+			nir.TypeKindObject:  backend.SupportFull,
+			nir.TypeKindPromise: backend.SupportUnsupported,
 		},
-		StmtOps: map[string]SupportLevel{
-			nir.OpReturn:  SupportFull,
-			nir.OpPrint:   SupportFull,
-			nir.OpThrow:   SupportUnsupported,
-			nir.OpClosure: SupportUnsupported,
+		StmtOps: map[string]backend.SupportLevel{
+			nir.OpReturn:  backend.SupportFull,
+			nir.OpPrint:   backend.SupportFull,
+			nir.OpThrow:   backend.SupportUnsupported,
+			nir.OpClosure: backend.SupportUnsupported,
 		},
-		ExprOps: map[string]SupportLevel{
-			nir.OpNumber: SupportFull,
-			nir.OpNative: SupportUnsupported,
+		ExprOps: map[string]backend.SupportLevel{
+			nir.OpNumber: backend.SupportFull,
+			nir.OpNative: backend.SupportUnsupported,
 		},
-		Features: map[string]SupportLevel{
-			"async": SupportUnsupported,
+		Features: map[string]backend.SupportLevel{
+			"async": backend.SupportUnsupported,
 		},
 	}
 
-	// 1. 不支持的复合类型
 	modType := &nir.Module{
 		SchemaVersion: nir.SchemaVersion,
 		Types:         []nir.TypeDef{{ID: 8, Kind: nir.TypeKindPromise, Element: nir.TypeNumber}},
 		Entry:         "main",
 		Functions:     []nir.Function{{Name: "main", Result: nir.TypeVoid}},
 	}
-	err := CheckModuleSupport("c99", limited, modType)
+	err := Module("c99", limited, modType)
 	var diag *diagnostic.Diagnostic
 	if !errors.As(err, &diag) || diag.Code != "backend.unsupported-nir-type" || diag.Category != diagnostic.Capability {
 		t.Fatalf("unsupported type err = %v, want backend.unsupported-nir-type", err)
@@ -46,7 +46,6 @@ func TestCheckModuleSupportDiagnostics(t *testing.T) {
 		t.Fatalf("diagnostic should mention backend and type kind: %s", diag.Error())
 	}
 
-	// 2. 不支持的 async 特性（含源码位置）
 	modAsync := &nir.Module{
 		SchemaVersion: nir.SchemaVersion,
 		Entry:         "main",
@@ -57,7 +56,7 @@ func TestCheckModuleSupportDiagnostics(t *testing.T) {
 			Pos:    &nir.Pos{File: "app.ts", Line: 12, Column: 3},
 		}},
 	}
-	err = CheckModuleSupport("c99", limited, modAsync)
+	err = Module("c99", limited, modAsync)
 	if !errors.As(err, &diag) || diag.Code != "backend.unsupported-nir-feature" {
 		t.Fatalf("unsupported async err = %v, want backend.unsupported-nir-feature", err)
 	}
@@ -65,7 +64,6 @@ func TestCheckModuleSupportDiagnostics(t *testing.T) {
 		t.Fatalf("diagnostic pos = %s:%d:%d, want app.ts:12:3", diag.File, diag.Line, diag.Column)
 	}
 
-	// 3. 不支持的语句操作码（含源码位置）
 	num := nir.Number(1)
 	modStmt := &nir.Module{
 		SchemaVersion: nir.SchemaVersion,
@@ -80,7 +78,7 @@ func TestCheckModuleSupportDiagnostics(t *testing.T) {
 			}},
 		}},
 	}
-	err = CheckModuleSupport("c99", limited, modStmt)
+	err = Module("c99", limited, modStmt)
 	if !errors.As(err, &diag) || diag.Code != "backend.unsupported-nir-op" || !strings.Contains(diag.Error(), "throw") {
 		t.Fatalf("unsupported stmt err = %v, want backend.unsupported-nir-op (throw)", err)
 	}
@@ -88,7 +86,6 @@ func TestCheckModuleSupportDiagnostics(t *testing.T) {
 		t.Fatalf("diagnostic pos = %s:%d:%d, want err.ts:5:9", diag.File, diag.Line, diag.Column)
 	}
 
-	// 4. 不支持的表达式操作码（含源码位置）
 	modExpr := &nir.Module{
 		SchemaVersion: nir.SchemaVersion,
 		Entry:         "main",
@@ -105,7 +102,7 @@ func TestCheckModuleSupportDiagnostics(t *testing.T) {
 			}},
 		}},
 	}
-	err = CheckModuleSupport("c99", limited, modExpr)
+	err = Module("c99", limited, modExpr)
 	if !errors.As(err, &diag) || diag.Code != "backend.unsupported-nir-op" || !strings.Contains(diag.Error(), "native") {
 		t.Fatalf("unsupported expr err = %v, want backend.unsupported-nir-op (native)", err)
 	}
