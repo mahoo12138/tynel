@@ -351,3 +351,91 @@ func TestDiscoverSourceFilesSkipsTestsAndDeclarations(t *testing.T) {
 		t.Fatalf("DiscoverSourceFiles = %v，期望 %v", got, want)
 	}
 }
+
+func TestExtractSourceModuleStage7ClassEnumDefault(t *testing.T) {
+	srcText := `/** 颜色枚举 */
+export enum Color {
+  Red = 0,
+  Blue = 2,
+}
+
+/** 计数器类 */
+export class Counter extends Base {
+  readonly step: number = 1;
+  static total: number = 0;
+  constructor(step: number) {}
+  inc(n: number): number { return n; }
+}
+
+/** 默认导出函数 */
+export default function run(x: number): number {
+  return x;
+}
+`
+	snap, err := source.New("src/s7.ts", []byte(srcText), source.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enumStart := strings.Index(srcText, "export enum Color")
+	clsStart := strings.Index(srcText, "export class Counter")
+	fnStart := strings.Index(srcText, "export default function run")
+
+	facts := &frontend.Facts{
+		SchemaVersion: 1,
+		Session:       "s7-doc",
+		File:          "src/s7.ts",
+		ModulePath:    "src/s7.ts",
+		Exports: []frontend.Export{
+			{Name: "Color", ID: 1, Start: enumStart, Length: 20},
+			{Name: "Counter", ID: 2, Start: clsStart, Length: 20},
+			{Name: "default", ID: 8, Start: fnStart, Length: 20},
+		},
+		Declarations: []frontend.Declaration{
+			{
+				ID: 1, Module: "src/s7.ts", Exported: true, Kind: frontend.DeclEnum, Name: "Color",
+				Start: enumStart, Length: 20,
+				EnumMembers: []frontend.EnumMember{
+					{Name: "Red", Kind: frontend.KindNumber, Bits: "0x0000000000000000"},
+					{Name: "Blue", Kind: frontend.KindNumber, Bits: "0x4000000000000000"},
+				},
+			},
+			{
+				ID: 2, Module: "src/s7.ts", Exported: true, Kind: frontend.DeclClass, Name: "Counter",
+				BaseName: "Base", Start: clsStart, Length: 20,
+			},
+			{ID: 3, Module: "src/s7.ts", Owner: 2, Kind: frontend.DeclField, Name: "step", Mutable: false, Type: &frontend.Type{Kind: frontend.KindNumber}},
+			{ID: 4, Module: "src/s7.ts", Owner: 2, Static: true, Kind: frontend.DeclStaticField, Name: "total", Mutable: true, Type: &frontend.Type{Kind: frontend.KindNumber}},
+			{ID: 5, Module: "src/s7.ts", Kind: frontend.DeclParameter, Name: "step", Type: &frontend.Type{Kind: frontend.KindNumber}},
+			{ID: 6, Module: "src/s7.ts", Owner: 2, Kind: frontend.DeclConstructor, Name: "constructor", Parameters: []int{5}},
+			{ID: 7, Module: "src/s7.ts", Owner: 2, Kind: frontend.DeclMethod, Name: "inc", Parameters: []int{5}, Result: &frontend.Type{Kind: frontend.KindNumber}},
+			{ID: 8, Module: "src/s7.ts", Exported: true, Kind: frontend.DeclFunction, Name: "run", Start: fnStart, Length: 20, Parameters: []int{5}, Result: &frontend.Type{Kind: frontend.KindNumber}},
+		},
+	}
+
+	mod, err := ExtractSourceModule("src/s7.ts", snap, facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := Document{SchemaVersion: SchemaVersion, Kind: "project", Title: "s7", Modules: []Module{mod}}
+	Finalize(&doc)
+	md := string(RenderMarkdown(doc))
+
+	for _, want := range []string{
+		"export enum Color",
+		"Red = 0,",
+		"Blue = 2,",
+		"颜色枚举",
+		"export class Counter extends Base",
+		"readonly step: number;",
+		"static total: number;",
+		"constructor(step: number);",
+		"inc(step: number): number;",
+		"计数器类",
+		"export default function run(step: number): number",
+		"默认导出函数",
+	} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("Stage 7 文档输出缺少 %q\nMD:\n%s", want, md)
+		}
+	}
+}

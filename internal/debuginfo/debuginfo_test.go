@@ -24,6 +24,13 @@ func TestClassifySymbolLayers(t *testing.T) {
 	}{
 		{"main.m0$computeHot", "calc.ts", "computeHot", KindUser},
 		{"main.m2$identity$t1", "generic.ts", "identity$t1", KindUser},
+		{"main.$cls$12$Counter$ctor", "counter.ts", "Counter.constructor", KindUser},
+		{"main.$cls$12$Counter$init", "counter.ts", "Counter.constructor", KindUser},
+		{"main.$cls$12$Counter$inc", "counter.ts", "Counter.inc", KindUser},
+		{"main.$cls$12$Counter$static$make", "counter.ts", "Counter.make", KindUser},
+		{"main.$cls$12$Animal$vcall$speak", "animal.ts", "Animal.speak", KindUser},
+		{"main.m1$run.func1", "main.ts", "run", KindUser},
+		{"main._tynel_err_new", "", "main._tynel_err_new", KindTynelRuntime},
 		{"main.__init", "main.ts", "<module-init>", KindUser},
 		{"main._tynel_entry_main", "main.ts", "main", KindUser},
 		{"main.add", "add.ts", "add", KindUser},

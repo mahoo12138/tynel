@@ -19,11 +19,12 @@ func ClassifySymbol(symbol, file string) (tynelName string, kind SymbolKind) {
 	sym := strings.TrimSpace(symbol)
 	cleanFile := strings.ReplaceAll(strings.TrimSpace(file), "\\", "/")
 
-	// 消除 ABI 包装后缀以便统一归类。
+	// 消除 ABI 包装后缀与 try/catch/finally 内部闭包生成的 .funcN 后缀以便统一归类。
 	base := sym
 	for _, suffix := range []string{".abi0", ".abiinternal"} {
 		base = strings.TrimSuffix(base, suffix)
 	}
+	base = stripClosureFuncSuffix(base)
 
 	switch {
 	case base == "main.__init":
@@ -32,11 +33,19 @@ func ClassifySymbol(symbol, file string) (tynelName string, kind SymbolKind) {
 		return "main", KindUser
 	case strings.HasPrefix(base, "main.m"):
 		if name, ok := trimModulePrefix(strings.TrimPrefix(base, "main.m")); ok {
+			if clsName, ok := formatClassSymbol(name); ok {
+				return clsName, KindUser
+			}
 			return name, KindUser
 		}
 	}
 
 	if strings.HasPrefix(base, "main.tynel") ||
+		strings.HasPrefix(base, "main._tynel_coll_") ||
+		strings.HasPrefix(base, "main._tynel_obj_") ||
+		strings.HasPrefix(base, "main._tynel_json_") ||
+		strings.HasPrefix(base, "main._tynel_opt_") ||
+		strings.HasPrefix(base, "main._tynel_err_") ||
 		strings.Contains(base, "github.com/Mahoo12138/tynel/runtime/") {
 		return sym, KindTynelRuntime
 	}
@@ -46,6 +55,9 @@ func ClassifySymbol(symbol, file string) (tynelName string, kind SymbolKind) {
 		// 过滤 Go 包初始化任务、类型描述符、汇编符号及明确来自 .go 支持文件的包装。
 		if rest == "init" || strings.HasPrefix(rest, ".") || strings.HasPrefix(rest, "type:") || strings.HasPrefix(rest, "go:") {
 			return sym, KindGoRuntime
+		}
+		if clsName, ok := formatClassSymbol(rest); ok {
+			return clsName, KindUser
 		}
 		if strings.HasSuffix(cleanFile, ".go") && !strings.HasSuffix(cleanFile, ".ts") {
 			if strings.Contains(cleanFile, "bridge/go/support/") {
@@ -64,6 +76,53 @@ func ClassifySymbol(symbol, file string) (tynelName string, kind SymbolKind) {
 	}
 
 	return sym, KindGoRuntime
+}
+
+func stripClosureFuncSuffix(s string) string {
+	for {
+		idx := strings.LastIndex(s, ".func")
+		if idx <= 0 {
+			return s
+		}
+		suffix := s[idx+5:]
+		if suffix == "" {
+			return s
+		}
+		allDigits := true
+		for i := 0; i < len(suffix); i++ {
+			if suffix[i] < '0' || suffix[i] > '9' {
+				allDigits = false
+				break
+			}
+		}
+		if !allDigits {
+			return s
+		}
+		s = s[:idx]
+	}
+}
+
+// formatClassSymbol 将 Stage 7 类合成符号 `$cls$<id>$<ClassName>$...` 还原为可读的 TypeScript 成员名。
+func formatClassSymbol(name string) (string, bool) {
+	if !strings.HasPrefix(name, "$cls$") {
+		return "", false
+	}
+	parts := strings.Split(strings.TrimPrefix(name, "$cls$"), "$")
+	if len(parts) < 3 || parts[1] == "" {
+		return "", false
+	}
+	className := parts[1]
+	switch parts[2] {
+	case "ctor", "init":
+		return className + ".constructor", true
+	case "static", "vcall":
+		if len(parts) >= 4 && parts[3] != "" {
+			return className + "." + parts[3], true
+		}
+		return className, true
+	default:
+		return className + "." + parts[2], true
+	}
 }
 
 func trimModulePrefix(afterM string) (string, bool) {

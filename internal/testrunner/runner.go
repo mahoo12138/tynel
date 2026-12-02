@@ -31,6 +31,7 @@ const (
 	StatusPassed    CaseStatus = "passed"
 	StatusFailed    CaseStatus = "failed"
 	StatusDataError CaseStatus = "data-error"
+	StatusException CaseStatus = "exception"
 	StatusCrashed   CaseStatus = "crashed"
 	StatusTimeout   CaseStatus = "timeout"
 )
@@ -234,6 +235,16 @@ func RunCase(parentCtx context.Context, binary, caseName string, timeout time.Du
 			ExitCode:       exitCode,
 			DurationMillis: elapsed,
 			Message:        extractPrefixedLine(errStr, "tynel: 数据错误：", "运行时数据错误（退出 6）"),
+			Stdout:         outStr,
+			Stderr:         errStr,
+		}
+	case tynelrt.ExitUncaughtError:
+		return CaseResult{
+			Name:           caseName,
+			Status:         StatusException,
+			ExitCode:       exitCode,
+			DurationMillis: elapsed,
+			Message:        extractPrefixedLine(errStr, "Uncaught ", "未捕获异常（退出 8）"),
 			Stdout:         outStr,
 			Stderr:         errStr,
 		}

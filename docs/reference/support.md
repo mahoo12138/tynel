@@ -1,6 +1,6 @@
 # 操作支持表
 
-这张表描述当前已实现的支持范围，现已覆盖 Stage 0–6 以及 **Stage 6B（`S6B.0`–`S6B.13`，2026-11-30）** 的全部语言完备化与工程级标准库能力：NIR schema 4、对象/数组写入、变量 `-x`/`%`/32 位位运算、模块 `const` 读取、递归对象与泛型接口/别名、字面量/判别联合与 `switch`、模板插值/默认与剩余参数/解构/再导出与命名空间导入、`void` 匿名函数与词法闭包，以及 `tynel-stdlib/1` **12 个内置模块 / 196 项 Native ABI 绑定**（含 `Map`/`Set`/排序、`StringBuilder`/UTF-8 换算、`@tynel/bytes`、`@tynel/crypto`、`@tynel/json`、stdin 与受控 `exec`）。详见 [Stage 6B 综合验收报告](../validation/stage-6b-bootstrap-readiness.md)、[TypeScript 兼容性矩阵](../language/compatibility.md)与 [Stage 6B 实施计划](../plans/stage-6b.md)。
+这张表描述当前已实现的支持范围，现已覆盖 Stage 0–6B 以及 **Stage 7（`S7.0`–`S7.7`，2026-12-02）** 的全部语言与工具链能力：NIR schema `5`、语言级 `try`/`catch`/`finally`/`throw` 与内置 `Error`（含 `.ts` 源码栈回溯与未捕获异常退出码 `8`）、`class` 构造/字段/方法/访问控制/`implements`/`extends` 单继承/`abstract`/`super`/`instanceof`、数组/对象/调用点展开（`spread`）、静态字符串键 `in` 缩窄、确定性数字/字符串 `enum`、同文件函数与方法重载、`export default` / 默认与混合导入、`export * from` 桶文件再导出、工具链全量适配（`fmt`/`doc`/`lsp`/`debug`/`profile`/`test`），以及 `tynel-stdlib/1` **12 个内置模块 / 196 项 Native ABI 绑定**零破坏兼容。详见 [Stage 7 综合验收报告](../validation/stage-7-errors-and-syntax.md)、[TypeScript 兼容性矩阵](../language/compatibility.md)与 [Stage 7 实施计划](../plans/stage-7.md)。
 
 ## 值
 
@@ -109,8 +109,8 @@
 | `break`、`continue` | 支持 | 无标签作用于最近循环；带标签时由内向外查找同名循环标签 |
 | 经典 `for` | 部分支持 | `for (let i = 0; cond; update)` 可用；初始化必须是单个 `let`，条件必填，更新支持简单赋值、`+=` / `-=` / `*=` / `/=` 与 `++` / `--`；`break` / `continue` 和循环变量作用域可用。表达式初始化、`const` / `var`、一次多个声明和省略条件仍拒绝 |
 | `for...of` | 部分支持 | 同质数组 `for (const x of xs)` 可用；`const` / `let` 单变量、元素类型匹配、`break` / `continue` 和嵌套循环可用。字符串、元组、`var`、解构和 `for...in` 仍拒绝 |
-| `switch` | 拒绝 | `cap.unsupported-syntax`；与判别联合及类型收窄一起规划于 `S6B.5` |
-| `try`、`throw` | 拒绝 | `cap.unsupported-syntax`；Stage 6B 继续采用无异常 `*Result<T>` |
+| `switch` | 支持 | S6B.5 支持字面量/判别联合与穷尽检查，S7.6 扩展支持 `enum`；非空穿透报 `cap.switch-fallthrough` |
+| `try`、`catch`、`finally`、`throw` | 支持 | S7.1–S7.2 支持受控 `Error` 及子类栈展开、控制流穿透与未捕获异常退出码 `8` |
 | 顶层 `if` / 顶层语句块 | 拒绝 | 模块体只接受声明、`const` 和表达式语句 |
 
 ## 运行与构建

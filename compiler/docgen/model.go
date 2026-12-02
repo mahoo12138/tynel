@@ -44,6 +44,8 @@ const (
 	KindVariable  SymbolKind = "variable"
 	KindInterface SymbolKind = "interface"
 	KindTypeAlias SymbolKind = "type"
+	KindClass     SymbolKind = "class"
+	KindEnum      SymbolKind = "enum"
 )
 
 // Document 是整次文档生成的顶层确定性表示。

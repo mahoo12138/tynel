@@ -2,6 +2,8 @@ package docgen
 
 import (
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/frontend"
@@ -130,7 +132,11 @@ func ExtractSourceModule(moduleName string, snap *source.Snapshot, facts *fronte
 				if pDecl.Optional {
 					optMark = "?"
 				}
-				paramSigs = append(paramSigs, fmt.Sprintf("%s%s: %s", pDecl.Name, optMark, pType))
+				prefix := ""
+				if pDecl.Rest {
+					prefix = "..."
+				}
+				paramSigs = append(paramSigs, fmt.Sprintf("%s%s%s: %s", prefix, pDecl.Name, optMark, pType))
 				params = append(params, ParamDoc{
 					Name:        pDecl.Name,
 					Type:        pType,
@@ -139,8 +145,18 @@ func ExtractSourceModule(moduleName string, snap *source.Snapshot, facts *fronte
 				})
 			}
 			retType := formatType(decl.Result)
-			sig := fmt.Sprintf("export function %s%s(%s): %s",
-				exp.Name, formatTypeParams(typeParams), strings.Join(paramSigs, ", "), retType)
+			var sig string
+			if exp.Name == "default" {
+				fnLabel := ""
+				if decl.Name != "" && decl.Name != "default" && !strings.HasPrefix(decl.Name, "$") {
+					fnLabel = " " + decl.Name
+				}
+				sig = fmt.Sprintf("export default function%s%s(%s): %s",
+					fnLabel, formatTypeParams(typeParams), strings.Join(paramSigs, ", "), retType)
+			} else {
+				sig = fmt.Sprintf("export function %s%s(%s): %s",
+					exp.Name, formatTypeParams(typeParams), strings.Join(paramSigs, ", "), retType)
+			}
 			symbols = append(symbols, Symbol{
 				Name:        exp.Name,
 				Kind:        KindFunction,
@@ -156,6 +172,36 @@ func ExtractSourceModule(moduleName string, snap *source.Snapshot, facts *fronte
 				Location:    loc,
 			})
 
+		case frontend.DeclClass:
+			jsdoc, _ := ExtractLeadingJSDoc(src, comments, decl.Start, false, modSpan)
+			sig, fields := buildClassDoc(facts, exp.Name, decl)
+			symbols = append(symbols, Symbol{
+				Name:        exp.Name,
+				Kind:        KindClass,
+				Signature:   sig,
+				Summary:     jsdoc.Summary,
+				Description: jsdoc.Description,
+				Fields:      fields,
+				Examples:    jsdoc.Examples,
+				Deprecated:  jsdoc.Deprecated,
+				Location:    loc,
+			})
+
+		case frontend.DeclEnum:
+			jsdoc, _ := ExtractLeadingJSDoc(src, comments, decl.Start, false, modSpan)
+			sig, fields := buildEnumDoc(exp.Name, decl)
+			symbols = append(symbols, Symbol{
+				Name:        exp.Name,
+				Kind:        KindEnum,
+				Signature:   sig,
+				Summary:     jsdoc.Summary,
+				Description: jsdoc.Description,
+				Fields:      fields,
+				Examples:    jsdoc.Examples,
+				Deprecated:  jsdoc.Deprecated,
+				Location:    loc,
+			})
+
 		case frontend.DeclConst, frontend.DeclModuleLet, frontend.DeclVar:
 			jsdoc, _ := ExtractLeadingJSDoc(src, comments, decl.Start, true, modSpan)
 			kind := KindVariable
@@ -166,6 +212,9 @@ func ExtractSourceModule(moduleName string, snap *source.Snapshot, facts *fronte
 			}
 			valType := formatType(decl.Type)
 			sig := fmt.Sprintf("export %s %s: %s", kw, exp.Name, valType)
+			if exp.Name == "default" {
+				sig = fmt.Sprintf("export default %s", valType)
+			}
 			symbols = append(symbols, Symbol{
 				Name:        exp.Name,
 				Kind:        kind,
@@ -187,6 +236,146 @@ func ExtractSourceModule(moduleName string, snap *source.Snapshot, facts *fronte
 		Description: modComment.Description,
 		Symbols:     symbols,
 	}, nil
+}
+
+func buildClassDoc(facts *frontend.Facts, exportName string, decl *frontend.Declaration) (string, []FieldDoc) {
+	className := exportName
+	if exportName == "default" {
+		if decl.Name != "" && decl.Name != "default" && !strings.HasPrefix(decl.Name, "$") {
+			className = decl.Name
+		} else if decl.Type != nil && decl.Type.Name != "" && decl.Type.Name != "default" {
+			className = decl.Type.Name
+		} else {
+			className = ""
+		}
+	}
+	var head strings.Builder
+	head.WriteString("export ")
+	if exportName == "default" {
+		head.WriteString("default ")
+	}
+	if decl.Abstract {
+		head.WriteString("abstract ")
+	}
+	head.WriteString("class")
+	if className != "" {
+		head.WriteByte(' ')
+		head.WriteString(className)
+	}
+	if decl.BaseName != "" {
+		head.WriteString(" extends ")
+		head.WriteString(decl.BaseName)
+	}
+
+	var members []string
+	var fields []FieldDoc
+	for i := range facts.Declarations {
+		m := &facts.Declarations[i]
+		if m.Owner != decl.ID {
+			continue
+		}
+		switch m.Kind {
+		case frontend.DeclField, frontend.DeclStaticField:
+			fType := formatType(m.Type)
+			prefix := ""
+			if m.Static || m.Kind == frontend.DeclStaticField {
+				prefix += "static "
+			}
+			if !m.Mutable {
+				prefix += "readonly "
+			}
+			members = append(members, fmt.Sprintf("  %s%s: %s;", prefix, m.Name, fType))
+			desc := ""
+			if m.Static || m.Kind == frontend.DeclStaticField {
+				desc = "static"
+			}
+			fields = append(fields, FieldDoc{
+				Name:        m.Name,
+				Type:        fType,
+				Readonly:    !m.Mutable,
+				Description: desc,
+			})
+		case frontend.DeclConstructor:
+			members = append(members, fmt.Sprintf("  constructor(%s);", formatDeclParams(facts, m.Parameters)))
+		case frontend.DeclMethod:
+			prefix := ""
+			if m.Static {
+				prefix += "static "
+			}
+			if m.Abstract {
+				prefix += "abstract "
+			}
+			retType := formatType(m.Result)
+			members = append(members, fmt.Sprintf("  %s%s(%s): %s;", prefix, m.Name, formatDeclParams(facts, m.Parameters), retType))
+		}
+	}
+	if len(members) == 0 {
+		return head.String() + " {}", fields
+	}
+	var sb strings.Builder
+	sb.WriteString(head.String())
+	sb.WriteString(" {\n")
+	for _, line := range members {
+		sb.WriteString(line)
+		sb.WriteByte('\n')
+	}
+	sb.WriteByte('}')
+	return sb.String(), fields
+}
+
+func formatDeclParams(facts *frontend.Facts, paramIDs []int) string {
+	parts := make([]string, 0, len(paramIDs))
+	for _, pid := range paramIDs {
+		p, ok := facts.Declaration(pid)
+		if !ok {
+			continue
+		}
+		prefix := ""
+		if p.Rest {
+			prefix = "..."
+		}
+		opt := ""
+		if p.Optional {
+			opt = "?"
+		}
+		parts = append(parts, fmt.Sprintf("%s%s%s: %s", prefix, p.Name, opt, formatType(p.Type)))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func buildEnumDoc(exportName string, decl *frontend.Declaration) (string, []FieldDoc) {
+	head := fmt.Sprintf("export enum %s", exportName)
+	if len(decl.EnumMembers) == 0 {
+		return head + " {}", nil
+	}
+	var sb strings.Builder
+	sb.WriteString(head)
+	sb.WriteString(" {\n")
+	fields := make([]FieldDoc, 0, len(decl.EnumMembers))
+	for _, m := range decl.EnumMembers {
+		valText := formatEnumMemberValue(m)
+		sb.WriteString(fmt.Sprintf("  %s = %s,\n", m.Name, valText))
+		fields = append(fields, FieldDoc{
+			Name:        m.Name,
+			Type:        string(m.Kind),
+			Readonly:    true,
+			Description: "= " + valText,
+		})
+	}
+	sb.WriteByte('}')
+	return sb.String(), fields
+}
+
+func formatEnumMemberValue(m frontend.EnumMember) string {
+	if m.Kind == frontend.KindString {
+		return strconv.Quote(m.StringValue)
+	}
+	bits, err := strconv.ParseUint(strings.TrimPrefix(m.Bits, "0x"), 16, 64)
+	if err != nil {
+		return "0"
+	}
+	v := math.Float64frombits(bits)
+	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
 func locate(snap *source.Snapshot, moduleName string, start int) *SourceLocation {

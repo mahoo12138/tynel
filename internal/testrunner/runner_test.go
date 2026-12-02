@@ -84,3 +84,22 @@ func TestDiscoverExtractFilterAndInjectDispatcher(t *testing.T) {
 		t.Fatalf("InjectDispatcher 结构不符：%+v", injected)
 	}
 }
+
+func TestRunCaseClassifiesUncaughtException(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "fake-suite.sh")
+	body := "#!/bin/sh\necho 'Uncaught RangeError: bad index' >&2\necho '    at testBoom (boom.test.ts:4)' >&2\nexit 8\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res := RunCase(t.Context(), script, "testBoom", 0)
+	if res.Status != StatusException {
+		t.Fatalf("期望 StatusException，实际 %s（exit=%d msg=%q）", res.Status, res.ExitCode, res.Message)
+	}
+	if res.ExitCode != 8 {
+		t.Fatalf("期望退出码 8，实际 %d", res.ExitCode)
+	}
+	if res.Message != "RangeError: bad index" {
+		t.Fatalf("期望消息 'RangeError: bad index'，实际 %q", res.Message)
+	}
+}

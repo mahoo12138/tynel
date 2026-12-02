@@ -1,6 +1,6 @@
 # Stage 7 实施计划：错误模型与核心 TypeScript 语法补齐
 
-> 状态：规划已定稿（2026-12-01）—— `S7.0` 决策与计划已落地，`S7.1` 错误模型与栈展开 RFC 及规格已起草，待确认后启动实现
+> 状态：已完成（2026-12-02）—— `S7.0`–`S7.7` 全部实现并通过综合验收，详见 [Stage 7 综合验收报告](../validation/stage-7-errors-and-syntax.md)
 > 前置：Stage 6B 已收口（`b540983`，`S6B.0`–`S6B.13` 全部实现并验证，详见 [Stage 6B 综合验收报告](../validation/stage-6b-bootstrap-readiness.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 7（暂缓自举决策见 [ADR 0007](../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)）
 > 关联：[语言宪章](../../LANGUAGE.md)、[ADR 0002](../decisions/0002-language-and-compatibility-policy.md)、[ADR 0003](../decisions/0003-stage-2-value-model.md)、[ADR 0004](../decisions/0004-go-toolchain-fork-boundary.md)、[ADR 0006](../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[ADR 0007](../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)、[错误模型与栈展开 RFC](../language/semantics/errors.md)
