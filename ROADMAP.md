@@ -1,8 +1,8 @@
 # Tynel 长期发展路线图
 
-> 文档版本：0.5
-> 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)；2026-12-02 完成阶段 7、阶段 8 与阶段 9 收口）
-> 当前基线：Stage 9 已完成（独立语义层 `compiler/sema`、用户类型守卫 `x is T` 与流敏感缩窄、交叉类型 `A & B` 展平 / `keyof` / `T[K]` / 泛型约束与内置工具类型、`tsgo` `SyntaxOnly` 脱钩模式与 `TYNEL_CHECKER=sema|dual`、NIR Schema 6 长期契约冻结 `tynel-nir/6-frozen` 及全量一致性测试套件、16 个内置标准库模块 / 249 项 Native ABI 绑定、`darwin/arm64` Tier 1 实机验证）
+> 文档版本：0.6
+> 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)；2026-12-02 完成阶段 7、阶段 8、阶段 9 与阶段 10 收口）
+> 当前基线：Stage 10 已完成（Runtime ABI v2 `tynel-runtime-abi/2` 与确定性 C99 头文件导出、`compiler/backend` 多后端注册表与构建路由、零 Go Runtime 依赖的 C99 原生后端原型 `internal/backend/c99` 及 `gofork` vs `c99` 差分测试、五目标 `darwin/arm64`/`darwin/amd64`/`linux/amd64`/`linux/arm64`/`windows/amd64` 交叉构建与 Mach-O/ELF/PE 二进制头校验、`darwin/arm64` Tier 1 实机验证及 Tier-1 多端 CI 矩阵 `.github/workflows/tier1-matrix.yml`；详见 [Stage 10 综合验收报告](docs/validation/stage-10-multiplatform-and-backend-decoupling.md)）
 > 文档性质：长期技术路线与阶段验收框架，不是对发布日期的承诺
 
 ---
