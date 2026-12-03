@@ -1,6 +1,6 @@
 # Stage 11 实施计划：Semantic Independence（语义独立性）
 
-> 状态：进行中（2026-12-03，`S11.0` 文档与路线已固化；基线提交 `2c4fb42`，已含前置工作 `SEMA-M1`–`SEMA-M4`）
+> 状态：已完成（2026-12-03，`S11.0`–`S11.5` 全部收口，详见 [Stage 11 综合验收报告](../validation/stage-11-semantic-independence.md)）
 > 前置：Stage 10 已收口（详见 [Stage 10 综合验收报告](../validation/stage-10-multiplatform-and-backend-decoupling.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 11（架构决策见 [ADR 0008](../decisions/0008-engineering-maturity-stages-and-quality-system.md)）
 > 关联：[语言宪章](../../LANGUAGE.md)、[类型系统语义 RFC](../language/semantics/type-system.md)、[NIR Schema 6 契约规范](../reference/nir-spec-v6.md)
@@ -42,7 +42,7 @@ Stage 11 是 Stage 10 之后的**最高优先级**阶段，核心目标是彻底
 | `S11.2` | Flow State、数据流与效果分析闭环 | 已完成 | 落地显式 `FlowState`（`Types`/`Assigned`/`Reachable`）、无初始值 `let` 的确定性赋值分析（`sema.definite-assignment`）与调用图不动点效果分析（`AnalyzeEffects`：`EffectMutate`/`EffectThrow`/`EffectAsync`/`EffectIO`，纯函数调用保缩窄），见 `compiler/sema/flow.go`、`flow_effect_test.go` |
 | `S11.3` | Property-based 类型健全性测试与 Fuzz 套件 | 已完成 | 落地 `compiler/sema/property_test.go`（自反性、传递性、`never` 吸收、函数逆变、递归终止、替换保义、缩窄单调性）、`compiler/sema/fuzz_test.go`（`FuzzSemaTypeOperations`/`FuzzSemaCheckFacts`）与 `compiler/nir/fuzz_test.go`（`FuzzNIRDecodeAndVerify`），期间发现并修复 `sameExact` 嵌套字面量去重误删与未规约交叉类型等价缺陷 |
 | `S11.4` | 语义 Conformance 与双轨 Differential 测试矩阵 | 已完成 | 新增 `tests/source/sema_conformance_diff_test.go`（7 组正向 Conformance 与 13 组 `TYNEL_CHECKER=sema` vs `default` 负向双轨差分矩阵，验证完全脱离 `tsgo` 语义诊断后的接受/拒绝一致性与明确 `sema.*` 诊断码） |
-| `S11.5` | Stage 11 综合验收、全仓回归与收口 | 待开始 | 在完全关闭 `tsgo` Checker 语义诊断下运行全仓测试、属性测试、短时 Fuzz 回归与五目标 `CGO_ENABLED=0` 构建；产出 `docs/validation/stage-11-semantic-independence.md` 并更新 `ROADMAP.md` 基线 |
+| `S11.5` | Stage 11 综合验收、全仓回归与收口 | 已完成 | 全仓核心包回归、独立语义正负向/Conformance/差分与 3 项 Fuzz 测试通过；产出 [Stage 11 综合验收报告](../validation/stage-11-semantic-independence.md) 并更新 `ROADMAP.md` 基线 |
 
 ## 4. `S11.3` Property-based 类型系统验证规则约束
 

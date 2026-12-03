@@ -2,7 +2,7 @@
 
 > 文档版本：0.7
 > 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)；2026-12-02 完成阶段 7–10 收口；2026-12-03 修订：停止按语法特性推进，转入阶段 11–15 五个工程成熟阶段与六类编译器质量验证体系，自举顺延至阶段 15，见 [ADR 0008](docs/decisions/0008-engineering-maturity-stages-and-quality-system.md)）
-> 当前基线：Stage 10 已完成（见 [Stage 10 综合验收报告](docs/validation/stage-10-multiplatform-and-backend-decoupling.md)），代码审查修复与 `SEMA-M1`–`SEMA-M4` 前置工作已落地（`2c4fb42`），当前主线已进入 **Stage 11：Semantic Independence**（详见 [Stage 11 实施计划](docs/plans/stage-11.md)）
+> 当前基线：Stage 11（Semantic Independence）已完成（见 [Stage 11 综合验收报告](docs/validation/stage-11-semantic-independence.md)），当前主线已进入 **Stage 12：Runtime Reliability**
 > 文档性质：长期技术路线与阶段验收框架，不是对发布日期的承诺
 
 ---
@@ -445,7 +445,7 @@ Runtime ABI 应同步规划：
 
 ### 阶段 11（最高优先级）：Semantic Independence（语义独立性）
 
-> 状态：进行中（见 [ADR 0008](docs/decisions/0008-engineering-maturity-stages-and-quality-system.md) 与 [Stage 11 实施计划](docs/plans/stage-11.md)）。Stage 10 之后不再按语法特性推进，而是进入五个工程成熟阶段。
+> 状态：已完成（2026-12-03，详见 [Stage 11 综合验收报告](docs/validation/stage-11-semantic-independence.md) 与 [Stage 11 实施计划](docs/plans/stage-11.md)）。Stage 10 之后不再按语法特性推进，而是进入五个工程成熟阶段。
 
 **目标：** 证明 Tynel 可以独立完成名称解析、类型检查、控制流/数据流/效果分析和语义诊断。**核心导向不是「支持更多类型特性」，而是「证明已有类型系统不会错误接受程序（Soundness）」。**
 
