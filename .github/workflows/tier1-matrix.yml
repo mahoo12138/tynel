@@ -44,6 +44,23 @@ jobs:
         shell: bash
         run: go test -count=1 ./compiler/... ./internal/... ./tests/native ./tests/bootstrap
 
-      - name: Run Stage 7-10 end-to-end native verification
+      - name: Run runtime suite with race detector and GOGC=1 (including runtime/net loopback)
         shell: bash
-        run: go test -count=1 ./tests/source -run "TestS85|TestS86|TestS92|TestS93|TestS94|TestS103"
+        run: GOGC=1 go test -race -count=1 ./runtime/...
+
+      - name: Run C99 ASan+UBSan memory reliability stress test (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: go test -v -count=1 ./internal/backend/c99 -run TestS123C99ArenaStressAndASanUBSan
+
+      - name: Run Stage 7-15 end-to-end differential and metamorphic verification
+        shell: bash
+        run: go test -count=1 ./tests/source -run "TestS85|TestS86|TestS92|TestS93|TestS94|TestS103|TestS132|TestS133"
+
+      - name: Run real-world Dogfooding project (tynel check, test, build, run)
+        shell: bash
+        run: |
+          ./bin/tynel check examples/dogfood_log_analyzer/src/main.ts
+          ./bin/tynel test examples/dogfood_log_analyzer/tests/analyzer.test.ts
+          ./bin/tynel build examples/dogfood_log_analyzer/src/main.ts -o .work/dogfood-log-analyzer
+          ./.work/dogfood-log-analyzer examples/dogfood_log_analyzer/sample.log
