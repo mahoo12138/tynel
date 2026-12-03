@@ -90,3 +90,61 @@ func TestTYPE001EmptyStringLiteralDiscriminant(t *testing.T) {
 		t.Fatalf("Pick<obj, \"\"> = %+v, want single property \"\"", picked)
 	}
 }
+
+func TestSEMA005LiteralValuesSwitchExhaustivenessAndOptionalChain(t *testing.T) {
+	ev := NewEvaluator(nil)
+
+	colorT := frontend.Type{Kind: frontend.KindString, LiteralValues: []string{"red", "green", "blue"}}
+	redLit := frontend.StringLiteral("red")
+	purpleLit := frontend.StringLiteral("purple")
+	plainStr := frontend.Type{Kind: frontend.KindString}
+
+	if !ev.AssignableTo(&redLit, &colorT) {
+		t.Fatal(`"red" should be assignable to Color`)
+	}
+	if ev.AssignableTo(&purpleLit, &colorT) {
+		t.Fatal(`"purple" must NOT be assignable to Color`)
+	}
+	if ev.AssignableTo(&plainStr, &colorT) {
+		t.Fatal(`plain string must NOT be assignable to Color`)
+	}
+
+	// 可选链访问 Point | null 的合法属性不报错，非法属性仍报 sema.unknown-property
+	ptT := frontend.Type{
+		Kind: frontend.KindObject,
+		Name: "Point",
+		Properties: []frontend.Property{
+			{Name: "x", Type: frontend.Type{Kind: frontend.KindNumber}},
+		},
+	}
+	maybePt := frontend.Type{Kind: frontend.KindUnion, Members: []frontend.Type{ptT, {Kind: frontend.KindNull}}}
+	facts := &frontend.Facts{
+		File: "opt_chain.ts",
+		Declarations: []frontend.Declaration{
+			{ID: 1, Kind: frontend.DeclParameter, Name: "p", Type: &maybePt},
+		},
+		Module: &frontend.Node{
+			Kind: "Block",
+			Children: []frontend.Node{
+				{
+					Kind:     "PropertyAccessExpression",
+					Op:       "?.",
+					Name:     "x",
+					Start:    10,
+					Children: []frontend.Node{{Kind: "Identifier", Name: "p", Target: 1, Type: &maybePt}},
+				},
+				{
+					Kind:     "PropertyAccessExpression",
+					Op:       "?.",
+					Name:     "missing",
+					Start:    20,
+					Children: []frontend.Node{{Kind: "Identifier", Name: "p", Target: 1, Type: &maybePt}},
+				},
+			},
+		},
+	}
+	findings := Check(nil, facts)
+	if len(findings) != 1 || findings[0].Code != "sema.unknown-property" {
+		t.Fatalf("expected 1 sema.unknown-property for p?.missing, got: %+v", findings)
+	}
+}

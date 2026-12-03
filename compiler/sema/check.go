@@ -619,7 +619,7 @@ func (c *checker) constraintRequiresLiteral(constraint *frontend.Type) bool {
 	if r == nil {
 		return false
 	}
-	if r.IsLiteral() {
+	if r.IsLiteral() || len(r.LiteralValues) > 0 {
 		return true
 	}
 	if r.Kind == frontend.KindUnion {
@@ -738,7 +738,7 @@ func (c *checker) checkDeclarations() {
 			}
 			c.checkNode(d.Body, expectedRet, d.Async, nil)
 			if expectedRet != nil && expectedRet.Kind != frontend.KindVoid && expectedRet.Kind != frontend.KindNever {
-				if !nodeDefinitelyTerminates(d.Body) {
+				if !c.definitelyTerminates(d.Body) {
 					c.report(d.Start, "sema.missing-return", "函数 %q 声明返回 %s，但存在未返回路径", d.Name, expectedRet.String())
 				}
 			}
@@ -1164,11 +1164,11 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
 			thenEnv, elseEnv := c.extractNarrowings(&n.Children[0], env)
 			c.checkNode(&n.Children[1], expectedRet, isAsync, thenEnv)
-			thenTerm := nodeDefinitelyTerminates(&n.Children[1])
+			thenTerm := c.definitelyTerminates(&n.Children[1])
 			elseTerm := false
 			if len(n.Children) >= 3 {
 				c.checkNode(&n.Children[2], expectedRet, isAsync, elseEnv)
-				elseTerm = nodeDefinitelyTerminates(&n.Children[2])
+				elseTerm = c.definitelyTerminates(&n.Children[2])
 			}
 			switch {
 			case thenTerm && !elseTerm:
@@ -1177,6 +1177,23 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				c.copyEnvInto(env, thenEnv)
 			case !thenTerm && !elseTerm:
 				c.copyEnvInto(env, c.mergeFlowEnv(thenEnv, elseEnv))
+			}
+			return
+		}
+	case "SwitchStatement":
+		if len(n.Children) >= 2 {
+			disc := &n.Children[0]
+			c.checkNode(disc, expectedRet, isAsync, env)
+			groups := collectSwitchGroups(n)
+			for gi := range groups {
+				g := &groups[gi]
+				for _, expr := range g.exprs {
+					c.checkNode(expr, expectedRet, isAsync, env)
+				}
+				caseEnv := c.narrowSwitchGroup(disc, g, env)
+				for si := range g.stmts {
+					c.checkNode(&g.stmts[si], expectedRet, isAsync, caseEnv)
+				}
 			}
 			return
 		}
@@ -1336,7 +1353,15 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			if baseType := c.effectiveType(&n.Children[0], env); baseType != nil {
 				base, err := c.eval.Evaluate(baseType)
 				if err == nil && base != nil {
-					c.checkPropertyExists(n.Start, base, n.Name)
+					if n.Op == "?." {
+						base = c.eval.Exclude(base, &frontend.Type{Kind: frontend.KindNull})
+						base = c.eval.Exclude(base, &frontend.Type{Kind: frontend.KindUndefined})
+						if base != nil && base.Kind != frontend.KindNever {
+							c.checkPropertyExists(n.Start, base, n.Name)
+						}
+					} else {
+						c.checkPropertyExists(n.Start, base, n.Name)
+					}
 				}
 			}
 		}
@@ -1484,8 +1509,275 @@ func isAssignOperator(op string) bool {
 	return false
 }
 
-// nodeDefinitelyTerminates 判断语句或代码块是否在所有控制流路径上必然 return 或 throw。
-func nodeDefinitelyTerminates(n *frontend.Node) bool {
+type switchBranchGroup struct {
+	exprs     []*frontend.Node
+	stmts     []frontend.Node
+	isDefault bool
+}
+
+func collectSwitchGroups(sw *frontend.Node) []switchBranchGroup {
+	if sw == nil || len(sw.Children) < 2 {
+		return nil
+	}
+	var clauses []frontend.Node
+	if sw.Children[1].Kind == "CaseBlock" {
+		clauses = sw.Children[1].Children
+	} else {
+		clauses = sw.Children[1:]
+	}
+	var groups []switchBranchGroup
+	var pendingExprs []*frontend.Node
+	pendingDefault := false
+	for i := range clauses {
+		cl := &clauses[i]
+		var stmts []frontend.Node
+		switch cl.Kind {
+		case "CaseClause":
+			if len(cl.Children) == 0 {
+				continue
+			}
+			pendingExprs = append(pendingExprs, &cl.Children[0])
+			stmts = cl.Children[1:]
+		case "DefaultClause":
+			pendingDefault = true
+			stmts = cl.Children
+		default:
+			continue
+		}
+		if len(stmts) > 0 || i == len(clauses)-1 {
+			groups = append(groups, switchBranchGroup{
+				exprs:     pendingExprs,
+				stmts:     stmts,
+				isDefault: pendingDefault,
+			})
+			pendingExprs = nil
+			pendingDefault = false
+		}
+	}
+	return groups
+}
+
+func switchCaseLiteral(e *frontend.Node) (string, bool) {
+	if e == nil {
+		return "", false
+	}
+	switch e.Kind {
+	case "TrueKeyword":
+		return "true", true
+	case "FalseKeyword":
+		return "false", true
+	case "StringLiteral", "NoSubstitutionTemplateLiteral":
+		return e.Name, true
+	case "NumericLiteral":
+		if e.Type != nil && e.Type.IsLiteral() {
+			return e.Type.Literal, true
+		}
+		if e.Name != "" {
+			return e.Name, true
+		}
+	}
+	if e.Type != nil && e.Type.IsLiteral() {
+		return e.Type.Literal, true
+	}
+	return "", false
+}
+
+func (c *checker) narrowSwitchGroup(disc *frontend.Node, g *switchBranchGroup, env map[int]*frontend.Type) map[int]*frontend.Type {
+	out := cloneNarrowEnv(env)
+	if disc == nil || g == nil || g.isDefault || len(g.exprs) == 0 {
+		return out
+	}
+	// 1. 判别联合字段 switch (e.kind)
+	if disc.Kind == "PropertyAccessExpression" && disc.Name != "" && len(disc.Children) == 1 {
+		obj := &disc.Children[0]
+		if obj.Kind == "Identifier" && obj.Target > 0 {
+			cur := c.eval.Resolve(c.currentDeclType(obj.Target, env))
+			if cur != nil && cur.Kind == frontend.KindUnion {
+				lits := make(map[string]bool, len(g.exprs))
+				for _, e := range g.exprs {
+					if v, ok := switchCaseLiteral(e); ok {
+						lits[v] = true
+					}
+				}
+				var matched []frontend.Type
+				for i := range cur.Members {
+					m := c.eval.Resolve(&cur.Members[i])
+					if m == nil || m.Kind != frontend.KindObject {
+						continue
+					}
+					for _, p := range m.Properties {
+						if p.Name == disc.Name && p.Type.IsLiteral() && lits[p.Type.Literal] {
+							matched = append(matched, cur.Members[i])
+							break
+						}
+					}
+				}
+				if len(matched) == 1 {
+					cp := matched[0]
+					out[obj.Target] = &cp
+				} else if len(matched) > 1 {
+					out[obj.Target] = &frontend.Type{Kind: frontend.KindUnion, Members: matched}
+				}
+			}
+		}
+		return out
+	}
+	// 2. typeof 判别 switch (typeof v)
+	if disc.Kind == "TypeOfExpression" && len(disc.Children) == 1 {
+		idNode := &disc.Children[0]
+		if idNode.Kind == "Identifier" && idNode.Target > 0 {
+			cur := c.currentDeclType(idNode.Target, env)
+			var targets []frontend.Type
+			for _, e := range g.exprs {
+				if v, ok := switchCaseLiteral(e); ok {
+					switch v {
+					case "string":
+						targets = append(targets, frontend.Type{Kind: frontend.KindString})
+					case "number":
+						targets = append(targets, frontend.Type{Kind: frontend.KindNumber})
+					case "boolean":
+						targets = append(targets, frontend.Type{Kind: frontend.KindBoolean})
+					case "undefined":
+						targets = append(targets, frontend.Type{Kind: frontend.KindUndefined})
+					}
+				}
+			}
+			if len(targets) == 1 {
+				out[idNode.Target] = c.eval.Narrow(cur, &targets[0])
+			} else if len(targets) > 1 {
+				out[idNode.Target] = c.eval.Narrow(cur, &frontend.Type{Kind: frontend.KindUnion, Members: targets})
+			}
+		}
+	}
+	return out
+}
+
+func (c *checker) isExhaustiveSwitch(disc *frontend.Node, groups []switchBranchGroup) bool {
+	if disc == nil {
+		return false
+	}
+	seen := make(map[string]bool)
+	for i := range groups {
+		for _, e := range groups[i].exprs {
+			if lit, ok := switchCaseLiteral(e); ok {
+				seen[lit] = true
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return false
+	}
+	// 1. switch (typeof v)
+	if disc.Kind == "TypeOfExpression" && len(disc.Children) == 1 {
+		opType := c.eval.Resolve(c.effectiveType(&disc.Children[0], nil))
+		if opType == nil {
+			return false
+		}
+		checkTag := func(t *frontend.Type) bool {
+			r := c.eval.Resolve(t)
+			if r == nil {
+				return false
+			}
+			switch r.Kind {
+			case frontend.KindString:
+				return seen["string"]
+			case frontend.KindNumber:
+				return seen["number"]
+			case frontend.KindBoolean:
+				return seen["boolean"]
+			case frontend.KindUndefined:
+				return seen["undefined"]
+			case frontend.KindFunction:
+				return seen["function"]
+			case frontend.KindObject, frontend.KindArray, frontend.KindNull:
+				return seen["object"]
+			default:
+				return false
+			}
+		}
+		if opType.Kind == frontend.KindUnion {
+			for i := range opType.Members {
+				if !checkTag(&opType.Members[i]) {
+					return false
+				}
+			}
+			return len(opType.Members) > 0
+		}
+		return checkTag(opType)
+	}
+	// 2. 判别联合字段 switch (e.kind)
+	if disc.Kind == "PropertyAccessExpression" && disc.Name != "" && len(disc.Children) == 1 {
+		baseType := c.eval.Resolve(c.effectiveType(&disc.Children[0], nil))
+		if baseType != nil && baseType.Kind == frontend.KindUnion && len(baseType.Members) > 0 {
+			allCovered := true
+			for i := range baseType.Members {
+				m := c.eval.Resolve(&baseType.Members[i])
+				if m == nil || m.Kind != frontend.KindObject {
+					allCovered = false
+					break
+				}
+				hit := false
+				for _, p := range m.Properties {
+					if p.Name == disc.Name && p.Type.IsLiteral() && seen[p.Type.Literal] {
+						hit = true
+						break
+					}
+				}
+				if !hit {
+					allCovered = false
+					break
+				}
+			}
+			if allCovered {
+				return true
+			}
+		}
+	}
+	// 3. 判别表达式本身为 boolean 或全字面量联合（如 Color = "red"|"green"|"blue", Bit = 0|1）
+	discType := c.eval.Resolve(c.effectiveType(disc, nil))
+	if discType == nil {
+		return false
+	}
+	if discType.Kind == frontend.KindBoolean {
+		if discType.IsLiteral() {
+			return seen[discType.Literal]
+		}
+		return seen["true"] && seen["false"]
+	}
+	if discType.IsLiteral() {
+		return seen[discType.Literal]
+	}
+	if len(discType.LiteralValues) > 0 {
+		for _, v := range discType.LiteralValues {
+			if !seen[v] {
+				return false
+			}
+		}
+		return true
+	}
+	if discType.Kind == frontend.KindUnion && len(discType.Members) > 0 {
+		for i := range discType.Members {
+			m := c.eval.Resolve(&discType.Members[i])
+			if m == nil {
+				return false
+			}
+			if m.Kind == frontend.KindBoolean && !m.IsLiteral() {
+				if !seen["true"] || !seen["false"] {
+					return false
+				}
+				continue
+			}
+			if !m.IsLiteral() || !seen[m.Literal] {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// definitelyTerminates 判断语句或代码块是否在所有控制流路径上必然 return 或 throw。
+func (c *checker) definitelyTerminates(n *frontend.Node) bool {
 	if n == nil {
 		return false
 	}
@@ -1494,21 +1786,27 @@ func nodeDefinitelyTerminates(n *frontend.Node) bool {
 		return true
 	case "Block":
 		for i := range n.Children {
-			if nodeDefinitelyTerminates(&n.Children[i]) {
+			if c.definitelyTerminates(&n.Children[i]) {
 				return true
 			}
+		}
+		return false
+	case "DoStatement":
+		// do { body } while (cond) 至少执行一次，若循环体必然终止则整体必然终止。
+		if len(n.Children) >= 1 {
+			return c.definitelyTerminates(&n.Children[0])
 		}
 		return false
 	case "IfStatement":
 		if len(n.Children) < 3 {
 			return false
 		}
-		return nodeDefinitelyTerminates(&n.Children[1]) && nodeDefinitelyTerminates(&n.Children[2])
+		return c.definitelyTerminates(&n.Children[1]) && c.definitelyTerminates(&n.Children[2])
 	case "TryStatement":
 		if len(n.Children) == 0 {
 			return false
 		}
-		tryTerm := nodeDefinitelyTerminates(&n.Children[0])
+		tryTerm := c.definitelyTerminates(&n.Children[0])
 		hasCatch := false
 		catchTerm := false
 		finallyTerm := false
@@ -1519,11 +1817,11 @@ func nodeDefinitelyTerminates(n *frontend.Node) bool {
 				hasCatch = true
 				for j := range ch.Children {
 					if ch.Children[j].Kind == "Block" {
-						catchTerm = nodeDefinitelyTerminates(&ch.Children[j])
+						catchTerm = c.definitelyTerminates(&ch.Children[j])
 					}
 				}
 			case "Block":
-				finallyTerm = nodeDefinitelyTerminates(ch)
+				finallyTerm = c.definitelyTerminates(ch)
 			}
 		}
 		if finallyTerm {
@@ -1534,38 +1832,33 @@ func nodeDefinitelyTerminates(n *frontend.Node) bool {
 		}
 		return tryTerm
 	case "SwitchStatement":
+		groups := collectSwitchGroups(n)
+		if len(groups) == 0 {
+			return false
+		}
 		hasDefault := false
-		allCasesTerm := true
-		caseCount := 0
-		for i := 1; i < len(n.Children); i++ {
-			ch := &n.Children[i]
-			if ch.Kind == "DefaultClause" {
+		for i := range groups {
+			if groups[i].isDefault {
 				hasDefault = true
-				caseCount++
-				if !clauseTerminates(ch) {
-					allCasesTerm = false
-				}
-			} else if ch.Kind == "CaseClause" {
-				caseCount++
-				if !clauseTerminates(ch) {
-					allCasesTerm = false
+			}
+			groupTerm := false
+			for j := range groups[i].stmts {
+				if c.definitelyTerminates(&groups[i].stmts[j]) {
+					groupTerm = true
+					break
 				}
 			}
+			if !groupTerm {
+				return false
+			}
 		}
-		return hasDefault && caseCount > 0 && allCasesTerm
-	}
-	return false
-}
-
-func clauseTerminates(clause *frontend.Node) bool {
-	start := 0
-	if clause.Kind == "CaseClause" {
-		start = 1
-	}
-	for i := start; i < len(clause.Children); i++ {
-		if nodeDefinitelyTerminates(&clause.Children[i]) {
+		if hasDefault {
 			return true
 		}
+		if len(n.Children) >= 1 {
+			return c.isExhaustiveSwitch(&n.Children[0], groups)
+		}
+		return false
 	}
 	return false
 }

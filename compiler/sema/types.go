@@ -504,6 +504,24 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 		if ud.IsLiteral() {
 			return us.IsLiteral() && us.Literal == ud.Literal
 		}
+		if len(ud.LiteralValues) > 0 {
+			allowed := make(map[string]bool, len(ud.LiteralValues))
+			for _, v := range ud.LiteralValues {
+				allowed[v] = true
+			}
+			if us.IsLiteral() {
+				return allowed[us.Literal]
+			}
+			if len(us.LiteralValues) > 0 {
+				for _, v := range us.LiteralValues {
+					if !allowed[v] {
+						return false
+					}
+				}
+				return true
+			}
+			return false
+		}
 		return true
 	case frontend.KindVoid, frontend.KindNull, frontend.KindUndefined, frontend.KindError,
 		frontend.KindBytes, frontend.KindStringBuilder, frontend.KindBigInt, frontend.KindSymbol:

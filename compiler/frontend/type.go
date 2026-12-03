@@ -62,20 +62,21 @@ func (k Kind) valid() bool {
 // 保存参数与返回值，named 保存类型名与类型实参，ref 指向 Facts.TypeTable 中的
 // 递归类型条目。上游 *checker.Type 不会出现在这里，所以事实在会话关闭后仍然可读。
 type Type struct {
-	Kind       Kind       `json:"kind"`
-	Name       string     `json:"name,omitempty"`
-	Literal    string     `json:"literal,omitempty"`
-	HasLiteral bool       `json:"hasLiteral,omitempty"`
-	Ref        int        `json:"ref,omitempty"`
-	Constraint *Type      `json:"constraint,omitempty"`
-	TypeArgs   []Type     `json:"typeArgs,omitempty"`
-	Members    []Type     `json:"members,omitempty"`
-	Key        *Type      `json:"key,omitempty"`
-	Element    *Type      `json:"element,omitempty"`
-	Elements   []Type     `json:"elements,omitempty"`
-	Properties []Property `json:"properties,omitempty"`
-	Params     []Field    `json:"params,omitempty"`
-	Result     *Type      `json:"result,omitempty"`
+	Kind          Kind       `json:"kind"`
+	Name          string     `json:"name,omitempty"`
+	Literal       string     `json:"literal,omitempty"`
+	HasLiteral    bool       `json:"hasLiteral,omitempty"`
+	LiteralValues []string   `json:"literalValues,omitempty"`
+	Ref           int        `json:"ref,omitempty"`
+	Constraint    *Type      `json:"constraint,omitempty"`
+	TypeArgs      []Type     `json:"typeArgs,omitempty"`
+	Members       []Type     `json:"members,omitempty"`
+	Key           *Type      `json:"key,omitempty"`
+	Element       *Type      `json:"element,omitempty"`
+	Elements      []Type     `json:"elements,omitempty"`
+	Properties    []Property `json:"properties,omitempty"`
+	Params        []Field    `json:"params,omitempty"`
+	Result        *Type      `json:"result,omitempty"`
 }
 
 // IsLiteral 报告该类型是否携带显式字面量值（空字符串字面量 "" 依赖 HasLiteral 区分普通 string）。

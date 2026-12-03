@@ -23,20 +23,21 @@ import (
 // 判断「是不是 number」，或者读取对象属性、数组元素和函数签名，而不是把
 // "number | undefined" 拿去解析。
 type factType struct {
-	Kind       string         `json:"kind"`
-	Name       string         `json:"name,omitempty"`
-	Literal    string         `json:"literal,omitempty"`
-	HasLiteral bool           `json:"hasLiteral,omitempty"`
-	Ref        int            `json:"ref,omitempty"`
-	Constraint *factType      `json:"constraint,omitempty"`
-	TypeArgs   []factType     `json:"typeArgs,omitempty"`
-	Members    []factType     `json:"members,omitempty"`
-	Key        *factType      `json:"key,omitempty"`
-	Element    *factType      `json:"element,omitempty"`
-	Elements   []factType     `json:"elements,omitempty"`
-	Properties []factProperty `json:"properties,omitempty"`
-	Params     []factField    `json:"params,omitempty"`
-	Result     *factType      `json:"result,omitempty"`
+	Kind          string         `json:"kind"`
+	Name          string         `json:"name,omitempty"`
+	Literal       string         `json:"literal,omitempty"`
+	HasLiteral    bool           `json:"hasLiteral,omitempty"`
+	LiteralValues []string       `json:"literalValues,omitempty"`
+	Ref           int            `json:"ref,omitempty"`
+	Constraint    *factType      `json:"constraint,omitempty"`
+	TypeArgs      []factType     `json:"typeArgs,omitempty"`
+	Members       []factType     `json:"members,omitempty"`
+	Key           *factType      `json:"key,omitempty"`
+	Element       *factType      `json:"element,omitempty"`
+	Elements      []factType     `json:"elements,omitempty"`
+	Properties    []factProperty `json:"properties,omitempty"`
+	Params        []factField    `json:"params,omitempty"`
+	Result        *factType      `json:"result,omitempty"`
 }
 
 type factTypeEntry struct {
@@ -1852,10 +1853,22 @@ func (b *factTypeBuilder) buildInner(t *checker.Type, depth int) factType {
 		// 若全部成员去重后仅余一个标量，则直接坍缩为该标量类型。
 		var dedup []factType
 		scalarIdx := make(map[string]int, 5)
+		scalarWidened := make(map[string]bool, 5)
+		scalarLits := make(map[string][]string, 3)
 		for _, member := range members {
 			built := b.build(member, depth+1)
 			switch built.Kind {
 			case "number", "boolean", "string", "null", "undefined":
+				if built.Kind == "number" || built.Kind == "string" {
+					if built.HasLiteral {
+						if !scalarWidened[built.Kind] {
+							scalarLits[built.Kind] = append(scalarLits[built.Kind], built.Literal)
+						}
+					} else {
+						scalarWidened[built.Kind] = true
+						delete(scalarLits, built.Kind)
+					}
+				}
 				if idx, exists := scalarIdx[built.Kind]; exists {
 					// 多个同种标量字面量合并后不再是单一字面量。
 					dedup[idx].Literal = ""
@@ -1865,6 +1878,24 @@ func (b *factTypeBuilder) buildInner(t *checker.Type, depth int) factType {
 				scalarIdx[built.Kind] = len(dedup)
 			}
 			dedup = append(dedup, built)
+		}
+		for kind, lits := range scalarLits {
+			if scalarWidened[kind] || len(lits) < 2 {
+				continue
+			}
+			if idx, ok := scalarIdx[kind]; ok && !dedup[idx].HasLiteral {
+				seenLit := make(map[string]bool, len(lits))
+				uniq := make([]string, 0, len(lits))
+				for _, v := range lits {
+					if !seenLit[v] {
+						seenLit[v] = true
+						uniq = append(uniq, v)
+					}
+				}
+				if len(uniq) >= 2 {
+					dedup[idx].LiteralValues = uniq
+				}
+			}
 		}
 		if len(dedup) == 1 {
 			return dedup[0]
