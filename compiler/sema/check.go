@@ -348,7 +348,7 @@ func (c *checker) methodReceiverSubst(call *frontend.Call, decl *frontend.Declar
 	if calleeNode.Kind != "PropertyAccessExpression" || len(calleeNode.Children) < 1 {
 		return nil
 	}
-	recvType := calleeNode.Children[0].Type
+	recvType := c.effectiveType(&calleeNode.Children[0], nil)
 	if recvType == nil || c.facts.ContainsTypeParameter(recvType) {
 		return nil
 	}
@@ -1328,6 +1328,33 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 	}
 }
 
+func (c *checker) hasClassMethod(className, methodName string) bool {
+	if className == "" || methodName == "" {
+		return false
+	}
+	for id, cls := range c.classesByID {
+		if cls.Name != className {
+			continue
+		}
+		visited := make(map[int]bool)
+		curID := id
+		for curID != 0 && !visited[curID] {
+			visited[curID] = true
+			for _, m := range c.classMembers[curID] {
+				if m.Kind == frontend.DeclMethod && !m.Static && m.Name == methodName {
+					return true
+				}
+			}
+			cur := c.classesByID[curID]
+			if cur == nil {
+				break
+			}
+			curID = cur.BaseClass
+		}
+	}
+	return false
+}
+
 func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName string) {
 	switch base.Kind {
 	case frontend.KindObject:
@@ -1338,6 +1365,9 @@ func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName s
 			if base.Properties[i].Name == propName {
 				return
 			}
+		}
+		if c.hasClassMethod(base.Name, propName) {
+			return
 		}
 		c.report(start, "sema.unknown-property", "类型 %s 上不存在属性 %q", base.String(), propName)
 	case frontend.KindUnion:
