@@ -39,7 +39,7 @@ Stage 11 是 Stage 10 之后的**最高优先级**阶段，核心目标是彻底
 | --- | --- | --- | --- |
 | `S11.0` | 五阶段路线图固化与 Stage 11 计划 | 已完成 | [ADR 0008](../decisions/0008-engineering-maturity-stages-and-quality-system.md)、更新 [ROADMAP.md](../../ROADMAP.md)（v0.7）、本计划文档 |
 | `S11.1` | 前端边界硬化与 Sema 零静默放行审计 | 已完成 | 审计 `bridge/tsgo` 与 `compiler/sema/check.go` 跳过路径；修复 `Narrow` 不得扩大不可能值域；补齐函数值调用、非可调用值、算术/位/比较/一元运算符、`await` 上下文、基础类型属性/索引访问与标准库展开调用的显式拒绝诊断（`compiler/sema/soundness.go`、`soundness_audit_test.go`） |
-| `S11.2` | Flow State、数据流与效果分析闭环 | 待开始 | 显式分离 `DeclaredType` 与 `FlowType`；完善直接赋值、属性/索引写入、分支合并、循环回边、闭包捕获与函数副作用后的 narrowing 失效机制；补齐确定性赋值、控制流可达性与基础效果（纯/有副作用/可能抛错/异步）分析与单测 |
+| `S11.2` | Flow State、数据流与效果分析闭环 | 已完成 | 落地显式 `FlowState`（`Types`/`Assigned`/`Reachable`）、无初始值 `let` 的确定性赋值分析（`sema.definite-assignment`）与调用图不动点效果分析（`AnalyzeEffects`：`EffectMutate`/`EffectThrow`/`EffectAsync`/`EffectIO`，纯函数调用保缩窄），见 `compiler/sema/flow.go`、`flow_effect_test.go` |
 | `S11.3` | Property-based 类型健全性测试与 Fuzz 套件 | 待开始 | `compiler/sema/property_test.go`（随机类型生成器验证自反性、规则感知传递性、函数参数逆变、`never` 吸收、递归类型终止性、类型替换保义、缩窄不扩大不可能值域）；`compiler/sema/fuzz_test.go` 与 `compiler/nir/fuzz_test.go`（Go `testing.F` 零 panic / 零死循环测试与种子语料） |
 | `S11.4` | 语义 Conformance 与双轨 Differential 测试矩阵 | 待开始 | 按 `docs/language/semantics/` 固化独立语义 Conformance 正向/负向套件；建立 `TYNEL_CHECKER=sema` vs `tsgo` Checker 诊断差分测试与差异白名单文档（明确记录 Tynel 有意更严格的规则，如禁止 `any`、更严只读/判别联合规则） |
 | `S11.5` | Stage 11 综合验收、全仓回归与收口 | 待开始 | 在完全关闭 `tsgo` Checker 语义诊断下运行全仓测试、属性测试、短时 Fuzz 回归与五目标 `CGO_ENABLED=0` 构建；产出 `docs/validation/stage-11-semantic-independence.md` 并更新 `ROADMAP.md` 基线 |

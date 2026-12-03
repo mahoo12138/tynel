@@ -42,6 +42,7 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 		snap:         snap,
 		facts:        facts,
 		eval:         NewEvaluator(facts),
+		effects:      AnalyzeEffects(facts),
 		decls:        make(map[int]*frontend.Declaration, len(facts.Declarations)),
 		classesByID:  make(map[int]*frontend.Declaration),
 		classMembers: make(map[int][]*frontend.Declaration),
@@ -80,6 +81,7 @@ type checker struct {
 	snap         *source.Snapshot
 	facts        *frontend.Facts
 	eval         *Evaluator
+	effects      map[int]EffectSet
 	decls        map[int]*frontend.Declaration
 	classesByID  map[int]*frontend.Declaration
 	classMembers map[int][]*frontend.Declaration
@@ -1159,17 +1161,18 @@ func (c *checker) matchDiscriminantCheck(lhs, rhs *frontend.Node, env map[int]*f
 	return check(rhs, lhs)
 }
 
-func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsync bool, env map[int]*frontend.Type) {
+func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsync bool, state *FlowState) {
 	if n == nil {
 		return
 	}
-	if env == nil {
-		env = make(map[int]*frontend.Type)
+	if state == nil {
+		state = newFlowState()
 	}
+	env := state.Types
 	switch n.Kind {
 	case "LabeledStatement":
 		if len(n.Children) >= 2 {
-			c.checkNode(&n.Children[1], expectedRet, isAsync, env)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, state)
 		}
 		return
 	case "BreakStatement", "ContinueStatement":
@@ -1177,66 +1180,86 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 	case "Identifier":
 		if n.Target == 0 && n.Name != "" && !isKnownGlobalIdentifier(n.Name) && !c.isImportedLocal(n.Name) {
 			c.report(n.Start, "sema.unresolved-identifier", "未解析的标识符 %q", n.Name)
+		} else if n.Target > 0 {
+			if assigned, tracked := state.Assigned[n.Target]; tracked && !assigned {
+				c.report(n.Start, "sema.definite-assignment", "变量 %q 在必然赋值前被读取", n.Name)
+			}
 		}
 		return
 	case "VariableDeclaration":
 		for i := range n.Children {
-			c.checkNode(&n.Children[i], expectedRet, isAsync, env)
+			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
 		}
-		if n.Decl > 0 && len(n.Children) == 1 {
-			if targetDecl, ok := c.decls[n.Decl]; ok && targetDecl.Type != nil {
-				if initType := c.effectiveType(&n.Children[0], env); initType != nil {
-					if !c.eval.AssignableTo(initType, targetDecl.Type) {
-						c.report(n.Start, "sema.type-mismatch", "不能将类型 %s 赋值给 %q（类型 %s）",
-							initType.String(), targetDecl.Name, targetDecl.Type.String())
+		if n.Decl > 0 {
+			if len(n.Children) == 0 {
+				if targetDecl, ok := c.decls[n.Decl]; ok && targetDecl.Kind == frontend.DeclLocal && targetDecl.Mutable {
+					state.Assigned[n.Decl] = false
+				}
+			} else if len(n.Children) == 1 {
+				state.Assigned[n.Decl] = true
+				if targetDecl, ok := c.decls[n.Decl]; ok && targetDecl.Type != nil {
+					if initType := c.effectiveType(&n.Children[0], env); initType != nil {
+						if !c.eval.AssignableTo(initType, targetDecl.Type) {
+							c.report(n.Start, "sema.type-mismatch", "不能将类型 %s 赋值给 %q（类型 %s）",
+								initType.String(), targetDecl.Name, targetDecl.Type.String())
+						}
 					}
 				}
 			}
 		}
 		return
 	case "Block":
-		curEnv := cloneNarrowEnv(env)
+		curState := state.Clone()
 		for i := range n.Children {
 			stmt := &n.Children[i]
-			c.checkNode(stmt, expectedRet, isAsync, curEnv)
+			c.checkNode(stmt, expectedRet, isAsync, curState)
+			if c.definitelyTerminates(stmt) {
+				curState.Reachable = false
+			}
 		}
-		// 将块内对外部变量的流更新回传到外层环境（用于 if/loop 分支合并）。
-		c.copyEnvInto(env, curEnv)
+		// 将块内对外部变量的流与赋值更新回传到外层状态（用于 if/loop 分支合并）。
+		state.CopyFrom(curState)
 		return
 	case "IfStatement":
 		if len(n.Children) >= 2 {
-			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
+			c.checkNode(&n.Children[0], expectedRet, isAsync, state)
 			thenEnv, elseEnv := c.extractNarrowings(&n.Children[0], env)
-			c.checkNode(&n.Children[1], expectedRet, isAsync, thenEnv)
+			thenState := state.Clone()
+			thenState.Types = thenEnv
+			elseState := state.Clone()
+			elseState.Types = elseEnv
+			c.checkNode(&n.Children[1], expectedRet, isAsync, thenState)
 			thenTerm := c.definitelyTerminates(&n.Children[1])
 			elseTerm := false
 			if len(n.Children) >= 3 {
-				c.checkNode(&n.Children[2], expectedRet, isAsync, elseEnv)
+				c.checkNode(&n.Children[2], expectedRet, isAsync, elseState)
 				elseTerm = c.definitelyTerminates(&n.Children[2])
 			}
 			switch {
 			case thenTerm && !elseTerm:
-				c.copyEnvInto(env, elseEnv)
+				state.CopyFrom(elseState)
 			case !thenTerm && elseTerm:
-				c.copyEnvInto(env, thenEnv)
+				state.CopyFrom(thenState)
 			case !thenTerm && !elseTerm:
-				c.copyEnvInto(env, c.mergeFlowEnv(thenEnv, elseEnv))
+				c.copyEnvInto(env, c.mergeFlowEnv(thenState.Types, elseState.Types))
+				state.Assigned = mergeAssigned(thenState.Assigned, elseState.Assigned)
 			}
 			return
 		}
 	case "SwitchStatement":
 		if len(n.Children) >= 2 {
 			disc := &n.Children[0]
-			c.checkNode(disc, expectedRet, isAsync, env)
+			c.checkNode(disc, expectedRet, isAsync, state)
 			groups := collectSwitchGroups(n)
 			for gi := range groups {
 				g := &groups[gi]
 				for _, expr := range g.exprs {
-					c.checkNode(expr, expectedRet, isAsync, env)
+					c.checkNode(expr, expectedRet, isAsync, state)
 				}
-				caseEnv := c.narrowSwitchGroup(disc, g, env)
+				caseState := state.Clone()
+				caseState.Types = c.narrowSwitchGroup(disc, g, env)
 				for si := range g.stmts {
-					c.checkNode(&g.stmts[si], expectedRet, isAsync, caseEnv)
+					c.checkNode(&g.stmts[si], expectedRet, isAsync, caseState)
 				}
 			}
 			return
@@ -1248,14 +1271,22 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		for id := range mutated {
 			c.invalidateFlow(env, id)
 		}
-		loopEnv := cloneNarrowEnv(env)
+		loopState := state.Clone()
+		if n.Kind == "ForOfStatement" && len(n.Children) >= 1 {
+			// for (const x of xs) 的迭代变量由循环本身初始化。
+			markForOfDeclsAssigned(&n.Children[0], loopState.Assigned)
+		}
 		if n.Kind == "WhileStatement" && len(n.Children) >= 2 {
-			c.checkNode(&n.Children[0], expectedRet, isAsync, loopEnv)
-			bodyEnv, _ := c.extractNarrowings(&n.Children[0], loopEnv)
-			c.checkNode(&n.Children[1], expectedRet, isAsync, bodyEnv)
+			c.checkNode(&n.Children[0], expectedRet, isAsync, loopState)
+			bodyState := loopState.Clone()
+			bodyState.Types, _ = c.extractNarrowings(&n.Children[0], loopState.Types)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, bodyState)
 		} else {
 			for i := range n.Children {
-				c.checkNode(&n.Children[i], expectedRet, isAsync, loopEnv)
+				if n.Kind == "ForOfStatement" && i == 0 {
+					continue
+				}
+				c.checkNode(&n.Children[i], expectedRet, isAsync, loopState)
 			}
 		}
 		// 循环结束后保守失效循环内可能被改写的变量缩窄。
@@ -1265,31 +1296,39 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		return
 	case "ConditionalExpression":
 		if len(n.Children) == 3 {
-			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
+			c.checkNode(&n.Children[0], expectedRet, isAsync, state)
 			thenEnv, elseEnv := c.extractNarrowings(&n.Children[0], env)
-			c.checkNode(&n.Children[1], expectedRet, isAsync, thenEnv)
-			c.checkNode(&n.Children[2], expectedRet, isAsync, elseEnv)
+			thenState := state.Clone()
+			thenState.Types = thenEnv
+			elseState := state.Clone()
+			elseState.Types = elseEnv
+			c.checkNode(&n.Children[1], expectedRet, isAsync, thenState)
+			c.checkNode(&n.Children[2], expectedRet, isAsync, elseState)
 			return
 		}
 	case "BinaryExpression":
 		if n.Op == "&&" && len(n.Children) == 2 {
-			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
-			thenEnv, _ := c.extractNarrowings(&n.Children[0], env)
-			c.checkNode(&n.Children[1], expectedRet, isAsync, thenEnv)
+			c.checkNode(&n.Children[0], expectedRet, isAsync, state)
+			thenState := state.Clone()
+			thenState.Types, _ = c.extractNarrowings(&n.Children[0], env)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, thenState)
 			return
 		}
 		if n.Op == "||" && len(n.Children) == 2 {
-			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
-			_, elseEnv := c.extractNarrowings(&n.Children[0], env)
-			c.checkNode(&n.Children[1], expectedRet, isAsync, elseEnv)
+			c.checkNode(&n.Children[0], expectedRet, isAsync, state)
+			elseState := state.Clone()
+			_, elseState.Types = c.extractNarrowings(&n.Children[0], env)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, elseState)
 			return
 		}
 		if isAssignOperator(n.Op) && len(n.Children) >= 2 {
 			lhs := &n.Children[0]
 			rhs := &n.Children[1]
-			// 先在当前环境下检查右值与左值子表达式，再根据写入语义更新或失效流类型。
-			c.checkNode(rhs, expectedRet, isAsync, env)
-			c.checkNode(lhs, expectedRet, isAsync, env)
+			// 先在当前环境下检查右值；对于直接赋值 `x = expr`，左值本身是写入点而非读取点。
+			c.checkNode(rhs, expectedRet, isAsync, state)
+			if !(n.Op == "=" && lhs.Kind == "Identifier" && lhs.Target > 0) {
+				c.checkNode(lhs, expectedRet, isAsync, state)
+			}
 			if n.Op != "=" {
 				c.checkBinaryOperandTypes(n.Start, n.Op, c.effectiveType(lhs, env), c.effectiveType(rhs, env))
 			}
@@ -1298,6 +1337,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 					if targetDecl.Kind == frontend.DeclConst || (targetDecl.Kind == frontend.DeclLocal && !targetDecl.Mutable) {
 						c.report(n.Start, "sema.immutable-assign", "不能对不可变常量 %q 赋值", targetDecl.Name)
 					} else if n.Op == "=" {
+						state.Assigned[lhs.Target] = true
 						rhsType := c.effectiveType(rhs, env)
 						if targetDecl.Type != nil && rhsType != nil && !c.eval.AssignableTo(rhsType, targetDecl.Type) {
 							c.report(n.Start, "sema.type-mismatch", "不能将类型 %s 赋值给 %q（类型 %s）",
@@ -1327,15 +1367,15 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			return
 		}
 		if len(n.Children) == 2 {
-			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
-			c.checkNode(&n.Children[1], expectedRet, isAsync, env)
+			c.checkNode(&n.Children[0], expectedRet, isAsync, state)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, state)
 			c.checkBinaryOperandTypes(n.Start, n.Op, c.effectiveType(&n.Children[0], env), c.effectiveType(&n.Children[1], env))
 			return
 		}
 	case "PrefixUnaryExpression", "PostfixUnaryExpression":
 		if (n.Op == "++" || n.Op == "--") && len(n.Children) >= 1 {
 			target := &n.Children[0]
-			c.checkNode(target, expectedRet, isAsync, env)
+			c.checkNode(target, expectedRet, isAsync, state)
 			if t := c.effectiveType(target, env); t != nil {
 				c.checkNumericOperand(n.Start, n.Op, t)
 			}
@@ -1357,7 +1397,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			return
 		}
 		if n.Kind == "PrefixUnaryExpression" && (n.Op == "-" || n.Op == "+" || n.Op == "~") && len(n.Children) >= 1 {
-			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
+			c.checkNode(&n.Children[0], expectedRet, isAsync, state)
 			if t := c.effectiveType(&n.Children[0], env); t != nil {
 				c.checkNumericOperand(n.Start, n.Op, t)
 			}
@@ -1369,14 +1409,14 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		}
 	case "ElementAccessExpression":
 		if len(n.Children) >= 2 {
-			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
-			c.checkNode(&n.Children[1], expectedRet, isAsync, env)
+			c.checkNode(&n.Children[0], expectedRet, isAsync, state)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, state)
 			c.checkElementAccess(n.Start, c.effectiveType(&n.Children[0], env), c.effectiveType(&n.Children[1], env))
 			return
 		}
 	case "NewExpression":
 		for i := range n.Children {
-			c.checkNode(&n.Children[i], expectedRet, isAsync, env)
+			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
 		}
 		if len(n.Children) >= 1 && n.Children[0].Target > 0 {
 			if cls, ok := c.classesByID[n.Children[0].Target]; ok {
@@ -1386,21 +1426,24 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		return
 	case "CallExpression":
 		for i := range n.Children {
-			c.checkNode(&n.Children[i], expectedRet, isAsync, env)
+			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
 		}
 		if len(n.Children) >= 1 && n.Children[0].Target == 0 {
 			if ct := c.effectiveType(&n.Children[0], env); ct != nil {
 				c.checkExprCallable(n.Start, ct)
 			}
 		}
-		// 函数调用可能通过别名修改传入对象的内部状态：对非类型守卫调用中传入的可变对象参数保守失效缩窄。
-		isPredicateCall := false
+		// 结合静态效果分析：仅当被调函数非类型守卫且可能修改状态/未知外部函数时，才保守失效可变对象参数的缩窄。
+		preserveNarrowing := false
 		if len(n.Children) >= 1 && n.Children[0].Kind == "Identifier" && n.Children[0].Target > 0 {
-			if callee, ok := c.decls[n.Children[0].Target]; ok && callee.TypePredicate != nil {
-				isPredicateCall = true
+			calleeID := n.Children[0].Target
+			if callee, ok := c.decls[calleeID]; ok && callee.TypePredicate != nil {
+				preserveNarrowing = true
+			} else if eff, ok := c.effects[calleeID]; ok && eff.IsPure() {
+				preserveNarrowing = true
 			}
 		}
-		if !isPredicateCall {
+		if !preserveNarrowing {
 			for i := 1; i < len(n.Children); i++ {
 				arg := &n.Children[i]
 				if arg.Kind == "Identifier" && arg.Target > 0 {
@@ -1453,22 +1496,22 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 		}
 		// 闭包捕获的可变外层变量可能在闭包执行前被重新赋值，保守失效可变变量的既有缩窄。
-		closureEnv := cloneNarrowEnv(env)
-		for id := range closureEnv {
+		closureState := state.Clone()
+		for id := range closureState.Types {
 			if d, ok := c.decls[id]; ok {
 				if d.Mutable || d.Kind == frontend.DeclParameter {
-					c.invalidateFlow(closureEnv, id)
+					c.invalidateFlow(closureState.Types, id)
 				}
 			}
 		}
 		for i := range n.Children {
-			c.checkNode(&n.Children[i], innerRet, false, closureEnv)
+			c.checkNode(&n.Children[i], innerRet, false, closureState)
 		}
 		return
 	}
 
 	for i := range n.Children {
-		c.checkNode(&n.Children[i], expectedRet, isAsync, env)
+		c.checkNode(&n.Children[i], expectedRet, isAsync, state)
 	}
 }
 
