@@ -17,7 +17,9 @@ for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; d
   echo "PASS runtime cross-build $target"
 done
 
-go test -v -count=1 ./tests/native -run TestS104FiveTargetCrossBuildAndBinaryHeaders
+go test -v -count=1 ./internal/backend/nircheck
+go test -v -count=1 ./tests/native -run "TestS104|TestS134"
 go test -v -count=1 ./internal/backend/c99
-go test -v -count=1 ./tests/source -run TestS103DifferentialGoForkVsC99Backend
-echo "ALL TARGETS & BACKENDS VERIFIED"
+go test -v -count=1 ./tests/source -run "TestS103|TestS132|TestS133"
+go test -v -count=1 ./tests/bootstrap
+echo "ALL TARGETS, BACKENDS & BOOTSTRAP VERIFIED"
