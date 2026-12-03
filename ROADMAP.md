@@ -1,8 +1,8 @@
 # Tynel 长期发展路线图
 
-> 文档版本：0.6
-> 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)；2026-12-02 完成阶段 7、阶段 8、阶段 9 与阶段 10 收口）
-> 当前基线：Stage 10 已完成（Runtime ABI v2 `tynel-runtime-abi/2` 与确定性 C99 头文件导出、`compiler/backend` 多后端注册表与构建路由、零 Go Runtime 依赖的 C99 原生后端原型 `internal/backend/c99` 及 `gofork` vs `c99` 差分测试、五目标 `darwin/arm64`/`darwin/amd64`/`linux/amd64`/`linux/arm64`/`windows/amd64` 交叉构建与 Mach-O/ELF/PE 二进制头校验、`darwin/arm64` Tier 1 实机验证及 Tier-1 多端 CI 矩阵 `.github/workflows/tier1-matrix.yml`；详见 [Stage 10 综合验收报告](docs/validation/stage-10-multiplatform-and-backend-decoupling.md)）
+> 文档版本：0.7
+> 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)；2026-12-02 完成阶段 7–10 收口；2026-12-03 修订：停止按语法特性推进，转入阶段 11–15 五个工程成熟阶段与六类编译器质量验证体系，自举顺延至阶段 15，见 [ADR 0008](docs/decisions/0008-engineering-maturity-stages-and-quality-system.md)）
+> 当前基线：Stage 10 已完成（见 [Stage 10 综合验收报告](docs/validation/stage-10-multiplatform-and-backend-decoupling.md)），代码审查修复与 `SEMA-M1`–`SEMA-M4` 前置工作已落地（`2c4fb42`），当前主线已进入 **Stage 11：Semantic Independence**（详见 [Stage 11 实施计划](docs/plans/stage-11.md)）
 > 文档性质：长期技术路线与阶段验收框架，不是对发布日期的承诺
 
 ---
@@ -443,40 +443,79 @@ Runtime ABI 应同步规划：
 
 完成标准：四目标全量原生测试实机通过；Runtime ABI v2 与后端边界无 Go 内部类型泄漏。
 
-### 阶段 11（暂缓）：编译器自举
+### 阶段 11（最高优先级）：Semantic Independence（语义独立性）
 
-> 状态：暂缓执行（见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)）。Stage 6B `S6B.13` 试金石作为早期可行性实证予以保留；**重启门禁**：须先完成阶段 7–9（语言具备异常、异步、类、独立类型检查器与冻结的 NIR 契约）且至少具备 2 个 Tier 1 实机验证平台，再评估启动三阶段自举。
+> 状态：进行中（见 [ADR 0008](docs/decisions/0008-engineering-maturity-stages-and-quality-system.md) 与 [Stage 11 实施计划](docs/plans/stage-11.md)）。Stage 10 之后不再按语法特性推进，而是进入五个工程成熟阶段。
 
-**目标：** 让 Tynel 编译器的核心实现由完整的现代 Tynel 语言编写，并能使用已经构建出的 Tynel 编译器编译自身。
+**目标：** 证明 Tynel 可以独立完成名称解析、类型检查、控制流/数据流/效果分析和语义诊断。**核心导向不是「支持更多类型特性」，而是「证明已有类型系统不会错误接受程序（Soundness）」。**
 
-建议分四步完成：
+验收重点：
 
-**11A：建立种子编译器（Stage 0）**
+- 独立语义测试不依赖 TypeScript Checker 的诊断结果，任何未覆盖构造必须显式拒绝而非静默放行；
+- 建立类型系统正向、负向与差分测试（`compiler/sema` vs `tsgo` Checker 诊断差分）；
+- 明确 TS Checker 仅作为语法与前端信息来源的边界；
+- 建立 Flow State、数据流（含赋值/写入/循环/闭包后的 narrowing 失效与确定性赋值）与效果分析；
+- 对类型系统进行健全性测试（含 Property-based 随机类型测试与前端/语义/NIR Fuzz 测试）。
 
-当前 Go 实现的 Tynel 编译器作为可信种子工具链。它负责编译早期 Tynel 编译器源码，并生成第一个可执行的 Tynel 编译器。
+### 阶段 12：Runtime Reliability（运行时可靠性）
 
-**11B：用 Tynel 编写编译器（Stage 1）**
+**目标：** 保证复杂程序长期运行时的正确性、可预测性与资源安全。
 
-先将词法 / 语法处理、诊断、符号表、类型检查、模块加载、HIR / NIR 构建等适合用 Tynel 表达的组件迁移到 Tynel。初期可以通过 FFI 或 Native ABI 调用仍由底层工具链提供的能力。
+验收重点：
 
-**11C：Tynel 编译器编译自身（Stage 2）**
+- 内存生命周期与所有权模型明确化；
+- GC 或其他内存管理策略（含 Go GC 边界与非 Go 后端释放/区域/RC/GC 策略）验证；
+- Promise 与并发取消（杜绝悬空等待协程与资源泄漏）；
+- 异常传播与 `finally` / 跨异步边界栈展开可靠性；
+- 文件、网络、定时器等资源释放语义与泄漏检测；
+- 长时间运行压力测试（Stress Test）；
+- Sanitizer（ASan / UBSan / Go `-race`）与运行时 Fuzz 测试。
 
-使用 Stage 0 编译 Stage 1，再使用 Stage 1 编译自身得到 Stage 2。对三个阶段执行相同的语言测试、IR 测试和原生程序测试，确认行为一致。
+### 阶段 13：Backend & Platform Maturity（后端与平台成熟度）
 
-**11D：建立可重复 Bootstrap 流程**
+**目标：** 建立稳定、可扩展、可差分验证的多后端实现体系。**在 NIR 与 Runtime ABI 彻底稳定前，不提前重写 Go Fork 后端；Go Fork 继续承担成熟生产后端，C99 后端承担架构边界与差分验证角色。**
 
-新环境从源码、锁定的依赖和已知种子编译器开始，能够构建当前 Tynel 编译器。保留明确的种子版本和恢复流程，避免自举链路断裂后无法恢复。
+验收重点：
 
-自举验收条件：
+- NIR 指令覆盖矩阵与后端前置能力诊断；
+- Runtime ABI 正式规范（彻底剥离 Go 后端实现细节）；
+- 双后端差分测试（Go Fork vs C99，覆盖 stdout、stderr、退出码、异常、IEEE 754 浮点边界、UTF-16 字符串边界、内存生命周期与并发行为）；
+- 多平台真实运行（Tier 1 实机/容器验证）；
+- Debug Information 完备化；
+- 优化正确性测试（含 Metamorphic Test）；
+- 二进制兼容性测试。
 
-- 编译器核心源码使用 Tynel 编写；
-- Stage 0 能构建 Stage 1，Stage 1 能构建 Stage 2；
-- Stage 1 和 Stage 2 对语言测试集、IR 测试集及原生输出测试给出一致结果；
-- 能从干净工作目录完成 Bootstrap，不依赖未声明的开发机文件；
-- 编译器构建输入、种子版本、工具链版本和产物哈希可追踪；
-- 即使底层仍使用 Tynel Fork 的 Go Linker、Runtime 或汇编器，也明确记录它们是自举工具链的外部基础设施。
+### 阶段 14：Production Toolchain & Ecosystem（生产工具链与生态）
 
-自举不等于“所有工具都必须由 Tynel 写”。语言编译器核心自举后，是否继续用 Tynel 重写链接器、汇编器、操作系统接口或 Runtime，应由长期维护成本和实际需求决定。
+**目标：** 让外部开发者可以独立使用 Tynel 开发、测试、发布和维护真实软件。
+
+验收重点：
+
+- 稳定包管理器与依赖解析；
+- 依赖锁文件与确定性依赖图；
+- 离线与可复现构建；
+- 生产级 LSP 与 Formatter；
+- Debugger 与 Profiler；
+- 标准库稳定性承诺与版本治理；
+- 安全与供应链审计。
+
+### 阶段 15：Production Release & Bootstrap（正式发布与自举）
+
+> 决策依据：[ADR 0008](docs/decisions/0008-engineering-maturity-stages-and-quality-system.md) 将编译器自举与正式发布合并为阶段 15。Stage 6B `S6B.13` 试金石作为早期可行性实证予以保留；**进入门禁**：须先完成阶段 11–14（语义独立性、运行时可靠性、后端与平台成熟度、生产工具链全部验收通过）。
+
+**目标：** 正式发布稳定语言版本，并逐步实现编译器核心自举与连续构建一致性验证。
+
+正式发布与自举重点：
+
+- 语言规范冻结与版本兼容承诺；
+- 发布工具链与跨平台发行（校验和、签名与干净环境安装）；
+- 真实项目试用与反馈闭环；
+- **15A（Stage 0）**：以当前 Go 实现的 Tynel 编译器作为可信种子工具链；
+- **15B（Stage 1）**：用完整现代 Tynel 编写编译器核心（词法/语法适配、诊断、符号表、类型检查、模块加载、HIR/NIR 构建）；
+- **15C（Stage 2）**：用 Stage 0 编译 Stage 1，再用 Stage 1 编译自身得到 Stage 2，验证语言测试集、IR 测试集与原生输出完全一致；
+- **15D（可重复 Bootstrap）**：新环境从源码、锁定依赖与已知种子编译器完成连续构建一致性校验。
+
+自举不等于「所有工具都必须由 Tynel 写」。语言编译器核心自举后，是否继续用 Tynel 重写链接器、汇编器、操作系统接口或 Runtime，应由长期维护成本和实际需求决定。
 
 ---
 
@@ -569,21 +608,25 @@ Go GC 是非常有价值的早期基础，但不应默认所有 Tynel 对象都�
 
 这些版本可以有关联，但不应使用一个版本号混合表达所有兼容性。
 
-### 8.2 测试分层
+### 8.2 测试分层与六类编译器质量验证体系
 
-| 测试层 | 验证内容 |
-| --- | --- |
-| Syntax Conformance | TypeScript 语法解析和版本兼容性 |
-| Type / Semantic Tests | Tynel 类型规则、绑定、控制流和错误诊断 |
-| IR Tests | HIR / NIR 结构、类型、验证和序列化回放 |
-| Runtime Tests | 字符串、对象、数组、GC、异常、异步等运行时行为 |
-| Backend Tests | ABI、代码生成、链接和目标平台行为 |
-| Differential Tests | 对有意兼容 JavaScript 的行为与参考执行结果做差分 |
-| Standard Library Tests | 标准 API 的功能、边界和跨平台测试 |
-| Bootstrap Tests | Stage 0 / Stage 1 / Stage 2 的构建和行为一致性 |
-| Reproducibility Tests | 锁定输入、干净环境、工具链和产物身份 |
+在覆盖前端、语义、IR、Runtime、后端、标准库、自举与可复现构建的分层测试基础上，自 Stage 11 起引入六类系统化编译器质量验证体系（见 [ADR 0008](docs/decisions/0008-engineering-maturity-stages-and-quality-system.md)）：
 
-每个新增语法特性至少有：解析成功用例、类型正确用例、类型错误用例、运行时行为用例和组合回归用例。只有 Parser 通过，不算语言特性完成。
+| 测试类型 | 主要目的 | 重点切入阶段 |
+| --- | --- | --- |
+| Conformance Test | 语言规范、NIR 契约与实现一致性验证 | Stage 11–13 |
+| Differential Test | 与参考语义实现（`tsgo` Checker、Node.js）及多后端（Go Fork vs C99）进行差分验证 | Stage 11–13 |
+| Property-based Test | 随机生成程序与类型关系，验证自反性、规则感知传递性、函数参数逆变、`never` 吸收、递归终止、替换保义与缩窄单调性 | Stage 11 |
+| Fuzz Test | 持续发现解析器适配层、语义层、NIR 解码/校验与运行时崩溃或死循环 | Stage 11–12 |
+| Metamorphic Test | 验证语义等价变换与优化前后的程序行为一致性 | Stage 12–13 |
+| Stress Test | 验证长时间运行、内存生命周期、GC、异步取消与并发稳定性（配合 ASan / UBSan / `-race`） | Stage 12–13 |
+
+其中两个核心方向作为长期基础设施建设：
+
+1. **Property-based Type System Testing**：随机生成结构对象、联合、交叉、函数与递归类型，结合具体类型规则（如函数参数逆变）验证类型系统的健全性与终止性。
+2. **Differential Runtime Testing**：同一份 Tynel 源码编译为统一 NIR 后分别经 Go Fork 与 C99 后端执行并比对，不仅比较标准输出，还比较异常、退出码、标准错误、IEEE 754 浮点边界、UTF-16 字符串边界、内存生命周期与并发行为。
+
+每个语言能力至少具备解析成功用例、类型正确用例、类型错误用例、运行时行为用例和组合回归用例；只有 Parser 通过，不算能力完成。
 
 ### 8.3 兼容性矩阵状态
 
@@ -635,11 +678,11 @@ Go GC 是非常有价值的早期基础，但不应默认所有 Tynel 对象都�
 ## 10. 当前不建议过早投入的事项
 
 1. **不要立即追求完整 npm / Node 兼容。** 这不仅是模块解析工作，还牵涉动态对象、JavaScript 运行时、事件循环、宿主 API 和大量包的隐含约定。
-2. **不要一次性 Fork 并重写整个 Go 工具链。** 先维护当前实际使用的最小补丁集，逐个把有必要的改动沉淀进 Fork。
-3. **不要只扩充 Parser 支持列表。** 每种语法都要经过 Tynel 类型语义、IR、Runtime、后端和测试。
+2. **不要过早重写 Go 后端，也不要让 C99 后端提前承担全部生产任务。** Go Fork 已提供成熟的 SSA、代码生成、链接、GC、平台适配与优化基础设施。应先固定语言语义、NIR 与 Runtime ABI，让 Go Fork 继续承担成熟后端角色、C99 继续作为架构边界与差分验证后端，待契约稳定后再评估自研后端基础设施。
+3. **不要只扩充 Parser 支持列表或按语法特性盲目扩张。** 每种语法都要经过 Tynel 独立语义、健全性验证、IR、Runtime、后端和测试。
 4. **不要让标准库直接变成 Go API 包装层。** 标准库公共类型和签名必须由 Tynel 定义。
-5. **不要过早自举。** 在字符串、对象、数组、函数值、模块和标准库还不稳定时，自举只会把尚未成熟的设计复制进编译器自身。
-6. **不要以“完全兼容 TypeScript”作为没有边界的承诺。** 应维护明确的 TypeScript 版本基线和兼容性矩阵，逐步扩大支持范围。
+5. **不要过早自举。** 在语义独立性、运行时可靠性、后端与平台成熟度及生产工具链未验证前，自举只会放大维护成本。
+6. **不要以「完全兼容 TypeScript」作为没有边界的承诺。** 应维护明确的 TypeScript 版本基线和兼容性矩阵，逐步扩大支持范围。
 7. **不要把自举和底层组件全部自研混为一谈。** 自举首先是编译器实现语言的自主化，底层工具链可以继续复用 Tynel 维护的 Go Fork。
 
 ---
