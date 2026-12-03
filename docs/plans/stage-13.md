@@ -1,6 +1,6 @@
 # Stage 13 实施计划：Backend & Platform Maturity（后端与平台成熟度）
 
-> 状态：进行中（2026-12-03，`S13.0` 计划已固化）
+> 状态：已完成（2026-12-03，详见 [Stage 13 综合验收报告](../validation/stage-13-backend-and-platform-maturity.md)）
 > 前置：Stage 12（Runtime Reliability）已收口（`11d0c65`，详见 [Stage 12 综合验收报告](../validation/stage-12-runtime-reliability.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 13（架构决策见 [ADR 0008](../decisions/0008-engineering-maturity-stages-and-quality-system.md)）
 > 关联：[NIR Schema 6 契约规范](../reference/nir-spec-v6.md)、[Runtime ABI v2 规范](../reference/runtime-abi-v2.md)
@@ -28,4 +28,4 @@ Stage 13 的核心目标是建立稳定、可扩展、可差分验证的多后�
 | `S13.2` | 全维度双后端差分测试（Go Fork vs C99） | 已完成 | 新增 `tests/source/backend_diff_extended_test.go`，覆盖 stdout、stderr、退出码（0 / 6 / 8）、未捕获异常、数组越界、IEEE 754 浮点边界与 UTF-16 代理对边界 |
 | `S13.3` | Metamorphic 语义等价变换与优化正确性测试 | 已完成 | 新增 `tests/source/metamorphic_test.go`，验证死代码插入、`for`/`while` 等价重写、常量提取与代数恒等变换在双后端下输出完全一致，并验证 C99 `-O0` vs `-O2` 优化一致性 |
 | `S13.4` | Debug Info、ABI 兼容性与五目标二进制验证 | 已完成 | 新增 `tests/native/platform_maturity_test.go`，验证构建身份确定性、Debug 构建 DWARF/符号解析、Runtime ABI v1/v2 向后兼容及五目标（Mach-O/ELF/PE）交叉构建校验 |
-| `S13.5` | Stage 13 综合验收、全仓回归与收口 | 待开始 | 产出 `docs/validation/stage-13-backend-and-platform-maturity.md`，更新 `docs/plans/stage-13.md` 与 `ROADMAP.md` 基线 |
+| `S13.5` | Stage 13 综合验收、全仓回归与收口 | 已完成 | 产出 `docs/validation/stage-13-backend-and-platform-maturity.md`，更新 `docs/plans/stage-13.md` 与 `ROADMAP.md` 基线 |

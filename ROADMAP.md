@@ -2,7 +2,7 @@
 
 > 文档版本：0.7
 > 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)；2026-12-02 完成阶段 7–10 收口；2026-12-03 修订：停止按语法特性推进，转入阶段 11–15 五个工程成熟阶段与六类编译器质量验证体系，自举顺延至阶段 15，见 [ADR 0008](docs/decisions/0008-engineering-maturity-stages-and-quality-system.md)）
-> 当前基线：Stage 12（Runtime Reliability）已完成（见 [Stage 12 综合验收报告](docs/validation/stage-12-runtime-reliability.md)），当前主线已进入 **Stage 13：Backend & Platform Maturity**
+> 当前基线：Stage 13（Backend & Platform Maturity）已完成（见 [Stage 13 综合验收报告](docs/validation/stage-13-backend-and-platform-maturity.md)），当前主线已进入 **Stage 14：Production Toolchain & Ecosystem**
 > 文档性质：长期技术路线与阶段验收框架，不是对发布日期的承诺
 
 ---
@@ -474,6 +474,8 @@ Runtime ABI 应同步规划：
 - Sanitizer（ASan / UBSan / Go `-race`）与运行时 Fuzz 测试。
 
 ### 阶段 13：Backend & Platform Maturity（后端与平台成熟度）
+
+> 状态：已完成（2026-12-03，详见 [Stage 13 综合验收报告](docs/validation/stage-13-backend-and-platform-maturity.md) 与 [Stage 13 实施计划](docs/plans/stage-13.md)）。
 
 **目标：** 建立稳定、可扩展、可差分验证的多后端实现体系。**在 NIR 与 Runtime ABI 彻底稳定前，不提前重写 Go Fork 后端；Go Fork 继续承担成熟生产后端，C99 后端承担架构边界与差分验证角色。**
 
