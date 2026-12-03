@@ -454,6 +454,9 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 	if us == nil || ud == nil {
 		return us == ud
 	}
+	if us.Kind == frontend.KindAny || ud.Kind == frontend.KindAny {
+		return true
+	}
 	if us == ud && len(dstSubst) == 0 {
 		return true
 	}

@@ -442,6 +442,30 @@ func semaCodeNumber(code string) int32 {
 		return 9006
 	case "sema.invalid-type-predicate":
 		return 9007
+	case "sema.readonly-assign":
+		return 9008
+	case "sema.generic-constraint":
+		return 9009
+	case "sema.unsupported-generic":
+		return 9010
+	case "sema.inheritance-cycle":
+		return 9011
+	case "sema.missing-abstract-impl":
+		return 9012
+	case "sema.override-mismatch":
+		return 9013
+	case "sema.missing-super-call":
+		return 9014
+	case "sema.abstract-instantiation":
+		return 9015
+	case "sema.unknown-module":
+		return 9016
+	case "sema.unknown-export":
+		return 9017
+	case "sema.type-only-value":
+		return 9018
+	case "sema.unresolved-identifier":
+		return 9019
 	default:
 		return 9000
 	}

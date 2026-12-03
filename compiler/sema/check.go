@@ -65,6 +65,7 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 	if facts.Module != nil {
 		c.indexCallNodes(facts.Module)
 	}
+	c.checkStdlibImports()
 	c.checkAliases()
 	c.checkClasses()
 	c.checkCalls()
@@ -363,6 +364,7 @@ func (c *checker) checkCalls() {
 	for i := range c.facts.Calls {
 		call := &c.facts.Calls[i]
 		if call.Callee == 0 {
+			c.checkStdlibCall(call)
 			continue
 		}
 		decl, ok := c.decls[call.Callee]
@@ -723,6 +725,17 @@ func (c *checker) checkDeclarations() {
 		if d.Type != nil {
 			if _, err := c.eval.Evaluate(d.Type); err != nil {
 				c.report(d.Start, "sema.intersection-conflict", "声明 %q 的类型求值失败：%v", d.Name, err)
+			}
+		}
+		if (d.Kind == frontend.DeclConst || d.Kind == frontend.DeclModuleLet || d.Kind == frontend.DeclVar) && d.Body != nil {
+			c.checkNode(d.Body, nil, false, nil)
+			if d.Type != nil {
+				if initType := c.effectiveType(d.Body, nil); initType != nil {
+					if !c.eval.AssignableTo(initType, d.Type) {
+						c.report(d.Start, "sema.type-mismatch", "不能将类型 %s 赋值给 %q（类型 %s）",
+							initType.String(), d.Name, d.Type.String())
+					}
+				}
 			}
 		}
 		if (d.Kind == frontend.DeclFunction || d.Kind == frontend.DeclMethod) && d.TypePredicate != nil {
@@ -1150,6 +1163,33 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		env = make(map[int]*frontend.Type)
 	}
 	switch n.Kind {
+	case "LabeledStatement":
+		if len(n.Children) >= 2 {
+			c.checkNode(&n.Children[1], expectedRet, isAsync, env)
+		}
+		return
+	case "BreakStatement", "ContinueStatement":
+		return
+	case "Identifier":
+		if n.Target == 0 && n.Name != "" && !isKnownGlobalIdentifier(n.Name) && !c.isImportedLocal(n.Name) {
+			c.report(n.Start, "sema.unresolved-identifier", "未解析的标识符 %q", n.Name)
+		}
+		return
+	case "VariableDeclaration":
+		for i := range n.Children {
+			c.checkNode(&n.Children[i], expectedRet, isAsync, env)
+		}
+		if n.Decl > 0 && len(n.Children) == 1 {
+			if targetDecl, ok := c.decls[n.Decl]; ok && targetDecl.Type != nil {
+				if initType := c.effectiveType(&n.Children[0], env); initType != nil {
+					if !c.eval.AssignableTo(initType, targetDecl.Type) {
+						c.report(n.Start, "sema.type-mismatch", "不能将类型 %s 赋值给 %q（类型 %s）",
+							initType.String(), targetDecl.Name, targetDecl.Type.String())
+					}
+				}
+			}
+		}
+		return
 	case "Block":
 		curEnv := cloneNarrowEnv(env)
 		for i := range n.Children {
@@ -1422,8 +1462,10 @@ func (c *checker) hasClassMethod(className, methodName string) bool {
 
 func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName string) {
 	switch base.Kind {
+	case frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes:
+		c.report(start, "sema.unknown-property", "标准库句柄类型 %s 不支持属性或方法访问 %q", base.String(), propName)
 	case frontend.KindObject:
-		if len(base.Properties) == 0 {
+		if len(base.Properties) == 0 || base.Name == "Math" {
 			return
 		}
 		for i := range base.Properties {
