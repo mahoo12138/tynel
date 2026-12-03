@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "name": "dogfood-log-analyzer",
+  "version": "1.0.0",
+  "entry": "src/main.ts"
+}

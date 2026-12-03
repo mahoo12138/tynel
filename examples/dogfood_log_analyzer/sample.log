@@ -1,0 +1,7 @@
+2026-12-03 10:00:01 INFO auth-api 12ms user login ok
+2026-12-03 10:00:02 INFO auth-api 18ms session refreshed
+2026-12-03 10:00:03 WARN auth-api 45ms slow token verify
+2026-12-03 10:00:04 INFO billing 25ms invoice created
+2026-12-03 10:00:05 ERROR billing 210ms gateway timeout
+2026-12-03 10:00:06 INFO search 8ms query completed
+not-a-valid-log-line
