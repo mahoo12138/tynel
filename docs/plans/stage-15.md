@@ -1,6 +1,6 @@
 # Stage 15 实施计划：Production Release & Bootstrap（正式发布与自举）
 
-> 状态：进行中（2026-12-03，`S15.0` 计划已固化）
+> 状态：已完成（2026-12-03，详见 [Stage 15 综合验收报告](../validation/stage-15-production-release-and-bootstrap.md)）
 > 前置：Stage 11–14 全部退出门禁已满足（Stage 14 收口提交 `f12e00a`，详见 [Stage 14 综合验收报告](../validation/stage-14-production-toolchain.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 15（架构决策见 [ADR 0008](../decisions/0008-engineering-maturity-stages-and-quality-system.md)）
 
@@ -21,5 +21,5 @@ Stage 15 将正式发布准备与编译器核心自举收口在同一里程碑�
 | `S15.1` | 语言规范冻结、版本兼容矩阵与发布基线审计 | 已完成 | 新增 `docs/reference/release-v1-freeze.md` 与 `tests/bootstrap/release_freeze_audit_test.go`，锁定七维版本契约、`tynel version` 与发行清单兼容性 |
 | `S15.2` | Stage 1 纯 Tynel 编译器核心（Lexer/Parser/Sema/NIR v6 Lower） | 已完成 | 新增 `tests/bootstrap/stage1_compiler/main.ts`，纯 Tynel 编写端到端编译器核心，将 Tynel 源码编译为合法 NIR Schema 6 JSON |
 | `S15.3` | 15A–15D 连续自举验证、双后端执行与固定点一致性测试 | 已完成 | 新增 `tests/bootstrap/stage15_bootstrap_test.go`，验证 Stage 0 → Stage 1 连续编译、三重 NIR 校验、Go Fork/C99 双后端运行一致与可重复构建 |
-| `S15.4` | 全仓发布前回归与五目标/架构红线总检 | 待开始 | 运行全仓核心包测试、五目标交叉构建、`tests/bootstrap` 与 `internal/archtest` 总回归 |
-| `S15.5` | Stage 15 综合验收与全路线图收口 | 待开始 | 产出 `docs/validation/stage-15-production-release-and-bootstrap.md`，更新 `docs/plans/stage-15.md` 与 `ROADMAP.md` |
+| `S15.4` | 全仓发布前回归与五目标/架构红线总检 | 已完成 | 运行全仓核心包测试、五目标交叉构建、`tests/bootstrap` 与 `internal/archtest` 总回归 |
+| `S15.5` | Stage 15 综合验收与全路线图收口 | 已完成 | 产出 `docs/validation/stage-15-production-release-and-bootstrap.md`，更新 `docs/plans/stage-15.md` 与 `ROADMAP.md` |
