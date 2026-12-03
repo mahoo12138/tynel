@@ -196,6 +196,82 @@ console.log(read({ val: 1 }));
 `,
 			wantCode: "sema.unknown-property",
 		},
+		{
+			name: "literal_union_invalid_assign",
+			src: `type Color = "red" | "green" | "blue";
+const c: Color = "purple";
+console.log(c);
+`,
+			wantCode: "sema.type-mismatch",
+		},
+		{
+			name: "optional_chain_unknown_prop",
+			src: `interface Point { x: number; }
+function read(p: Point | null): number | undefined { return p?.missing; }
+console.log(read(null) ?? 0);
+`,
+			wantCode: "sema.unknown-property",
+		},
+		{
+			name: "stdlib_unknown_module",
+			src: `import { x } from "@tynel/nope";
+console.log(x);
+`,
+			wantCode: "sema.unknown-module",
+		},
+		{
+			name: "stdlib_unknown_export",
+			src: `import { notDefined } from "@tynel/math";
+console.log(notDefined);
+`,
+			wantCode: "sema.unknown-export",
+		},
+		{
+			name: "stdlib_type_only_as_value",
+			src: `import type { PI } from "@tynel/math";
+console.log(PI);
+`,
+			wantCode: "sema.type-only-value",
+		},
+		{
+			name: "stdlib_bad_arg",
+			src: `import { sin } from "@tynel/math";
+console.log(sin("1"));
+`,
+			wantCode: "sema.type-mismatch",
+		},
+		{
+			name: "stdlib_map_obj_key",
+			src: `import { mapNew } from "@tynel/collections";
+interface K { id: number; }
+const m = mapNew<K, number>();
+console.log(0);
+`,
+			wantCode: "sema.generic-constraint",
+		},
+		{
+			name: "forged_opaque_list",
+			src: `import { type List } from "@tynel/collections";
+const xs: List<number> = {};
+console.log(0);
+`,
+			wantCode: "sema.type-mismatch",
+		},
+		{
+			name: "opaque_handle_method_call",
+			src: `import { listNew } from "@tynel/collections";
+const xs = listNew<number>();
+xs.push(1);
+`,
+			wantCode: "sema.unknown-property",
+		},
+		{
+			name: "unresolved_identifier",
+			src: `function f(): number { return missingFn(1); }
+console.log(f());
+`,
+			wantCode: "sema.unresolved-identifier",
+		},
 	}
 
 	for _, tc := range negCases {
@@ -235,5 +311,86 @@ console.log(read({ val: 1 }));
 	cmd.Stderr = &errBuf
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("CLI TYNEL_CHECKER=sema check ok.ts 失败：%v\nstdout=%s\nstderr=%s", err, outBuf.String(), errBuf.String())
+	}
+}
+
+func TestSemaIndependentFullLanguageFeatures(t *testing.T) {
+	root := repoRoot(t)
+	h := ensureHost(t, root)
+	dir := t.TempDir()
+	outDir := t.TempDir()
+
+	src := `type Color = "red" | "green" | "blue";
+interface TreeNode<T> { value: T; left?: TreeNode<T>; right?: TreeNode<T>; }
+interface Leaf { kind: "leaf"; v: number; }
+interface Neg { kind: "neg"; inner: Expr; }
+type Expr = Leaf | Neg;
+
+function pair<T>(a: T, b: T): T { return b; }
+
+function colorCode(c: Color): number {
+  switch (c) {
+    case "red": return 1;
+    case "green": return 2;
+    case "blue": return 3;
+  }
+}
+
+function treeSum(n: TreeNode<number> | undefined): number {
+  if (n === undefined) { return 0; }
+  return n.value + treeSum(n.left) + treeSum(n.right);
+}
+
+function evalExpr(e: Expr): number {
+  switch (e.kind) {
+    case "leaf": return e.v;
+    case "neg": return -evalExpr(e.inner);
+  }
+}
+
+function alwaysOne(): number {
+  do { return 1; } while (false);
+}
+
+function readMaybe(p: TreeNode<number> | null): number {
+  return p?.value ?? 0;
+}
+
+const tree: TreeNode<number> = { value: 10, left: { value: 3 }, right: { value: 7 } };
+console.log(pair(3, 4));
+console.log(colorCode("green"));
+console.log(treeSum(tree));
+console.log(readMaybe(tree));
+console.log(evalExpr({ kind: "neg", inner: { kind: "leaf", v: 9 } }));
+console.log(alwaysOne());
+`
+	p := filepath.Join(dir, "full_features.ts")
+	if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+		t.Fatalf("写入 full_features.ts 失败：%v", err)
+	}
+	t.Setenv("TYNEL_CHECKER", "sema")
+	res, err := h.Analyze(p, "build", toolchain.Exec{})
+	if err != nil {
+		t.Fatalf("分析失败：%v", err)
+	}
+	if code := res.ExitCode(); code != 0 {
+		t.Fatalf("期望退出 0，实际 %d：diag=%+v cap=%+v", code, res.Diagnostics, res.Capability)
+	}
+	data, err := nir.EncodeBytes(res.NIR)
+	if err != nil {
+		t.Fatalf("NIR 编码失败：%v", err)
+	}
+	rec, err := build.Run(build.Options{
+		Root:      root,
+		InputData: data,
+		Output:    filepath.Join(outDir, "full_features"),
+	}, toolchain.Exec{})
+	if err != nil {
+		t.Fatalf("原生编译失败：%v", err)
+	}
+	out, code := runArtifact(t, rec.Output.Path)
+	const want = "4\n2\n20\n10\n-9\n1\n"
+	if code != 0 || out != want {
+		t.Fatalf("运行输出 (%q, %d)，期望 (%q, 0)", out, code, want)
 	}
 }
