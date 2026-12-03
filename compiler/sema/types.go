@@ -315,16 +315,104 @@ func (e *Evaluator) evalUnion(members []frontend.Type, depth int) (*frontend.Typ
 }
 
 func (e *Evaluator) sameExact(a, b *frontend.Type) bool {
+	return e.sameExactSeen(a, b, make(map[subPair]bool), make(map[refPair]bool), 0)
+}
+
+func (e *Evaluator) sameExactSeen(a, b *frontend.Type, seen map[subPair]bool, seenRef map[refPair]bool, depth int) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if a.IsLiteral() != b.IsLiteral() || a.Literal != b.Literal {
+	if a == b {
+		return true
+	}
+	if depth > maxEvalDepth*2 {
 		return false
 	}
-	if e.facts != nil {
-		return e.facts.SameType(a, b)
+	if a.Kind == frontend.KindRef && b.Kind == frontend.KindRef && a.Ref > 0 && b.Ref > 0 {
+		if a.Ref == b.Ref {
+			return true
+		}
+		rp := refPair{a: a.Ref, b: b.Ref}
+		if seenRef[rp] {
+			return true
+		}
+		seenRef[rp] = true
 	}
-	return frontend.SameType(a, b)
+	ua := e.Resolve(a)
+	ub := e.Resolve(b)
+	if ua == nil || ub == nil {
+		return ua == ub
+	}
+	if ua == ub {
+		return true
+	}
+	if ua.Kind != ub.Kind || ua.IsLiteral() != ub.IsLiteral() || ua.Literal != ub.Literal || ua.Name != ub.Name {
+		return false
+	}
+	if len(ua.LiteralValues) != len(ub.LiteralValues) {
+		return false
+	}
+	for i := range ua.LiteralValues {
+		if ua.LiteralValues[i] != ub.LiteralValues[i] {
+			return false
+		}
+	}
+	pair := subPair{a: ua, b: ub}
+	if seen[pair] {
+		return true
+	}
+	seen[pair] = true
+
+	if !e.sameExactSeen(ua.Key, ub.Key, seen, seenRef, depth+1) {
+		return false
+	}
+	if !e.sameExactSeen(ua.Element, ub.Element, seen, seenRef, depth+1) {
+		return false
+	}
+	if !e.sameExactSeen(ua.Result, ub.Result, seen, seenRef, depth+1) {
+		return false
+	}
+	if len(ua.Elements) != len(ub.Elements) {
+		return false
+	}
+	for i := range ua.Elements {
+		if !e.sameExactSeen(&ua.Elements[i], &ub.Elements[i], seen, seenRef, depth+1) {
+			return false
+		}
+	}
+	if len(ua.Members) != len(ub.Members) {
+		return false
+	}
+	for i := range ua.Members {
+		if !e.sameExactSeen(&ua.Members[i], &ub.Members[i], seen, seenRef, depth+1) {
+			return false
+		}
+	}
+	if len(ua.Properties) != len(ub.Properties) {
+		return false
+	}
+	for i := range ua.Properties {
+		pa, pb := ua.Properties[i], ub.Properties[i]
+		if pa.Name != pb.Name || pa.Optional != pb.Optional || pa.Readonly != pb.Readonly {
+			return false
+		}
+		if !e.sameExactSeen(&pa.Type, &pb.Type, seen, seenRef, depth+1) {
+			return false
+		}
+	}
+	if len(ua.Params) != len(ub.Params) {
+		return false
+	}
+	for i := range ua.Params {
+		pa, pb := ua.Params[i], ub.Params[i]
+		if pa.Optional != pb.Optional || pa.HasDefault != pb.HasDefault || pa.Rest != pb.Rest {
+			return false
+		}
+		if !e.sameExactSeen(&pa.Type, &pb.Type, seen, seenRef, depth+1) {
+			return false
+		}
+	}
+	return true
 }
 
 // KeyOf 求值 `keyof T`：对对象类型返回全部属性名的字符串字面量联合，空对象返回 never。
@@ -601,6 +689,8 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 			}
 		}
 		return true
+	case frontend.KindIntersection:
+		return e.sameExact(us, ud)
 	default:
 		return false
 	}
