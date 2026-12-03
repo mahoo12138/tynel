@@ -1,6 +1,6 @@
 # Stage 12 实施计划：Runtime Reliability（运行时可靠性）
 
-> 状态：进行中（2026-12-03，`S12.0` 计划已固化）
+> 状态：已完成（2026-12-03，`S12.0`–`S12.5` 全部收口，详见 [Stage 12 综合验收报告](../validation/stage-12-runtime-reliability.md)）
 > 前置：Stage 11（Semantic Independence）已收口（`c3ef3c7`，详见 [Stage 11 综合验收报告](../validation/stage-11-semantic-independence.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 12（架构决策见 [ADR 0008](../decisions/0008-engineering-maturity-stages-and-quality-system.md)）
 > 关联：[Runtime ABI v2 规范](../reference/runtime-abi-v2.md)、[错误模型与栈展开 RFC](../language/semantics/errors.md)
@@ -24,7 +24,7 @@ Stage 12 的核心目标是保证复杂 Tynel 程序在长时间运行、高并�
 | `S12.2` | 异常传播与受控资源释放可靠性 | 已完成 | 硬化 `RunExitHooks`（单个钩子异常不阻断后续 LIFO 释放）；新增 `ResourceScope` 受控 LIFO 资源释放原语（`runtime/tynelrt/resource.go`）；新增 `unwind_reliability_test.go` 验证深层 `try`/`catch`/`finally`、跨异步异常元数据保留、非 Tynel panic 透传与 `-race` 并发幂等关闭 |
 | `S12.3` | C99 内存生命周期压力与 ASan/UBSan 验证 | 已完成 | 新增 `internal/backend/c99/runtime_reliability_test.go`，在 `-O2` 与 `-fsanitize=address,undefined` 下压测 2,000 轮跨多 Arena chunk 的字符串拼接、对象分配、跨帧返回与退出 Arena 销毁，零内存错误与零 UB |
 | `S12.4` | 运行时 Stress、`-race` 与 Fuzz 套件 | 已完成 | 新增 `runtime/tynelrt/fuzz_test.go`（`FuzzStringUTF16Operations`、`FuzzFormatNumberRoundTrip`）与 `runtime/tynelrt/stress_test.go`（16 路并发混合字符串/Promise/异常/资源释放/GC 压测），通过 `-race` 与短时 Fuzz 验证 |
-| `S12.5` | Stage 12 综合验收、全仓回归与收口 | 待开始 | 运行 `-race`、短时 Fuzz、C99 ASan/UBSan 与核心包全仓回归；产出 `docs/validation/stage-12-runtime-reliability.md` 并更新 `ROADMAP.md` 基线 |
+| `S12.5` | Stage 12 综合验收、全仓回归与收口 | 已完成 | `GOGC=1 -race`、两项运行时 Fuzz（累计 >230 万次执行）与 C99 ASan+UBSan 压力测试全绿；产出 [Stage 12 综合验收报告](../validation/stage-12-runtime-reliability.md) 并更新 `ROADMAP.md` 基线 |
 
 ## 3. 退出门禁（Exit Criteria）
 
