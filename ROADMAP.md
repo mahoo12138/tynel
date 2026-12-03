@@ -2,7 +2,7 @@
 
 > 文档版本：0.7
 > 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)；2026-12-02 完成阶段 7–10 收口；2026-12-03 修订：停止按语法特性推进，转入阶段 11–15 五个工程成熟阶段与六类编译器质量验证体系，自举顺延至阶段 15，见 [ADR 0008](docs/decisions/0008-engineering-maturity-stages-and-quality-system.md)）
-> 当前基线：Stage 13（Backend & Platform Maturity）已完成（见 [Stage 13 综合验收报告](docs/validation/stage-13-backend-and-platform-maturity.md)），当前主线已进入 **Stage 14：Production Toolchain & Ecosystem**
+> 当前基线：Stage 14（Production Toolchain & Ecosystem）已完成（见 [Stage 14 综合验收报告](docs/validation/stage-14-production-toolchain.md)），当前主线已进入 **Stage 15：Production Release & Bootstrap**
 > 文档性质：长期技术路线与阶段验收框架，不是对发布日期的承诺
 
 ---
@@ -490,6 +490,8 @@ Runtime ABI 应同步规划：
 - 二进制兼容性测试。
 
 ### 阶段 14：Production Toolchain & Ecosystem（生产工具链与生态）
+
+> 状态：已完成（2026-12-03，详见 [Stage 14 综合验收报告](docs/validation/stage-14-production-toolchain.md) 与 [Stage 14 实施计划](docs/plans/stage-14.md)）。
 
 **目标：** 让外部开发者可以独立使用 Tynel 开发、测试、发布和维护真实软件。
 

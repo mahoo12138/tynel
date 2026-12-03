@@ -1,6 +1,6 @@
 # Stage 14 实施计划：Production Toolchain & Ecosystem（生产工具链与生态）
 
-> 状态：进行中（2026-12-03，`S14.0` 计划已固化）
+> 状态：已完成（2026-12-03，详见 [Stage 14 综合验收报告](../validation/stage-14-production-toolchain.md)）
 > 前置：Stage 13（Backend & Platform Maturity）已收口（`138c9cb`，详见 [Stage 13 综合验收报告](../validation/stage-13-backend-and-platform-maturity.md)）
 > 路线图：[ROADMAP.md](../../ROADMAP.md) 阶段 14（架构决策见 [ADR 0008](../decisions/0008-engineering-maturity-stages-and-quality-system.md)）
 
@@ -22,4 +22,4 @@ Stage 14 的核心目标是验证并硬化 Tynel 生产级开发工具链与生�
 | `S14.2` | Formatter 幂等性、LSP、Debugger 与 Profiler 生产验证 | 已完成 | 新增 `compiler/format/idempotency_audit_test.go`，验证全特性语法格式化幂等，并运行 `lsp`/`debuginfo`/`profile`/`testrunner`/`docgen` 全量回归 |
 | `S14.3` | 标准库稳定性承诺与版本治理审计 | 已完成 | 新增 `compiler/stdlib/governance_audit_test.go`，锁定 `@tynel/*` 模块清单、版本策略、确定性 Digest、Native ABI 一致性与零 Go 内部类型泄漏 |
 | `S14.4` | 离线密封发行、供应链校验与架构红线审计 | 已完成 | 新增 `internal/release/supply_chain_audit_test.go`，同步更新 Stage 12 硬化后的 `toolchain.golden.json` `runtime.sha256` 基线，并跑通 `release`/`toolchain`/`independent`/`archtest` 全量回归 |
-| `S14.5` | Stage 14 综合验收、全仓回归与收口 | 待开始 | 产出 `docs/validation/stage-14-production-toolchain.md`，更新 `docs/plans/stage-14.md` 与 `ROADMAP.md` 基线 |
+| `S14.5` | Stage 14 综合验收、全仓回归与收口 | 已完成 | 产出 `docs/validation/stage-14-production-toolchain.md`，更新 `docs/plans/stage-14.md` 与 `ROADMAP.md` 基线 |
