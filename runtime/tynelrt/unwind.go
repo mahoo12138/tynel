@@ -199,6 +199,12 @@ func ErrorRunMain(entry func()) {
 	entry()
 }
 
+// RunProtected 同步执行 fn 并仅拦截 Tynel 语言级 Error（throwSignal），
+// 供 runtime 子包零协程开销捕获受控异常；非 throwSignal 的内部 Go panic 原样透传。
+func RunProtected(fn func()) (thrown *Error, ok bool) {
+	return runProtected(fn)
+}
+
 func runProtected(fn func()) (thrown *Error, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {

@@ -20,7 +20,7 @@ Stage 12 的核心目标是保证复杂 Tynel 程序在长时间运行、高并�
 | ID | 工作包名称 | 状态 | 核心交付物与验收重点 |
 | --- | --- | --- | --- |
 | `S12.0` | Stage 12 运行时可靠性实施计划 | 已完成 | 本计划文档 |
-| `S12.1` | Promise、并发取消与防泄漏硬化 | 待开始 | 导出 `tynelrt.RunProtected` 消除 `async.invokeSafe` 多余 goroutine 派生；为 `MapConcurrentRaw` 增加失败短路与 `MapConcurrentCancellableRaw`；补齐大规模输入、取消传播与 goroutine 泄漏回归测试 |
+| `S12.1` | Promise、并发取消与防泄漏硬化 | 已完成 | 导出 `tynelrt.RunProtected` 消除 `async.invokeSafe` 多余 goroutine 派生；为 `MapConcurrentRaw` 增加失败短路与 `MapConcurrentCancellableRaw`；新增 `promise_reliability_test.go` 与 `runtime/async/reliability_test.go` 通过 `-race` 验证 |
 | `S12.2` | 异常传播与受控资源释放可靠性 | 待开始 | 硬化 `RunExitHooks`（单个钩子异常不阻断后续 LIFO 释放）；新增 `ResourceScope` 受控释放原语；补齐深层 `try`/`catch`/`finally` 与跨异步异常传播可靠性测试 |
 | `S12.3` | C99 内存生命周期压力与 ASan/UBSan 验证 | 待开始 | 核对 C99 后端堆/Arena 分配与退出释放路径；新增 `internal/backend/c99/runtime_reliability_test.go`，在 `-O0`/`-O2`/ASan+UBSan 下压测长循环字符串拼接、对象与数组生命周期 |
 | `S12.4` | 运行时 Stress、`-race` 与 Fuzz 套件 | 待开始 | 新增 `runtime/tynelrt/fuzz_test.go`（`FuzzStringUTF16Operations`、`FuzzFormatNumberRoundTrip`）；补齐高并发 `-race` 与 `GOGC=1` 压力测试 |

@@ -8,6 +8,7 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Mahoo12138/tynel/runtime/tynelrt"
@@ -190,13 +191,27 @@ func CancelTokenThrowIfCancelled(sig *tynelrt.Promise) {
 }
 
 // MapConcurrentRaw 以最大并发度 limit 运行 fn(i)（由 Go Fork 生成的类型化回调闭包负责取 items[i]），
-// 保序返回 []any；任一项拒绝时等待在途任务收尾并以首个失败错误拒绝。
+// 保序返回 []any；任一项拒绝后停止派发后续新任务、等待在途任务干净收尾并以首个失败错误拒绝。
 func MapConcurrentRaw(n int, limit float64, invoke func(int) *tynelrt.Promise) *tynelrt.Promise {
+	return MapConcurrentCancellableRaw(n, limit, nil, invoke)
+}
+
+// MapConcurrentCancellableRaw 在 MapConcurrentRaw 基础上支持取消令牌：
+// 取消或首个任务失败后停止派发后续任务，并等待已在途任务收尾后落定，杜绝协程泄漏。
+func MapConcurrentCancellableRaw(n int, limit float64, cancelSig *tynelrt.Promise, invoke func(int) *tynelrt.Promise) *tynelrt.Promise {
 	if math.IsNaN(limit) || math.IsInf(limit, 0) || limit < 1 || limit != math.Trunc(limit) || limit > 1<<20 {
 		return tynelrt.PromiseRejected(tynelrt.ErrorNewNamed(
 			tynelrt.StringFromUTF8("RangeError"),
 			tynelrt.StringFromUTF8("mapConcurrent: limit must be a positive integer"),
 		))
+	}
+	if cancelSig != nil {
+		if _, cerr, settled := cancelSig.Peek(); settled {
+			if cerr == nil {
+				cerr = tynelrt.ErrorNewNamed(tynelrt.StringFromUTF8("AbortError"), tynelrt.StringFromUTF8("cancelled"))
+			}
+			return tynelrt.PromiseRejected(cerr)
+		}
 	}
 	if n <= 0 {
 		return tynelrt.PromiseResolved([]any{})
@@ -210,9 +225,32 @@ func MapConcurrentRaw(n int, limit float64, invoke func(int) *tynelrt.Promise) *
 		results := make([]any, n)
 		errs := make([]*tynelrt.Error, n)
 		sem := make(chan struct{}, lim)
-		var wg sync.WaitGroup
+		var (
+			wg      sync.WaitGroup
+			aborted atomic.Bool
+		)
+		var cancelErr *tynelrt.Error
 		for i := 0; i < n; i++ {
-			sem <- struct{}{}
+			if aborted.Load() {
+				break
+			}
+			if cancelSig != nil {
+				select {
+				case <-cancelSig.Done():
+					_, cerr, _ := cancelSig.Peek()
+					if cerr == nil {
+						cerr = tynelrt.ErrorNewNamed(tynelrt.StringFromUTF8("AbortError"), tynelrt.StringFromUTF8("cancelled"))
+					}
+					cancelErr = cerr
+					aborted.Store(true)
+				case sem <- struct{}{}:
+				}
+			} else {
+				sem <- struct{}{}
+			}
+			if aborted.Load() {
+				break
+			}
 			wg.Add(1)
 			idx := i
 			go func() {
@@ -220,20 +258,20 @@ func MapConcurrentRaw(n int, limit float64, invoke func(int) *tynelrt.Promise) *
 					<-sem
 					wg.Done()
 				}()
-				var p *tynelrt.Promise
-				// 捕获同步调用 fn(item) 时直接抛出的 Error
-				p = invokeSafe(invoke, idx)
+				p := invokeSafe(invoke, idx)
 				if p == nil {
 					errs[idx] = tynelrt.ErrorNewNamed(
 						tynelrt.StringFromUTF8("TypeError"),
 						tynelrt.StringFromUTF8("mapConcurrent: callback returned nil Promise"),
 					)
+					aborted.Store(true)
 					return
 				}
 				<-p.Done()
 				val, perr, _ := p.Peek()
 				if perr != nil {
 					errs[idx] = perr
+					aborted.Store(true)
 					return
 				}
 				results[idx] = val
@@ -246,6 +284,10 @@ func MapConcurrentRaw(n int, limit float64, invoke func(int) *tynelrt.Promise) *
 				return
 			}
 		}
+		if cancelErr != nil {
+			tynelrt.PromiseReject(out, cancelErr)
+			return
+		}
 		tynelrt.PromiseResolve(out, results)
 	}()
 	return out
@@ -253,13 +295,11 @@ func MapConcurrentRaw(n int, limit float64, invoke func(int) *tynelrt.Promise) *
 
 func invokeSafe(invoke func(int) *tynelrt.Promise, idx int) *tynelrt.Promise {
 	var res *tynelrt.Promise
-	p := tynelrt.PromiseGo(func() any {
+	thrown, failed := tynelrt.RunProtected(func() {
 		res = invoke(idx)
-		return nil
 	})
-	<-p.Done()
-	if _, err, _ := p.Peek(); err != nil {
-		return tynelrt.PromiseRejected(err)
+	if failed {
+		return tynelrt.PromiseRejected(thrown)
 	}
 	return res
 }
