@@ -1,0 +1,420 @@
+package nircheck_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/Mahoo12138/tynel/compiler/backend"
+	"github.com/Mahoo12138/tynel/compiler/diagnostic"
+	"github.com/Mahoo12138/tynel/compiler/nir"
+	"github.com/Mahoo12138/tynel/internal/backend/c99"
+	"github.com/Mahoo12138/tynel/internal/backend/gofork"
+	"github.com/Mahoo12138/tynel/internal/backend/nircheck"
+)
+
+var canonicalTypeKinds = []string{
+	nir.TypeKindObject,
+	nir.TypeKindArray,
+	nir.TypeKindList,
+	nir.TypeKindMap,
+	nir.TypeKindSet,
+	nir.TypeKindStringBuilder,
+	nir.TypeKindBytes,
+	nir.TypeKindError,
+	nir.TypeKindPromise,
+	nir.TypeKindTuple,
+	nir.TypeKindUnion,
+	nir.TypeKindIntersect,
+	nir.TypeKindFunction,
+}
+
+var canonicalStmtOps = []string{
+	nir.OpReturn,
+	nir.OpPrint,
+	nir.OpLet,
+	nir.OpDiscard,
+	nir.OpIf,
+	nir.OpShort,
+	nir.OpSelect,
+	nir.OpSet,
+	nir.OpSetGlobal,
+	nir.OpSetField,
+	nir.OpSetIndex,
+	nir.OpAlloc,
+	nir.OpObject,
+	nir.OpArray,
+	nir.OpTuple,
+	nir.OpIndex,
+	nir.OpWrap,
+	nir.OpUnwrap,
+	nir.OpClosure,
+	nir.OpWhile,
+	nir.OpBreak,
+	nir.OpContinue,
+	nir.OpThrow,
+	nir.OpTry,
+	nir.OpErrorAttach,
+	nir.OpErrorSetName,
+	nir.OpErrorUnwrap,
+}
+
+var canonicalExprOps = []string{
+	nir.OpNumber,
+	nir.OpBool,
+	nir.OpString,
+	nir.OpNull,
+	nir.OpUndefined,
+	nir.OpParam,
+	nir.OpLocal,
+	nir.OpGlobal,
+	nir.OpCall,
+	nir.OpFunc,
+	nir.OpInvoke,
+	nir.OpNative,
+	nir.OpBinary,
+	nir.OpConcat,
+	nir.OpStrlen,
+	nir.OpToString,
+	nir.OpLen,
+	nir.OpField,
+	nir.OpIs,
+	nir.OpCompare,
+	nir.OpNot,
+	nir.OpUnary,
+	nir.OpNewError,
+	nir.OpErrorClassID,
+	nir.OpAwait,
+	nir.OpPromiseResolve,
+	nir.OpPromiseReject,
+	nir.OpPromiseAll,
+	nir.OpPromiseRace,
+	nir.OpPromiseAllSettled,
+}
+
+var canonicalCoreFeatures = []string{
+	"basic-types",
+	"control-flow",
+	"objects",
+	"arrays",
+	"tuples",
+	"unions",
+	"strings",
+	"async",
+	"closures",
+	"exceptions",
+	"native-abi",
+	"collections",
+}
+
+func isValidSupportLevel(lvl backend.SupportLevel) bool {
+	switch lvl {
+	case backend.SupportFull, backend.SupportLimited, backend.SupportUnsupported:
+		return true
+	}
+	return false
+}
+
+func toSet(items []string) map[string]bool {
+	m := make(map[string]bool, len(items))
+	for _, item := range items {
+		m[item] = true
+	}
+	return m
+}
+
+// TestS131BackendFeatureMatrixCompleteness 自动审计 gofork 与 c99 两个后端的
+// FeatureMatrix 是否对 NIR Schema 6 全部复合类型、语句/表达式操作码与核心特性
+// 给出显式且合法的支持等级声明，不允许遗漏或拼写漂移。
+func TestS131BackendFeatureMatrixCompleteness(t *testing.T) {
+	backends := []struct {
+		name              string
+		caps              backend.Capabilities
+		requiresGoRuntime bool
+	}{
+		{name: gofork.Name, caps: gofork.Capabilities(), requiresGoRuntime: true},
+		{name: c99.BackendName, caps: c99.Capabilities(), requiresGoRuntime: false},
+	}
+
+	typeSet := toSet(canonicalTypeKinds)
+	stmtSet := toSet(canonicalStmtOps)
+	exprSet := toSet(canonicalExprOps)
+
+	for _, b := range backends {
+		t.Run(b.name, func(t *testing.T) {
+			if b.caps.Name != b.name {
+				t.Fatalf("Capabilities.Name = %q, want %q", b.caps.Name, b.name)
+			}
+			if b.caps.NIRContract != nir.ContractVersion {
+				t.Fatalf("Capabilities.NIRContract = %q, want %q", b.caps.NIRContract, nir.ContractVersion)
+			}
+			if b.caps.RequiresGoRuntime != b.requiresGoRuntime {
+				t.Fatalf("Capabilities.RequiresGoRuntime = %v, want %v", b.caps.RequiresGoRuntime, b.requiresGoRuntime)
+			}
+			m := b.caps.Features
+			if m == nil {
+				t.Fatalf("backend %q returned nil FeatureMatrix", b.name)
+			}
+
+			for _, k := range canonicalTypeKinds {
+				lvl, ok := m.TypeKinds[k]
+				if !ok {
+					t.Errorf("backend %q missing TypeKind %q", b.name, k)
+				} else if !isValidSupportLevel(lvl) {
+					t.Errorf("backend %q TypeKind %q has invalid level %q", b.name, k, lvl)
+				}
+			}
+			for k := range m.TypeKinds {
+				if !typeSet[k] {
+					t.Errorf("backend %q declares unknown TypeKind %q", b.name, k)
+				}
+			}
+
+			for _, op := range canonicalStmtOps {
+				lvl, ok := m.StmtOps[op]
+				if !ok {
+					t.Errorf("backend %q missing StmtOp %q", b.name, op)
+				} else if !isValidSupportLevel(lvl) {
+					t.Errorf("backend %q StmtOp %q has invalid level %q", b.name, op, lvl)
+				}
+			}
+			for op := range m.StmtOps {
+				if !stmtSet[op] {
+					t.Errorf("backend %q declares unknown StmtOp %q", b.name, op)
+				}
+			}
+
+			for _, op := range canonicalExprOps {
+				lvl, ok := m.ExprOps[op]
+				if !ok {
+					t.Errorf("backend %q missing ExprOp %q", b.name, op)
+				} else if !isValidSupportLevel(lvl) {
+					t.Errorf("backend %q ExprOp %q has invalid level %q", b.name, op, lvl)
+				}
+			}
+			for op := range m.ExprOps {
+				if !exprSet[op] {
+					t.Errorf("backend %q declares unknown ExprOp %q", b.name, op)
+				}
+			}
+
+			for _, feat := range canonicalCoreFeatures {
+				lvl, ok := m.Features[feat]
+				if !ok {
+					t.Errorf("backend %q missing core Feature %q", b.name, feat)
+				} else if !isValidSupportLevel(lvl) {
+					t.Errorf("backend %q Feature %q has invalid level %q", b.name, feat, lvl)
+				}
+			}
+		})
+	}
+
+	gf := gofork.FeatureMatrix()
+	for _, op := range canonicalStmtOps {
+		if !gf.Supports(gf.StmtOps, op) {
+			t.Errorf("gofork should support StmtOp %q", op)
+		}
+	}
+	for _, op := range canonicalExprOps {
+		if !gf.Supports(gf.ExprOps, op) {
+			t.Errorf("gofork should support ExprOp %q", op)
+		}
+	}
+	for _, feat := range canonicalCoreFeatures {
+		if !gf.Supports(gf.Features, feat) {
+			t.Errorf("gofork should support Feature %q", feat)
+		}
+	}
+
+	cm := c99.FeatureMatrix()
+	if cm.Supports(cm.Features, "async") {
+		t.Errorf("c99 should mark async as unsupported")
+	}
+	if cm.Supports(cm.TypeKinds, nir.TypeKindPromise) {
+		t.Errorf("c99 should mark promise type as unsupported")
+	}
+	if cm.Supports(cm.ExprOps, nir.OpNative) {
+		t.Errorf("c99 should mark native expr op as unsupported")
+	}
+	if !cm.Supports(cm.Features, "exceptions") || !cm.Supports(cm.Features, "closures") {
+		t.Errorf("c99 should support exceptions and closures")
+	}
+}
+
+// TestS131C99PreBuildRejectionDiagnostics 验证对 C99 后端不支持的 NIR 特性、类型与操作码，
+// nircheck.Module 与 c99.EmitC99 均会在调用外部 C 编译器之前产出结构化能力诊断。
+func TestS131C99PreBuildRejectionDiagnostics(t *testing.T) {
+	num := nir.Number(42)
+
+	cases := []struct {
+		name       string
+		mod        *nir.Module
+		wantCode   string
+		wantSubstr string
+		wantFile   string
+		wantLine   int
+		wantCol    int
+	}{
+		{
+			name: "async-function",
+			mod: &nir.Module{
+				SchemaVersion: nir.SchemaVersion,
+				Entry:         "main",
+				Functions: []nir.Function{{
+					Name:   "main",
+					Async:  true,
+					Result: nir.TypeVoid,
+					Pos:    &nir.Pos{File: "async_entry.ts", Line: 3, Column: 1},
+				}},
+			},
+			wantCode:   "backend.unsupported-nir-feature",
+			wantSubstr: "async",
+			wantFile:   "async_entry.ts",
+			wantLine:   3,
+			wantCol:    1,
+		},
+		{
+			name: "promise-type",
+			mod: &nir.Module{
+				SchemaVersion: nir.SchemaVersion,
+				Types:         []nir.TypeDef{{ID: 8, Kind: nir.TypeKindPromise, Element: nir.TypeNumber}},
+				Entry:         "main",
+				Functions:     []nir.Function{{Name: "main", Result: nir.TypeVoid}},
+			},
+			wantCode:   "backend.unsupported-nir-type",
+			wantSubstr: "promise",
+		},
+		{
+			name: "map-type",
+			mod: &nir.Module{
+				SchemaVersion: nir.SchemaVersion,
+				Types:         []nir.TypeDef{{ID: 8, Kind: nir.TypeKindMap, Key: nir.TypeString, Element: nir.TypeNumber}},
+				Entry:         "main",
+				Functions:     []nir.Function{{Name: "main", Result: nir.TypeVoid}},
+			},
+			wantCode:   "backend.unsupported-nir-type",
+			wantSubstr: "map",
+		},
+		{
+			name: "native-expr",
+			mod: &nir.Module{
+				SchemaVersion: nir.SchemaVersion,
+				Entry:         "main",
+				Functions: []nir.Function{{
+					Name:   "main",
+					Result: nir.TypeVoid,
+					Body: []nir.Stmt{{
+						Op: nir.OpDiscard,
+						Value: &nir.Expr{
+							Op:   nir.OpNative,
+							Name: "math.abs",
+							Args: []nir.Expr{num},
+							Pos:  &nir.Pos{File: "math_call.ts", Line: 7, Column: 5},
+						},
+					}},
+				}},
+			},
+			wantCode:   "backend.unsupported-nir-op",
+			wantSubstr: "native",
+			wantFile:   "math_call.ts",
+			wantLine:   7,
+			wantCol:    5,
+		},
+		{
+			name: "await-expr",
+			mod: &nir.Module{
+				SchemaVersion: nir.SchemaVersion,
+				Entry:         "main",
+				Functions: []nir.Function{{
+					Name:   "main",
+					Result: nir.TypeVoid,
+					Body: []nir.Stmt{{
+						Op: nir.OpDiscard,
+						Value: &nir.Expr{
+							Op:      nir.OpAwait,
+							Operand: &num,
+							Pos:     &nir.Pos{File: "await.ts", Line: 10, Column: 9},
+						},
+					}},
+				}},
+			},
+			wantCode:   "backend.unsupported-nir-op",
+			wantSubstr: "await",
+			wantFile:   "await.ts",
+			wantLine:   10,
+			wantCol:    9,
+		},
+	}
+
+	cm := c99.FeatureMatrix()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			checkDiag := func(label string, err error) {
+				t.Helper()
+				var diag *diagnostic.Diagnostic
+				if !errors.As(err, &diag) {
+					t.Fatalf("%s: err = %v, want *diagnostic.Diagnostic", label, err)
+				}
+				if diag.Category != diagnostic.Capability {
+					t.Errorf("%s: category = %q, want %q", label, diag.Category, diagnostic.Capability)
+				}
+				if diag.Stage != diagnostic.StageBuild {
+					t.Errorf("%s: stage = %q, want %q", label, diag.Stage, diagnostic.StageBuild)
+				}
+				if diag.Code != tc.wantCode {
+					t.Errorf("%s: code = %q, want %q", label, diag.Code, tc.wantCode)
+				}
+				if !strings.Contains(diag.Error(), tc.wantSubstr) {
+					t.Errorf("%s: message %q does not contain %q", label, diag.Error(), tc.wantSubstr)
+				}
+				if tc.wantFile != "" && (diag.File != tc.wantFile || diag.Line != tc.wantLine || diag.Column != tc.wantCol) {
+					t.Errorf("%s: pos = %s:%d:%d, want %s:%d:%d",
+						label, diag.File, diag.Line, diag.Column, tc.wantFile, tc.wantLine, tc.wantCol)
+				}
+			}
+
+			checkDiag("nircheck.Module", nircheck.Module(c99.BackendName, cm, tc.mod))
+			_, emitErr := c99.EmitC99(tc.mod)
+			checkDiag("c99.EmitC99", emitErr)
+		})
+	}
+}
+
+// TestS131GoForkAcceptsFullNIRModule 验证 Go Fork 后端矩阵接受包含 async、Promise、
+// 异常与原生调用在内的完整 NIR Schema 6 模块。
+func TestS131GoForkAcceptsFullNIRModule(t *testing.T) {
+	num := nir.Number(1)
+	mod := &nir.Module{
+		SchemaVersion: nir.SchemaVersion,
+		Types: []nir.TypeDef{
+			{ID: 8, Kind: nir.TypeKindPromise, Element: nir.TypeNumber},
+			{ID: 9, Kind: nir.TypeKindError},
+		},
+		Entry: "main",
+		Functions: []nir.Function{{
+			Name:   "main",
+			Async:  true,
+			Result: nir.TypeVoid,
+			Body: []nir.Stmt{
+				{
+					Op: nir.OpDiscard,
+					Value: &nir.Expr{
+						Op:   nir.OpNative,
+						Name: "math.abs",
+						Args: []nir.Expr{num},
+					},
+				},
+				{
+					Op: nir.OpDiscard,
+					Value: &nir.Expr{
+						Op:      nir.OpAwait,
+						Operand: &nir.Expr{Op: nir.OpPromiseResolve, Operand: &num, Type: 8},
+					},
+				},
+			},
+		}},
+	}
+	if err := nircheck.Module(gofork.Name, gofork.FeatureMatrix(), mod); err != nil {
+		t.Fatalf("gofork rejected valid NIR Schema 6 module: %v", err)
+	}
+}
