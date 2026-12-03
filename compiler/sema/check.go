@@ -39,14 +39,16 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 		return nil
 	}
 	c := &checker{
-		snap:         snap,
-		facts:        facts,
-		eval:         NewEvaluator(facts),
-		effects:      AnalyzeEffects(facts),
-		decls:        make(map[int]*frontend.Declaration, len(facts.Declarations)),
-		classesByID:  make(map[int]*frontend.Declaration),
-		classMembers: make(map[int][]*frontend.Declaration),
-		callNodes:    make(map[int]*frontend.Node),
+		snap:              snap,
+		facts:             facts,
+		eval:              NewEvaluator(facts),
+		effects:           AnalyzeEffects(facts),
+		decls:             make(map[int]*frontend.Declaration, len(facts.Declarations)),
+		classesByID:       make(map[int]*frontend.Declaration),
+		classesByName:     make(map[string]*frontend.Declaration),
+		classMembers:      make(map[int][]*frontend.Declaration),
+		callNodes:         make(map[int]*frontend.Node),
+		callCalleeByStart: make(map[int]int),
 	}
 	for i := range facts.Declarations {
 		d := &facts.Declarations[i]
@@ -54,6 +56,9 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 		switch d.Kind {
 		case frontend.DeclClass:
 			c.classesByID[d.ID] = d
+			if d.Name != "" {
+				c.classesByName[d.Name] = d
+			}
 		case frontend.DeclConstructor, frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField:
 			if d.Owner != 0 {
 				c.classMembers[d.Owner] = append(c.classMembers[d.Owner], d)
@@ -61,6 +66,12 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 		}
 		if d.Body != nil {
 			c.indexCallNodes(d.Body)
+		}
+	}
+	for i := range facts.Calls {
+		call := &facts.Calls[i]
+		if call.Start > 0 && call.Callee > 0 {
+			c.callCalleeByStart[call.Start] = call.Callee
 		}
 	}
 	if facts.Module != nil {
@@ -78,15 +89,67 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 }
 
 type checker struct {
-	snap         *source.Snapshot
-	facts        *frontend.Facts
-	eval         *Evaluator
-	effects      map[int]EffectSet
-	decls        map[int]*frontend.Declaration
-	classesByID  map[int]*frontend.Declaration
-	classMembers map[int][]*frontend.Declaration
-	callNodes    map[int]*frontend.Node
-	findings     []Finding
+	snap              *source.Snapshot
+	facts             *frontend.Facts
+	eval              *Evaluator
+	effects           map[int]EffectSet
+	decls             map[int]*frontend.Declaration
+	classesByID       map[int]*frontend.Declaration
+	classesByName     map[string]*frontend.Declaration
+	classMembers      map[int][]*frontend.Declaration
+	callNodes         map[int]*frontend.Node
+	callCalleeByStart map[int]int
+	findings          []Finding
+}
+
+func (c *checker) findClassMethodByID(classID int, name string, static bool) int {
+	visited := make(map[int]bool)
+	curID := classID
+	for curID != 0 && !visited[curID] {
+		visited[curID] = true
+		for _, m := range c.classMembers[curID] {
+			if m.Kind == frontend.DeclMethod && m.Static == static && m.Name == name {
+				return m.ID
+			}
+		}
+		anc := c.classesByID[curID]
+		if anc == nil {
+			break
+		}
+		curID = anc.BaseClass
+	}
+	return 0
+}
+
+func (c *checker) resolveCallDeclID(n *frontend.Node, env map[int]*frontend.Type) int {
+	if n == nil || len(n.Children) == 0 {
+		return 0
+	}
+	callee := &n.Children[0]
+	if callee.Target > 0 {
+		return callee.Target
+	}
+	if n.Start > 0 {
+		if id := c.callCalleeByStart[n.Start]; id > 0 {
+			return id
+		}
+	}
+	if callee.Kind == "PropertyAccessExpression" && callee.Name != "" && len(callee.Children) >= 1 {
+		recv := &callee.Children[0]
+		if recv.Target > 0 {
+			if rd, ok := c.decls[recv.Target]; ok && rd.Kind == frontend.DeclClass {
+				return c.findClassMethodByID(rd.ID, callee.Name, true)
+			}
+		}
+		if rt := c.effectiveType(recv, env); rt != nil {
+			if resolved := c.eval.Resolve(rt); resolved != nil && resolved.Name != "" {
+				if cls := c.classesByName[resolved.Name]; cls != nil {
+					return c.findClassMethodByID(cls.ID, callee.Name, false)
+				}
+			}
+		}
+	}
+	return 0
 }
 
 func (c *checker) indexCallNodes(n *frontend.Node) {
@@ -1176,6 +1239,13 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		}
 		return
 	case "BreakStatement", "ContinueStatement":
+		state.Reachable = false
+		return
+	case "ThrowStatement":
+		for i := range n.Children {
+			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
+		}
+		state.Reachable = false
 		return
 	case "Identifier":
 		if n.Target == 0 && n.Name != "" && !isKnownGlobalIdentifier(n.Name) && !c.isImportedLocal(n.Name) {
@@ -1212,12 +1282,18 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		curState := state.Clone()
 		for i := range n.Children {
 			stmt := &n.Children[i]
+			if !curState.Reachable {
+				// 不可达代码仍需做静态类型与诊断检查，但绝不能改写主控制流的缩窄、赋值或可达性状态。
+				deadState := curState.Clone()
+				c.checkNode(stmt, expectedRet, isAsync, deadState)
+				continue
+			}
 			c.checkNode(stmt, expectedRet, isAsync, curState)
 			if c.definitelyTerminates(stmt) {
 				curState.Reachable = false
 			}
 		}
-		// 将块内对外部变量的流与赋值更新回传到外层状态（用于 if/loop 分支合并）。
+		// 将块内对外部变量的流与赋值更新回传到外层状态（用于 if/loop/try 分支合并）。
 		state.CopyFrom(curState)
 		return
 	case "IfStatement":
@@ -1229,13 +1305,15 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			elseState := state.Clone()
 			elseState.Types = elseEnv
 			c.checkNode(&n.Children[1], expectedRet, isAsync, thenState)
-			thenTerm := c.definitelyTerminates(&n.Children[1])
+			thenTerm := !thenState.Reachable || c.definitelyTerminates(&n.Children[1])
 			elseTerm := false
 			if len(n.Children) >= 3 {
 				c.checkNode(&n.Children[2], expectedRet, isAsync, elseState)
-				elseTerm = c.definitelyTerminates(&n.Children[2])
+				elseTerm = !elseState.Reachable || c.definitelyTerminates(&n.Children[2])
 			}
 			switch {
+			case thenTerm && elseTerm:
+				state.Reachable = false
 			case thenTerm && !elseTerm:
 				state.CopyFrom(elseState)
 			case !thenTerm && elseTerm:
@@ -1243,7 +1321,118 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			case !thenTerm && !elseTerm:
 				c.copyEnvInto(env, c.mergeFlowEnv(thenState.Types, elseState.Types))
 				state.Assigned = mergeAssigned(thenState.Assigned, elseState.Assigned)
+				state.Reachable = true
 			}
+			return
+		}
+	case "TryStatement":
+		if len(n.Children) >= 1 {
+			tryBlock := &n.Children[0]
+			var catchClause *frontend.Node
+			var catchBlock *frontend.Node
+			var finallyBlock *frontend.Node
+			for i := 1; i < len(n.Children); i++ {
+				ch := &n.Children[i]
+				switch ch.Kind {
+				case "CatchClause":
+					catchClause = ch
+					for j := range ch.Children {
+						if ch.Children[j].Kind == "Block" {
+							catchBlock = &ch.Children[j]
+						}
+					}
+				case "Block":
+					finallyBlock = ch
+				}
+			}
+
+			preState := state.Clone()
+			tryMutated := make(map[int]bool)
+			collectAssignedTargets(tryBlock, tryMutated)
+
+			tryState := preState.Clone()
+			c.checkNode(tryBlock, expectedRet, isAsync, tryState)
+			tryTerm := !tryState.Reachable || c.definitelyTerminates(tryBlock)
+
+			var afterTryCatch *FlowState
+			catchMutated := make(map[int]bool)
+			if catchClause != nil {
+				// 异常可能在 try 块任意语句抛出：catch 入口继承 preState（未赋值变量仍保持未赋值），
+				// 并保守失效 try 块内可能已被改写变量的旧缩窄。
+				catchState := preState.Clone()
+				for id := range tryMutated {
+					c.invalidateFlow(catchState.Types, id)
+				}
+				for j := range catchClause.Children {
+					if catchClause.Children[j].Kind == "VariableDeclaration" && catchClause.Children[j].Decl > 0 {
+						catchState.Assigned[catchClause.Children[j].Decl] = true
+					}
+				}
+				if catchBlock != nil {
+					collectAssignedTargets(catchBlock, catchMutated)
+					c.checkNode(catchBlock, expectedRet, isAsync, catchState)
+				}
+				catchTerm := catchBlock != nil && (!catchState.Reachable || c.definitelyTerminates(catchBlock))
+				switch {
+				case tryTerm && catchTerm:
+					afterTryCatch = preState.Clone()
+					afterTryCatch.Reachable = false
+				case tryTerm && !catchTerm:
+					afterTryCatch = catchState
+				case !tryTerm && catchTerm:
+					afterTryCatch = tryState
+				default:
+					afterTryCatch = preState.Clone()
+					afterTryCatch.Types = c.mergeFlowEnv(tryState.Types, catchState.Types)
+					afterTryCatch.Assigned = mergeAssigned(tryState.Assigned, catchState.Assigned)
+					afterTryCatch.Reachable = true
+				}
+			} else {
+				afterTryCatch = tryState.Clone()
+				if tryTerm {
+					afterTryCatch.Reachable = false
+				}
+			}
+
+			if finallyBlock != nil {
+				// finally 无论 try/catch 是否抛错或提前返回都会执行：检查 finally 时保守基于 preState
+				// 且失效 try/catch 内可能改写的变量缩窄，不假定 try/catch 中途一定完成了赋值。
+				finallyState := preState.Clone()
+				finallyState.Reachable = true
+				for id := range tryMutated {
+					c.invalidateFlow(finallyState.Types, id)
+				}
+				for id := range catchMutated {
+					c.invalidateFlow(finallyState.Types, id)
+				}
+				c.checkNode(finallyBlock, expectedRet, isAsync, finallyState)
+				finallyTerm := !finallyState.Reachable || c.definitelyTerminates(finallyBlock)
+				if finallyTerm {
+					state.CopyFrom(finallyState)
+					state.Reachable = false
+					return
+				}
+				finallyMutated := make(map[int]bool)
+				collectAssignedTargets(finallyBlock, finallyMutated)
+				merged := afterTryCatch.Clone()
+				for id := range finallyMutated {
+					if t, ok := finallyState.Types[id]; ok && t != nil {
+						merged.Types[id] = t
+					} else {
+						c.invalidateFlow(merged.Types, id)
+					}
+				}
+				for id, assigned := range finallyState.Assigned {
+					if assigned {
+						merged.Assigned[id] = true
+					}
+				}
+				merged.Reachable = afterTryCatch.Reachable && finallyState.Reachable
+				state.CopyFrom(merged)
+				return
+			}
+
+			state.CopyFrom(afterTryCatch)
 			return
 		}
 	case "SwitchStatement":
@@ -1251,16 +1440,67 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			disc := &n.Children[0]
 			c.checkNode(disc, expectedRet, isAsync, state)
 			groups := collectSwitchGroups(n)
+			hasDefault := false
+			var exitStates []*FlowState
 			for gi := range groups {
 				g := &groups[gi]
+				if g.isDefault {
+					hasDefault = true
+				}
 				for _, expr := range g.exprs {
 					c.checkNode(expr, expectedRet, isAsync, state)
 				}
 				caseState := state.Clone()
-				caseState.Types = c.narrowSwitchGroup(disc, g, env)
+				caseState.Types = c.narrowSwitchGroup(disc, g, state.Types)
+				caseBroke := false
+				caseTerminated := false
 				for si := range g.stmts {
-					c.checkNode(&g.stmts[si], expectedRet, isAsync, caseState)
+					stmt := &g.stmts[si]
+					if !caseState.Reachable {
+						deadState := caseState.Clone()
+						c.checkNode(stmt, expectedRet, isAsync, deadState)
+						continue
+					}
+					if stmt.Kind == "BreakStatement" {
+						exitStates = append(exitStates, caseState.Clone())
+						caseBroke = true
+						caseState.Reachable = false
+						continue
+					}
+					c.checkNode(stmt, expectedRet, isAsync, caseState)
+					if c.definitelyTerminates(stmt) {
+						caseTerminated = true
+						caseState.Reachable = false
+					}
 				}
+				if !caseBroke && !caseTerminated && caseState.Reachable {
+					exitStates = append(exitStates, caseState.Clone())
+				} else if !caseBroke && caseTerminated && containsSwitchBreak(g.stmts) {
+					fallback := state.Clone()
+					mut := make(map[int]bool)
+					for si := range g.stmts {
+						collectAssignedTargets(&g.stmts[si], mut)
+					}
+					for id := range mut {
+						c.invalidateFlow(fallback.Types, id)
+					}
+					exitStates = append(exitStates, fallback)
+				}
+			}
+			exhaustive := hasDefault || c.isExhaustiveSwitch(disc, groups)
+			if !exhaustive {
+				exitStates = append(exitStates, state.Clone())
+			}
+			if len(exitStates) == 0 {
+				state.Reachable = false
+			} else {
+				merged := exitStates[0].Clone()
+				for i := 1; i < len(exitStates); i++ {
+					merged.Types = c.mergeFlowEnv(merged.Types, exitStates[i].Types)
+					merged.Assigned = mergeAssigned(merged.Assigned, exitStates[i].Assigned)
+				}
+				merged.Reachable = true
+				state.CopyFrom(merged)
 			}
 			return
 		}
@@ -1433,10 +1673,10 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				c.checkExprCallable(n.Start, ct)
 			}
 		}
-		// 结合静态效果分析：仅当被调函数非类型守卫且可能修改状态/未知外部函数时，才保守失效可变对象参数的缩窄。
+		// 结合静态效果分析（覆盖普通函数与类方法调用）：仅当被调函数/方法为类型守卫或静态纯函数时保留缩窄；
+		// 否则保守失效可变对象实参与方法接收者对象的既有缩窄。
 		preserveNarrowing := false
-		if len(n.Children) >= 1 && n.Children[0].Kind == "Identifier" && n.Children[0].Target > 0 {
-			calleeID := n.Children[0].Target
+		if calleeID := c.resolveCallDeclID(n, env); calleeID > 0 {
 			if callee, ok := c.decls[calleeID]; ok && callee.TypePredicate != nil {
 				preserveNarrowing = true
 			} else if eff, ok := c.effects[calleeID]; ok && eff.IsPure() {
@@ -1444,6 +1684,13 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 		}
 		if !preserveNarrowing {
+			if len(n.Children) >= 1 && n.Children[0].Kind == "PropertyAccessExpression" && len(n.Children[0].Children) >= 1 {
+				if recvID := rootIdentifierTarget(&n.Children[0].Children[0]); recvID > 0 {
+					if c.hasMultipleObjectBranches(c.declaredTypeOf(recvID)) {
+						c.invalidateFlow(env, recvID)
+					}
+				}
+			}
 			for i := 1; i < len(n.Children); i++ {
 				arg := &n.Children[i]
 				if arg.Kind == "Identifier" && arg.Target > 0 {
@@ -1455,6 +1702,9 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		}
 		return
 	case "ReturnStatement":
+		for i := range n.Children {
+			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
+		}
 		if expectedRet != nil {
 			if len(n.Children) == 0 {
 				if expectedRet.Kind != frontend.KindVoid && expectedRet.Kind != frontend.KindUndefined {
@@ -1470,6 +1720,8 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				}
 			}
 		}
+		state.Reachable = false
+		return
 	case "PropertyAccessExpression":
 		if len(n.Children) >= 1 && n.Name != "" {
 			if baseType := c.effectiveType(&n.Children[0], env); baseType != nil {

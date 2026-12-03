@@ -124,16 +124,142 @@ func mergeAssigned(a, b map[int]bool) map[int]bool {
 	return out
 }
 
-// AnalyzeEffects 对模块内所有函数与方法执行过程内与模块内调用图不动点效果分析。
+// AnalyzeEffects 对模块内所有函数、方法与构造器执行过程内与模块内调用图不动点效果分析
+// （覆盖普通函数调用、类实例/静态方法调用、虚方法子类覆写传播、构造器调用与未知动态调用的保守处理）。
 func AnalyzeEffects(facts *frontend.Facts) map[int]EffectSet {
 	out := make(map[int]EffectSet)
 	if facts == nil {
 		return out
 	}
 	decls := make(map[int]*frontend.Declaration, len(facts.Declarations))
+	classesByName := make(map[string]*frontend.Declaration)
+	classesByID := make(map[int]*frontend.Declaration)
+	classMembers := make(map[int][]*frontend.Declaration)
+	classCtors := make(map[int]int)
 	for i := range facts.Declarations {
 		d := &facts.Declarations[i]
 		decls[d.ID] = d
+		switch d.Kind {
+		case frontend.DeclClass:
+			classesByID[d.ID] = d
+			if d.Name != "" {
+				classesByName[d.Name] = d
+			}
+		case frontend.DeclConstructor:
+			if d.Owner != 0 {
+				classMembers[d.Owner] = append(classMembers[d.Owner], d)
+				classCtors[d.Owner] = d.ID
+			}
+		case frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField:
+			if d.Owner != 0 {
+				classMembers[d.Owner] = append(classMembers[d.Owner], d)
+			}
+		}
+	}
+
+	// 建立类继承下的虚方法覆写表：调用基类方法时，保守并入所有子类同名覆写方法的效果。
+	methodOverrides := make(map[int][]int)
+	for _, d := range decls {
+		if d.Kind != frontend.DeclMethod || d.Static || d.Owner == 0 {
+			continue
+		}
+		cls := classesByID[d.Owner]
+		if cls == nil || cls.BaseClass == 0 {
+			continue
+		}
+		visited := make(map[int]bool)
+		curID := cls.BaseClass
+		for curID != 0 && !visited[curID] {
+			visited[curID] = true
+			for _, m := range classMembers[curID] {
+				if m.Kind == frontend.DeclMethod && !m.Static && m.Name == d.Name {
+					methodOverrides[m.ID] = append(methodOverrides[m.ID], d.ID)
+				}
+			}
+			anc := classesByID[curID]
+			if anc == nil {
+				break
+			}
+			curID = anc.BaseClass
+		}
+	}
+
+	// 从 facts.Calls 按调用起始位置索引已解析目标与标准库模块，补足方法调用的绑定信息。
+	callCalleeByStart := make(map[int]int)
+	callStdlibByStart := make(map[int]string)
+	for i := range facts.Calls {
+		call := &facts.Calls[i]
+		if call.Start <= 0 {
+			continue
+		}
+		if call.Callee > 0 {
+			callCalleeByStart[call.Start] = call.Callee
+		} else if call.CalleeModule != "" {
+			callStdlibByStart[call.Start] = call.CalleeModule
+		}
+	}
+
+	findClassMethod := func(classID int, name string, static bool) int {
+		visited := make(map[int]bool)
+		curID := classID
+		for curID != 0 && !visited[curID] {
+			visited[curID] = true
+			for _, m := range classMembers[curID] {
+				if m.Kind == frontend.DeclMethod && m.Static == static && m.Name == name {
+					return m.ID
+				}
+			}
+			anc := classesByID[curID]
+			if anc == nil {
+				break
+			}
+			curID = anc.BaseClass
+		}
+		return 0
+	}
+
+	resolveCallTarget := func(ownerClassID int, callNode *frontend.Node) int {
+		if callNode == nil || len(callNode.Children) == 0 {
+			return 0
+		}
+		callee := &callNode.Children[0]
+		if callee.Target > 0 {
+			return callee.Target
+		}
+		if callNode.Start > 0 {
+			if id := callCalleeByStart[callNode.Start]; id > 0 {
+				return id
+			}
+		}
+		if callee.Kind == "PropertyAccessExpression" && callee.Name != "" && len(callee.Children) >= 1 {
+			recv := &callee.Children[0]
+			if recv.Kind == "ThisKeyword" && ownerClassID != 0 {
+				return findClassMethod(ownerClassID, callee.Name, false)
+			}
+			if recv.Kind == "SuperKeyword" && ownerClassID != 0 {
+				if cls := classesByID[ownerClassID]; cls != nil && cls.BaseClass != 0 {
+					return findClassMethod(cls.BaseClass, callee.Name, false)
+				}
+			}
+			if recv.Target > 0 {
+				if rd, ok := decls[recv.Target]; ok {
+					if rd.Kind == frontend.DeclClass {
+						return findClassMethod(rd.ID, callee.Name, true)
+					}
+					if rd.Type != nil && rd.Type.Name != "" {
+						if cls := classesByName[rd.Type.Name]; cls != nil {
+							return findClassMethod(cls.ID, callee.Name, false)
+						}
+					}
+				}
+			}
+			if recv.Type != nil && recv.Type.Name != "" {
+				if cls := classesByName[recv.Type.Name]; cls != nil {
+					return findClassMethod(cls.ID, callee.Name, false)
+				}
+			}
+		}
+		return 0
 	}
 
 	edges := make(map[int][]int)
@@ -182,13 +308,29 @@ func AnalyzeEffects(facts *frontend.Facts) map[int]EffectSet {
 						eff |= EffectMutate
 					}
 				}
+			case "NewExpression":
+				if len(n.Children) >= 1 && n.Children[0].Target > 0 {
+					if ctorID := classCtors[n.Children[0].Target]; ctorID > 0 {
+						edges[d.ID] = append(edges[d.ID], ctorID)
+					}
+				}
 			case "CallExpression":
 				if len(n.Children) >= 1 {
 					callee := &n.Children[0]
 					if callee.Kind == "PropertyAccessExpression" && len(callee.Children) >= 1 && callee.Children[0].Name == "console" {
 						eff |= EffectIO
-					} else if callee.Kind == "Identifier" && callee.Target > 0 {
-						edges[d.ID] = append(edges[d.ID], callee.Target)
+					} else if targetID := resolveCallTarget(d.Owner, n); targetID > 0 {
+						edges[d.ID] = append(edges[d.ID], targetID)
+						if overrides := methodOverrides[targetID]; len(overrides) > 0 {
+							edges[d.ID] = append(edges[d.ID], overrides...)
+						}
+					} else if mod, isStdlib := callStdlibByStart[n.Start]; isStdlib {
+						if isIOStdlibModule(mod) {
+							eff |= EffectIO
+						}
+					} else {
+						// 无法解析到具体声明的动态方法调用或闭包间接调用，保守视为可能产生状态修改。
+						eff |= EffectMutate
 					}
 				}
 			}
@@ -216,7 +358,7 @@ func AnalyzeEffects(facts *frontend.Facts) map[int]EffectSet {
 		}
 	}
 
-	// 调用图不动点传播（处理互递归与多跳调用）。
+	// 调用图不动点传播（处理互递归、多跳函数/方法调用与虚方法覆写）。
 	changed := true
 	for changed {
 		changed = false
@@ -278,6 +420,34 @@ func containsCallStart(n *frontend.Node, starts map[int]bool) bool {
 	}
 	for i := range n.Children {
 		if containsCallStart(&n.Children[i], starts) {
+			return true
+		}
+	}
+	return false
+}
+
+// containsSwitchBreak 判断语句序列内是否包含作用于当前 switch 的 break（跳过嵌套循环与嵌套 switch）。
+func containsSwitchBreak(stmts []frontend.Node) bool {
+	var walk func(*frontend.Node) bool
+	walk = func(n *frontend.Node) bool {
+		if n == nil {
+			return false
+		}
+		switch n.Kind {
+		case "BreakStatement":
+			return true
+		case "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "SwitchStatement", "ArrowFunction", "FunctionExpression":
+			return false
+		}
+		for i := range n.Children {
+			if walk(&n.Children[i]) {
+				return true
+			}
+		}
+		return false
+	}
+	for i := range stmts {
+		if walk(&stmts[i]) {
 			return true
 		}
 	}
