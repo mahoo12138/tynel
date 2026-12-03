@@ -406,17 +406,38 @@ type subPair struct {
 	b *frontend.Type
 }
 
-// AssignableTo 以协归纳方式判定 src 是否可赋值给 dst（结构子类型）。
-func (e *Evaluator) AssignableTo(src, dst *frontend.Type) bool {
-	return e.assignableTo(src, dst, make(map[subPair]bool), 0)
+type refPair struct {
+	a int
+	b int
 }
 
-func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool, depth int) bool {
+// AssignableTo 以协归纳方式判定 src 是否可赋值给 dst（结构子类型）。
+func (e *Evaluator) AssignableTo(src, dst *frontend.Type) bool {
+	return e.assignableTo(src, dst, make(map[subPair]bool), make(map[refPair]bool), nil, 0)
+}
+
+// AssignableToWithSubst 在给定 dst 类型参数替换表下以协归纳方式判定 src 是否可赋值给 dst。
+// 用于处理 frontend.SubstituteType 保留 KindRef 后的泛型递归接口（如 TreeNode<T>）。
+func (e *Evaluator) AssignableToWithSubst(src, dst *frontend.Type, dstSubst map[string]frontend.Type) bool {
+	return e.assignableTo(src, dst, make(map[subPair]bool), make(map[refPair]bool), dstSubst, 0)
+}
+
+func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool, seenRef map[refPair]bool, dstSubst map[string]frontend.Type, depth int) bool {
 	if src == nil || dst == nil {
 		return src == dst
 	}
 	if depth > maxEvalDepth*2 {
 		return false
+	}
+	if src.Kind == frontend.KindRef && dst.Kind == frontend.KindRef && src.Ref > 0 && dst.Ref > 0 {
+		if len(dstSubst) == 0 && src.Ref == dst.Ref {
+			return true
+		}
+		rp := refPair{a: src.Ref, b: dst.Ref}
+		if seenRef[rp] {
+			return true
+		}
+		seenRef[rp] = true
 	}
 	us := e.Resolve(src)
 	if us != nil && (us.Kind == frontend.KindIntersection || (us.Kind == frontend.KindNamed && len(us.TypeArgs) > 0)) {
@@ -433,33 +454,45 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 	if us == nil || ud == nil {
 		return us == ud
 	}
+	if us == ud && len(dstSubst) == 0 {
+		return true
+	}
+	if ud.Kind == frontend.KindTypeParameter && len(dstSubst) > 0 {
+		if bound, ok := dstSubst[ud.Name]; ok {
+			return e.assignableTo(us, &bound, seen, seenRef, nil, depth+1)
+		}
+	}
 	if us.Kind == frontend.KindNever {
 		return true
 	}
+	pair := subPair{a: us, b: ud}
+	if seen[pair] {
+		return true
+	}
 	if us.Kind == frontend.KindUnion {
+		seen[pair] = true
 		for i := range us.Members {
-			if !e.assignableTo(&us.Members[i], ud, seen, depth+1) {
+			if !e.assignableTo(&us.Members[i], ud, seen, seenRef, dstSubst, depth+1) {
+				delete(seen, pair)
 				return false
 			}
 		}
 		return true
 	}
 	if ud.Kind == frontend.KindUnion {
+		seen[pair] = true
 		for i := range ud.Members {
-			if e.assignableTo(us, &ud.Members[i], seen, depth+1) {
+			if e.assignableTo(us, &ud.Members[i], seen, seenRef, dstSubst, depth+1) {
 				return true
 			}
 		}
+		delete(seen, pair)
 		return false
 	}
 	if us.Kind != ud.Kind {
 		return false
 	}
 
-	pair := subPair{a: us, b: ud}
-	if seen[pair] {
-		return true
-	}
 	switch us.Kind {
 	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap,
 		frontend.KindSet, frontend.KindPromise, frontend.KindTuple, frontend.KindFunction:
@@ -478,17 +511,17 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 	case frontend.KindTypeParameter, frontend.KindNamed:
 		return us.Name == ud.Name
 	case frontend.KindArray, frontend.KindList, frontend.KindSet, frontend.KindPromise:
-		return e.assignableTo(us.Element, ud.Element, seen, depth+1)
+		return e.assignableTo(us.Element, ud.Element, seen, seenRef, dstSubst, depth+1)
 	case frontend.KindMap:
-		return e.assignableTo(us.Key, ud.Key, seen, depth+1) &&
-			e.assignableTo(ud.Key, us.Key, seen, depth+1) &&
-			e.assignableTo(us.Element, ud.Element, seen, depth+1)
+		return e.assignableTo(us.Key, ud.Key, seen, seenRef, dstSubst, depth+1) &&
+			e.assignableTo(ud.Key, us.Key, seen, seenRef, nil, depth+1) &&
+			e.assignableTo(us.Element, ud.Element, seen, seenRef, dstSubst, depth+1)
 	case frontend.KindTuple:
 		if len(us.Elements) != len(ud.Elements) {
 			return false
 		}
 		for i := range us.Elements {
-			if !e.assignableTo(&us.Elements[i], &ud.Elements[i], seen, depth+1) {
+			if !e.assignableTo(&us.Elements[i], &ud.Elements[i], seen, seenRef, dstSubst, depth+1) {
 				return false
 			}
 		}
@@ -514,17 +547,17 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 					Kind:    frontend.KindUnion,
 					Members: []frontend.Type{dp.Type, {Kind: frontend.KindUndefined}},
 				}
-				if !e.assignableTo(&sp.Type, &dstWithUndef, seen, depth+1) {
+				if !e.assignableTo(&sp.Type, &dstWithUndef, seen, seenRef, dstSubst, depth+1) {
 					return false
 				}
-			} else if !e.assignableTo(&sp.Type, &dp.Type, seen, depth+1) {
+			} else if !e.assignableTo(&sp.Type, &dp.Type, seen, seenRef, dstSubst, depth+1) {
 				return false
 			}
 		}
 		return true
 	case frontend.KindFunction:
 		if ud.Result != nil && ud.Result.Kind != frontend.KindVoid {
-			if !e.assignableTo(us.Result, ud.Result, seen, depth+1) {
+			if !e.assignableTo(us.Result, ud.Result, seen, seenRef, dstSubst, depth+1) {
 				return false
 			}
 		}
@@ -542,7 +575,7 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 			n = len(ud.Params)
 		}
 		for i := 0; i < n; i++ {
-			if !e.assignableTo(&ud.Params[i].Type, &us.Params[i].Type, seen, depth+1) {
+			if !e.assignableTo(&ud.Params[i].Type, &us.Params[i].Type, seen, seenRef, nil, depth+1) {
 				return false
 			}
 		}

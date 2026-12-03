@@ -114,4 +114,75 @@ func TestSEMA003GenericCallCheckingAndControlledDiagnostics(t *testing.T) {
 			t.Fatalf("expected 2 sema.unsupported-generic diagnostics, got %d: %+v", count, findings)
 		}
 	})
+
+	// 5. 泛型调用字面量拓宽：pair<T>(a: T, b: T) 传入 (3, 4) 时应将字面量 3 拓宽为 number
+	t.Run("generic_literal_widening_and_constraint_preservation", func(t *testing.T) {
+		lit3 := frontend.NumberLiteral("3")
+		lit4 := frontend.NumberLiteral("4")
+		litA := frontend.StringLiteral("a")
+		litB := frontend.StringLiteral("b")
+		litC := frontend.StringLiteral("c")
+		litUnion := frontend.Type{Kind: frontend.KindUnion, Members: []frontend.Type{litA, litB}}
+		constrainedLitT := frontend.Type{Kind: frontend.KindTypeParameter, Name: "K", Constraint: &litUnion}
+
+		facts := &frontend.Facts{
+			File: "generic_widen.ts",
+			Declarations: []frontend.Declaration{
+				{ID: 1, Kind: frontend.DeclParameter, Name: "a", Type: &tpT},
+				{ID: 2, Kind: frontend.DeclParameter, Name: "b", Type: &tpT},
+				{ID: 3, Kind: frontend.DeclFunction, Name: "pair", Parameters: []int{1, 2}, Result: &tpT},
+				{ID: 4, Kind: frontend.DeclParameter, Name: "k", Type: &constrainedLitT},
+				{ID: 5, Kind: frontend.DeclFunction, Name: "pickKey", Parameters: []int{4}, Result: &constrainedLitT},
+			},
+			Calls: []frontend.Call{
+				{Start: 10, Callee: 3, Arguments: []frontend.Type{lit3, lit4}, Result: numT},
+				{Start: 20, Callee: 5, Arguments: []frontend.Type{litA}, Result: litA},
+				{Start: 30, Callee: 5, Arguments: []frontend.Type{litC}, Result: litC},
+			},
+		}
+		findings := Check(nil, facts)
+		if len(findings) != 1 || findings[0].Code != "sema.generic-constraint" {
+			t.Fatalf("expected exactly 1 sema.generic-constraint for pickKey(\"c\"), got: %+v", findings)
+		}
+	})
+
+	// 6. 递归泛型接口（KindRef 指向 TreeNode<T>）在 AssignableToWithSubst 下协归纳判定
+	t.Run("recursive_generic_ref_coinductive_assignable", func(t *testing.T) {
+		refGenericTree := frontend.Type{Kind: frontend.KindRef, Ref: 1}
+		refNumTree := frontend.Type{Kind: frontend.KindRef, Ref: 2}
+		genericTreeDef := frontend.Type{
+			Kind: frontend.KindObject,
+			Name: "TreeNode",
+			Properties: []frontend.Property{
+				{Name: "value", Type: tpT},
+				{Name: "left", Optional: true, Type: refGenericTree},
+			},
+		}
+		numTreeDef := frontend.Type{
+			Kind: frontend.KindObject,
+			Name: "TreeNode",
+			Properties: []frontend.Property{
+				{Name: "value", Type: numT},
+				{Name: "left", Optional: true, Type: refNumTree},
+			},
+		}
+		facts := &frontend.Facts{
+			File: "generic_tree.ts",
+			TypeTable: []frontend.TypeEntry{
+				{ID: 1, Type: genericTreeDef},
+				{ID: 2, Type: numTreeDef},
+			},
+			Declarations: []frontend.Declaration{
+				{ID: 1, Kind: frontend.DeclParameter, Name: "node", Type: &refGenericTree},
+				{ID: 2, Kind: frontend.DeclFunction, Name: "rootVal", Parameters: []int{1}, Result: &tpT},
+			},
+			Calls: []frontend.Call{
+				{Start: 10, Callee: 2, Arguments: []frontend.Type{refNumTree}, Result: numT},
+			},
+		}
+		findings := Check(nil, facts)
+		if len(findings) != 0 {
+			t.Fatalf("expected recursive generic TreeNode<number> to match TreeNode<T>, got: %+v", findings)
+		}
+	})
 }

@@ -513,11 +513,15 @@ func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *fronte
 		c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 的实参类型无法与形参签名统一", decl.Name)
 		return
 	}
+	constraints := c.collectTypeParamConstraints(decl)
 	subst := make(map[string]frontend.Type, len(preSubst)+len(inferred))
 	for k, v := range preSubst {
 		subst[k] = v
 	}
 	for k, v := range inferred {
+		if !c.constraintRequiresLiteral(constraints[k]) {
+			v = widenLiteralType(v)
+		}
 		if existing, exists := subst[k]; exists && !c.eval.sameExact(&existing, &v) {
 			c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 中类型参数 %q 推断冲突（%s vs %s）",
 				decl.Name, k, existing.String(), v.String())
@@ -534,6 +538,9 @@ func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *fronte
 				if extra, ok := c.facts.InferTypeParams([]frontend.Type{*partialRes}, []frontend.Type{call.Result}); ok {
 					for k, v := range extra {
 						if _, exists := subst[k]; !exists {
+							if !c.constraintRequiresLiteral(constraints[k]) {
+								v = widenLiteralType(v)
+							}
 							subst[k] = v
 						}
 					}
@@ -547,7 +554,6 @@ func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *fronte
 	}
 
 	// 检查类型参数约束（extends）。
-	constraints := c.collectTypeParamConstraints(decl)
 	for _, tp := range typeParams {
 		constraint, hasConstraint := constraints[tp]
 		if !hasConstraint || constraint == nil {
@@ -559,7 +565,7 @@ func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *fronte
 			return
 		}
 		bound := subst[tp]
-		if !c.eval.AssignableTo(&bound, instConstraint) {
+		if !c.eval.AssignableToWithSubst(&bound, instConstraint, subst) {
 			c.report(call.Start, "sema.generic-constraint", "类型实参 %s 不满足 %q 中类型参数 %q 的约束 %s",
 				bound.String(), decl.Name, tp, instConstraint.String())
 		}
@@ -573,7 +579,7 @@ func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *fronte
 			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 形参实例化失败：%v", decl.Name, err)
 			return
 		}
-		if !c.eval.AssignableTo(&argType, instExpected) {
+		if !c.eval.AssignableToWithSubst(&argType, instExpected, subst) {
 			c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 第 %d 个实参类型 %s 不能赋值给实例化形参类型 %s",
 				decl.Name, idx+1, argType.String(), instExpected.String())
 		}
@@ -586,11 +592,44 @@ func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *fronte
 			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 返回类型实例化失败：%v", decl.Name, err)
 			return
 		}
-		if !c.eval.AssignableTo(instResult, &call.Result) {
+		if !c.eval.AssignableTo(instResult, &call.Result) && !c.eval.AssignableToWithSubst(&call.Result, instResult, subst) {
 			c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 实例化返回类型 %s 与调用结果类型 %s 不兼容",
 				decl.Name, instResult.String(), call.Result.String())
 		}
 	}
+}
+
+func widenLiteralType(t frontend.Type) frontend.Type {
+	if !t.IsLiteral() {
+		return t
+	}
+	switch t.Kind {
+	case frontend.KindString, frontend.KindNumber, frontend.KindBoolean:
+		t.Literal = ""
+		t.HasLiteral = false
+	}
+	return t
+}
+
+func (c *checker) constraintRequiresLiteral(constraint *frontend.Type) bool {
+	if constraint == nil {
+		return false
+	}
+	r := c.eval.Resolve(constraint)
+	if r == nil {
+		return false
+	}
+	if r.IsLiteral() {
+		return true
+	}
+	if r.Kind == frontend.KindUnion {
+		for i := range r.Members {
+			if c.constraintRequiresLiteral(&r.Members[i]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c *checker) collectTypeParamConstraints(decl *frontend.Declaration) map[string]*frontend.Type {
@@ -849,20 +888,20 @@ func collectAssignedTargets(n *frontend.Node, out map[int]bool) {
 	}
 }
 
-func (c *checker) containsObjectType(t *frontend.Type) bool {
+func (c *checker) hasMultipleObjectBranches(t *frontend.Type) bool {
 	if t == nil {
 		return false
 	}
 	r := c.eval.Resolve(t)
-	if r == nil {
+	if r == nil || r.Kind != frontend.KindUnion {
 		return false
 	}
-	switch r.Kind {
-	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet:
-		return true
-	case frontend.KindUnion, frontend.KindIntersection:
-		for i := range r.Members {
-			if c.containsObjectType(&r.Members[i]) {
+	objCount := 0
+	for i := range r.Members {
+		m := c.eval.Resolve(&r.Members[i])
+		if m != nil && (m.Kind == frontend.KindObject || m.Kind == frontend.KindArray || m.Kind == frontend.KindList || m.Kind == frontend.KindMap || m.Kind == frontend.KindSet) {
+			objCount++
+			if objCount >= 2 {
 				return true
 			}
 		}
@@ -1267,9 +1306,10 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		}
 		if !isPredicateCall {
 			for i := 1; i < len(n.Children); i++ {
-				if rootID := rootIdentifierTarget(&n.Children[i]); rootID > 0 {
-					if c.containsObjectType(c.declaredTypeOf(rootID)) {
-						c.invalidateFlow(env, rootID)
+				arg := &n.Children[i]
+				if arg.Kind == "Identifier" && arg.Target > 0 {
+					if c.hasMultipleObjectBranches(c.declaredTypeOf(arg.Target)) {
+						c.invalidateFlow(env, arg.Target)
 					}
 				}
 			}
