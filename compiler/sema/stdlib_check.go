@@ -83,6 +83,7 @@ func (c *checker) checkStdlibCall(call *frontend.Call) {
 		return
 	}
 	if call.HasSpread {
+		c.report(call.Start, "sema.unsupported-spread", "标准库调用 %q 暂不支持展开实参（...）", call.CalleeName)
 		return
 	}
 	wantCount := binding.ParamCount()

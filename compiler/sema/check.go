@@ -368,7 +368,11 @@ func (c *checker) checkCalls() {
 			continue
 		}
 		decl, ok := c.decls[call.Callee]
-		if !ok || (decl.Kind != frontend.DeclFunction && decl.Kind != frontend.DeclMethod) {
+		if !ok {
+			continue
+		}
+		if decl.Kind != frontend.DeclFunction && decl.Kind != frontend.DeclMethod {
+			c.checkValueDeclCall(call, decl)
 			continue
 		}
 		typeParams := c.facts.TypeParametersOf(decl)
@@ -1286,6 +1290,9 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			// 先在当前环境下检查右值与左值子表达式，再根据写入语义更新或失效流类型。
 			c.checkNode(rhs, expectedRet, isAsync, env)
 			c.checkNode(lhs, expectedRet, isAsync, env)
+			if n.Op != "=" {
+				c.checkBinaryOperandTypes(n.Start, n.Op, c.effectiveType(lhs, env), c.effectiveType(rhs, env))
+			}
 			if lhs.Kind == "Identifier" && lhs.Target > 0 {
 				if targetDecl, ok := c.decls[lhs.Target]; ok {
 					if targetDecl.Kind == frontend.DeclConst || (targetDecl.Kind == frontend.DeclLocal && !targetDecl.Mutable) {
@@ -1319,10 +1326,19 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 			return
 		}
+		if len(n.Children) == 2 {
+			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, env)
+			c.checkBinaryOperandTypes(n.Start, n.Op, c.effectiveType(&n.Children[0], env), c.effectiveType(&n.Children[1], env))
+			return
+		}
 	case "PrefixUnaryExpression", "PostfixUnaryExpression":
 		if (n.Op == "++" || n.Op == "--") && len(n.Children) >= 1 {
 			target := &n.Children[0]
 			c.checkNode(target, expectedRet, isAsync, env)
+			if t := c.effectiveType(target, env); t != nil {
+				c.checkNumericOperand(n.Start, n.Op, t)
+			}
 			if target.Kind == "Identifier" && target.Target > 0 {
 				if targetDecl, ok := c.decls[target.Target]; ok {
 					if targetDecl.Kind == frontend.DeclConst || (targetDecl.Kind == frontend.DeclLocal && !targetDecl.Mutable) {
@@ -1340,6 +1356,24 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 			return
 		}
+		if n.Kind == "PrefixUnaryExpression" && (n.Op == "-" || n.Op == "+" || n.Op == "~") && len(n.Children) >= 1 {
+			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
+			if t := c.effectiveType(&n.Children[0], env); t != nil {
+				c.checkNumericOperand(n.Start, n.Op, t)
+			}
+			return
+		}
+	case "AwaitExpression":
+		if !isAsync {
+			c.report(n.Start, "sema.invalid-await", "await 表达式只能在 async 函数内部使用")
+		}
+	case "ElementAccessExpression":
+		if len(n.Children) >= 2 {
+			c.checkNode(&n.Children[0], expectedRet, isAsync, env)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, env)
+			c.checkElementAccess(n.Start, c.effectiveType(&n.Children[0], env), c.effectiveType(&n.Children[1], env))
+			return
+		}
 	case "NewExpression":
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], expectedRet, isAsync, env)
@@ -1353,6 +1387,11 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 	case "CallExpression":
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], expectedRet, isAsync, env)
+		}
+		if len(n.Children) >= 1 && n.Children[0].Target == 0 {
+			if ct := c.effectiveType(&n.Children[0], env); ct != nil {
+				c.checkExprCallable(n.Start, ct)
+			}
 		}
 		// 函数调用可能通过别名修改传入对象的内部状态：对非类型守卫调用中传入的可变对象参数保守失效缩窄。
 		isPredicateCall := false
@@ -1462,6 +1501,16 @@ func (c *checker) hasClassMethod(className, methodName string) bool {
 
 func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName string) {
 	switch base.Kind {
+	case frontend.KindNull, frontend.KindUndefined, frontend.KindVoid:
+		c.report(start, "sema.unknown-property", "不能在 %s 上访问属性 %q", base.String(), propName)
+	case frontend.KindBoolean:
+		if propName != "toString" && propName != "valueOf" {
+			c.report(start, "sema.unknown-property", "类型 %s 上不存在属性 %q", base.String(), propName)
+		}
+	case frontend.KindNumber:
+		if propName != "toFixed" && propName != "toString" && propName != "valueOf" {
+			c.report(start, "sema.unknown-property", "类型 %s 上不存在属性 %q", base.String(), propName)
+		}
 	case frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes:
 		c.report(start, "sema.unknown-property", "标准库句柄类型 %s 不支持属性或方法访问 %q", base.String(), propName)
 	case frontend.KindObject:

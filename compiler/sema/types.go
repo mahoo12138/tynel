@@ -607,6 +607,7 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 }
 
 // Narrow 将 base 类型按类型守卫目标 target 缩窄（用于 if (isTarget(x)) 的 then 分支）。
+// 健全性不变式：缩窄结果绝不能扩大不可能的值域，也不能把子类型反向拓宽为父类型。
 func (e *Evaluator) Narrow(base, target *frontend.Type) *frontend.Type {
 	if base == nil {
 		return target
@@ -616,22 +617,51 @@ func (e *Evaluator) Narrow(base, target *frontend.Type) *frontend.Type {
 	}
 	ub := e.Resolve(base)
 	ut := e.Resolve(target)
+	if ub == nil {
+		return ut
+	}
+	if ut == nil {
+		return ub
+	}
+	if ub.Kind == frontend.KindNever || ut.Kind == frontend.KindNever {
+		return &frontend.Type{Kind: frontend.KindNever}
+	}
+	if ub.Kind == frontend.KindAny {
+		return ut
+	}
+	if ut.Kind == frontend.KindAny {
+		return ub
+	}
 	if ub.Kind == frontend.KindUnion {
 		var kept []frontend.Type
 		for i := range ub.Members {
-			if e.AssignableTo(&ub.Members[i], ut) {
-				kept = append(kept, ub.Members[i])
+			m := &ub.Members[i]
+			if e.AssignableTo(m, ut) {
+				kept = append(kept, *m)
+			} else if e.AssignableTo(ut, m) {
+				kept = append(kept, *ut)
 			}
+		}
+		if len(kept) == 0 {
+			return &frontend.Type{Kind: frontend.KindNever}
+		}
+		if res, err := e.evalUnion(kept, 0); err == nil && res != nil {
+			return res
 		}
 		if len(kept) == 1 {
 			cp := kept[0]
 			return &cp
 		}
-		if len(kept) > 1 {
-			return &frontend.Type{Kind: frontend.KindUnion, Members: kept}
-		}
+		return &frontend.Type{Kind: frontend.KindUnion, Members: kept}
 	}
-	return ut
+	// 非联合类型：若 ub 已经窄于或等于 ut，保持 ub（绝不拓宽）；若 ut 窄于 ub，缩窄为 ut；否则交集为空，返回 never。
+	if e.AssignableTo(ub, ut) {
+		return ub
+	}
+	if e.AssignableTo(ut, ub) {
+		return ut
+	}
+	return &frontend.Type{Kind: frontend.KindNever}
 }
 
 // Exclude 计算联合差集 `base \ excluded`（用于 if (isTarget(x)) 的 else 分支缩窄）。

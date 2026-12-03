@@ -272,6 +272,41 @@ console.log(f());
 `,
 			wantCode: "sema.unresolved-identifier",
 		},
+		{
+			name: "non_callable_value_call",
+			src: `const x: number = 42;
+console.log(x());
+`,
+			wantCode: "sema.not-callable",
+		},
+		{
+			name: "fn_value_bad_arg",
+			src: `const inc: (a: number) => number = (a: number): number => a + 1;
+console.log(inc("bad"));
+`,
+			wantCode: "sema.type-mismatch",
+		},
+		{
+			name: "arithmetic_string_sub",
+			src: `function f(): number { return "hello" - 1; }
+console.log(f());
+`,
+			wantCode: "sema.type-mismatch",
+		},
+		{
+			name: "invalid_number_index",
+			src: `function f(n: number): number { return n[0]; }
+console.log(f(1));
+`,
+			wantCode: "sema.invalid-index",
+		},
+		{
+			name: "array_string_index",
+			src: `function f(xs: number[]): number { return xs["a"]; }
+console.log(f([1]));
+`,
+			wantCode: "sema.type-mismatch",
+		},
 	}
 
 	for _, tc := range negCases {

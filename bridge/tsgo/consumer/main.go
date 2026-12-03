@@ -466,6 +466,18 @@ func semaCodeNumber(code string) int32 {
 		return 9018
 	case "sema.unresolved-identifier":
 		return 9019
+	case "sema.not-callable":
+		return 9020
+	case "sema.invalid-await":
+		return 9021
+	case "sema.invalid-index":
+		return 9022
+	case "sema.definite-assignment":
+		return 9023
+	case "sema.unreachable-code":
+		return 9024
+	case "sema.unsupported-spread":
+		return 9025
 	default:
 		return 9000
 	}
