@@ -18,7 +18,7 @@ Stage 14 的核心目标是验证并硬化 Tynel 生产级开发工具链与生�
 | ID | 工作包名称 | 状态 | 核心交付物与验收重点 |
 | --- | --- | --- | --- |
 | `S14.0` | Stage 14 生产工具链与生态实施计划 | 已完成 | 本计划文档 |
-| `S14.1` | 包管理器、确定性依赖图与锁文件防篡改审计 | 待开始 | 新增 `compiler/manifest/production_audit_test.go`，验证菱形依赖确定性解析、锁文件幂等、篡改/漂移拒绝，并跑通 `manifest`/`project`/`graph`/`cmd/tynel` 包管理回归 |
+| `S14.1` | 包管理器、确定性依赖图与锁文件防篡改审计 | 已完成 | 新增 `compiler/manifest/production_audit_test.go`，验证菱形依赖确定性解析、锁文件幂等、篡改/漂移拒绝，并跑通 `manifest`/`project`/`graph` 包管理回归 |
 | `S14.2` | Formatter 幂等性、LSP、Debugger 与 Profiler 生产验证 | 待开始 | 新增 `compiler/format/idempotency_audit_test.go`，验证全特性语法格式化幂等，并运行 `lsp`/`debuginfo`/`profile`/`testrunner`/`docgen` 全量回归 |
 | `S14.3` | 标准库稳定性承诺与版本治理审计 | 待开始 | 新增 `compiler/stdlib/governance_audit_test.go`，锁定 `@tynel/*` 模块清单、版本策略、确定性 Digest、Native ABI 一致性与零 Go 内部类型泄漏 |
 | `S14.4` | 离线密封发行、供应链校验与架构红线审计 | 待开始 | 新增 `internal/release/supply_chain_audit_test.go`，验证密封发行清单校验、篡改/缺失拒绝，并运行 `release`/`toolchain`/`independent`/`archtest` 全量回归 |
