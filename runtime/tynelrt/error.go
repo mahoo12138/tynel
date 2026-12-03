@@ -32,14 +32,25 @@ func RegisterExitHook(fn func()) {
 }
 
 // RunExitHooks 按后进先出顺序执行并清空已注册的受控退出钩子。
+// 单个钩子发生异常不会阻断其余已注册资源释放钩子的执行。
 func RunExitHooks() {
 	exitHooksMu.Lock()
 	hooks := exitHooks
 	exitHooks = nil
 	exitHooksMu.Unlock()
 	for i := len(hooks) - 1; i >= 0; i-- {
-		hooks[i]()
+		runCleanupSafely(hooks[i])
 	}
+}
+
+func runCleanupSafely(fn func()) {
+	if fn == nil {
+		return
+	}
+	defer func() {
+		_ = recover()
+	}()
+	fn()
 }
 
 type dataErrorTrap struct {
