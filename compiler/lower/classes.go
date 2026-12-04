@@ -95,6 +95,9 @@ func (l *lowerer) isHierarchyClass(classID int) bool {
 	if rootID == 0 {
 		return false
 	}
+	if rootCls := l.classesByID[rootID]; rootCls != nil && len(rootCls.TypeParams) > 0 {
+		return false
+	}
 	return len(l.classSubtree[rootID]) > 1 || l.classIsError[rootID]
 }
 
@@ -200,6 +203,12 @@ func (l *lowerer) classInitName(cls *frontend.Declaration) string {
 }
 
 func (l *lowerer) classMethodName(cls, meth *frontend.Declaration) string {
+	if meth.Accessor != "" {
+		if meth.Static {
+			return fmt.Sprintf("$cls$%d$%s$static$%s$%s", cls.ID, cls.Name, meth.Accessor, meth.Name)
+		}
+		return fmt.Sprintf("$cls$%d$%s$%s$%s", cls.ID, cls.Name, meth.Accessor, meth.Name)
+	}
 	if meth.Static {
 		return fmt.Sprintf("$cls$%d$%s$static$%s", cls.ID, cls.Name, meth.Name)
 	}
@@ -242,7 +251,7 @@ func (l *lowerer) findClassConstructorChain(classID int) *frontend.Declaration {
 
 func (l *lowerer) findClassMethod(classID int, name string, isStatic bool) *frontend.Declaration {
 	for _, m := range l.classMembers[classID] {
-		if m.Kind == frontend.DeclMethod && m.Static == isStatic && m.Name == name {
+		if m.Kind == frontend.DeclMethod && m.Accessor == "" && m.Static == isStatic && m.Name == name {
 			return m
 		}
 	}
@@ -313,7 +322,7 @@ func (l *lowerer) analyzeVirtualMethods() {
 		hasAbstract := make(map[string]bool)
 		for _, cid := range l.classSubtree[id] {
 			for _, m := range l.classMembers[cid] {
-				if m.Kind == frontend.DeclMethod && !m.Static {
+				if m.Kind == frontend.DeclMethod && m.Accessor == "" && !m.Static {
 					counts[m.Name]++
 					if m.Abstract {
 						hasAbstract[m.Name] = true
@@ -1074,18 +1083,89 @@ func (l *lowerer) lowerStandaloneConstructorNamed(cls *frontend.Declaration, fnN
 		}
 	}
 
-	fieldStmts, err := l.lowerInstanceFieldInits(cls, sc)
-	if err != nil {
-		return nil, err
-	}
-	body = append(body, fieldStmts...)
-
-	if ctor != nil && ctor.Body != nil {
-		ctorBody, err := l.blockStmts(ctor.Body, sc)
+	if cls.BaseClass != 0 {
+		if ctor != nil && ctor.Body != nil {
+			superIdx := -1
+			for i := range ctor.Body.Children {
+				if isSuperCallStmt(&ctor.Body.Children[i]) {
+					superIdx = i
+					break
+				}
+			}
+			if superIdx >= 0 {
+				for i := 0; i < superIdx; i++ {
+					stmts, err := l.statement(&ctor.Body.Children[i], sc)
+					if err != nil {
+						return nil, err
+					}
+					body = append(body, stmts...)
+				}
+				superStmts, err := l.lowerGenericBaseSuperInit(cls, &ctor.Body.Children[superIdx].Children[0], sc)
+				if err != nil {
+					return nil, err
+				}
+				body = append(body, superStmts...)
+				fieldStmts, err := l.lowerInstanceFieldInits(cls, sc)
+				if err != nil {
+					return nil, err
+				}
+				body = append(body, fieldStmts...)
+				for i := superIdx + 1; i < len(ctor.Body.Children); i++ {
+					stmts, err := l.statement(&ctor.Body.Children[i], sc)
+					if err != nil {
+						return nil, err
+					}
+					body = append(body, stmts...)
+				}
+			} else {
+				fieldStmts, err := l.lowerInstanceFieldInits(cls, sc)
+				if err != nil {
+					return nil, err
+				}
+				body = append(body, fieldStmts...)
+				ctorBody, err := l.blockStmts(ctor.Body, sc)
+				if err != nil {
+					return nil, err
+				}
+				body = append(body, ctorBody...)
+			}
+		} else if baseCls := l.classesByID[cls.BaseClass]; baseCls != nil {
+			baseSubst := l.ancestorClassSubst(cls, baseCls.ID, l.types.subst)
+			initInst, err := l.instantiateBaseClassInit(cls, baseCls, baseSubst, instTypeID, start)
+			if err != nil {
+				return nil, err
+			}
+			allArgs := []nir.Expr{*l.thisExpr(start)}
+			for i := 1; i < len(initInst.fn.Params); i++ {
+				p := initInst.fn.Params[i]
+				fn.Params = append(fn.Params, p)
+				allArgs = append(allArgs, nir.Expr{Op: nir.OpParam, Name: p.Name, Pos: l.pos(start)})
+			}
+			body = append(body, nir.Stmt{
+				Op:    nir.OpDiscard,
+				Value: &nir.Expr{Op: nir.OpCall, Function: initInst.name, Args: allArgs, Pos: l.pos(start)},
+				Pos:   l.pos(start),
+			})
+			fieldStmts, err := l.lowerInstanceFieldInits(cls, sc)
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, fieldStmts...)
+		}
+	} else {
+		fieldStmts, err := l.lowerInstanceFieldInits(cls, sc)
 		if err != nil {
 			return nil, err
 		}
-		body = append(body, ctorBody...)
+		body = append(body, fieldStmts...)
+
+		if ctor != nil && ctor.Body != nil {
+			ctorBody, err := l.blockStmts(ctor.Body, sc)
+			if err != nil {
+				return nil, err
+			}
+			body = append(body, ctorBody...)
+		}
 	}
 
 	if !nir.BlockReturns(body) {
@@ -1232,6 +1312,10 @@ func (l *lowerer) lowerClassMethod(cls, meth *frontend.Declaration) (*nir.Functi
 }
 
 func (l *lowerer) lowerClassMethodNamed(cls, meth *frontend.Declaration, fnName string) (*nir.Function, error) {
+	return l.lowerClassMethodNamedWithThis(cls, meth, fnName, 0)
+}
+
+func (l *lowerer) lowerClassMethodNamedWithThis(cls, meth *frontend.Declaration, fnName string, overrideThisType int) (*nir.Function, error) {
 	l.loops = nil
 	l.nextLoopLabels = nil
 	l.currentModule = cls.Module
@@ -1249,9 +1333,12 @@ func (l *lowerer) lowerClassMethodNamed(cls, meth *frontend.Declaration, fnName 
 	if err != nil {
 		return nil, l.fail(meth.Start, "lower.bad-type", "方法 %s.%s 返回类型：%v", cls.Name, meth.Name, err)
 	}
-	instTypeID, err := l.classObjTypeID(cls)
-	if err != nil {
-		return nil, l.fail(cls.Start, "lower.bad-type", "类 %q 实例类型：%v", cls.Name, err)
+	instTypeID := overrideThisType
+	if instTypeID == 0 {
+		instTypeID, err = l.classObjTypeID(cls)
+		if err != nil {
+			return nil, l.fail(cls.Start, "lower.bad-type", "类 %q 实例类型：%v", cls.Name, err)
+		}
 	}
 	l.reserved[fnName] = true
 	fn := &nir.Function{
@@ -1615,6 +1702,28 @@ func (l *lowerer) tryClassMethodCall(n, callee *frontend.Node, sc *scope, depth 
 		if ancCls == nil || ancMeth == nil {
 			return nil, nil, true, l.fail(n.Start, "lower.unknown-callee", "基类链上没有具体方法实现 %q", callee.Name)
 		}
+		if len(ancCls.TypeParams) > 0 || len(ancMeth.TypeParams) > 0 {
+			subst, typeIDs, err := l.resolveInheritedMethodSubst(curCls, ancCls, ancMeth, nil, args, n.Type, n.Start)
+			if err != nil {
+				return nil, nil, true, err
+			}
+			inst, err := l.instantiateClassMethodOnRecv(curCls, ancCls, ancMeth, subst, l.thisType, typeIDs, n.Start)
+			if err != nil {
+				return nil, nil, true, err
+			}
+			paramIDs := make([]int, len(inst.fn.Params)-1)
+			for i := 1; i < len(inst.fn.Params); i++ {
+				paramIDs[i-1] = inst.fn.Params[i].Type
+			}
+			argExprs, argPre, err := l.callArguments(args, paramIDs, sc, depth)
+			if err != nil {
+				return nil, nil, true, err
+			}
+			allArgs := make([]nir.Expr, 0, len(argExprs)+1)
+			allArgs = append(allArgs, *l.thisExpr(base.Start))
+			allArgs = append(allArgs, argExprs...)
+			return &nir.Expr{Op: nir.OpCall, Function: inst.name, Args: allArgs, Pos: l.pos(n.Start)}, argPre, true, nil
+		}
 		argExprs, argPre, err := l.lowerCallableArgs(ancMeth, args, sc, depth, n.Start)
 		if err != nil {
 			return nil, nil, true, err
@@ -1692,13 +1801,36 @@ func (l *lowerer) tryClassMethodCall(n, callee *frontend.Node, sc *scope, depth 
 		return nil, nil, false, nil
 	}
 	if len(cls.TypeParams) > 0 || len(meth.TypeParams) > 0 {
-		subst, typeIDs, err := l.resolveGenericMethodSubst(cls, meth, resolvedBase, args, n.Type, n.Start)
-		if err != nil {
-			return nil, nil, true, err
-		}
-		inst, err := l.instantiateClassMethod(cls, meth, subst, typeIDs, n.Start)
-		if err != nil {
-			return nil, nil, true, err
+		recvCls := l.resolveReceiverClass(base, resolvedBase)
+		var inst *genericInstance
+		if recvCls != nil && recvCls.ID != cls.ID {
+			recvTypeID := 0
+			if base.Kind == "ThisKeyword" && l.thisType != 0 {
+				recvTypeID = l.thisType
+			} else if resolvedBase != nil {
+				var err error
+				recvTypeID, err = l.types.id(resolvedBase)
+				if err != nil {
+					return nil, nil, true, err
+				}
+			}
+			subst, typeIDs, err := l.resolveInheritedMethodSubst(recvCls, cls, meth, resolvedBase, args, n.Type, n.Start)
+			if err != nil {
+				return nil, nil, true, err
+			}
+			inst, err = l.instantiateClassMethodOnRecv(recvCls, cls, meth, subst, recvTypeID, typeIDs, n.Start)
+			if err != nil {
+				return nil, nil, true, err
+			}
+		} else {
+			subst, typeIDs, err := l.resolveGenericMethodSubst(cls, meth, resolvedBase, args, n.Type, n.Start)
+			if err != nil {
+				return nil, nil, true, err
+			}
+			inst, err = l.instantiateClassMethod(cls, meth, subst, typeIDs, n.Start)
+			if err != nil {
+				return nil, nil, true, err
+			}
 		}
 		instTypeID := inst.fn.Params[0].Type
 		recvVal, recvPre, err := l.expr(base, sc, depth+1)

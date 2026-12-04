@@ -118,7 +118,7 @@ func (c *checker) findClassMethodByID(classID int, name string, static bool) int
 	for curID != 0 && !visited[curID] {
 		visited[curID] = true
 		for _, m := range c.classMembers[curID] {
-			if m.Kind == frontend.DeclMethod && m.Static == static && m.Name == name {
+			if m.Kind == frontend.DeclMethod && m.Accessor == "" && m.Static == static && m.Name == name {
 				return m.ID
 			}
 		}
@@ -277,7 +277,7 @@ func (c *checker) checkClasses() {
 			for _, m := range c.classMembers[id] {
 				switch m.Kind {
 				case frontend.DeclMethod:
-					if m.Static {
+					if m.Static || m.Accessor != "" {
 						continue
 					}
 					if baseMeth := c.findAncestorMethod(cls.BaseClass, m.Name); baseMeth != nil {
@@ -299,7 +299,7 @@ func (c *checker) findAncestorMethod(startClassID int, name string) *frontend.De
 	for curID != 0 && !visited[curID] {
 		visited[curID] = true
 		for _, m := range c.classMembers[curID] {
-			if m.Kind == frontend.DeclMethod && !m.Static && m.Name == name {
+			if m.Kind == frontend.DeclMethod && m.Accessor == "" && !m.Static && m.Name == name {
 				return m
 			}
 		}
@@ -427,6 +427,53 @@ func (c *checker) methodReceiverSubst(call *frontend.Call, decl *frontend.Declar
 	recvType := c.effectiveType(&calleeNode.Children[0], nil)
 	if recvType == nil || c.facts.ContainsTypeParameter(recvType) {
 		return nil
+	}
+	if recvType.Kind == frontend.KindObject && recvType.Name != "" && recvType.Name != ownerCls.Name {
+		for _, subCls := range c.classesByID {
+			if subCls.Name == recvType.Name {
+				cur := subCls
+				var curSubst map[string]frontend.Type
+				if len(cur.TypeParams) > 0 && len(recvType.TypeArgs) == len(cur.TypeParams) {
+					curSubst = make(map[string]frontend.Type, len(cur.TypeParams))
+					for i, tp := range cur.TypeParams {
+						curSubst[tp] = recvType.TypeArgs[i]
+					}
+				}
+				visited := make(map[int]bool)
+				for cur != nil && !visited[cur.ID] {
+					visited[cur.ID] = true
+					if cur.ID == ownerCls.ID {
+						if len(curSubst) > 0 {
+							return curSubst
+						}
+						break
+					}
+					if cur.BaseClass == 0 {
+						break
+					}
+					parent := c.classesByID[cur.BaseClass]
+					if parent == nil {
+						break
+					}
+					var nextSubst map[string]frontend.Type
+					if len(parent.TypeParams) > 0 && len(cur.BaseTypeArgs) == len(parent.TypeParams) {
+						nextSubst = make(map[string]frontend.Type, len(parent.TypeParams))
+						for i, tp := range parent.TypeParams {
+							arg := cur.BaseTypeArgs[i]
+							if arg.Kind == frontend.KindTypeParameter && len(curSubst) > 0 {
+								if rep, ok := curSubst[arg.Name]; ok {
+									arg = rep
+								}
+							}
+							nextSubst[tp] = arg
+						}
+					}
+					cur = parent
+					curSubst = nextSubst
+				}
+				break
+			}
+		}
 	}
 	subst, ok := c.facts.InferTypeParams([]frontend.Type{*ownerCls.Type}, []frontend.Type{*recvType})
 	if !ok || len(subst) == 0 {
@@ -1908,7 +1955,7 @@ func (c *checker) hasClassMethod(className, methodName string) bool {
 		for curID != 0 && !visited[curID] {
 			visited[curID] = true
 			for _, m := range c.classMembers[curID] {
-				if m.Kind == frontend.DeclMethod && !m.Static && m.Name == methodName {
+				if m.Kind == frontend.DeclMethod && m.Accessor == "" && !m.Static && m.Name == methodName {
 					return true
 				}
 			}

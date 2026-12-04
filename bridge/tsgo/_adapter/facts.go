@@ -125,9 +125,11 @@ type factDeclaration struct {
 	Async         bool               `json:"async,omitempty"`
 	Generator     bool               `json:"generator,omitempty"`
 	Abstract      bool               `json:"abstract,omitempty"`
+	Accessor      string             `json:"accessor,omitempty"`
 	BaseClass     int                `json:"baseClass,omitempty"`
 	BaseModule    string             `json:"baseModule,omitempty"`
 	BaseName      string             `json:"baseName,omitempty"`
+	BaseTypeArgs  []factType         `json:"baseTypeArgs,omitempty"`
 	Kind          string             `json:"kind"`
 	Name          string             `json:"name"`
 	Start         int                `json:"start"`
@@ -1029,6 +1031,98 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 				b.payload.Declarations = append(b.payload.Declarations, mDecl)
 				b.payload.Declarations = append(b.payload.Declarations, params...)
 				items = append(items, pending{index: methIdx, node: m, isFunc: true})
+			case ast.IsGetAccessorDeclaration(m), ast.IsSetAccessorDeclaration(m):
+				mNameNode := m.Name()
+				if mNameNode == nil || mNameNode.Kind == ast.KindPrivateIdentifier || mNameNode.Kind == ast.KindComputedPropertyName {
+					kind := "ComputedPropertyName"
+					if mNameNode != nil {
+						kind = kindName(mNameNode.Kind)
+					}
+					classBody.Children = append(classBody.Children, factNode{
+						Kind:   kind,
+						Start:  b.startOf(m),
+						Length: m.End() - b.startOf(m),
+					})
+					continue
+				}
+				aName := propertyName(mNameNode)
+				if aName == "" {
+					classBody.Children = append(classBody.Children, factNode{
+						Kind:   "ComputedPropertyName",
+						Start:  b.startOf(m),
+						Length: m.End() - b.startOf(m),
+					})
+					continue
+				}
+				isGet := ast.IsGetAccessorDeclaration(m)
+				accKind := "set"
+				if isGet {
+					accKind = "get"
+				}
+				isStatic := ast.HasSyntacticModifier(m, ast.ModifierFlagsStatic)
+				isAbstractAcc := ast.HasSyntacticModifier(m, ast.ModifierFlagsAbstract)
+				// get/set 共享同一属性符号，因此各自使用独立声明 ID 避免冲突。
+				b.nextID++
+				aID := b.nextID
+				b.declNameNodes[mNameNode] = true
+				aDecl := factDeclaration{
+					ID:       aID,
+					Module:   b.file.FileName(),
+					Owner:    classID,
+					Static:   isStatic,
+					Abstract: isAbstractAcc,
+					Accessor: accKind,
+					Kind:     "method",
+					Name:     aName,
+					Start:    b.startOf(m),
+					Length:   m.End() - b.startOf(m),
+				}
+				if isGet {
+					if sig := b.checker.GetSignatureFromDeclaration(m); sig != nil {
+						result := b.typeOf(b.checker.GetReturnTypeOfSignature(sig))
+						aDecl.Result = &result
+					} else {
+						result := b.typeOf(b.checker.GetTypeAtLocation(m))
+						aDecl.Result = &result
+					}
+				} else {
+					voidT := factType{Kind: "void"}
+					aDecl.Result = &voidT
+				}
+				var params []factDeclaration
+				for idx, param := range m.Parameters() {
+					paramName := param.Name()
+					sig := param.AsParameterDeclaration()
+					var id int
+					var pName string
+					if ast.IsBindingPattern(paramName) {
+						b.nextID++
+						id = b.nextID
+						pName = fmt.Sprintf("$p%d", idx)
+					} else {
+						id = b.declare(b.checker.GetSymbolAtLocation(paramName))
+						pName = paramName.Text()
+						b.declNameNodes[paramName] = true
+					}
+					aDecl.Parameters = append(aDecl.Parameters, id)
+					typ := b.typeOf(b.checker.GetTypeAtLocation(paramName))
+					params = append(params, factDeclaration{
+						ID:         id,
+						Module:     b.file.FileName(),
+						Kind:       "parameter",
+						Name:       pName,
+						Start:      b.startOf(param),
+						Length:     param.End() - b.startOf(param),
+						Type:       &typ,
+						Optional:   sig.QuestionToken != nil,
+						HasDefault: sig.Initializer != nil,
+						Rest:       sig.DotDotDotToken != nil,
+					})
+				}
+				accIdx := len(b.payload.Declarations)
+				b.payload.Declarations = append(b.payload.Declarations, aDecl)
+				b.payload.Declarations = append(b.payload.Declarations, params...)
+				items = append(items, pending{index: accIdx, node: m, isFunc: true})
 			case ast.IsSemicolonClassElement(m):
 				// 忽略空分号类成员
 			default:
@@ -1079,13 +1173,11 @@ func (b *factBuilder) fillClass(item pending) {
 		extNode := hc.Types.Nodes[0]
 		ext := extNode.AsExpressionWithTypeArguments()
 		if ext.TypeArguments != nil && len(ext.TypeArguments.Nodes) > 0 {
-			addMarker(factNode{
-				Kind:   "HeritageClause",
-				Op:     "extends-generic",
-				Start:  b.startOf(extNode),
-				Length: extNode.End() - b.startOf(extNode),
-			})
-			continue
+			baseArgs := make([]factType, 0, len(ext.TypeArguments.Nodes))
+			for _, ta := range ext.TypeArguments.Nodes {
+				baseArgs = append(baseArgs, b.typeOf(b.checker.GetTypeAtLocation(ta)))
+			}
+			b.payload.Declarations[item.index].BaseTypeArgs = baseArgs
 		}
 		var sym *ast.Symbol
 		fallbackName := ""

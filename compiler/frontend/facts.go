@@ -133,9 +133,11 @@ type Declaration struct {
 	Async         bool           `json:"async,omitempty"`
 	Generator     bool           `json:"generator,omitempty"`
 	Abstract      bool           `json:"abstract,omitempty"`
+	Accessor      string         `json:"accessor,omitempty"`
 	BaseClass     int            `json:"baseClass,omitempty"`
 	BaseModule    string         `json:"baseModule,omitempty"`
 	BaseName      string         `json:"baseName,omitempty"`
+	BaseTypeArgs  []Type         `json:"baseTypeArgs,omitempty"`
 	Kind          DeclKind       `json:"kind"`
 	Name          string         `json:"name"`
 	Start         int            `json:"start"`
@@ -309,6 +311,12 @@ func Combine(a, b *Facts) (*Facts, error) {
 		if offset > 0 {
 			cp.Type = RemapTypePtrRefs(d.Type, offset)
 			cp.Result = RemapTypePtrRefs(d.Result, offset)
+			if len(d.BaseTypeArgs) > 0 {
+				cp.BaseTypeArgs = make([]Type, len(d.BaseTypeArgs))
+				for i := range d.BaseTypeArgs {
+					cp.BaseTypeArgs[i] = RemapTypeRefs(d.BaseTypeArgs[i], offset)
+				}
+			}
 			if d.TypePredicate != nil {
 				tp := *d.TypePredicate
 				tp.Type = RemapTypePtrRefs(d.TypePredicate.Type, offset)

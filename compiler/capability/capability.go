@@ -1247,7 +1247,23 @@ func (c *checker) assignTarget(target *frontend.Node) (*frontend.Type, bool) {
 		}
 		prop := propertyNamed(baseType, target.Name)
 		if prop == nil {
+			if s := c.findInstanceAccessorByType(baseType, target.Name, "set"); s != nil {
+				c.valueNode(base, "属性写入的对象")
+				if len(s.Parameters) > 0 {
+					if p, ok := c.facts.Declaration(s.Parameters[0]); ok && p.Type != nil {
+						return p.Type, true
+					}
+				}
+				if target.Type != nil {
+					return target.Type, true
+				}
+			}
 			c.report(target.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(baseType), target.Name)
+			return nil, false
+		}
+		if c.findInstanceAccessorByType(baseType, target.Name, "get") != nil &&
+			c.findInstanceAccessorByType(baseType, target.Name, "set") == nil {
+			c.report(target.Start, "cap.assign-immutable", "只读访问器 %q 没有 setter，不能被写入", target.Name)
 			return nil, false
 		}
 		c.valueNode(base, "属性写入的对象")

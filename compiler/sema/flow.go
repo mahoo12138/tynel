@@ -172,7 +172,7 @@ func AnalyzeEffects(facts *frontend.Facts) map[int]EffectSet {
 		for curID != 0 && !visited[curID] {
 			visited[curID] = true
 			for _, m := range classMembers[curID] {
-				if m.Kind == frontend.DeclMethod && !m.Static && m.Name == d.Name {
+				if m.Kind == frontend.DeclMethod && m.Accessor == d.Accessor && !m.Static && m.Name == d.Name {
 					methodOverrides[m.ID] = append(methodOverrides[m.ID], d.ID)
 				}
 			}
@@ -205,7 +205,7 @@ func AnalyzeEffects(facts *frontend.Facts) map[int]EffectSet {
 		for curID != 0 && !visited[curID] {
 			visited[curID] = true
 			for _, m := range classMembers[curID] {
-				if m.Kind == frontend.DeclMethod && m.Static == static && m.Name == name {
+				if m.Kind == frontend.DeclMethod && m.Accessor == "" && m.Static == static && m.Name == name {
 					return m.ID
 				}
 			}

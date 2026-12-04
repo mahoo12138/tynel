@@ -1396,6 +1396,9 @@ func (l *lowerer) assignment(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 		if stmts, handled, err := l.tryErrorSubclassSetName(n, target, rhs, sc); handled {
 			return stmts, err
 		}
+		if stmts, handled, err := l.tryAccessorWrite(n, target, rhs, sc); handled {
+			return stmts, err
+		}
 		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
 			if err != nil {
 				return nil, err
@@ -1636,6 +1639,9 @@ func (l *lowerer) compoundAssignment(n *frontend.Node, sc *scope) ([]nir.Stmt, e
 		}
 		return append(pre, nir.Stmt{Op: nir.OpSet, Name: name, Value: value, Pos: l.pos(n.Start)}), nil
 	case "PropertyAccessExpression":
+		if stmts, handled, err := l.tryAccessorCompoundWrite(n, target, rhs, op, sc); handled {
+			return stmts, err
+		}
 		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
 			if err != nil {
 				return nil, err
@@ -1757,6 +1763,9 @@ func (l *lowerer) incDecStatement(n *frontend.Node, sc *scope) ([]nir.Stmt, erro
 		}
 		return []nir.Stmt{{Op: nir.OpSet, Name: name, Value: value, Pos: l.pos(n.Start)}}, nil
 	case "PropertyAccessExpression":
+		if stmts, handled, err := l.tryAccessorIncDec(n, target, op, sc); handled {
+			return stmts, err
+		}
 		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
 			if err != nil {
 				return nil, err
@@ -2039,6 +2048,9 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		}
 		if eExpr, handled, err := l.tryEnumMemberRead(n); handled {
 			return eExpr, nil, err
+		}
+		if aExpr, aPre, handled, err := l.tryAccessorRead(n, sc, depth); handled {
+			return aExpr, aPre, err
 		}
 		if gExpr, handled, err := l.tryStaticFieldRead(n); handled {
 			return gExpr, nil, err

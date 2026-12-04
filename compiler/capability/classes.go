@@ -203,7 +203,7 @@ func (c *checker) findClassConstructorChain(classID int) *frontend.Declaration {
 
 func (c *checker) findClassMethod(classID int, name string, isStatic bool) *frontend.Declaration {
 	for _, m := range c.classMembers[classID] {
-		if m.Kind == frontend.DeclMethod && m.Static == isStatic && m.Name == name {
+		if m.Kind == frontend.DeclMethod && m.Accessor == "" && m.Static == isStatic && m.Name == name {
 			return m
 		}
 	}
@@ -225,6 +225,118 @@ func (c *checker) findClassMethodChain(classID int, name string, isStatic bool) 
 		cur = cls.BaseClass
 	}
 	return nil
+}
+
+func (c *checker) findClassAccessor(classID int, name, accessor string, isStatic bool) *frontend.Declaration {
+	for _, m := range c.classMembers[classID] {
+		if m.Kind == frontend.DeclMethod && m.Accessor == accessor && m.Static == isStatic && m.Name == name {
+			return m
+		}
+	}
+	return nil
+}
+
+func (c *checker) findClassAccessorChain(classID int, name, accessor string, isStatic bool) *frontend.Declaration {
+	visited := make(map[int]bool)
+	cur := classID
+	for cur != 0 && !visited[cur] {
+		visited[cur] = true
+		if m := c.findClassAccessor(cur, name, accessor, isStatic); m != nil {
+			return m
+		}
+		cls := c.classesByID[cur]
+		if cls == nil {
+			return nil
+		}
+		cur = cls.BaseClass
+	}
+	return nil
+}
+
+func (c *checker) findInstanceAccessorByType(baseType *frontend.Type, name, accessor string) *frontend.Declaration {
+	if baseType == nil {
+		return nil
+	}
+	resolved := c.facts.ResolveType(baseType)
+	if resolved.Kind != frontend.KindObject || resolved.Name == "" {
+		return nil
+	}
+	for _, cls := range c.classByName[resolved.Name] {
+		if m := c.findClassAccessorChain(cls.ID, name, accessor, false); m != nil {
+			return m
+		}
+	}
+	return nil
+}
+
+func substituteCapType(t frontend.Type, subst map[string]frontend.Type) frontend.Type {
+	if len(subst) == 0 {
+		return t
+	}
+	switch t.Kind {
+	case frontend.KindTypeParameter:
+		if rep, ok := subst[t.Name]; ok {
+			return rep
+		}
+		return t
+	case frontend.KindArray, frontend.KindList, frontend.KindSet, frontend.KindPromise:
+		if t.Element != nil {
+			cp := t
+			el := substituteCapType(*t.Element, subst)
+			cp.Element = &el
+			return cp
+		}
+	case frontend.KindMap:
+		cp := t
+		if t.Key != nil {
+			k := substituteCapType(*t.Key, subst)
+			cp.Key = &k
+		}
+		if t.Element != nil {
+			el := substituteCapType(*t.Element, subst)
+			cp.Element = &el
+		}
+		return cp
+	case frontend.KindObject:
+		if len(t.TypeArgs) > 0 {
+			cp := t
+			cp.TypeArgs = make([]frontend.Type, len(t.TypeArgs))
+			for i := range t.TypeArgs {
+				cp.TypeArgs[i] = substituteCapType(t.TypeArgs[i], subst)
+			}
+			return cp
+		}
+	}
+	return t
+}
+
+func (c *checker) ancestorClassSubst(startCls *frontend.Declaration, targetClassID int, initialSubst map[string]frontend.Type) map[string]frontend.Type {
+	cur := startCls
+	curSubst := initialSubst
+	visited := make(map[int]bool)
+	for cur != nil && !visited[cur.ID] {
+		visited[cur.ID] = true
+		if cur.ID == targetClassID {
+			return curSubst
+		}
+		if cur.BaseClass == 0 {
+			break
+		}
+		parent := c.classesByID[cur.BaseClass]
+		if parent == nil {
+			break
+		}
+		var nextSubst map[string]frontend.Type
+		if len(parent.TypeParams) > 0 && len(cur.BaseTypeArgs) == len(parent.TypeParams) {
+			nextSubst = make(map[string]frontend.Type, len(parent.TypeParams))
+			for i, tp := range parent.TypeParams {
+				nextSubst[tp] = substituteCapType(cur.BaseTypeArgs[i], curSubst)
+			}
+		}
+		cur = parent
+		curSubst = nextSubst
+	}
+	return curSubst
 }
 
 func (c *checker) findClassStaticField(classID int, name string) *frontend.Declaration {
@@ -438,7 +550,8 @@ func (c *checker) superCall(n *frontend.Node, args []frontend.Node) {
 			}
 			return
 		}
-		c.checkCallableArgs(n, ctor, "super", args)
+		subst := c.ancestorClassSubst(cls, ctor.Owner, nil)
+		c.checkCallableArgsSubst(n, ctor, "super", args, subst)
 		return
 	}
 	// 跨模块父类
@@ -720,7 +833,8 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 				c.report(n.Start, "cap.unsupported-syntax", "不能通过 super.%s(...) 直接调用抽象方法", callee.Name)
 				return true
 			}
-			c.checkCallableArgs(n, m, "super."+callee.Name, args)
+			subst := c.ancestorClassSubst(cls, m.Owner, nil)
+			c.checkCallableArgsSubst(n, m, "super."+callee.Name, args, subst)
 			return true
 		}
 		c.checkCrossModuleArgsWithSpread(args, "super."+callee.Name)
@@ -793,7 +907,14 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 	}
 	if base.Kind == "ThisKeyword" && c.currentClass != 0 && !c.inStaticMethod {
 		if m := c.findClassMethodChain(c.currentClass, callee.Name, false); m != nil {
-			subst := c.methodTypeSubst(c.classesByID[c.currentClass], baseType, m, args, n.Type)
+			curCls := c.classesByID[c.currentClass]
+			subst := c.ancestorClassSubst(curCls, m.Owner, c.classTypeSubst(curCls, baseType, nil, nil))
+			for k, v := range c.methodTypeSubst(c.classesByID[m.Owner], nil, m, args, n.Type) {
+				if subst == nil {
+					subst = make(map[string]frontend.Type)
+				}
+				subst[k] = v
+			}
 			c.checkCallableArgsSubst(n, m, callee.Name, args, subst)
 			return true
 		}
@@ -801,7 +922,22 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 	if m := c.findInstanceMethodByType(baseType, callee.Name); m != nil {
 		c.valueNode(base, "方法调用的接收者")
 		ownerCls := c.classesByID[m.Owner]
-		subst := c.methodTypeSubst(ownerCls, baseType, m, args, n.Type)
+		var recvCls *frontend.Declaration
+		if baseType.Name != "" && len(c.classByName[baseType.Name]) > 0 {
+			recvCls = c.classByName[baseType.Name][0]
+		}
+		var subst map[string]frontend.Type
+		if recvCls != nil && recvCls.ID != m.Owner {
+			subst = c.ancestorClassSubst(recvCls, m.Owner, c.classTypeSubst(recvCls, baseType, nil, nil))
+			for k, v := range c.methodTypeSubst(ownerCls, nil, m, args, n.Type) {
+				if subst == nil {
+					subst = make(map[string]frontend.Type)
+				}
+				subst[k] = v
+			}
+		} else {
+			subst = c.methodTypeSubst(ownerCls, baseType, m, args, n.Type)
+		}
 		c.checkCallableArgsSubst(n, m, callee.Name, args, subst)
 		return true
 	}
@@ -837,6 +973,9 @@ func (c *checker) classPropertyRead(n *frontend.Node) bool {
 	if classID, isCross, ok := c.isClassRef(base); ok {
 		if !isCross {
 			if sf := c.findClassStaticFieldChain(classID, n.Name); sf != nil {
+				return true
+			}
+			if g := c.findClassAccessorChain(classID, n.Name, "get", true); g != nil {
 				return true
 			}
 			if m := c.findClassMethodChain(classID, n.Name, true); m != nil {
@@ -897,6 +1036,20 @@ func (c *checker) classStaticFieldWriteTarget(target *frontend.Node) (*frontend.
 	if !isCross {
 		sf := c.findClassStaticFieldChain(classID, target.Name)
 		if sf == nil {
+			if s := c.findClassAccessorChain(classID, target.Name, "set", true); s != nil {
+				if len(s.Parameters) > 0 {
+					if p, ok := c.facts.Declaration(s.Parameters[0]); ok && p.Type != nil {
+						return p.Type, true, true
+					}
+				}
+				if target.Type != nil {
+					return target.Type, true, true
+				}
+			}
+			if g := c.findClassAccessorChain(classID, target.Name, "get", true); g != nil {
+				c.report(target.Start, "cap.assign-immutable", "只读静态访问器 %q 没有 setter，不能被写入", target.Name)
+				return nil, false, true
+			}
 			c.report(target.Start, "cap.unknown-field", "类没有静态字段 %q", target.Name)
 			return nil, false, true
 		}
