@@ -213,7 +213,7 @@ func (s *supportSymbols) promiseAllSettledHelper(target *irPkg, promArrTypeID ty
 	return fn, nil
 }
 
-// asyncWrappedNatives 列出由 asyncNativeHelper 生成静态 Go IR 包装器的 12 项 @tynel/async 绑定。
+// asyncWrappedNatives 列出由 asyncNativeHelper 生成静态 Go IR 包装器的 24 项 @tynel/async 绑定。
 var asyncWrappedNatives = []string{
 	"tynel.async.cancel_source_cancel",
 	"tynel.async.cancel_source_new",
@@ -227,11 +227,23 @@ var asyncWrappedNatives = []string{
 	"tynel.async.deferred_resolve",
 	"tynel.async.map_concurrent",
 	"tynel.async.sleep_cancellable",
+	"tynel.async.task_await",
+	"tynel.async.task_cancel",
+	"tynel.async.task_group_cancel",
+	"tynel.async.task_group_new",
+	"tynel.async.task_group_spawn",
+	"tynel.async.task_group_token",
+	"tynel.async.task_group_wait",
+	"tynel.async.task_group_with_token",
+	"tynel.async.task_is_cancelled",
+	"tynel.async.task_is_done",
+	"tynel.async.task_spawn",
+	"tynel.async.task_spawn_with_token",
 }
 
 // asyncNativeHelper 生成并缓存 @tynel/async 的对象句柄包装与多态并发原语助手。
-func (s *supportSymbols) asyncNativeHelper(target *irPkg, nativeID string, typeArgs []typeID, paramObjID, resultTypeID typeID, pos irPos) (*irFunc, error) {
-	key := fmt.Sprintf("async#%s#ta%v#p%d#r%d", nativeID, typeArgs, paramObjID, resultTypeID)
+func (s *supportSymbols) asyncNativeHelper(target *irPkg, nativeID string, typeArgs []typeID, paramObjID, extraObjID, resultTypeID typeID, pos irPos) (*irFunc, error) {
+	key := fmt.Sprintf("async#%s#ta%v#p%d#e%d#r%d", nativeID, typeArgs, paramObjID, extraObjID, resultTypeID)
 	if fn, ok := s.collFuncs[key]; ok {
 		return fn, nil
 	}
@@ -498,6 +510,271 @@ func (s *supportSymbols) asyncNativeHelper(target *irPkg, nativeID string, typeA
 			irNewAssign(pos, rawPLocal, irNewCall(pos, s.asyncMapConcurrentRaw, []irNode{irNewLen(pos, itemsParam), limitParam, invExpr})),
 			irNewReturn(pos, []irNode{irNewCall(pos, s.promiseGo, []irNode{convExpr})}),
 		}
+		return fn, nil
+
+	case "tynel.async.task_spawn":
+		tokInfo, err := s.object(extraObjID)
+		if err != nil {
+			return nil, err
+		}
+		rInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		cbType := irNewSignature([]*irField{irNewField(pos, nil, tokInfo.ptrType)}, []*irField{irNewField(pos, nil, s.promisePtrType)})
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_task_spawn$e%d$r%d", extraObjID, resultTypeID), []*irType{cbType}, []*irType{rInfo.ptrType}, pos)
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+
+		cbParam := fn.Dcl[0]
+		invSig := irNewSignature([]*irField{irNewField(pos, irNewLocalSym("sig"), s.promisePtrType)}, []*irField{irNewField(pos, nil, s.promisePtrType)})
+		invClo := irNewClosureFunc(pos, invSig, fn, target)
+		cbCap := irNewClosureVar(pos, invClo, cbParam)
+		tokLocal := irNewLocal(invClo, pos, irNewLocalSym("_tok"), tokInfo.ptrType)
+		invClo.Body = []irNode{
+			irNewDecl(pos, tokLocal),
+			irNewAssign(pos, tokLocal, irNewAlloc(pos, tokInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, tokLocal, tokInfo.fields["_cancelTokenBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "cancel-token")})),
+			irNewAssign(pos, irNewSelector(pos, tokLocal, tokInfo.fields["_signal"]), invClo.Dcl[0]),
+			irNewReturn(pos, []irNode{irNewCall(pos, cbCap, []irNode{tokLocal})}),
+		}
+		invExpr := irTypecheckClosure(invClo)
+
+		pVal := irNewLocal(fn, pos, irNewLocalSym("_p"), s.promisePtrType)
+		sigVal := irNewLocal(fn, pos, irNewLocalSym("_sig"), s.promisePtrType)
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), rInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssignMulti(pos, []irNode{pVal, sigVal}, irNewCall(pos, s.asyncTaskSpawnRaw, []irNode{irNewNil(pos, s.promisePtrType), invExpr})),
+			irNewAssign(pos, res, irNewAlloc(pos, rInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_promise"]), pVal),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_signal"]), sigVal),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_taskBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "task")})),
+			irNewReturn(pos, []irNode{res}),
+		}
+		return fn, nil
+
+	case "tynel.async.task_spawn_with_token":
+		tokInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		rInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		cbType := irNewSignature([]*irField{irNewField(pos, nil, tokInfo.ptrType)}, []*irField{irNewField(pos, nil, s.promisePtrType)})
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_task_spawn_tok$p%d$r%d", paramObjID, resultTypeID), []*irType{tokInfo.ptrType, cbType}, []*irType{rInfo.ptrType}, pos)
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+
+		parentParam := fn.Dcl[0]
+		cbParam := fn.Dcl[1]
+		invSig := irNewSignature([]*irField{irNewField(pos, irNewLocalSym("sig"), s.promisePtrType)}, []*irField{irNewField(pos, nil, s.promisePtrType)})
+		invClo := irNewClosureFunc(pos, invSig, fn, target)
+		cbCap := irNewClosureVar(pos, invClo, cbParam)
+		tokLocal := irNewLocal(invClo, pos, irNewLocalSym("_tok"), tokInfo.ptrType)
+		invClo.Body = []irNode{
+			irNewDecl(pos, tokLocal),
+			irNewAssign(pos, tokLocal, irNewAlloc(pos, tokInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, tokLocal, tokInfo.fields["_cancelTokenBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "cancel-token")})),
+			irNewAssign(pos, irNewSelector(pos, tokLocal, tokInfo.fields["_signal"]), invClo.Dcl[0]),
+			irNewReturn(pos, []irNode{irNewCall(pos, cbCap, []irNode{tokLocal})}),
+		}
+		invExpr := irTypecheckClosure(invClo)
+
+		pVal := irNewLocal(fn, pos, irNewLocalSym("_p"), s.promisePtrType)
+		sigVal := irNewLocal(fn, pos, irNewLocalSym("_sig"), s.promisePtrType)
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), rInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssignMulti(pos, []irNode{pVal, sigVal}, irNewCall(pos, s.asyncTaskSpawnRaw, []irNode{irNewSelector(pos, parentParam, tokInfo.fields["_signal"]), invExpr})),
+			irNewAssign(pos, res, irNewAlloc(pos, rInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_promise"]), pVal),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_signal"]), sigVal),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_taskBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "task")})),
+			irNewReturn(pos, []irNode{res}),
+		}
+		return fn, nil
+
+	case "tynel.async.task_await":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_task_await$p%d", paramObjID), []*irType{pInfo.ptrType}, []*irType{s.promisePtrType}, pos)
+		fn.Body = []irNode{
+			irNewReturn(pos, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_promise"])}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.async.task_cancel":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_task_cancel$p%d", paramObjID), []*irType{pInfo.ptrType, s.stringType}, nil, pos)
+		fn.Body = []irNode{
+			irNewCall(pos, s.asyncCancelSourceCancel, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_signal"]), fn.Dcl[1]}),
+			irNewReturn(pos, nil),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.async.task_is_done":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_task_done$p%d", paramObjID), []*irType{pInfo.ptrType}, []*irType{irTypeBool()}, pos)
+		fn.Body = []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.asyncTaskIsDone, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_promise"])})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.async.task_is_cancelled":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_task_canc$p%d", paramObjID), []*irType{pInfo.ptrType}, []*irType{irTypeBool()}, pos)
+		fn.Body = []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.asyncCancelTokenIsCancelled, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_signal"])})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.async.task_group_new":
+		rInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_tg_new$r%d", resultTypeID), []*irType{irTypeFloat64()}, []*irType{rInfo.ptrType}, pos)
+		idVal := irNewLocal(fn, pos, irNewLocalSym("_id"), irTypeFloat64())
+		sigVal := irNewLocal(fn, pos, irNewLocalSym("_sig"), s.promisePtrType)
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), rInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssignMulti(pos, []irNode{idVal, sigVal}, irNewCall(pos, s.asyncTaskGroupNew, []irNode{fn.Dcl[0], irNewNil(pos, s.promisePtrType)})),
+			irNewAssign(pos, res, irNewAlloc(pos, rInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_groupBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "task-group")})),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_id"]), idVal),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_signal"]), sigVal),
+			irNewReturn(pos, []irNode{res}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.async.task_group_with_token":
+		tokInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		rInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_tg_new_tok$p%d$r%d", paramObjID, resultTypeID), []*irType{irTypeFloat64(), tokInfo.ptrType}, []*irType{rInfo.ptrType}, pos)
+		idVal := irNewLocal(fn, pos, irNewLocalSym("_id"), irTypeFloat64())
+		sigVal := irNewLocal(fn, pos, irNewLocalSym("_sig"), s.promisePtrType)
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), rInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssignMulti(pos, []irNode{idVal, sigVal}, irNewCall(pos, s.asyncTaskGroupNew, []irNode{fn.Dcl[0], irNewSelector(pos, fn.Dcl[1], tokInfo.fields["_signal"])})),
+			irNewAssign(pos, res, irNewAlloc(pos, rInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_groupBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "task-group")})),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_id"]), idVal),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_signal"]), sigVal),
+			irNewReturn(pos, []irNode{res}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.async.task_group_token":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		rInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_tg_tok$p%d$r%d", paramObjID, resultTypeID), []*irType{pInfo.ptrType}, []*irType{rInfo.ptrType}, pos)
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), rInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssign(pos, res, irNewAlloc(pos, rInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_cancelTokenBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "cancel-token")})),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_signal"]), irNewSelector(pos, fn.Dcl[0], pInfo.fields["_signal"])),
+			irNewReturn(pos, []irNode{res}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.async.task_group_cancel":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_tg_cancel$p%d", paramObjID), []*irType{pInfo.ptrType, s.stringType}, nil, pos)
+		fn.Body = []irNode{
+			irNewCall(pos, s.asyncCancelSourceCancel, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_signal"]), fn.Dcl[1]}),
+			irNewReturn(pos, nil),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.async.task_group_spawn":
+		gInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		tokInfo, err := s.object(extraObjID)
+		if err != nil {
+			return nil, err
+		}
+		cbType := irNewSignature([]*irField{irNewField(pos, nil, tokInfo.ptrType)}, []*irField{irNewField(pos, nil, s.promisePtrType)})
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_tg_spawn$p%d$e%d", paramObjID, extraObjID), []*irType{gInfo.ptrType, cbType}, nil, pos)
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+
+		groupParam := fn.Dcl[0]
+		cbParam := fn.Dcl[1]
+		invSig := irNewSignature([]*irField{irNewField(pos, irNewLocalSym("sig"), s.promisePtrType)}, []*irField{irNewField(pos, nil, s.promisePtrType)})
+		invClo := irNewClosureFunc(pos, invSig, fn, target)
+		cbCap := irNewClosureVar(pos, invClo, cbParam)
+		tokLocal := irNewLocal(invClo, pos, irNewLocalSym("_tok"), tokInfo.ptrType)
+		invClo.Body = []irNode{
+			irNewDecl(pos, tokLocal),
+			irNewAssign(pos, tokLocal, irNewAlloc(pos, tokInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, tokLocal, tokInfo.fields["_cancelTokenBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "cancel-token")})),
+			irNewAssign(pos, irNewSelector(pos, tokLocal, tokInfo.fields["_signal"]), invClo.Dcl[0]),
+			irNewReturn(pos, []irNode{irNewCall(pos, cbCap, []irNode{tokLocal})}),
+		}
+		invExpr := irTypecheckClosure(invClo)
+
+		fn.Body = []irNode{
+			irNewCall(pos, s.asyncTaskGroupSpawn, []irNode{irNewSelector(pos, groupParam, gInfo.fields["_id"]), invExpr}),
+			irNewReturn(pos, nil),
+		}
+		return fn, nil
+
+	case "tynel.async.task_group_wait":
+		gInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_tg_wait$p%d", paramObjID), []*irType{gInfo.ptrType}, []*irType{s.promisePtrType}, pos)
+		fn.Body = []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.asyncTaskGroupWait, []irNode{irNewSelector(pos, fn.Dcl[0], gInfo.fields["_id"])})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
 		return fn, nil
 	}
 	return nil, fmt.Errorf("未支持的 async 原生包装 %q", nativeID)

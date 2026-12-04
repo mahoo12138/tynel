@@ -138,6 +138,21 @@ func tynelAsyncCancelTokenThrowIfCancelled(sig *tynelPromise) {
 func tynelAsyncMapConcurrentRaw(n int, limit float64, invoke func(int) *tynelPromise) *tynelPromise {
 	return rtasync.MapConcurrentRaw(n, limit, invoke)
 }
+func tynelAsyncTaskSpawnRaw(parentSig *tynelPromise, invoke func(*tynelPromise) *tynelPromise) (*tynelPromise, *tynelPromise) {
+	return rtasync.TaskSpawnRaw(parentSig, invoke)
+}
+func tynelAsyncTaskIsDone(p *tynelPromise) bool {
+	return rtasync.TaskIsDone(p)
+}
+func tynelAsyncTaskGroupNew(limit float64, parentSig *tynelPromise) (float64, *tynelPromise) {
+	return rtasync.TaskGroupNew(limit, parentSig)
+}
+func tynelAsyncTaskGroupSpawn(id float64, invoke func(*tynelPromise) *tynelPromise) {
+	rtasync.TaskGroupSpawn(id, invoke)
+}
+func tynelAsyncTaskGroupWait(id float64) *tynelPromise {
+	return rtasync.TaskGroupWait(id)
+}
 
 // Native ABI v1: @tynel/math（runtime/math）。
 func tynelMathAbs(x float64) float64         { return rtmath.Abs(x) }

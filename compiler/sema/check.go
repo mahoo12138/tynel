@@ -2,6 +2,7 @@ package sema
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/frontend"
@@ -1977,10 +1978,16 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 	case "ArrowFunction", "FunctionExpression":
 		var innerRet *frontend.Type
 		params := make(map[string]bool)
+		innerAsync := strings.Contains(n.Op, "async")
 		if n.Type != nil {
 			r := c.eval.Resolve(n.Type)
 			if r != nil && r.Kind == frontend.KindFunction {
 				innerRet = r.Result
+				if innerAsync && innerRet != nil {
+					if pr := c.eval.Resolve(innerRet); pr != nil && pr.Kind == frontend.KindPromise {
+						innerRet = pr.Element
+					}
+				}
 				for _, p := range r.Params {
 					if p.Name != "" {
 						params[p.Name] = true
@@ -1999,7 +2006,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 		}
 		for i := range n.Children {
-			c.checkNode(&n.Children[i], innerRet, false, closureState)
+			c.checkNode(&n.Children[i], innerRet, innerAsync, closureState)
 		}
 		c.arrowParams = c.arrowParams[:len(c.arrowParams)-1]
 		return

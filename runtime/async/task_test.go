@@ -1,0 +1,125 @@
+package async
+
+import (
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Mahoo12138/tynel/runtime/tynelrt"
+)
+
+func TestTaskSpawnAwaitAndCancel(t *testing.T) {
+	p, sig := TaskSpawnRaw(nil, func(tok *tynelrt.Promise) *tynelrt.Promise {
+		return tynelrt.PromiseGo(func() any {
+			tynelrt.PromiseAwait(SleepCancellable(20, tok))
+			return float64(77)
+		})
+	})
+	if CancelTokenIsCancelled(sig) {
+		t.Fatal("新任务取消令牌不应已取消")
+	}
+	got := tynelrt.PromiseAwait(p)
+	if got != float64(77) {
+		t.Fatalf("TaskSpawnRaw 返回 %v，期望 77", got)
+	}
+	if !TaskIsDone(p) {
+		t.Fatal("任务完成后 TaskIsDone 应为 true")
+	}
+
+	// 取消路径
+	p2, sig2 := TaskSpawnRaw(nil, func(tok *tynelrt.Promise) *tynelrt.Promise {
+		return SleepCancellable(500, tok)
+	})
+	CancelSourceCancel(sig2, tynelrt.StringFromUTF8("stop-task"))
+	<-p2.Done()
+	_, err, settled := p2.Peek()
+	if !settled || err == nil || tynelrt.ErrorName(err).ToUTF8() != "AbortError" || tynelrt.ErrorMessage(err).ToUTF8() != "stop-task" {
+		t.Fatalf("取消后的任务应以 AbortError(stop-task) 拒绝，实际 settled=%v err=%v", settled, err)
+	}
+	if !CancelTokenIsCancelled(sig2) {
+		t.Fatal("取消后 TaskIsCancelled 应为 true")
+	}
+}
+
+func TestTaskSpawnParentTokenPropagation(t *testing.T) {
+	parent := CancelSourceNew()
+	p, sig := TaskSpawnRaw(parent, func(tok *tynelrt.Promise) *tynelrt.Promise {
+		return SleepCancellable(500, tok)
+	})
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		CancelSourceCancel(parent, tynelrt.StringFromUTF8("parent-abort"))
+	}()
+	<-p.Done()
+	_, err, _ := p.Peek()
+	if err == nil || tynelrt.ErrorMessage(err).ToUTF8() != "parent-abort" {
+		t.Fatalf("父令牌取消应传播至子任务，实际 err=%v", err)
+	}
+	if !CancelTokenIsCancelled(sig) {
+		t.Fatal("父令牌取消后子任务令牌应为已取消")
+	}
+}
+
+func TestTaskGroupBoundedAndFailFast(t *testing.T) {
+	// 1. 有界并发
+	gid, _ := TaskGroupNew(3, nil)
+	var inFlight int32
+	var maxInFlight int32
+	var doneCount int32
+
+	for i := 0; i < 9; i++ {
+		TaskGroupSpawn(gid, func(tok *tynelrt.Promise) *tynelrt.Promise {
+			return tynelrt.PromiseGo(func() any {
+				cur := atomic.AddInt32(&inFlight, 1)
+				for {
+					prev := atomic.LoadInt32(&maxInFlight)
+					if cur <= prev || atomic.CompareAndSwapInt32(&maxInFlight, prev, cur) {
+						break
+					}
+				}
+				time.Sleep(15 * time.Millisecond)
+				atomic.AddInt32(&inFlight, -1)
+				atomic.AddInt32(&doneCount, 1)
+				return nil
+			})
+		})
+	}
+	tynelrt.PromiseAwait(TaskGroupWait(gid))
+	if doneCount != 9 {
+		t.Fatalf("完成数 %d，期望 9", doneCount)
+	}
+	if maxInFlight > 3 {
+		t.Fatalf("TaskGroup 并发度超限：%d > 3", maxInFlight)
+	}
+
+	// 2. fail-fast 取消同组其他子任务
+	gid2, sig2 := TaskGroupNew(0, nil)
+	var siblingAborted atomic.Bool
+	TaskGroupSpawn(gid2, func(tok *tynelrt.Promise) *tynelrt.Promise {
+		return tynelrt.PromiseGo(func() any {
+			p := SleepCancellable(500, tok)
+			<-p.Done()
+			_, err, _ := p.Peek()
+			if err != nil {
+				siblingAborted.Store(true)
+			}
+			return nil
+		})
+	})
+	TaskGroupSpawn(gid2, func(tok *tynelrt.Promise) *tynelrt.Promise {
+		return tynelrt.PromiseGo(func() any {
+			time.Sleep(15 * time.Millisecond)
+			tynelrt.ErrorThrow(tynelrt.ErrorNew(tynelrt.StringFromUTF8("child-boom")))
+			return nil
+		})
+	})
+	w := TaskGroupWait(gid2)
+	<-w.Done()
+	_, err, _ := w.Peek()
+	if err == nil || tynelrt.ErrorMessage(err).ToUTF8() != "child-boom" {
+		t.Fatalf("TaskGroupWait 应以首个子任务错误拒绝，实际 err=%v", err)
+	}
+	if !CancelTokenIsCancelled(sig2) || !siblingAborted.Load() {
+		t.Fatalf("fail-fast 未取消同组子任务：cancelled=%v siblingAborted=%v", CancelTokenIsCancelled(sig2), siblingAborted.Load())
+	}
+}

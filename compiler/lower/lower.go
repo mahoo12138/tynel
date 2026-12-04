@@ -3747,7 +3747,7 @@ func (l *lowerer) nativeCall(n *frontend.Node, nativeID string, sc *scope, depth
 			bound := subst[tp]
 			var id int
 			var err error
-			if binding.ID == "tynel.async.with_timeout" && l.facts.ResolveType(&bound).Kind == frontend.KindVoid {
+			if natives.AllowsVoidTypeArg(binding.ID) && l.facts.ResolveType(&bound).Kind == frontend.KindVoid {
 				id = nir.TypeVoid
 			} else {
 				id, err = l.valueTypeID(&bound)

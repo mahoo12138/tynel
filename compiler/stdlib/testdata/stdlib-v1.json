@@ -5,13 +5,13 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "d0c2a6c35f3fccda8eb9eaf5f7b5ffad49bd2968a81bed00c2358cc04302b5a8",
-  "digest": "722a5f7383babeb1bad34e70dba5378d5a489116937de76ed5b3a69cf07ce6f0",
+  "nativeDigest": "7abfc6b6a455ffb5cf9484e7d60066ab81a6d7ff9bbbab2144e12c943e81d236",
+  "digest": "adf2211364bfb884c410f83bbe9e9e9e68f0b32d4f9ba9868467a951d66c022c",
   "modules": [
     {
       "specifier": "@tynel/async",
       "virtualPath": "/__tynel__/stdlib/async.d.ts",
-      "sha256": "08ed841b5105e68b16c5a27fb8981106844cfc2e0e1af8a5f647004c9674ee18",
+      "sha256": "e0943bff7dce3fa8ad08fa773add7b9f5004ce269317f2d153f9575d41a4bfca",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -31,6 +31,16 @@
         },
         {
           "name": "Deferred",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "Task",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "TaskGroup",
           "kind": "type",
           "typeOnly": true
         },
@@ -111,6 +121,78 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.async.sleep_cancellable"
+        },
+        {
+          "name": "taskAwait",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.task_await"
+        },
+        {
+          "name": "taskCancel",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.task_cancel"
+        },
+        {
+          "name": "taskGroupCancel",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.task_group_cancel"
+        },
+        {
+          "name": "taskGroupNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.task_group_new"
+        },
+        {
+          "name": "taskGroupSpawn",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.task_group_spawn"
+        },
+        {
+          "name": "taskGroupToken",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.task_group_token"
+        },
+        {
+          "name": "taskGroupWait",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.task_group_wait"
+        },
+        {
+          "name": "taskGroupWithToken",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.task_group_with_token"
+        },
+        {
+          "name": "taskIsCancelled",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.task_is_cancelled"
+        },
+        {
+          "name": "taskIsDone",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.task_is_done"
+        },
+        {
+          "name": "taskSpawn",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.task_spawn"
+        },
+        {
+          "name": "taskSpawnWithToken",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.task_spawn_with_token"
         },
         {
           "name": "withTimeout",

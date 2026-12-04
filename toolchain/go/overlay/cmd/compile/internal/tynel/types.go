@@ -101,6 +101,11 @@ const (
 	supportAsyncCancelTokenReason           = "tynelAsyncCancelTokenReason"
 	supportAsyncCancelTokenThrowIfCancelled = "tynelAsyncCancelTokenThrowIfCancelled"
 	supportAsyncMapConcurrentRaw            = "tynelAsyncMapConcurrentRaw"
+	supportAsyncTaskSpawnRaw                = "tynelAsyncTaskSpawnRaw"
+	supportAsyncTaskIsDone                  = "tynelAsyncTaskIsDone"
+	supportAsyncTaskGroupNew                = "tynelAsyncTaskGroupNew"
+	supportAsyncTaskGroupSpawn              = "tynelAsyncTaskGroupSpawn"
+	supportAsyncTaskGroupWait               = "tynelAsyncTaskGroupWait"
 )
 
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
@@ -198,6 +203,11 @@ type supportSymbols struct {
 	asyncCancelTokenReason       *irName
 	asyncCancelTokenThrowIfCanc  *irName
 	asyncMapConcurrentRaw        *irName
+	asyncTaskSpawnRaw            *irName
+	asyncTaskIsDone              *irName
+	asyncTaskGroupNew            *irName
+	asyncTaskGroupSpawn          *irName
+	asyncTaskGroupWait           *irName
 	defs           map[int]typeDef
 	objects        map[int]*objectInfo
 	byPointer      map[*irType]*objectInfo
@@ -422,6 +432,11 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportAsyncCancelTokenReason, &s.asyncCancelTokenReason},
 		{supportAsyncCancelTokenThrowIfCancelled, &s.asyncCancelTokenThrowIfCanc},
 		{supportAsyncMapConcurrentRaw, &s.asyncMapConcurrentRaw},
+		{supportAsyncTaskSpawnRaw, &s.asyncTaskSpawnRaw},
+		{supportAsyncTaskIsDone, &s.asyncTaskIsDone},
+		{supportAsyncTaskGroupNew, &s.asyncTaskGroupNew},
+		{supportAsyncTaskGroupSpawn, &s.asyncTaskGroupSpawn},
+		{supportAsyncTaskGroupWait, &s.asyncTaskGroupWait},
 	} {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err

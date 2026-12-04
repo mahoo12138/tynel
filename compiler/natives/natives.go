@@ -297,6 +297,8 @@ func buildRegistry() map[string]Binding {
 		cancelSourceSpec = "object{_cancelSourceBrand:string,_signal:promise<void>}"
 		cancelTokenSpec  = "object{_cancelTokenBrand:string,_signal:promise<void>}"
 		deferredSpec     = "object{_promise:promise<T>}"
+		taskSpec         = "object{_promise:promise<T>,_signal:promise<void>,_taskBrand:string}"
+		taskGroupSpec    = "object{_groupBrand:string,_id:number,_signal:promise<void>}"
 		queryEntrySpec   = "object{key:string,value:string}"
 		regexSpec        = "object{_pattern:string,_regexBrand:string}"
 		regexMatchSpec   = "object{end:number,groups:array<string>,matched:bool,start:number,text:string}"
@@ -483,7 +485,7 @@ func buildRegistry() map[string]Binding {
 		{"tynel.process.cwd", nil, []string{}, processResultSpec("string"), EffectProcess, "读取当前进程工作目录，返回 ProcessResult<string>"},
 		{"tynel.process.exec", nil, []string{execOptionsSpec}, execResultSpec, EffectProcess, "以受控参数、工作目录、环境与超时同步执行子进程，返回扁平 ExecResult"},
 
-		// @tynel/async (15)
+		// @tynel/async (27)
 		{"tynel.async.cancel_source_cancel", nil, []string{cancelSourceSpec, "string"}, "void", EffectMutate, "幂等触发取消源，以 AbortError 与指定原因拒绝内部取消信号"},
 		{"tynel.async.cancel_source_new", nil, []string{}, cancelSourceSpec, EffectAlloc, "创建新的未取消 CancellationSource"},
 		{"tynel.async.cancel_source_token", nil, []string{cancelSourceSpec}, cancelTokenSpec, EffectAlloc, "从 CancellationSource 派生只读 CancellationToken"},
@@ -497,6 +499,18 @@ func buildRegistry() map[string]Binding {
 		{"tynel.async.map_concurrent", []string{"T", "R"}, []string{"array<T>", "number", "fn(T)=>promise<R>"}, "promise<array<R>>", EffectAlloc, "以最大并发度 limit 并发执行 fn(item) 并保序返回 Promise<R[]>"},
 		{"tynel.async.sleep", nil, []string{"number"}, "promise<void>", EffectClock, "异步非阻塞休眠指定毫秒数（非法时长以 RangeError 拒绝）"},
 		{"tynel.async.sleep_cancellable", nil, []string{"number", cancelTokenSpec}, "promise<void>", EffectClock, "支持取消令牌的异步非阻塞休眠（取消时以 AbortError 提前拒绝）"},
+		{"tynel.async.task_await", []string{"T"}, []string{taskSpec}, "promise<T>", EffectRead, "等待 Task<T> 落定并返回结果 Promise<T>"},
+		{"tynel.async.task_cancel", []string{"T"}, []string{taskSpec, "string"}, "void", EffectMutate, "幂等取消 Task<T> 的内部取消令牌"},
+		{"tynel.async.task_group_cancel", nil, []string{taskGroupSpec, "string"}, "void", EffectMutate, "幂等取消 TaskGroup 共享取消令牌并传播至全部子任务"},
+		{"tynel.async.task_group_new", nil, []string{"number"}, taskGroupSpec, EffectAlloc, "创建结构化并发 TaskGroup（limit=0 不限并发，>0 为最大并发度）"},
+		{"tynel.async.task_group_spawn", nil, []string{taskGroupSpec, "fn(" + cancelTokenSpec + ")=>promise<void>"}, "void", EffectMutate, "在 TaskGroup 内派发结构化子任务，任一失败触发 fail-fast 取消"},
+		{"tynel.async.task_group_token", nil, []string{taskGroupSpec}, cancelTokenSpec, EffectAlloc, "获取 TaskGroup 共享的只读 CancellationToken"},
+		{"tynel.async.task_group_wait", nil, []string{taskGroupSpec}, "promise<void>", EffectMutate, "关闭 TaskGroup、等待全部子任务干净收尾并传播首个失败错误"},
+		{"tynel.async.task_group_with_token", nil, []string{"number", cancelTokenSpec}, taskGroupSpec, EffectAlloc, "创建关联父取消令牌的结构化并发 TaskGroup"},
+		{"tynel.async.task_is_cancelled", []string{"T"}, []string{taskSpec}, "bool", EffectRead, "非阻塞查询 Task<T> 是否已被取消"},
+		{"tynel.async.task_is_done", []string{"T"}, []string{taskSpec}, "bool", EffectRead, "非阻塞查询 Task<T> 是否已落定完成"},
+		{"tynel.async.task_spawn", []string{"T"}, []string{"fn(" + cancelTokenSpec + ")=>promise<T>"}, taskSpec, EffectAlloc, "立即启动独立可取消异步任务并返回 Task<T> 句柄"},
+		{"tynel.async.task_spawn_with_token", []string{"T"}, []string{cancelTokenSpec, "fn(" + cancelTokenSpec + ")=>promise<T>"}, taskSpec, EffectAlloc, "立即启动关联父取消令牌的独立异步任务并返回 Task<T> 句柄"},
 		{"tynel.async.with_timeout", []string{"T"}, []string{"promise<T>", "number"}, "promise<T>", EffectClock, "为 Promise<T> 附加毫秒超时上限，超时以 Error(timeout) 拒绝"},
 		{"tynel.async.yield_now", nil, []string{}, "promise<void>", EffectClock, "主动让出调度时间片一次并落定为 Promise<void>"},
 
@@ -595,6 +609,21 @@ func Lookup(id string) (Binding, bool) {
 	}
 	b.Targets = append([]string{}, b.Targets...)
 	return b, true
+}
+
+// AllowsVoidTypeArg 报告指定原生绑定是否允许将 void 作为泛型类型实参（如 Promise<void> / Task<void>）。
+func AllowsVoidTypeArg(id string) bool {
+	switch id {
+	case "tynel.async.with_timeout",
+		"tynel.async.task_spawn",
+		"tynel.async.task_spawn_with_token",
+		"tynel.async.task_await",
+		"tynel.async.task_cancel",
+		"tynel.async.task_is_done",
+		"tynel.async.task_is_cancelled":
+		return true
+	}
+	return false
 }
 
 // SupportsTarget 报告绑定是否声明支持指定目标平台。

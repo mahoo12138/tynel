@@ -260,6 +260,209 @@
       "doc": "支持取消令牌的异步非阻塞休眠（取消时以 AbortError 提前拒绝）"
     },
     {
+      "id": "tynel.async.task_await",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_promise:promise<T>,_signal:promise<void>,_taskBrand:string}"
+      ],
+      "resultSpec": "promise<T>",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "等待 Task<T> 落定并返回结果 Promise<T>"
+    },
+    {
+      "id": "tynel.async.task_cancel",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_promise:promise<T>,_signal:promise<void>,_taskBrand:string}",
+        "string"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等取消 Task<T> 的内部取消令牌"
+    },
+    {
+      "id": "tynel.async.task_group_cancel",
+      "paramSpecs": [
+        "object{_groupBrand:string,_id:number,_signal:promise<void>}",
+        "string"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等取消 TaskGroup 共享取消令牌并传播至全部子任务"
+    },
+    {
+      "id": "tynel.async.task_group_new",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "object{_groupBrand:string,_id:number,_signal:promise<void>}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建结构化并发 TaskGroup（limit=0 不限并发，>0 为最大并发度）"
+    },
+    {
+      "id": "tynel.async.task_group_spawn",
+      "paramSpecs": [
+        "object{_groupBrand:string,_id:number,_signal:promise<void>}",
+        "fn(object{_cancelTokenBrand:string,_signal:promise<void>})=>promise<void>"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "在 TaskGroup 内派发结构化子任务，任一失败触发 fail-fast 取消"
+    },
+    {
+      "id": "tynel.async.task_group_token",
+      "paramSpecs": [
+        "object{_groupBrand:string,_id:number,_signal:promise<void>}"
+      ],
+      "resultSpec": "object{_cancelTokenBrand:string,_signal:promise<void>}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "获取 TaskGroup 共享的只读 CancellationToken"
+    },
+    {
+      "id": "tynel.async.task_group_wait",
+      "paramSpecs": [
+        "object{_groupBrand:string,_id:number,_signal:promise<void>}"
+      ],
+      "resultSpec": "promise<void>",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "关闭 TaskGroup、等待全部子任务干净收尾并传播首个失败错误"
+    },
+    {
+      "id": "tynel.async.task_group_with_token",
+      "paramSpecs": [
+        "number",
+        "object{_cancelTokenBrand:string,_signal:promise<void>}"
+      ],
+      "resultSpec": "object{_groupBrand:string,_id:number,_signal:promise<void>}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建关联父取消令牌的结构化并发 TaskGroup"
+    },
+    {
+      "id": "tynel.async.task_is_cancelled",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_promise:promise<T>,_signal:promise<void>,_taskBrand:string}"
+      ],
+      "resultSpec": "bool",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "非阻塞查询 Task<T> 是否已被取消"
+    },
+    {
+      "id": "tynel.async.task_is_done",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_promise:promise<T>,_signal:promise<void>,_taskBrand:string}"
+      ],
+      "resultSpec": "bool",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "非阻塞查询 Task<T> 是否已落定完成"
+    },
+    {
+      "id": "tynel.async.task_spawn",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "fn(object{_cancelTokenBrand:string,_signal:promise<void>})=>promise<T>"
+      ],
+      "resultSpec": "object{_promise:promise<T>,_signal:promise<void>,_taskBrand:string}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "立即启动独立可取消异步任务并返回 Task<T> 句柄"
+    },
+    {
+      "id": "tynel.async.task_spawn_with_token",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_cancelTokenBrand:string,_signal:promise<void>}",
+        "fn(object{_cancelTokenBrand:string,_signal:promise<void>})=>promise<T>"
+      ],
+      "resultSpec": "object{_promise:promise<T>,_signal:promise<void>,_taskBrand:string}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "立即启动关联父取消令牌的独立异步任务并返回 Task<T> 句柄"
+    },
+    {
       "id": "tynel.async.with_timeout",
       "typeParams": [
         "T"

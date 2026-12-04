@@ -1099,14 +1099,55 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 	case "native":
 		if strings.HasPrefix(e.Function, "tynel.async.") {
 			if _, isDirect := b.support.natives[e.Function]; !isDirect {
-				var paramObjID typeID
-				if len(e.Args) > 0 {
-					argIdx := 0
-					if e.Function == "tynel.async.sleep_cancellable" {
-						argIdx = 1
+				var paramObjID, extraObjID typeID
+				switch e.Function {
+				case "tynel.async.sleep_cancellable", "tynel.async.task_group_with_token":
+					if len(e.Args) > 1 {
+						argType, err := b.exprType(&e.Args[1], sc)
+						if err != nil {
+							return nil, errAt(epos, err)
+						}
+						if info, ok := b.support.byPointer[argType]; ok {
+							paramObjID = typeID(info.id)
+						}
 					}
-					if argIdx < len(e.Args) && e.Function != "tynel.async.map_concurrent" {
-						argType, err := b.exprType(&e.Args[argIdx], sc)
+				case "tynel.async.task_spawn":
+					if len(e.Args) > 0 {
+						fnType, err := b.exprType(&e.Args[0], sc)
+						if err != nil {
+							return nil, errAt(epos, err)
+						}
+						if params := fnType.Params(); len(params) > 0 {
+							if info, ok := b.support.byPointer[params[0].Type]; ok {
+								extraObjID = typeID(info.id)
+							}
+						}
+					}
+				case "tynel.async.task_group_spawn":
+					if len(e.Args) > 0 {
+						argType, err := b.exprType(&e.Args[0], sc)
+						if err != nil {
+							return nil, errAt(epos, err)
+						}
+						if info, ok := b.support.byPointer[argType]; ok {
+							paramObjID = typeID(info.id)
+						}
+					}
+					if len(e.Args) > 1 {
+						fnType, err := b.exprType(&e.Args[1], sc)
+						if err != nil {
+							return nil, errAt(epos, err)
+						}
+						if params := fnType.Params(); len(params) > 0 {
+							if info, ok := b.support.byPointer[params[0].Type]; ok {
+								extraObjID = typeID(info.id)
+							}
+						}
+					}
+				case "tynel.async.map_concurrent", "tynel.async.task_group_new":
+				default:
+					if len(e.Args) > 0 {
+						argType, err := b.exprType(&e.Args[0], sc)
 						if err != nil {
 							return nil, errAt(epos, err)
 						}
@@ -1115,7 +1156,7 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 						}
 					}
 				}
-				target, err := b.support.asyncNativeHelper(b.target, e.Function, e.TypeArgs, paramObjID, e.Type, irDefaultPos())
+				target, err := b.support.asyncNativeHelper(b.target, e.Function, e.TypeArgs, paramObjID, extraObjID, e.Type, irDefaultPos())
 				if err != nil {
 					return nil, errAt(epos, err)
 				}

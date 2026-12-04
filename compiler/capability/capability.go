@@ -1848,7 +1848,7 @@ func (c *checker) stdlibCall(n *frontend.Node, mod *stdlib.Module, exp stdlib.Ex
 		}
 		for _, tp := range binding.TypeParams {
 			bound := subst[tp]
-			if binding.ID == "tynel.async.with_timeout" && c.facts.ResolveType(&bound).Kind == frontend.KindVoid {
+			if natives.AllowsVoidTypeArg(binding.ID) && c.facts.ResolveType(&bound).Kind == frontend.KindVoid {
 				continue
 			}
 			if reason := c.valueProblem(&bound, 0); reason != "" {

@@ -12,6 +12,18 @@ export interface Deferred<T> {
   readonly _promise: Promise<T>;
 }
 
+export interface Task<T> {
+  readonly _promise: Promise<T>;
+  readonly _signal: Promise<void>;
+  readonly _taskBrand: string;
+}
+
+export interface TaskGroup {
+  readonly _groupBrand: string;
+  readonly _id: number;
+  readonly _signal: Promise<void>;
+}
+
 export declare function sleep(ms: number): Promise<void>;
 export declare function sleepCancellable(ms: number, token: CancellationToken): Promise<void>;
 export declare function yieldNow(): Promise<void>;
@@ -27,3 +39,15 @@ export declare function deferredPromise<T>(d: Deferred<T>): Promise<T>;
 export declare function deferredResolve<T>(d: Deferred<T>, value: T): void;
 export declare function deferredReject<T>(d: Deferred<T>, err: Error): void;
 export declare function mapConcurrent<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]>;
+export declare function taskSpawn<T>(fn: (token: CancellationToken) => Promise<T>): Task<T>;
+export declare function taskSpawnWithToken<T>(parent: CancellationToken, fn: (token: CancellationToken) => Promise<T>): Task<T>;
+export declare function taskAwait<T>(task: Task<T>): Promise<T>;
+export declare function taskCancel<T>(task: Task<T>, reason: string): void;
+export declare function taskIsDone<T>(task: Task<T>): boolean;
+export declare function taskIsCancelled<T>(task: Task<T>): boolean;
+export declare function taskGroupNew(limit: number): TaskGroup;
+export declare function taskGroupWithToken(limit: number, parent: CancellationToken): TaskGroup;
+export declare function taskGroupToken(group: TaskGroup): CancellationToken;
+export declare function taskGroupCancel(group: TaskGroup, reason: string): void;
+export declare function taskGroupSpawn(group: TaskGroup, fn: (token: CancellationToken) => Promise<void>): void;
+export declare function taskGroupWait(group: TaskGroup): Promise<void>;
