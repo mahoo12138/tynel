@@ -59,6 +59,9 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 			if d.Name != "" {
 				c.classesByName[d.Name] = d
 			}
+			if d.Type != nil && d.Type.Name != "" && d.Type.Name != d.Name {
+				c.classesByName[d.Type.Name] = d
+			}
 		case frontend.DeclConstructor, frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField:
 			if d.Owner != 0 {
 				c.classMembers[d.Owner] = append(c.classMembers[d.Owner], d)
@@ -1252,7 +1255,10 @@ func (c *checker) matchNullishCheck(lhs, rhs *frontend.Node) (int, *frontend.Typ
 }
 
 func (c *checker) matchInstanceofCheck(lhs, rhs *frontend.Node) (int, *frontend.Type, bool) {
-	if lhs == nil || rhs == nil || lhs.Kind != "Identifier" || lhs.Target <= 0 || rhs.Kind != "Identifier" {
+	if lhs == nil || rhs == nil || lhs.Kind != "Identifier" || lhs.Target <= 0 {
+		return 0, nil, false
+	}
+	if rhs.Kind != "Identifier" && !(rhs.Kind == "PropertyAccessExpression" && rhs.Target > 0) {
 		return 0, nil, false
 	}
 	if rhs.Target > 0 {
@@ -1928,6 +1934,9 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		state.Reachable = false
 		return
 	case "PropertyAccessExpression":
+		if n.Target > 0 {
+			return
+		}
 		if len(n.Children) >= 1 && n.Name != "" {
 			c.checkPrivateAccess(n.Start, n.Name)
 			if n.Children[0].Kind == "Identifier" && n.Children[0].Target > 0 {
@@ -1945,10 +1954,10 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 						base = c.eval.Exclude(base, &frontend.Type{Kind: frontend.KindNull})
 						base = c.eval.Exclude(base, &frontend.Type{Kind: frontend.KindUndefined})
 						if base != nil && base.Kind != frontend.KindNever {
-							c.checkPropertyExists(n.Start, base, n.Name)
+							c.checkPropertyExists(n.Start, base, n.Name, n.Type)
 						}
 					} else {
-						c.checkPropertyExists(n.Start, base, n.Name)
+						c.checkPropertyExists(n.Start, base, n.Name, n.Type)
 					}
 				}
 			}
@@ -1994,7 +2003,7 @@ func (c *checker) hasClassMethod(className, methodName string) bool {
 		return false
 	}
 	for id, cls := range c.classesByID {
-		if cls.Name != className {
+		if cls.Name != className && (cls.Type == nil || cls.Type.Name != className) {
 			continue
 		}
 		visited := make(map[int]bool)
@@ -2016,7 +2025,7 @@ func (c *checker) hasClassMethod(className, methodName string) bool {
 	return false
 }
 
-func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName string) {
+func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName string, propType *frontend.Type) {
 	switch base.Kind {
 	case frontend.KindUnknown:
 		c.report(start, "sema.unknown-property", "类型为 unknown 的值必须先经类型缩窄，不能直接访问属性 %q", propName)
@@ -2047,6 +2056,11 @@ func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName s
 		}
 		if c.hasClassMethod(base.Name, propName) {
 			return
+		}
+		if base.Name != "" && c.classesByName[base.Name] == nil && propType != nil {
+			if resolvedProp := c.eval.Resolve(propType); resolvedProp != nil && resolvedProp.Kind == frontend.KindFunction {
+				return
+			}
 		}
 		c.report(start, "sema.unknown-property", "类型 %s 上不存在属性 %q", base.String(), propName)
 	case frontend.KindUnion:

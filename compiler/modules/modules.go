@@ -258,6 +258,9 @@ func (t *Table) resolveExport(modPath, name string, visiting map[string]bool) (R
 	if exp.TypeOnly {
 		return Ref{}, diagnostic.New(diagnostic.Source, "module.type-import", "模块 %s 的值导入 %q 指向类型导出", modPath, name)
 	}
+	if exp.Namespace {
+		return Ref{Module: target.ModulePath, ID: 0, Name: exp.Name}, nil
+	}
 	if exp.FromModule != "" {
 		fromName := exp.FromName
 		if fromName == "" {

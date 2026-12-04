@@ -173,7 +173,7 @@ func (f *Facts) Validate() error {
 			}
 			continue
 		}
-		if !exp.TypeOnly && exp.ID <= 0 {
+		if !exp.TypeOnly && !exp.Namespace && exp.ID <= 0 {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-export", "导出 %q 没有声明 ID", exp.Name)
 		}
 	}

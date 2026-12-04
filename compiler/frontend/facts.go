@@ -98,6 +98,7 @@ type Export struct {
 	FromModule string `json:"fromModule,omitempty"`
 	FromName   string `json:"fromName,omitempty"`
 	TypeOnly   bool   `json:"typeOnly,omitempty"`
+	Namespace  bool   `json:"namespace,omitempty"`
 	Start      int    `json:"start"`
 	Length     int    `json:"length"`
 }

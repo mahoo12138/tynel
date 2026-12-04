@@ -518,6 +518,18 @@ func (c *checker) node(n *frontend.Node) {
 	case "TypeAliasDeclaration", "InterfaceDeclaration":
 		// 类型声明由 Aliases 单独核对，这里不进入运行值。
 		return
+	case "ModuleDeclaration":
+		switch n.Op {
+		case "type-only":
+			return
+		case "augmentation-value":
+			c.report(n.Start, "cap.unsupported-declaration", "非 .d.ts 文件中的 declare module 仅支持类型增强（interface/type），不支持环境值声明")
+		case "ambient-value":
+			c.report(n.Start, "cap.unsupported-declaration", "非 .d.ts 文件中的 declare namespace 仅支持类型声明，不支持环境值声明")
+		default:
+			c.report(n.Start, "cap.unsupported-syntax", "模块或命名空间声明不在当前子集内")
+		}
+		return
 	case "ImportDeclaration":
 		// 命名导入、默认导入、混合导入、命名空间导入与副作用导入均由模块符号表核对。
 		return

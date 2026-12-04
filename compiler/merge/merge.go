@@ -303,14 +303,19 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			continue
 		}
 		unitStdlib := map[stdlibKey]map[string]bool{}
-		nsImports := map[string]string{} // 本地命名空间名 → 目标模块路径
-		namedImports := map[string]int{} // 本地具名导入名 → 目标全局声明 ID
+		nsImports := map[string]string{}     // 本地命名空间名 → 目标模块路径
+		namedNsImports := map[string]nsRef{} // 本地导入的 export namespace 名 → (目标模块, 导出命名空间名)
+		namedImports := map[string]int{}     // 本地具名导入名 → 目标全局声明 ID
 		for _, imp := range unit.Facts.Imports {
 			if imp.TypeOnly {
 				continue
 			}
 			if imp.Namespace {
 				nsImports[imp.Local] = imp.Module
+				continue
+			}
+			if exp, ok := rawExports[imp.Module][imp.Imported]; ok && exp.Namespace {
+				namedNsImports[imp.Local] = nsRef{module: imp.Module, name: exp.Name}
 				continue
 			}
 			if id, ok := resolveMember(imp.Module, imp.Imported); ok && id != 0 {
@@ -365,7 +370,7 @@ func Build(units []Unit, order []string) (*Merged, error) {
 				callTargets[call.Start] = remapID(call.Callee, ids[path])
 			}
 		}
-		m.Bodies[path] = remapNode(unit.Facts.Module, ids[path], callTargets, refTargets, nsImports, resolveMember, typeTableOffset)
+		m.Bodies[path] = remapNode(unit.Facts.Module, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, typeTableOffset)
 		for _, decl := range unit.Facts.Declarations {
 			copy := decl
 			copy.ID = ids[path][decl.ID]
@@ -388,8 +393,8 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			copy.Type = frontend.RemapTypePtrRefs(decl.Type, typeTableOffset)
 			copy.Result = frontend.RemapTypePtrRefs(decl.Result, typeTableOffset)
 			copy.Parameters = remapIDs(decl.Parameters, ids[path])
-			copy.Body = remapNode(decl.Body, ids[path], callTargets, refTargets, nsImports, resolveMember, typeTableOffset)
-			copy.Pattern = remapNode(decl.Pattern, ids[path], callTargets, refTargets, nsImports, resolveMember, typeTableOffset)
+			copy.Body = remapNode(decl.Body, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, typeTableOffset)
+			copy.Pattern = remapNode(decl.Pattern, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, typeTableOffset)
 			merged.Declarations = append(merged.Declarations, copy)
 		}
 		for _, ref := range unit.Facts.References {
@@ -523,7 +528,27 @@ func remapIDs(in []int, ids map[int]int) []int {
 	return out
 }
 
-func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[int]int, nsImports map[string]string, resolveMember func(string, string) (int, bool), typeOffset int) *frontend.Node {
+type nsRef struct {
+	module string
+	name   string
+}
+
+func propertyAccessChain(n *frontend.Node) (root string, parts []string, ok bool) {
+	cur := n
+	for cur != nil && cur.Kind == "PropertyAccessExpression" && cur.Op != "?." && len(cur.Children) == 1 && cur.Name != "" {
+		parts = append(parts, cur.Name)
+		cur = &cur.Children[0]
+	}
+	if cur == nil || cur.Kind != "Identifier" || cur.Target != 0 || len(parts) == 0 {
+		return "", nil, false
+	}
+	for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
+		parts[i], parts[j] = parts[j], parts[i]
+	}
+	return cur.Name, parts, true
+}
+
+func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[int]int, nsImports map[string]string, namedNsImports map[string]nsRef, resolveMember func(string, string) (int, bool), typeOffset int) *frontend.Node {
 	if n == nil {
 		return nil
 	}
@@ -538,15 +563,30 @@ func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[in
 	}
 	out.Children = make([]frontend.Node, len(n.Children))
 	for i := range n.Children {
-		child := remapNode(&n.Children[i], ids, callTargets, refTargets, nsImports, resolveMember, typeOffset)
+		child := remapNode(&n.Children[i], ids, callTargets, refTargets, nsImports, namedNsImports, resolveMember, typeOffset)
 		if child != nil {
 			out.Children[i] = *child
 		}
 	}
-	if n.Kind == "PropertyAccessExpression" && len(out.Children) == 1 && out.Children[0].Kind == "Identifier" && out.Children[0].Target == 0 {
-		if targetMod, ok := nsImports[out.Children[0].Name]; ok {
-			if target, ok := resolveMember(targetMod, out.Name); ok && target != 0 {
-				out.Target = target
+	if n.Kind == "PropertyAccessExpression" && out.Target == 0 {
+		if root, parts, ok := propertyAccessChain(&out); ok {
+			if len(parts) == 1 {
+				if targetMod, ok := nsImports[root]; ok {
+					if target, ok := resolveMember(targetMod, parts[0]); ok && target != 0 {
+						out.Target = target
+					}
+				}
+			} else if targetMod, ok := nsImports[root]; ok {
+				if target, ok := resolveMember(targetMod, "$ns$"+strings.Join(parts, "$")); ok && target != 0 {
+					out.Target = target
+				}
+			}
+			if out.Target == 0 {
+				if ns, ok := namedNsImports[root]; ok {
+					if target, ok := resolveMember(ns.module, "$ns$"+ns.name+"$"+strings.Join(parts, "$")); ok && target != 0 {
+						out.Target = target
+					}
+				}
 			}
 		}
 	}

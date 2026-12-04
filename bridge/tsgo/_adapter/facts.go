@@ -96,6 +96,7 @@ type factExport struct {
 	FromModule string `json:"fromModule,omitempty"`
 	FromName   string `json:"fromName,omitempty"`
 	TypeOnly   bool   `json:"typeOnly,omitempty"`
+	Namespace  bool   `json:"namespace,omitempty"`
 	Start      int    `json:"start"`
 	Length     int    `json:"length"`
 }
@@ -241,15 +242,17 @@ func (s *Session) Facts() ([]byte, error) {
 	defer release()
 
 	b := &factBuilder{
-		file:           s.file,
-		program:        s.program,
-		checker:        chk,
-		stdlibByFile:   s.stdlibByFile,
-		ids:            make(map[*ast.Symbol]int),
-		declByNode:     make(map[*ast.Node]int),
-		classIDByNode:  make(map[*ast.Node]int),
-		declNameNodes:  make(map[*ast.Node]bool),
-		typeTableByPtr: make(map[*checker.Type]int),
+		file:               s.file,
+		program:            s.program,
+		checker:            chk,
+		stdlibByFile:       s.stdlibByFile,
+		ids:                make(map[*ast.Symbol]int),
+		declByNode:         make(map[*ast.Node]int),
+		classIDByNode:      make(map[*ast.Node]int),
+		declNameNodes:      make(map[*ast.Node]bool),
+		namespaceDecls:     make(map[int]bool),
+		exportedNamespaces: make(map[string]int),
+		typeTableByPtr:     make(map[*checker.Type]int),
 		payload: factsPayload{
 			SchemaVersion: 1,
 			Session:       s.id,
@@ -265,18 +268,20 @@ func (s *Session) Facts() ([]byte, error) {
 }
 
 type factBuilder struct {
-	err            error
-	file           *ast.SourceFile
-	program        *compiler.Program
-	checker        *checker.Checker
-	stdlibByFile   map[string]string
-	ids            map[*ast.Symbol]int
-	declByNode     map[*ast.Node]int
-	classIDByNode  map[*ast.Node]int
-	declNameNodes  map[*ast.Node]bool
-	nextID         int
-	typeTableByPtr map[*checker.Type]int
-	payload        factsPayload
+	err                error
+	file               *ast.SourceFile
+	program            *compiler.Program
+	checker            *checker.Checker
+	stdlibByFile       map[string]string
+	ids                map[*ast.Symbol]int
+	declByNode         map[*ast.Node]int
+	classIDByNode      map[*ast.Node]int
+	declNameNodes      map[*ast.Node]bool
+	namespaceDecls     map[int]bool
+	exportedNamespaces map[string]int
+	nextID             int
+	typeTableByPtr     map[*checker.Type]int
+	payload            factsPayload
 }
 
 // privateMemberName 将类内 ES 私有成员 #name 编码为按声明类 ID 词法隔离的规范名。
@@ -567,6 +572,8 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 				Start:  b.startOf(stmt),
 				Length: stmt.End() - b.startOf(stmt),
 			})
+		case ast.IsModuleDeclaration(stmt):
+			b.collectModuleDeclaration(stmt, nil, ast.HasSyntacticModifier(stmt, ast.ModifierFlagsExport), module, &queue, &deferred)
 		default:
 			// 模块级表达式要等所有声明登记完再转：它可能调用后面才声明的函数。
 			// 先占位，保持源码顺序。
@@ -604,6 +611,260 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 			b.fillVariable(item)
 		}
 	}
+}
+
+// isTypeOnlyModuleBody 报告 namespace / declare module 体是否仅包含类型声明（interface/type/空块/纯类型子命名空间）。
+func isTypeOnlyModuleBody(body *ast.Node) bool {
+	if body == nil {
+		return true
+	}
+	if ast.IsModuleDeclaration(body) {
+		return isTypeOnlyModuleBody(body.AsModuleDeclaration().Body)
+	}
+	if body.Kind != ast.KindModuleBlock {
+		return false
+	}
+	block := body.AsModuleBlock()
+	if block.Statements == nil {
+		return true
+	}
+	for _, s := range block.Statements.Nodes {
+		switch {
+		case ast.IsTypeAliasDeclaration(s), ast.IsInterfaceDeclaration(s):
+			continue
+		case ast.IsModuleDeclaration(s):
+			if !isTypeOnlyModuleBody(s.AsModuleDeclaration().Body) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// namespacePrefixForNode 若声明节点位于 TypeScript namespace 块内，返回其合成前缀 "$ns$A$B$"。
+func namespacePrefixForNode(decl *ast.Node) string {
+	if decl == nil {
+		return ""
+	}
+	var parts []string
+	for p := decl.Parent; p != nil; p = p.Parent {
+		if ast.IsModuleDeclaration(p) {
+			md := p.AsModuleDeclaration()
+			name := md.Name()
+			if name == nil || name.Kind != ast.KindIdentifier || md.Keyword == ast.KindGlobalKeyword {
+				return ""
+			}
+			parts = append(parts, name.Text())
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
+		parts[i], parts[j] = parts[j], parts[i]
+	}
+	return "$ns$" + strings.Join(parts, "$") + "$"
+}
+
+// collectModuleDeclaration 收集 TypeScript namespace、嵌套 namespace A.B 与 declare module 类型增强。
+// 返回该命名空间子树内是否包含至少一个可导出运行时值成员。
+func (b *factBuilder) collectModuleDeclaration(stmt *ast.Node, prefix []string, exported bool, module *factNode, queue *[]pending, deferred *[]deferredNode) bool {
+	md := stmt.AsModuleDeclaration()
+	start := b.startOf(stmt)
+	length := stmt.End() - start
+	isDTS := strings.HasSuffix(b.file.FileName(), ".d.ts")
+	nameNode := md.Name()
+
+	// 1. 模块增强 declare module "./mod.ts" { ... } / declare global { ... }
+	if nameNode == nil || nameNode.Kind == ast.KindStringLiteral || md.Keyword == ast.KindGlobalKeyword {
+		if isDTS || isTypeOnlyModuleBody(md.Body) {
+			module.Children = append(module.Children, factNode{
+				Kind:   "ModuleDeclaration",
+				Op:     "type-only",
+				Start:  start,
+				Length: length,
+			})
+			return false
+		}
+		module.Children = append(module.Children, factNode{
+			Kind:   "ModuleDeclaration",
+			Op:     "augmentation-value",
+			Start:  start,
+			Length: length,
+		})
+		return false
+	}
+
+	// 2. ambient declare namespace Foo { ... }
+	if ast.HasSyntacticModifier(stmt, ast.ModifierFlagsAmbient) {
+		if isDTS || isTypeOnlyModuleBody(md.Body) {
+			module.Children = append(module.Children, factNode{
+				Kind:   "ModuleDeclaration",
+				Op:     "type-only",
+				Start:  start,
+				Length: length,
+			})
+			return false
+		}
+		module.Children = append(module.Children, factNode{
+			Kind:   "ModuleDeclaration",
+			Op:     "ambient-value",
+			Start:  start,
+			Length: length,
+		})
+		return false
+	}
+
+	nsName := nameNode.Text()
+	path := append(append([]string(nil), prefix...), nsName)
+	nsPrefix := "$ns$" + strings.Join(path, "$") + "$"
+	hasValue := false
+
+	if md.Body != nil && ast.IsModuleDeclaration(md.Body) {
+		// 点号嵌套写法：namespace A.B { ... }
+		if b.collectModuleDeclaration(md.Body, path, exported, module, queue, deferred) {
+			hasValue = true
+		}
+	} else if md.Body != nil && md.Body.Kind == ast.KindModuleBlock {
+		block := md.Body.AsModuleBlock()
+		if block.Statements != nil {
+			for _, s := range block.Statements.Nodes {
+				memberExported := exported && ast.HasSyntacticModifier(s, ast.ModifierFlagsExport)
+				switch {
+				case ast.IsFunctionDeclaration(s):
+					if s.Body() == nil && !ast.HasSyntacticModifier(s, ast.ModifierFlagsAmbient) && b.hasFunctionImplementation(s) {
+						continue
+					}
+					if s.Name() == nil {
+						index := len(module.Children)
+						module.Children = append(module.Children, factNode{})
+						*deferred = append(*deferred, deferredNode{index: index, node: s})
+						continue
+					}
+					prevExpLen := len(b.payload.Exports)
+					item := b.declareFunction(s, memberExported, false)
+					d := &b.payload.Declarations[item.index]
+					d.Name = nsPrefix + d.Name
+					b.namespaceDecls[d.ID] = true
+					if memberExported && len(b.payload.Exports) > prevExpLen {
+						b.payload.Exports[len(b.payload.Exports)-1].Name = d.Name
+						hasValue = true
+					}
+					*queue = append(*queue, item)
+				case ast.IsClassDeclaration(s):
+					if s.Name() == nil {
+						index := len(module.Children)
+						module.Children = append(module.Children, factNode{})
+						*deferred = append(*deferred, deferredNode{index: index, node: s})
+						continue
+					}
+					prevExpLen := len(b.payload.Exports)
+					clsIdx, items := b.declareClass(s, memberExported, false)
+					d := &b.payload.Declarations[clsIdx]
+					d.Name = nsPrefix + d.Name
+					b.namespaceDecls[d.ID] = true
+					if memberExported && len(b.payload.Exports) > prevExpLen {
+						b.payload.Exports[len(b.payload.Exports)-1].Name = d.Name
+						hasValue = true
+					}
+					*queue = append(*queue, items...)
+					module.Children = append(module.Children, factNode{
+						Kind:   "ClassDeclaration",
+						Start:  b.startOf(s),
+						Length: s.End() - b.startOf(s),
+						Decl:   d.ID,
+					})
+				case ast.IsEnumDeclaration(s):
+					prevExpLen := len(b.payload.Exports)
+					enumID := b.declareEnum(s, memberExported)
+					for i := len(b.payload.Declarations) - 1; i >= 0; i-- {
+						if b.payload.Declarations[i].ID == enumID {
+							b.payload.Declarations[i].Name = nsPrefix + b.payload.Declarations[i].Name
+							b.namespaceDecls[enumID] = true
+							if memberExported && len(b.payload.Exports) > prevExpLen {
+								b.payload.Exports[len(b.payload.Exports)-1].Name = b.payload.Declarations[i].Name
+								hasValue = true
+							}
+							break
+						}
+					}
+					module.Children = append(module.Children, factNode{
+						Kind:   "EnumDeclaration",
+						Start:  b.startOf(s),
+						Length: s.End() - b.startOf(s),
+						Decl:   enumID,
+					})
+				case ast.IsVariableStatement(s):
+					list := s.AsVariableStatement().DeclarationList.AsVariableDeclarationList()
+					constDecl := list.Flags&ast.NodeFlagsConst != 0
+					for _, decl := range list.Declarations.Nodes {
+						prevExpLen := len(b.payload.Exports)
+						item := b.declareVariable(decl, memberExported)
+						d := &b.payload.Declarations[item.index]
+						d.Name = nsPrefix + d.Name
+						b.namespaceDecls[d.ID] = true
+						if memberExported && len(b.payload.Exports) > prevExpLen {
+							b.payload.Exports[len(b.payload.Exports)-1].Name = d.Name
+							hasValue = true
+						}
+						*queue = append(*queue, item)
+						if constDecl {
+							module.Children = append(module.Children, factNode{
+								Kind:   "Const",
+								Start:  b.startOf(decl),
+								Length: decl.End() - b.startOf(decl),
+								Decl:   d.ID,
+							})
+						} else {
+							module.Children = append(module.Children, factNode{
+								Kind:   "VariableStatement",
+								Start:  b.startOf(s),
+								Length: s.End() - b.startOf(s),
+								Decl:   d.ID,
+							})
+						}
+					}
+				case ast.IsTypeAliasDeclaration(s), ast.IsInterfaceDeclaration(s):
+					prevExpLen := len(b.payload.Exports)
+					b.declareAlias(s)
+					// 命名空间内导出的类型不污染模块顶层导出表。
+					if len(b.payload.Exports) > prevExpLen {
+						b.payload.Exports = b.payload.Exports[:prevExpLen]
+					}
+				case ast.IsModuleDeclaration(s):
+					if b.collectModuleDeclaration(s, path, memberExported, module, queue, deferred) {
+						hasValue = true
+					}
+				default:
+					index := len(module.Children)
+					module.Children = append(module.Children, factNode{})
+					*deferred = append(*deferred, deferredNode{index: index, node: s})
+				}
+			}
+		}
+	}
+
+	// 顶层 export namespace Foo：登记模块导出表项（合并声明去重并在出现值成员时升级为 Namespace 导出）。
+	if len(prefix) == 0 && exported {
+		if idx, exists := b.exportedNamespaces[nsName]; exists {
+			if hasValue {
+				b.payload.Exports[idx].Namespace = true
+				b.payload.Exports[idx].TypeOnly = false
+			}
+		} else {
+			b.exportedNamespaces[nsName] = len(b.payload.Exports)
+			b.payload.Exports = append(b.payload.Exports, factExport{
+				Name:      nsName,
+				TypeOnly:  !hasValue,
+				Namespace: hasValue,
+				Start:     start,
+				Length:    length,
+			})
+		}
+	}
+	return hasValue
 }
 
 // declareEnum 登记顶层 enum 及其编译期常量成员；const enum 与非常量成员初始化器
@@ -1891,6 +2152,9 @@ func (b *factBuilder) target(sym *ast.Symbol) (module, name string) {
 					return b.normalizeModule(file.FileName()), privateMemberName(ownerID, raw)
 				}
 			}
+			if prefix := namespacePrefixForNode(decl); prefix != "" && !ast.IsModuleDeclaration(decl) {
+				return b.normalizeModule(file.FileName()), prefix + declName.Text()
+			}
 			return b.normalizeModule(file.FileName()), declName.Text()
 		}
 	}
@@ -3081,6 +3345,13 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 				}
 			} else {
 				out.Name = name.Text()
+				if access.QuestionDotToken == nil {
+					if sym := b.checker.GetSymbolAtLocation(name); sym != nil {
+						if id := b.lookup(sym); id != 0 && b.namespaceDecls[id] {
+							out.Target = id
+						}
+					}
+				}
 			}
 		}
 		if access.Expression != nil {

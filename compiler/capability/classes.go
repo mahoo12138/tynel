@@ -449,8 +449,8 @@ func (c *checker) classNewExpression(n *frontend.Node) {
 	callee := &n.Children[0]
 	args := n.Children[1:]
 
-	// 本地类构造调用
-	if callee.Kind == "Identifier" && callee.Target != 0 {
+	// 本地类构造调用（含命名空间内类 new Foo.Bar(...)）
+	if (callee.Kind == "Identifier" || callee.Kind == "PropertyAccessExpression") && callee.Target != 0 {
 		if cls, ok := c.classesByID[callee.Target]; ok {
 			if cls.Abstract {
 				c.report(n.Start, "cap.abstract-instantiation", "不能直接实例化抽象类 %q", cls.Name)
@@ -493,6 +493,10 @@ func (c *checker) classNewExpression(n *frontend.Node) {
 	}
 	if callee.Kind == "PropertyAccessExpression" && len(callee.Children) == 1 &&
 		callee.Children[0].Kind == "Identifier" && c.namespaces[callee.Children[0].Name] != "" {
+		c.checkCrossModuleArgsWithSpread(args, "new "+callee.Name)
+		return
+	}
+	if c.isCrossModuleNamespaceRef(callee) {
 		c.checkCrossModuleArgsWithSpread(args, "new "+callee.Name)
 		return
 	}
@@ -588,8 +592,16 @@ func (c *checker) instanceofExpr(n *frontend.Node) {
 			return
 		}
 	}
+	if right.Kind == "PropertyAccessExpression" && right.Target != 0 {
+		if _, ok := c.classesByID[right.Target]; ok {
+			return
+		}
+	}
 	if right.Kind == "PropertyAccessExpression" && len(right.Children) == 1 &&
 		right.Children[0].Kind == "Identifier" && c.namespaces[right.Children[0].Name] != "" {
+		return
+	}
+	if c.isCrossModuleNamespaceRef(right) {
 		return
 	}
 	c.report(right.Start, "cap.unsupported-syntax", "instanceof 右侧只支持类声明或内置 Error 构造器")
@@ -789,8 +801,18 @@ func (c *checker) isClassRef(n *frontend.Node) (classID int, isCrossModule bool,
 			}
 		}
 	}
+	if n.Kind == "PropertyAccessExpression" && n.Target != 0 {
+		if _, exists := c.classesByID[n.Target]; exists {
+			return n.Target, false, true
+		}
+	}
 	if n.Kind == "PropertyAccessExpression" && len(n.Children) == 1 &&
 		n.Children[0].Kind == "Identifier" && c.namespaces[n.Children[0].Name] != "" {
+		if n.Type != nil && c.facts.ResolveType(n.Type).Kind == frontend.KindObject {
+			return 0, true, true
+		}
+	}
+	if c.isCrossModuleNamespaceRef(n) {
 		if n.Type != nil && c.facts.ResolveType(n.Type).Kind == frontend.KindObject {
 			return 0, true, true
 		}

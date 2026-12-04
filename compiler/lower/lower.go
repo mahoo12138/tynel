@@ -728,8 +728,8 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 	for i := range body.Children {
 		stmt := &body.Children[i]
 		switch stmt.Kind {
-		case "TypeAliasDeclaration", "InterfaceDeclaration":
-			// 类型声明不产生运行时值；能力检查已经核对过类别。
+		case "TypeAliasDeclaration", "InterfaceDeclaration", "ModuleDeclaration":
+			// 类型声明与纯类型模块增强不产生运行时值；能力检查已经核对过类别。
 			continue
 		case "ImportDeclaration", "ExportDeclaration", "EnumDeclaration", "ExportAssignment":
 			// 导入、再导出、编译期枚举与默认导出绑定由模块符号表核对；初始化体本身不产生运行时语句。

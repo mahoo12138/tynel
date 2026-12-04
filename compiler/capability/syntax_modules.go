@@ -262,7 +262,50 @@ func (c *checker) bindingElement(elem *frontend.Node, srcType *frontend.Type, wh
 	}
 }
 
-// namespaceCall 检查通过命名空间发起的调用：mod.fn(...) 或 stdMod.fn(...)。
+// propertyAccessRoot 提取属性访问链最左侧的根标识符（如 A.B.c 返回 A）。
+func propertyAccessRoot(n *frontend.Node) *frontend.Node {
+	cur := n
+	for cur != nil && cur.Kind == "PropertyAccessExpression" && len(cur.Children) == 1 {
+		cur = &cur.Children[0]
+	}
+	if cur != nil && cur.Kind == "Identifier" {
+		return cur
+	}
+	return nil
+}
+
+// isCrossModuleNamespaceRef 判断属性访问链是否指向跨模块导入的 export namespace 成员（如 Foo.bar 或 Foo.Inner.bar）。
+func (c *checker) isCrossModuleNamespaceRef(n *frontend.Node) bool {
+	if n == nil || n.Kind != "PropertyAccessExpression" || n.Op == "?." {
+		return false
+	}
+	root := propertyAccessRoot(n)
+	if root == nil || root.Target != 0 {
+		return false
+	}
+	isImported := c.namespaces[root.Name] != ""
+	if !isImported {
+		for _, imp := range c.facts.Imports {
+			if !imp.TypeOnly && imp.Local == root.Name {
+				isImported = true
+				break
+			}
+		}
+	}
+	if !isImported {
+		return false
+	}
+	for _, ref := range c.facts.References {
+		if ref.Name == n.Name && ref.Start >= n.Start && ref.Start < n.Start+n.Length &&
+			ref.TargetModule != "" && ref.TargetModule != c.facts.ModulePath &&
+			len(ref.TargetName) > 4 && ref.TargetName[:4] == "$ns$" {
+			return true
+		}
+	}
+	return false
+}
+
+// namespaceCall 检查通过命名空间发起的调用：mod.fn(...)、stdMod.fn(...) 或 Foo.fn(...)。
 func (c *checker) namespaceCall(n, callee *frontend.Node, args []frontend.Node) bool {
 	if callee.Target != 0 {
 		decl, ok := c.facts.Declaration(callee.Target)
@@ -284,37 +327,40 @@ func (c *checker) namespaceCall(n, callee *frontend.Node, args []frontend.Node) 
 		}
 		return false
 	}
-	if len(callee.Children) != 1 || callee.Children[0].Kind != "Identifier" || callee.Children[0].Target != 0 {
-		return false
-	}
-	modPath, ok := c.namespaces[callee.Children[0].Name]
-	if !ok {
-		return false
-	}
-	if mod, ok := stdlib.Lookup(modPath); ok {
-		if !c.checkNoSpreadArgs(args) {
+	if len(callee.Children) == 1 && callee.Children[0].Kind == "Identifier" && callee.Children[0].Target == 0 {
+		if modPath, ok := c.namespaces[callee.Children[0].Name]; ok {
+			if mod, ok := stdlib.Lookup(modPath); ok {
+				if !c.checkNoSpreadArgs(args) {
+					return true
+				}
+				exp, found := mod.Export(callee.Name)
+				if !found {
+					c.report(n.Start, "cap.unknown-callee", "标准库模块 %s 没有导出 %q", mod.Specifier, callee.Name)
+					return true
+				}
+				c.stdlibCall(n, mod, exp, args)
+				return true
+			}
+			c.checkCrossModuleArgsWithSpread(args, callee.Children[0].Name+"."+callee.Name)
 			return true
 		}
-		exp, found := mod.Export(callee.Name)
-		if !found {
-			c.report(n.Start, "cap.unknown-callee", "标准库模块 %s 没有导出 %q", mod.Specifier, callee.Name)
-			return true
-		}
-		c.stdlibCall(n, mod, exp, args)
+	}
+	if c.isCrossModuleNamespaceRef(callee) {
+		c.checkCrossModuleArgsWithSpread(args, callee.Name)
 		return true
 	}
-	c.checkCrossModuleArgsWithSpread(args, callee.Children[0].Name+"."+callee.Name)
-	return true
+	return false
 }
 
-// namespaceField 检查通过命名空间读取成员值（如 mod.CONST 或 stdMod.PI）。
+// namespaceField 检查通过命名空间读取成员值（如 mod.CONST、stdMod.PI 或 Foo.CONST）。
 func (c *checker) namespaceField(n *frontend.Node) bool {
 	if n.Target != 0 {
 		decl, ok := c.facts.Declaration(n.Target)
 		if !ok {
 			return false
 		}
-		if decl.Kind == frontend.DeclStdlib {
+		switch decl.Kind {
+		case frontend.DeclStdlib:
 			if mod, exp, ok := stdlib.LookupExport(decl.Module, decl.Name); ok {
 				if exp.Kind == stdlib.ExportConstant {
 					return true
@@ -323,30 +369,37 @@ func (c *checker) namespaceField(n *frontend.Node) bool {
 					"标准库原生函数 %s.%s 不能直接作为函数值使用，请直接调用或包一层箭头函数", mod.Specifier, exp.Name)
 				return true
 			}
+		case frontend.DeclClass:
+			c.report(n.Start, "cap.unsupported-syntax", "类 %q 不能作为一等值传递，请通过 new 或静态成员使用", n.Name)
+			return true
+		case frontend.DeclEnum:
+			c.report(n.Start, "cap.unsupported-syntax", "枚举 %q 不能作为运行时对象值使用，请通过成员访问", n.Name)
+			return true
 		}
 		return true
 	}
-	if len(n.Children) != 1 || n.Children[0].Kind != "Identifier" || n.Children[0].Target != 0 {
-		return false
-	}
-	modPath, ok := c.namespaces[n.Children[0].Name]
-	if !ok {
-		return false
-	}
-	if mod, ok := stdlib.Lookup(modPath); ok {
-		exp, found := mod.Export(n.Name)
-		if !found {
-			c.report(n.Start, "cap.unknown-field", "标准库模块 %s 没有导出 %q", mod.Specifier, n.Name)
+	if len(n.Children) == 1 && n.Children[0].Kind == "Identifier" && n.Children[0].Target == 0 {
+		if modPath, ok := c.namespaces[n.Children[0].Name]; ok {
+			if mod, ok := stdlib.Lookup(modPath); ok {
+				exp, found := mod.Export(n.Name)
+				if !found {
+					c.report(n.Start, "cap.unknown-field", "标准库模块 %s 没有导出 %q", mod.Specifier, n.Name)
+					return true
+				}
+				if exp.Kind == stdlib.ExportConstant {
+					return true
+				}
+				c.report(n.Start, "cap.unsupported-syntax",
+					"标准库原生函数 %s.%s 不能直接作为函数值使用，请直接调用或包一层箭头函数", mod.Specifier, exp.Name)
+				return true
+			}
 			return true
 		}
-		if exp.Kind == stdlib.ExportConstant {
-			return true
-		}
-		c.report(n.Start, "cap.unsupported-syntax",
-			"标准库原生函数 %s.%s 不能直接作为函数值使用，请直接调用或包一层箭头函数", mod.Specifier, exp.Name)
+	}
+	if c.isCrossModuleNamespaceRef(n) {
 		return true
 	}
-	return true
+	return false
 }
 
 // directFunctionCall 核对直接函数调用的参数个数、默认参数与剩余参数形状。
