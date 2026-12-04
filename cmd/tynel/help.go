@@ -110,7 +110,7 @@ tynel pkg cache [list|verify|prune] [--root <目录>] [--json]
 compiler/natives）生成确定性 Markdown 或 JSON API 参考文档。
 
 模式：
-  --stdlib         输出全部 9 个内置 @tynel/* 标准库模块文档（含 Native ABI 副作用与目标支持）。
+  --stdlib         输出全部 17 个内置 @tynel/* 标准库模块文档（含 Native ABI 副作用与目标支持）。
   @tynel/<mod>     输出单个内置标准库模块文档（如 @tynel/math、@tynel/test）。
   <file|dir>...    解析指定的 .ts 文件或递归目录（自动跳过 .d.ts 与 *.test.ts）；
                    在含 tynel.json 的项目目录内或配合 --root 可省略路径。
