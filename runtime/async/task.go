@@ -1259,3 +1259,134 @@ func CondBroadcast(id float64) {
 		tynelrt.PromiseResolve(immediate, nil)
 	}
 }
+
+const maxSafeAtomicInt = 9007199254740991 // 2^53 - 1
+
+var (
+	atomicIntTable  = make(map[uint64]*atomic.Int64)
+	atomicBoolTable = make(map[uint64]*atomic.Bool)
+)
+
+func validateSafeAtomicInt(v float64, op string) int64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v != math.Trunc(v) || math.Abs(v) > maxSafeAtomicInt {
+		tynelrt.ErrorThrow(tynelrt.ErrorNewNamed(
+			tynelrt.StringFromUTF8("RangeError"),
+			tynelrt.StringFromUTF8(op+": value must be a finite safe integer"),
+		))
+	}
+	return int64(v)
+}
+
+func lookupAtomicInt(id float64, op string) *atomic.Int64 {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		tynelrt.ErrorThrow(invalidSyncHandleErr(op, "AtomicInt"))
+	}
+	syncMu.Lock()
+	a := atomicIntTable[hid]
+	syncMu.Unlock()
+	if a == nil {
+		tynelrt.ErrorThrow(invalidSyncHandleErr(op, "AtomicInt"))
+	}
+	return a
+}
+
+func lookupAtomicBool(id float64, op string) *atomic.Bool {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		tynelrt.ErrorThrow(invalidSyncHandleErr(op, "AtomicBool"))
+	}
+	syncMu.Lock()
+	a := atomicBoolTable[hid]
+	syncMu.Unlock()
+	if a == nil {
+		tynelrt.ErrorThrow(invalidSyncHandleErr(op, "AtomicBool"))
+	}
+	return a
+}
+
+// AtomicIntNew 创建一个顺序一致的安全整数原子变量并返回句柄 ID。
+func AtomicIntNew(initial float64) float64 {
+	initVal := validateSafeAtomicInt(initial, "atomicIntNew")
+	id := syncNextID.Add(1)
+	a := &atomic.Int64{}
+	a.Store(initVal)
+	syncMu.Lock()
+	atomicIntTable[id] = a
+	syncMu.Unlock()
+	return float64(id)
+}
+
+// AtomicIntLoad 顺序一致地读取 AtomicInt 当前值。
+func AtomicIntLoad(id float64) float64 {
+	return float64(lookupAtomicInt(id, "atomicIntLoad").Load())
+}
+
+// AtomicIntStore 顺序一致地写入 AtomicInt 新值。
+func AtomicIntStore(id, value float64) {
+	v := validateSafeAtomicInt(value, "atomicIntStore")
+	lookupAtomicInt(id, "atomicIntStore").Store(v)
+}
+
+// AtomicIntAdd 无锁 CAS 原子增减并返回新值；若结果超出安全整数范围则不修改并抛出 RangeError。
+func AtomicIntAdd(id, delta float64) float64 {
+	d := validateSafeAtomicInt(delta, "atomicIntAdd")
+	a := lookupAtomicInt(id, "atomicIntAdd")
+	for {
+		cur := a.Load()
+		next := cur + d
+		if next > maxSafeAtomicInt || next < -maxSafeAtomicInt {
+			tynelrt.ErrorThrow(tynelrt.ErrorNewNamed(
+				tynelrt.StringFromUTF8("RangeError"),
+				tynelrt.StringFromUTF8("atomicIntAdd: result exceeds safe integer range"),
+			))
+		}
+		if a.CompareAndSwap(cur, next) {
+			return float64(next)
+		}
+	}
+}
+
+// AtomicIntSwap 顺序一致地将 AtomicInt 替换为 newVal 并返回旧值。
+func AtomicIntSwap(id, newVal float64) float64 {
+	v := validateSafeAtomicInt(newVal, "atomicIntSwap")
+	return float64(lookupAtomicInt(id, "atomicIntSwap").Swap(v))
+}
+
+// AtomicIntCompareAndSwap 顺序一致地比较并交换 AtomicInt，成功返回 true。
+func AtomicIntCompareAndSwap(id, oldVal, newVal float64) bool {
+	ov := validateSafeAtomicInt(oldVal, "atomicIntCompareAndSwap")
+	nv := validateSafeAtomicInt(newVal, "atomicIntCompareAndSwap")
+	return lookupAtomicInt(id, "atomicIntCompareAndSwap").CompareAndSwap(ov, nv)
+}
+
+// AtomicBoolNew 创建一个顺序一致的布尔原子变量并返回句柄 ID。
+func AtomicBoolNew(initial bool) float64 {
+	id := syncNextID.Add(1)
+	a := &atomic.Bool{}
+	a.Store(initial)
+	syncMu.Lock()
+	atomicBoolTable[id] = a
+	syncMu.Unlock()
+	return float64(id)
+}
+
+// AtomicBoolLoad 顺序一致地读取 AtomicBool 当前值。
+func AtomicBoolLoad(id float64) bool {
+	return lookupAtomicBool(id, "atomicBoolLoad").Load()
+}
+
+// AtomicBoolStore 顺序一致地写入 AtomicBool 新值。
+func AtomicBoolStore(id float64, value bool) {
+	lookupAtomicBool(id, "atomicBoolStore").Store(value)
+}
+
+// AtomicBoolSwap 顺序一致地将 AtomicBool 替换为 newVal 并返回旧值。
+func AtomicBoolSwap(id float64, newVal bool) bool {
+	return lookupAtomicBool(id, "atomicBoolSwap").Swap(newVal)
+}
+
+// AtomicBoolCompareAndSwap 顺序一致地比较并交换 AtomicBool，成功返回 true。
+func AtomicBoolCompareAndSwap(id float64, oldVal, newVal bool) bool {
+	return lookupAtomicBool(id, "atomicBoolCompareAndSwap").CompareAndSwap(oldVal, newVal)
+}

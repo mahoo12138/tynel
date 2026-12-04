@@ -212,6 +212,25 @@ func tynelSyncCondNew(mutexID float64) float64        { return rtasync.CondNew(m
 func tynelSyncCondWait(id float64) *tynelPromise      { return rtasync.CondWait(id) }
 func tynelSyncCondSignal(id float64)                  { rtasync.CondSignal(id) }
 func tynelSyncCondBroadcast(id float64)               { rtasync.CondBroadcast(id) }
+func tynelSyncAtomicIntNew(initial float64) float64   { return rtasync.AtomicIntNew(initial) }
+func tynelSyncAtomicIntLoad(id float64) float64       { return rtasync.AtomicIntLoad(id) }
+func tynelSyncAtomicIntStore(id, value float64)       { rtasync.AtomicIntStore(id, value) }
+func tynelSyncAtomicIntAdd(id, delta float64) float64 { return rtasync.AtomicIntAdd(id, delta) }
+func tynelSyncAtomicIntSwap(id, newVal float64) float64 {
+	return rtasync.AtomicIntSwap(id, newVal)
+}
+func tynelSyncAtomicIntCAS(id, oldVal, newVal float64) bool {
+	return rtasync.AtomicIntCompareAndSwap(id, oldVal, newVal)
+}
+func tynelSyncAtomicBoolNew(initial bool) float64     { return rtasync.AtomicBoolNew(initial) }
+func tynelSyncAtomicBoolLoad(id float64) bool         { return rtasync.AtomicBoolLoad(id) }
+func tynelSyncAtomicBoolStore(id float64, value bool) { rtasync.AtomicBoolStore(id, value) }
+func tynelSyncAtomicBoolSwap(id float64, newVal bool) bool {
+	return rtasync.AtomicBoolSwap(id, newVal)
+}
+func tynelSyncAtomicBoolCAS(id float64, oldVal, newVal bool) bool {
+	return rtasync.AtomicBoolCompareAndSwap(id, oldVal, newVal)
+}
 
 // Native ABI v1: @tynel/math（runtime/math）。
 func tynelMathAbs(x float64) float64         { return rtmath.Abs(x) }

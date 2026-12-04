@@ -5,8 +5,8 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "0149a6f5656cb099dbccbe407112532f45969c5d79d8f6c110327f4868dcbac3",
-  "digest": "8a2e076a4ccc770e5bd251272256ad33215c5ce490e813a4dd60d5ac2267ce10",
+  "nativeDigest": "5a9905825d5d6e16491daaba5efe64b96bcce97ef036fa3c9ea87ad976c42893",
+  "digest": "b4bda38bef185825b6d0ccbb61fcb8aeca44c1e92d317ce67a2bdb85656b58ce",
   "modules": [
     {
       "specifier": "@tynel/async",
@@ -1628,7 +1628,7 @@
     {
       "specifier": "@tynel/sync",
       "virtualPath": "/__tynel__/stdlib/sync.d.ts",
-      "sha256": "8b34c0a3c2662682a7043d8c0670eb3e8b3c4c9650ab813534e06de63c45acd1",
+      "sha256": "29efe3be13c50a083e8c783c408731709ca9d21e667d70347d04969e1ec5dc84",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -1636,6 +1636,16 @@
         "windows/amd64"
       ],
       "exports": [
+        {
+          "name": "AtomicBool",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "AtomicInt",
+          "kind": "type",
+          "typeOnly": true
+        },
         {
           "name": "Channel",
           "kind": "type",
@@ -1680,6 +1690,72 @@
           "name": "WaitGroup",
           "kind": "type",
           "typeOnly": true
+        },
+        {
+          "name": "atomicBoolCompareAndSwap",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_bool_cas"
+        },
+        {
+          "name": "atomicBoolLoad",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_bool_load"
+        },
+        {
+          "name": "atomicBoolNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_bool_new"
+        },
+        {
+          "name": "atomicBoolStore",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_bool_store"
+        },
+        {
+          "name": "atomicBoolSwap",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_bool_swap"
+        },
+        {
+          "name": "atomicIntAdd",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_int_add"
+        },
+        {
+          "name": "atomicIntCompareAndSwap",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_int_cas"
+        },
+        {
+          "name": "atomicIntLoad",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_int_load"
+        },
+        {
+          "name": "atomicIntNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_int_new"
+        },
+        {
+          "name": "atomicIntStore",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_int_store"
+        },
+        {
+          "name": "atomicIntSwap",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_int_swap"
         },
         {
           "name": "channelCap",

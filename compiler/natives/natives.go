@@ -308,6 +308,8 @@ func buildRegistry() map[string]Binding {
 		onceSpec         = "object{_id:number,_onceBrand:string}"
 		semaphoreSpec    = "object{_id:number,_semaphoreBrand:string}"
 		condSpec         = "object{_condBrand:string,_id:number}"
+		atomicIntSpec    = "object{_atomicIntBrand:string,_id:number}"
+		atomicBoolSpec   = "object{_atomicBoolBrand:string,_id:number}"
 		queryEntrySpec   = "object{key:string,value:string}"
 		regexSpec        = "object{_pattern:string,_regexBrand:string}"
 		regexMatchSpec   = "object{end:number,groups:array<string>,matched:bool,start:number,text:string}"
@@ -569,7 +571,18 @@ func buildRegistry() map[string]Binding {
 		{"tynel.net.http_serve", nil, []string{"string", "fn(" + httpSrvReqSpec + ")=>promise<" + httpSrvRespSpec + ">"}, "promise<" + netResultSpec(httpServerSpec) + ">", EffectIO, "启动异步 HTTP Server 并并发调度异步处理器"},
 		{"tynel.net.http_server_close", nil, []string{httpServerSpec}, "promise<" + netStatusSpec + ">", EffectIO, "异步优雅关闭 HTTP Server 并释放句柄"},
 
-		// @tynel/sync Channel<T>, Select & Synchronization Primitives (41)
+		// @tynel/sync Channel<T>, Select, Synchronization & Atomic Primitives (52)
+		{"tynel.sync.atomic_bool_cas", nil, []string{atomicBoolSpec, "bool", "bool"}, "bool", EffectMutate, "顺序一致地比较并交换 AtomicBool，成功返回 true"},
+		{"tynel.sync.atomic_bool_load", nil, []string{atomicBoolSpec}, "bool", EffectRead, "顺序一致地读取 AtomicBool 当前值"},
+		{"tynel.sync.atomic_bool_new", nil, []string{"bool"}, atomicBoolSpec, EffectAlloc, "创建顺序一致的布尔原子变量 AtomicBool"},
+		{"tynel.sync.atomic_bool_store", nil, []string{atomicBoolSpec, "bool"}, "void", EffectMutate, "顺序一致地写入 AtomicBool 新值"},
+		{"tynel.sync.atomic_bool_swap", nil, []string{atomicBoolSpec, "bool"}, "bool", EffectMutate, "顺序一致地替换 AtomicBool 并返回旧值"},
+		{"tynel.sync.atomic_int_add", nil, []string{atomicIntSpec, "number"}, "number", EffectMutate, "顺序一致地无锁原子增减安全整数并返回新值（越界抛 RangeError）"},
+		{"tynel.sync.atomic_int_cas", nil, []string{atomicIntSpec, "number", "number"}, "bool", EffectMutate, "顺序一致地比较并交换 AtomicInt，成功返回 true"},
+		{"tynel.sync.atomic_int_load", nil, []string{atomicIntSpec}, "number", EffectRead, "顺序一致地读取 AtomicInt 当前安全整数值"},
+		{"tynel.sync.atomic_int_new", nil, []string{"number"}, atomicIntSpec, EffectAlloc, "创建顺序一致的安全整数原子变量 AtomicInt（非安全整数抛 RangeError）"},
+		{"tynel.sync.atomic_int_store", nil, []string{atomicIntSpec, "number"}, "void", EffectMutate, "顺序一致地写入 AtomicInt 新值（非安全整数抛 RangeError）"},
+		{"tynel.sync.atomic_int_swap", nil, []string{atomicIntSpec, "number"}, "number", EffectMutate, "顺序一致地替换 AtomicInt 并返回旧值"},
 		{"tynel.sync.channel_cap", []string{"T"}, []string{channelSpec}, "number", EffectRead, "返回 Channel<T> 的缓冲区容量（无缓冲通道为 0）"},
 		{"tynel.sync.channel_close", []string{"T"}, []string{channelSpec}, "void", EffectMutate, "幂等关闭 Channel<T>，唤醒阻塞接收者并拒绝阻塞发送者"},
 		{"tynel.sync.channel_is_closed", []string{"T"}, []string{channelSpec}, "bool", EffectRead, "非阻塞查询 Channel<T> 是否已关闭"},

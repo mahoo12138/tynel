@@ -3232,6 +3232,180 @@
       "doc": "判定输入字符串中是否存在匹配"
     },
     {
+      "id": "tynel.sync.atomic_bool_cas",
+      "paramSpecs": [
+        "object{_atomicBoolBrand:string,_id:number}",
+        "bool",
+        "bool"
+      ],
+      "resultSpec": "bool",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "顺序一致地比较并交换 AtomicBool，成功返回 true"
+    },
+    {
+      "id": "tynel.sync.atomic_bool_load",
+      "paramSpecs": [
+        "object{_atomicBoolBrand:string,_id:number}"
+      ],
+      "resultSpec": "bool",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "顺序一致地读取 AtomicBool 当前值"
+    },
+    {
+      "id": "tynel.sync.atomic_bool_new",
+      "paramSpecs": [
+        "bool"
+      ],
+      "resultSpec": "object{_atomicBoolBrand:string,_id:number}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建顺序一致的布尔原子变量 AtomicBool"
+    },
+    {
+      "id": "tynel.sync.atomic_bool_store",
+      "paramSpecs": [
+        "object{_atomicBoolBrand:string,_id:number}",
+        "bool"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "顺序一致地写入 AtomicBool 新值"
+    },
+    {
+      "id": "tynel.sync.atomic_bool_swap",
+      "paramSpecs": [
+        "object{_atomicBoolBrand:string,_id:number}",
+        "bool"
+      ],
+      "resultSpec": "bool",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "顺序一致地替换 AtomicBool 并返回旧值"
+    },
+    {
+      "id": "tynel.sync.atomic_int_add",
+      "paramSpecs": [
+        "object{_atomicIntBrand:string,_id:number}",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "顺序一致地无锁原子增减安全整数并返回新值（越界抛 RangeError）"
+    },
+    {
+      "id": "tynel.sync.atomic_int_cas",
+      "paramSpecs": [
+        "object{_atomicIntBrand:string,_id:number}",
+        "number",
+        "number"
+      ],
+      "resultSpec": "bool",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "顺序一致地比较并交换 AtomicInt，成功返回 true"
+    },
+    {
+      "id": "tynel.sync.atomic_int_load",
+      "paramSpecs": [
+        "object{_atomicIntBrand:string,_id:number}"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "顺序一致地读取 AtomicInt 当前安全整数值"
+    },
+    {
+      "id": "tynel.sync.atomic_int_new",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "object{_atomicIntBrand:string,_id:number}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建顺序一致的安全整数原子变量 AtomicInt（非安全整数抛 RangeError）"
+    },
+    {
+      "id": "tynel.sync.atomic_int_store",
+      "paramSpecs": [
+        "object{_atomicIntBrand:string,_id:number}",
+        "number"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "顺序一致地写入 AtomicInt 新值（非安全整数抛 RangeError）"
+    },
+    {
+      "id": "tynel.sync.atomic_int_swap",
+      "paramSpecs": [
+        "object{_atomicIntBrand:string,_id:number}",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "顺序一致地替换 AtomicInt 并返回旧值"
+    },
+    {
       "id": "tynel.sync.channel_cap",
       "typeParams": [
         "T"

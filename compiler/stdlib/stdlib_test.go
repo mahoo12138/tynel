@@ -351,7 +351,7 @@ func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/encoding", 16)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/regex", 13)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/net", 25)
-	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/sync", 50)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/sync", 63)
 }
 
 func TestSnapshotMatchesFixture(t *testing.T) {

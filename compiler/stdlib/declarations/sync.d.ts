@@ -45,6 +45,16 @@ export interface Cond {
   readonly _id: number;
 }
 
+export interface AtomicInt {
+  readonly _atomicIntBrand: string;
+  readonly _id: number;
+}
+
+export interface AtomicBool {
+  readonly _atomicBoolBrand: string;
+  readonly _id: number;
+}
+
 export declare function channelNew<T>(capacity: number): Channel<T>;
 export declare function channelSend<T>(ch: Channel<T>, value: T): Promise<void>;
 export declare function channelTrySend<T>(ch: Channel<T>, value: T): boolean;
@@ -86,3 +96,14 @@ export declare function condNew(m: Mutex): Cond;
 export declare function condWait(c: Cond): Promise<void>;
 export declare function condSignal(c: Cond): void;
 export declare function condBroadcast(c: Cond): void;
+export declare function atomicIntNew(initial: number): AtomicInt;
+export declare function atomicIntLoad(a: AtomicInt): number;
+export declare function atomicIntStore(a: AtomicInt, value: number): void;
+export declare function atomicIntAdd(a: AtomicInt, delta: number): number;
+export declare function atomicIntSwap(a: AtomicInt, newVal: number): number;
+export declare function atomicIntCompareAndSwap(a: AtomicInt, oldVal: number, newVal: number): boolean;
+export declare function atomicBoolNew(initial: boolean): AtomicBool;
+export declare function atomicBoolLoad(a: AtomicBool): boolean;
+export declare function atomicBoolStore(a: AtomicBool, value: boolean): void;
+export declare function atomicBoolSwap(a: AtomicBool, newVal: boolean): boolean;
+export declare function atomicBoolCompareAndSwap(a: AtomicBool, oldVal: boolean, newVal: boolean): boolean;

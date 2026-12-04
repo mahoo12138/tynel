@@ -684,8 +684,19 @@ func buildCatalog() map[string]*Module {
 		{"condWait", "tynel.sync.cond_wait"},
 		{"condSignal", "tynel.sync.cond_signal"},
 		{"condBroadcast", "tynel.sync.cond_broadcast"},
+		{"atomicIntNew", "tynel.sync.atomic_int_new"},
+		{"atomicIntLoad", "tynel.sync.atomic_int_load"},
+		{"atomicIntStore", "tynel.sync.atomic_int_store"},
+		{"atomicIntAdd", "tynel.sync.atomic_int_add"},
+		{"atomicIntSwap", "tynel.sync.atomic_int_swap"},
+		{"atomicIntCompareAndSwap", "tynel.sync.atomic_int_cas"},
+		{"atomicBoolNew", "tynel.sync.atomic_bool_new"},
+		{"atomicBoolLoad", "tynel.sync.atomic_bool_load"},
+		{"atomicBoolStore", "tynel.sync.atomic_bool_store"},
+		{"atomicBoolSwap", "tynel.sync.atomic_bool_swap"},
+		{"atomicBoolCompareAndSwap", "tynel.sync.atomic_bool_cas"},
 	})
-	for _, typeName := range []string{"Channel", "ChannelRecv", "SelectCase", "Mutex", "RWMutex", "WaitGroup", "Once", "Semaphore", "Cond"} {
+	for _, typeName := range []string{"Channel", "ChannelRecv", "SelectCase", "Mutex", "RWMutex", "WaitGroup", "Once", "Semaphore", "Cond", "AtomicInt", "AtomicBool"} {
 		syncMod.Exports[typeName] = Export{
 			Name:     typeName,
 			Kind:     ExportType,

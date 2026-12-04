@@ -152,6 +152,17 @@ const (
 	supportSyncCondWait            = "tynelSyncCondWait"
 	supportSyncCondSignal          = "tynelSyncCondSignal"
 	supportSyncCondBroadcast       = "tynelSyncCondBroadcast"
+	supportSyncAtomicIntNew        = "tynelSyncAtomicIntNew"
+	supportSyncAtomicIntLoad       = "tynelSyncAtomicIntLoad"
+	supportSyncAtomicIntStore      = "tynelSyncAtomicIntStore"
+	supportSyncAtomicIntAdd        = "tynelSyncAtomicIntAdd"
+	supportSyncAtomicIntSwap       = "tynelSyncAtomicIntSwap"
+	supportSyncAtomicIntCAS        = "tynelSyncAtomicIntCAS"
+	supportSyncAtomicBoolNew       = "tynelSyncAtomicBoolNew"
+	supportSyncAtomicBoolLoad      = "tynelSyncAtomicBoolLoad"
+	supportSyncAtomicBoolStore     = "tynelSyncAtomicBoolStore"
+	supportSyncAtomicBoolSwap      = "tynelSyncAtomicBoolSwap"
+	supportSyncAtomicBoolCAS       = "tynelSyncAtomicBoolCAS"
 )
 
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
@@ -299,6 +310,17 @@ type supportSymbols struct {
 	syncCondWait                 *irName
 	syncCondSignal               *irName
 	syncCondBroadcast            *irName
+	syncAtomicIntNew             *irName
+	syncAtomicIntLoad            *irName
+	syncAtomicIntStore           *irName
+	syncAtomicIntAdd             *irName
+	syncAtomicIntSwap            *irName
+	syncAtomicIntCAS             *irName
+	syncAtomicBoolNew            *irName
+	syncAtomicBoolLoad           *irName
+	syncAtomicBoolStore          *irName
+	syncAtomicBoolSwap           *irName
+	syncAtomicBoolCAS            *irName
 	defs           map[int]typeDef
 	objects        map[int]*objectInfo
 	byPointer      map[*irType]*objectInfo
@@ -572,6 +594,17 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportSyncCondWait, &s.syncCondWait},
 		{supportSyncCondSignal, &s.syncCondSignal},
 		{supportSyncCondBroadcast, &s.syncCondBroadcast},
+		{supportSyncAtomicIntNew, &s.syncAtomicIntNew},
+		{supportSyncAtomicIntLoad, &s.syncAtomicIntLoad},
+		{supportSyncAtomicIntStore, &s.syncAtomicIntStore},
+		{supportSyncAtomicIntAdd, &s.syncAtomicIntAdd},
+		{supportSyncAtomicIntSwap, &s.syncAtomicIntSwap},
+		{supportSyncAtomicIntCAS, &s.syncAtomicIntCAS},
+		{supportSyncAtomicBoolNew, &s.syncAtomicBoolNew},
+		{supportSyncAtomicBoolLoad, &s.syncAtomicBoolLoad},
+		{supportSyncAtomicBoolStore, &s.syncAtomicBoolStore},
+		{supportSyncAtomicBoolSwap, &s.syncAtomicBoolSwap},
+		{supportSyncAtomicBoolCAS, &s.syncAtomicBoolCAS},
 	} {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err

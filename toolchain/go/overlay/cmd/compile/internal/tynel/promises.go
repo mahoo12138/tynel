@@ -780,8 +780,19 @@ func (s *supportSymbols) asyncNativeHelper(target *irPkg, nativeID string, typeA
 	return nil, fmt.Errorf("未支持的 async 原生包装 %q", nativeID)
 }
 
-// syncWrappedNatives 列出由 syncNativeHelper 生成静态 Go IR 包装器的 41 项 @tynel/sync 绑定。
+// syncWrappedNatives 列出由 syncNativeHelper 生成静态 Go IR 包装器的 52 项 @tynel/sync 绑定。
 var syncWrappedNatives = []string{
+	"tynel.sync.atomic_bool_cas",
+	"tynel.sync.atomic_bool_load",
+	"tynel.sync.atomic_bool_new",
+	"tynel.sync.atomic_bool_store",
+	"tynel.sync.atomic_bool_swap",
+	"tynel.sync.atomic_int_add",
+	"tynel.sync.atomic_int_cas",
+	"tynel.sync.atomic_int_load",
+	"tynel.sync.atomic_int_new",
+	"tynel.sync.atomic_int_store",
+	"tynel.sync.atomic_int_swap",
 	"tynel.sync.channel_cap",
 	"tynel.sync.channel_close",
 	"tynel.sync.channel_is_closed",
@@ -1426,6 +1437,107 @@ func (s *supportSymbols) syncNativeHelper(target *irPkg, nativeID string, typeAr
 			fn.Body = []irNode{call, irNewReturn(pos, nil)}
 		} else {
 			fn.Body = []irNode{irNewReturn(pos, []irNode{call})}
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.atomic_int_new", "tynel.sync.atomic_bool_new":
+		rInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		initType := irTypeFloat64()
+		targetSym := s.syncAtomicIntNew
+		brandField, brandVal, namePrefix := "_atomicIntBrand", "atomic-int", "_tynel_sync_ai_new"
+		if nativeID == "tynel.sync.atomic_bool_new" {
+			initType = irTypeBool()
+			targetSym = s.syncAtomicBoolNew
+			brandField, brandVal, namePrefix = "_atomicBoolBrand", "atomic-bool", "_tynel_sync_ab_new"
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("%s$r%d", namePrefix, resultTypeID), []*irType{initType}, []*irType{rInfo.ptrType}, pos)
+		idVal := irNewLocal(fn, pos, irNewLocalSym("_id"), irTypeFloat64())
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), rInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssign(pos, idVal, irNewCall(pos, targetSym, []irNode{fn.Dcl[0]})),
+			irNewAssign(pos, res, irNewAlloc(pos, rInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields[brandField]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, brandVal)})),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_id"]), idVal),
+			irNewReturn(pos, []irNode{res}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.atomic_int_load", "tynel.sync.atomic_bool_load":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		retType := irTypeFloat64()
+		targetSym := s.syncAtomicIntLoad
+		namePrefix := "_tynel_sync_ai_load"
+		if nativeID == "tynel.sync.atomic_bool_load" {
+			retType = irTypeBool()
+			targetSym = s.syncAtomicBoolLoad
+			namePrefix = "_tynel_sync_ab_load"
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("%s$p%d", namePrefix, paramObjID), []*irType{pInfo.ptrType}, []*irType{retType}, pos)
+		fn.Body = []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, targetSym, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.atomic_int_store", "tynel.sync.atomic_int_add", "tynel.sync.atomic_int_swap", "tynel.sync.atomic_bool_store", "tynel.sync.atomic_bool_swap":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		argType := irTypeFloat64()
+		var targetSym *irName
+		var retTypes []*irType
+		var namePrefix string
+		switch nativeID {
+		case "tynel.sync.atomic_int_store":
+			targetSym, namePrefix = s.syncAtomicIntStore, "_tynel_sync_ai_store"
+		case "tynel.sync.atomic_int_add":
+			targetSym, retTypes, namePrefix = s.syncAtomicIntAdd, []*irType{irTypeFloat64()}, "_tynel_sync_ai_add"
+		case "tynel.sync.atomic_int_swap":
+			targetSym, retTypes, namePrefix = s.syncAtomicIntSwap, []*irType{irTypeFloat64()}, "_tynel_sync_ai_swap"
+		case "tynel.sync.atomic_bool_store":
+			argType, targetSym, namePrefix = irTypeBool(), s.syncAtomicBoolStore, "_tynel_sync_ab_store"
+		case "tynel.sync.atomic_bool_swap":
+			argType, targetSym, retTypes, namePrefix = irTypeBool(), s.syncAtomicBoolSwap, []*irType{irTypeBool()}, "_tynel_sync_ab_swap"
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("%s$p%d", namePrefix, paramObjID), []*irType{pInfo.ptrType, argType}, retTypes, pos)
+		call := irNewCall(pos, targetSym, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"]), fn.Dcl[1]})
+		if len(retTypes) == 0 {
+			fn.Body = []irNode{call, irNewReturn(pos, nil)}
+		} else {
+			fn.Body = []irNode{irNewReturn(pos, []irNode{call})}
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.atomic_int_cas", "tynel.sync.atomic_bool_cas":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		argType := irTypeFloat64()
+		targetSym := s.syncAtomicIntCAS
+		namePrefix := "_tynel_sync_ai_cas"
+		if nativeID == "tynel.sync.atomic_bool_cas" {
+			argType = irTypeBool()
+			targetSym = s.syncAtomicBoolCAS
+			namePrefix = "_tynel_sync_ab_cas"
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("%s$p%d", namePrefix, paramObjID), []*irType{pInfo.ptrType, argType, argType}, []*irType{irTypeBool()}, pos)
+		fn.Body = []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, targetSym, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"]), fn.Dcl[1], fn.Dcl[2]})}),
 		}
 		s.collFuncs[key] = fn
 		s.collOrder = append(s.collOrder, fn)

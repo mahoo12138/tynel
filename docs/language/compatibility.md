@@ -38,7 +38,7 @@
 | 中间表示 | NIR Schema 6（`tynel-nir/6`，Go `nir.Verify` + 纯 Tynel `nir-checker` 双重验证） |
 | Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，overlay 模式，零 `src/runtime` / `cmd/link` / `cmd/asm` 补丁） |
 | 后端体系 | `gofork`（生产后端，Runtime ABI v1）；`c99`（差分与解耦验证后端，Runtime ABI v2，零 Go Runtime） |
-| 标准库与 Native ABI | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**）；`tynel-native-abi/1`（**302 项原生绑定**） |
+| 标准库与 Native ABI | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**）；`tynel-native-abi/1`（**313 项原生绑定**） |
 | 原生目标 | Tier 1 实机验证：`darwin/arm64`；Tier 2 纯 Go `CGO_ENABLED=0` 交叉编译：`linux/arm64`、`linux/amd64`、`windows/amd64`（`gofork` 同时登记 `darwin/amd64`） |
 | 用户命令 | `version`、`init`、`pkg`、`fmt`、`check`、`test`、`doc`、`lsp`、`build`、`run`、`debug`、`profile` |
 | 开发命令 | `dump`（`targets` / `toolchain` / `abi` / `natives` / `stdlib` / `facts` / `nir` / `graph` / `modules` / `init`）、`build-ir`、`toolchain` |
@@ -150,15 +150,15 @@
 
 ## 5. Go Runtime / Tynel Runtime 能力矩阵（S16.3）
 
-> 审计范围：`runtime/*`（18 个包）与 `compiler/stdlib/declarations/*.d.ts`（17 个模块，302 项 Native ABI 绑定）。本表严格区分 Go 底层能力与 Tynel 公共契约，禁止暴露 Go 内部类型。
+> 审计范围：`runtime/*`（18 个包）与 `compiler/stdlib/declarations/*.d.ts`（17 个模块，313 项 Native ABI 绑定）。本表严格区分 Go 底层能力与 Tynel 公共契约，禁止暴露 Go 内部类型。
 
 | Go Runtime 能力域 | Go 底层能力 | Tynel 当前已暴露 API | 当前状态 | 缺口与 Stage 19 规划 |
 | --- | --- | --- | --- | --- |
 | GC、对象分配与生命周期 | Go 并发三色 GC、写屏障、栈逃逸分析 | GC 可见对象/数组/闭包布局（`tynel-runtime-abi/1`），`GOGC=1` 压测通过；`tynelrt.ResourceScope`（内部） | `supported` | 语言层 `using`/`await using`（S18.6）接入 `ResourceScope` |
-| 异步结果与任务调度 | goroutine 调度器、work-stealing | `Promise<T>`、`async`/`await`、`Promise.all`/`race`/`allSettled`；`@tynel/async`（32 项导出：含 Stage 19 `S19.1` 落地的 `Task<T>`、`taskSpawn`/`taskSpawnWithToken`/`taskAwait`/`taskCancel`/`taskIsDone`/`taskIsCancelled` 与结构化 `TaskGroup` 有界并发/fail-fast 取消原语） | `supported` | S19.1 已完成；后续在 S19.5–S19.6 补齐原子与定时诊断原语 |
+| 异步结果与任务调度 | goroutine 调度器、work-stealing | `Promise<T>`、`async`/`await`、`Promise.all`/`race`/`allSettled`；`@tynel/async`（32 项导出：含 Stage 19 `S19.1` 落地的 `Task<T>`、`taskSpawn`/`taskSpawnWithToken`/`taskAwait`/`taskCancel`/`taskIsDone`/`taskIsCancelled` 与结构化 `TaskGroup` 有界并发/fail-fast 取消原语） | `supported` | S19.1 已完成；后续在 S19.6 补齐可取消定时与运行时诊断原语 |
 | 通道通信与多路选择 | Go `chan`、`select` | `@tynel/sync`（`Channel<T>`、`ChannelRecv<T>`、`SelectCase`、`channelNew`/`channelSend`/`channelTrySend`/`channelRecv`/`channelTryRecv`/`channelClose`/`channelIsClosed`/`channelLen`/`channelCap`、`selectRecv`/`selectSend`/`selectTimeout`/`selectWait`/`selectTry`） | `supported` | S19.2 `Channel<T>` 与 S19.3 零 reflect 异构多路选择 `Select` 已全部落地 |
 | 互斥、读写锁与同步原语 | `sync.Mutex`、`RWMutex`、`WaitGroup`、`Once`、`Cond`、信号量 | `@tynel/sync`（`Mutex`、`RWMutex`、`WaitGroup`、`Once`、`Semaphore`、`Cond` 及全部 27 项异步/非阻塞操作） | `supported` | S19.4 已完成，全量受控 Error 校验、零协程泄漏 |
-| 原子操作与内存模型 | `sync/atomic`、Go Memory Model | 无公共 API | `planned` | 规划于 Stage 19 `S19.5`（原子类型与 happens-before 规范） |
+| 原子操作与内存模型 | `sync/atomic`、Go Memory Model | `@tynel/sync`（`AtomicInt`/`AtomicBool` 及 `Load`/`Store`/`Add`/`Swap`/`CompareAndSwap` 共 11 项顺序一致原语） | `supported` | S19.5 已完成：安全整数范围 `±(2^53-1)` 溢出保护 + 下文 happens-before 规范 |
 | 定时器与周期触发 | `time.Timer`、`time.Ticker` | `@tynel/time` 同步 `sleepMs`、墙上/单调时钟、UTC 历法；`@tynel/async` `sleep` / `withTimeout` | `supported`（基础） | 缺少可取消 `Timer` / `Ticker` 与任务上下文传播（S19.6） |
 | 网络轮询、DNS/TCP/TLS/HTTP | Go netpoller、`net`、`crypto/tls`、`net/http` | `@tynel/net`（25 项导出：DNS、TCP、TLS、HTTP Client/Server 含超时控制） | `supported` | 已具备生产基础，Stage 19/20 补齐与 `TaskGroup`/`CancellationToken` 集成 |
 | 文件、路径、进程与 I/O | `os`、`path/filepath`、`os/exec` | `@tynel/fs`（21 项）、`@tynel/path`（15 项）、`@tynel/process`（11 项）、`@tynel/io`（8 项） | `supported` | 已支持文本/二进制读写、临时目录、stdin、环境变量与受控 `exec` |
@@ -194,3 +194,15 @@
 1. 特性仅在满足「Parser → Facts → SEMA → NIR/Verify → Runtime/ABI → Go Fork → C99 差分或显式拒绝 → 工具链适配 → 正/负/边界/组合测试」全部 9 项条件后，方可标记为 `supported`。
 2. 能力状态变化时，同步更新本表、[操作支持表](../reference/support.md)与[语义索引](semantics/README.md)。
 3. 严禁使用含糊的「部分支持」掩盖阻塞层；若仅完成切片，必须明确列出支持与拒绝的具体写法。
+
+## 9. 并发内存模型与 Happens-Before 契约（Stage 19 `S19.5`）
+
+Tynel 并发程序运行在 Go 内存模型之上，全部公开同步与原子原语提供如下跨任务 **happens-before** 保证（程序内无同步原语保护的并发读写构成数据竞争，属于未定义行为）：
+
+1. **任务派发与汇合（`@tynel/async`）**：`taskSpawn` / `taskGroupSpawn` 调用 happens-before 子任务体开始执行；子任务落定 happens-before 对应的 `taskAwait` / `taskGroupWait` 返回。
+2. **通道与多路选择（`@tynel/sync`）**：向 `Channel<T>` 发送一个值（含 `selectSend`）happens-before 对应 `channelRecv` / `channelTryRecv` / `selectRecv` 完成接收；`channelClose` happens-before 观察到 `closed === true` 的接收返回。
+3. **锁、信号量、等待组与单次执行（`@tynel/sync`）**：
+   - `mutexUnlock` happens-before 后续获取同一 `Mutex` 的 `mutexLock` / `mutexTryLock` 返回；`rwMutexUnlock` happens-before 后续 `rwMutexRLock`/`rwMutexLock` 返回；`rwMutexRUnlock` happens-before 后续 `rwMutexLock` 返回。
+   - `waitGroupDone`（使计数归零）happens-before `waitGroupWait` 返回；`semaphoreRelease` happens-before 被其唤醒的 `semaphoreAcquire` 返回；`onceDo` 中首次回调执行完毕 happens-before 任何 `onceDo` 返回或 `onceIsDone` 返回 `true`。
+   - `condWait` 原子释放关联 `Mutex` 并在被 `condSignal`/`condBroadcast` 唤醒且重新持有 `Mutex` 后返回。
+4. **顺序一致原子操作（`AtomicInt` / `AtomicBool`）**：全部原子读写与 RMW 操作（`Load`/`Store`/`Add`/`Swap`/`CompareAndSwap`）均按顺序一致（Sequentially Consistent）全序执行；任意对某原子变量的写操作若被另一任务的读/RMW 观察到，则该写操作 happens-before 该读/RMW 操作。`AtomicInt` 严格限制在 IEEE-754 安全整数范围 `[-9007199254740991, 9007199254740991]` 内，非整数或算术溢出抛出受控 `RangeError` 且不产生部分写入。

@@ -355,3 +355,54 @@ func TestSyncPrimitivesMutexRWMutexWaitGroupOnceSemCond(t *testing.T) {
 		t.Fatalf("CondBroadcast 唤醒数=%d，期望 3", woken)
 	}
 }
+
+func TestAtomicsIntAndBoolHappensBefore(t *testing.T) {
+	ai := AtomicIntNew(10)
+	if AtomicIntLoad(ai) != 10 {
+		t.Fatalf("初始值=%v，期望 10", AtomicIntLoad(ai))
+	}
+	if old := AtomicIntSwap(ai, 20); old != 10 || AtomicIntLoad(ai) != 20 {
+		t.Fatalf("Swap 异常：old=%v cur=%v", old, AtomicIntLoad(ai))
+	}
+	if !AtomicIntCompareAndSwap(ai, 20, 30) || AtomicIntCompareAndSwap(ai, 20, 40) {
+		t.Fatal("AtomicInt CAS 行为异常")
+	}
+	var g sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		g.Add(1)
+		go func() {
+			defer g.Done()
+			for j := 0; j < 50; j++ {
+				AtomicIntAdd(ai, 1)
+			}
+		}()
+	}
+	g.Wait()
+	if got := AtomicIntLoad(ai); got != 430 {
+		t.Fatalf("并发 AtomicIntAdd 后值=%v，期望 430", got)
+	}
+	// 非整数/超范围应抛 RangeError
+	err, failed := tynelrt.RunProtected(func() {
+		AtomicIntStore(ai, 1.5)
+	})
+	if !failed || err == nil || tynelrt.ErrorName(err).ToUTF8() != "RangeError" {
+		t.Fatalf("非整数 AtomicIntStore 应抛 RangeError，实际 failed=%v err=%v", failed, err)
+	}
+
+	// AtomicBool happens-before 验证（race detector 下零竞态）
+	ab := AtomicBoolNew(false)
+	payload := 0
+	go func() {
+		payload = 1234
+		AtomicBoolStore(ab, true)
+	}()
+	for !AtomicBoolLoad(ab) {
+		time.Sleep(time.Millisecond)
+	}
+	if payload != 1234 {
+		t.Fatalf("happens-before 观测值=%d，期望 1234", payload)
+	}
+	if !AtomicBoolCompareAndSwap(ab, true, false) || AtomicBoolSwap(ab, true) != false || !AtomicBoolLoad(ab) {
+		t.Fatal("AtomicBool CAS/Swap 行为异常")
+	}
+}
