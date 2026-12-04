@@ -43,16 +43,16 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 	c.indexClasses()
 	for i := range facts.Declarations {
 		decl := &facts.Declarations[i]
-		if decl.Kind != frontend.DeclFunction {
-			continue
-		}
-		names := facts.TypeParametersOf(decl)
-		for _, name := range names {
-			c.typeParams[name] = true
-		}
-		if len(names) > 0 {
-			for _, id := range decl.Parameters {
-				c.genericParams[id] = true
+		switch decl.Kind {
+		case frontend.DeclFunction, frontend.DeclClass, frontend.DeclMethod:
+			names := facts.TypeParametersOf(decl)
+			for _, name := range names {
+				c.typeParams[name] = true
+			}
+			if decl.Kind == frontend.DeclFunction && len(names) > 0 {
+				for _, id := range decl.Parameters {
+					c.genericParams[id] = true
+				}
 			}
 		}
 	}
@@ -108,8 +108,19 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 				c.report(alias.Start, "cap.bad-type", "Promise 类型 %q 的%s", alias.Name, reason)
 			}
 		case frontend.KindTuple:
-			if reason := c.tupleProblem(alias.Type, 0); reason != "" {
-				c.report(alias.Start, "cap.bad-type", "元组类型 %q 的%s", alias.Name, reason)
+			hasRest := false
+			if alias.Type != nil {
+				for i := range alias.Type.Elements {
+					if alias.Type.Elements[i].Kind == frontend.KindRest {
+						hasRest = true
+						break
+					}
+				}
+			}
+			if !(hasRest && len(alias.TypeParams) > 0) {
+				if reason := c.tupleProblem(alias.Type, 0); reason != "" {
+					c.report(alias.Start, "cap.bad-type", "元组类型 %q 的%s", alias.Name, reason)
+				}
 			}
 		case frontend.KindUnion:
 			// 纯字面量联合（如 "a" | "b" 或 1 | 2）在前端去重后会坍缩为底层标量类型。

@@ -99,7 +99,17 @@ type checker struct {
 	classMembers      map[int][]*frontend.Declaration
 	callNodes         map[int]*frontend.Node
 	callCalleeByStart map[int]int
+	arrowParams       []map[string]bool
 	findings          []Finding
+}
+
+func (c *checker) inArrowParams(name string) bool {
+	for i := len(c.arrowParams) - 1; i >= 0; i-- {
+		if c.arrowParams[i][name] {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *checker) findClassMethodByID(classID int, name string, static bool) int {
@@ -1310,7 +1320,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		state.Reachable = false
 		return
 	case "Identifier":
-		if n.Target == 0 && n.Name != "" && !isKnownGlobalIdentifier(n.Name) && !c.isImportedLocal(n.Name) {
+		if n.Target == 0 && n.Name != "" && !isKnownGlobalIdentifier(n.Name) && !c.isImportedLocal(n.Name) && !c.inArrowParams(n.Name) {
 			c.report(n.Start, "sema.unresolved-identifier", "未解析的标识符 %q", n.Name)
 		} else if n.Target > 0 {
 			if assigned, tracked := state.Assigned[n.Target]; tracked && !assigned {
@@ -1815,12 +1825,19 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		}
 	case "ArrowFunction", "FunctionExpression":
 		var innerRet *frontend.Type
+		params := make(map[string]bool)
 		if n.Type != nil {
 			r := c.eval.Resolve(n.Type)
 			if r != nil && r.Kind == frontend.KindFunction {
 				innerRet = r.Result
+				for _, p := range r.Params {
+					if p.Name != "" {
+						params[p.Name] = true
+					}
+				}
 			}
 		}
+		c.arrowParams = append(c.arrowParams, params)
 		// 闭包捕获的可变外层变量可能在闭包执行前被重新赋值，保守失效可变变量的既有缩窄。
 		closureState := state.Clone()
 		for id := range closureState.Types {
@@ -1833,6 +1850,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], innerRet, false, closureState)
 		}
+		c.arrowParams = c.arrowParams[:len(c.arrowParams)-1]
 		return
 	}
 

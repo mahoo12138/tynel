@@ -370,7 +370,7 @@ func (l *lowerer) lowerClassFunctions() ([]nir.Function, error) {
 	var out []nir.Function
 	for i := range l.facts.Declarations {
 		cls := &l.facts.Declarations[i]
-		if cls.Kind != frontend.DeclClass {
+		if cls.Kind != frontend.DeclClass || len(cls.TypeParams) > 0 {
 			continue
 		}
 		if l.isHierarchyClass(cls.ID) {
@@ -394,7 +394,7 @@ func (l *lowerer) lowerClassFunctions() ([]nir.Function, error) {
 			out = append(out, *ctorFn)
 		}
 		for _, m := range l.classMembers[cls.ID] {
-			if m.Kind != frontend.DeclMethod || m.Abstract {
+			if m.Kind != frontend.DeclMethod || m.Abstract || len(m.TypeParams) > 0 {
 				continue
 			}
 			mFn, err := l.lowerClassMethod(cls, m)
@@ -939,6 +939,10 @@ func (l *lowerer) lowerHierarchyCtor(cls *frontend.Declaration, initFn *nir.Func
 
 // lowerStandaloneConstructor 为无继承关系的独立类生成构造器函数（保持 S7.3 零开销布局）。
 func (l *lowerer) lowerStandaloneConstructor(cls *frontend.Declaration) (*nir.Function, error) {
+	return l.lowerStandaloneConstructorNamed(cls, l.classCtorName(cls))
+}
+
+func (l *lowerer) lowerStandaloneConstructorNamed(cls *frontend.Declaration, fnName string) (*nir.Function, error) {
 	l.loops = nil
 	l.nextLoopLabels = nil
 	l.currentModule = cls.Module
@@ -950,7 +954,6 @@ func (l *lowerer) lowerStandaloneConstructor(cls *frontend.Declaration) (*nir.Fu
 		return nil, l.fail(cls.Start, "lower.bad-type", "类 %q 实例类型：%v", cls.Name, err)
 	}
 	ctor := l.findClassConstructor(cls.ID)
-	fnName := l.classCtorName(cls)
 	l.reserved[fnName] = true
 	start, length := cls.Start, cls.Length
 	if ctor != nil {
@@ -1225,6 +1228,10 @@ func (l *lowerer) lowerVirtualDispatch(rootCls *frontend.Declaration, methodName
 
 // lowerClassMethod 将类的实例方法或静态方法降级为具名 NIR 函数。
 func (l *lowerer) lowerClassMethod(cls, meth *frontend.Declaration) (*nir.Function, error) {
+	return l.lowerClassMethodNamed(cls, meth, l.classMethodName(cls, meth))
+}
+
+func (l *lowerer) lowerClassMethodNamed(cls, meth *frontend.Declaration, fnName string) (*nir.Function, error) {
 	l.loops = nil
 	l.nextLoopLabels = nil
 	l.currentModule = cls.Module
@@ -1246,7 +1253,6 @@ func (l *lowerer) lowerClassMethod(cls, meth *frontend.Declaration) (*nir.Functi
 	if err != nil {
 		return nil, l.fail(cls.Start, "lower.bad-type", "类 %q 实例类型：%v", cls.Name, err)
 	}
-	fnName := l.classMethodName(cls, meth)
 	l.reserved[fnName] = true
 	fn := &nir.Function{
 		Name:   fnName,
@@ -1431,6 +1437,31 @@ func (l *lowerer) lowerClassNew(n *frontend.Node, sc *scope, depth int) (*nir.Ex
 	}
 	args := n.Children[1:]
 	ctor := l.findClassConstructorChain(cls.ID)
+	if len(cls.TypeParams) > 0 {
+		subst, typeIDs, err := l.resolveGenericClassSubst(cls, n.Type, ctor, args, n.Start)
+		if err != nil {
+			return nil, nil, err
+		}
+		inst, err := l.instantiateClassCtor(cls, subst, typeIDs, n.Start)
+		if err != nil {
+			return nil, nil, err
+		}
+		if ctor == nil {
+			if len(args) != 0 {
+				return nil, nil, l.fail(n.Start, "lower.bad-arity", "new %s 不需要参数，收到 %d 个", cls.Name, len(args))
+			}
+			return &nir.Expr{Op: nir.OpCall, Function: inst.name, Pos: l.pos(n.Start)}, nil, nil
+		}
+		paramIDs := make([]int, len(inst.fn.Params))
+		for i := range inst.fn.Params {
+			paramIDs[i] = inst.fn.Params[i].Type
+		}
+		exprs, pre, err := l.callArguments(args, paramIDs, sc, depth)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &nir.Expr{Op: nir.OpCall, Function: inst.name, Args: exprs, Pos: l.pos(n.Start)}, pre, nil
+	}
 	if ctor == nil {
 		if l.classIsError[cls.ID] {
 			msgType := l.types.unionWithUndefined(nir.TypeString)
@@ -1522,6 +1553,11 @@ func (l *lowerer) findInstanceClassMethod(callNode, base *frontend.Node, methodN
 		return nil, nil
 	}
 	resolved := l.facts.ResolveType(base.Type)
+	if len(l.types.subst) > 0 && l.facts.ContainsTypeParameter(resolved) {
+		if sub, err := l.substituteCurrent(resolved); err == nil && sub != nil {
+			resolved = l.facts.ResolveType(sub)
+		}
+	}
 	if resolved.Kind != frontend.KindObject || resolved.Name == "" {
 		return nil, nil
 	}
@@ -1596,9 +1632,28 @@ func (l *lowerer) tryClassMethodCall(n, callee *frontend.Node, sc *scope, depth 
 		return res, outPre, true, err
 	}
 
-	// 1. 静态方法调用（支持继承的静态方法）
+	// 1. 静态方法调用（支持继承的静态方法与泛型静态方法）
 	if cls, ok := l.resolveClassRef(base); ok {
 		if ownerCls, meth := l.findClassMethodChain(cls.ID, callee.Name, true); ownerCls != nil && meth != nil {
+			if len(ownerCls.TypeParams) > 0 || len(meth.TypeParams) > 0 {
+				subst, typeIDs, err := l.resolveGenericMethodSubst(ownerCls, meth, nil, args, n.Type, n.Start)
+				if err != nil {
+					return nil, nil, true, err
+				}
+				inst, err := l.instantiateClassMethod(ownerCls, meth, subst, typeIDs, n.Start)
+				if err != nil {
+					return nil, nil, true, err
+				}
+				paramIDs := make([]int, len(inst.fn.Params))
+				for i := range inst.fn.Params {
+					paramIDs[i] = inst.fn.Params[i].Type
+				}
+				exprs, pre, err := l.callArguments(args, paramIDs, sc, depth)
+				if err != nil {
+					return nil, nil, true, err
+				}
+				return &nir.Expr{Op: nir.OpCall, Function: inst.name, Args: exprs, Pos: l.pos(n.Start)}, pre, true, nil
+			}
 			exprs, pre, err := l.lowerCallableArgs(meth, args, sc, depth, n.Start)
 			if err != nil {
 				return nil, nil, true, err
@@ -1615,12 +1670,18 @@ func (l *lowerer) tryClassMethodCall(n, callee *frontend.Node, sc *scope, depth 
 		return nil, nil, false, nil
 	}
 
-	// 2. 实例方法调用（若是继承树中被覆写/抽象方法，走受控 $vcall$ 分派）
+	// 2. 实例方法调用（支持协议约束泛型接收者、泛型类方法、泛型方法与受控 $vcall$ 分派）
+	var resolvedBase *frontend.Type
 	if base.Type != nil {
-		baseType := l.facts.ResolveType(base.Type)
-		if baseType.Kind == frontend.KindObject {
-			for i := range baseType.Properties {
-				if baseType.Properties[i].Name == callee.Name {
+		resolvedBase = l.facts.ResolveType(base.Type)
+		if len(l.types.subst) > 0 && l.facts.ContainsTypeParameter(resolvedBase) {
+			if sub, err := l.substituteCurrent(resolvedBase); err == nil && sub != nil {
+				resolvedBase = l.facts.ResolveType(sub)
+			}
+		}
+		if resolvedBase.Kind == frontend.KindObject {
+			for i := range resolvedBase.Properties {
+				if resolvedBase.Properties[i].Name == callee.Name {
 					return nil, nil, false, nil
 				}
 			}
@@ -1629,6 +1690,36 @@ func (l *lowerer) tryClassMethodCall(n, callee *frontend.Node, sc *scope, depth 
 	cls, meth := l.findInstanceClassMethod(n, base, callee.Name)
 	if cls == nil || meth == nil {
 		return nil, nil, false, nil
+	}
+	if len(cls.TypeParams) > 0 || len(meth.TypeParams) > 0 {
+		subst, typeIDs, err := l.resolveGenericMethodSubst(cls, meth, resolvedBase, args, n.Type, n.Start)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		inst, err := l.instantiateClassMethod(cls, meth, subst, typeIDs, n.Start)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		instTypeID := inst.fn.Params[0].Type
+		recvVal, recvPre, err := l.expr(base, sc, depth+1)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		recvName := l.tempName()
+		pre := append(recvPre, l.emitTemp(sc, recvName, recvVal, l.pos(base.Start), instTypeID))
+		paramIDs := make([]int, len(inst.fn.Params)-1)
+		for i := 1; i < len(inst.fn.Params); i++ {
+			paramIDs[i-1] = inst.fn.Params[i].Type
+		}
+		argExprs, argPre, err := l.callArguments(args, paramIDs, sc, depth)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		pre = append(pre, argPre...)
+		allArgs := make([]nir.Expr, 0, len(argExprs)+1)
+		allArgs = append(allArgs, *localExpr(recvName, l.pos(base.Start)))
+		allArgs = append(allArgs, argExprs...)
+		return &nir.Expr{Op: nir.OpCall, Function: inst.name, Args: allArgs, Pos: l.pos(n.Start)}, pre, true, nil
 	}
 	instTypeID, err := l.classObjTypeID(cls)
 	if err != nil {

@@ -47,6 +47,7 @@ const (
 	KindIndexedAccess   Kind = "indexed-access"
 	KindTemplateLiteral Kind = "template-literal"
 	KindNonPrimitive    Kind = "non-primitive"
+	KindRest            Kind = "rest"
 	KindOther           Kind = "other"
 )
 
@@ -57,7 +58,7 @@ func (k Kind) valid() bool {
 		KindObject, KindArray, KindList, KindMap, KindSet, KindStringBuilder, KindBytes, KindError, KindPromise, KindTuple, KindFunction, KindNamed, KindRef,
 		KindUnion, KindIntersection, KindNull, KindUndefined, KindNever,
 		KindBigInt, KindSymbol, KindTypeParameter, KindInterface,
-		KindConditional, KindInfer, KindMapped, KindKeyOf, KindIndexedAccess, KindTemplateLiteral, KindNonPrimitive,
+		KindConditional, KindInfer, KindMapped, KindKeyOf, KindIndexedAccess, KindTemplateLiteral, KindNonPrimitive, KindRest,
 		KindOther:
 		return true
 	}
@@ -84,6 +85,7 @@ type Type struct {
 	Element       *Type      `json:"element,omitempty"`
 	Elements      []Type     `json:"elements,omitempty"`
 	Properties    []Property `json:"properties,omitempty"`
+	Methods       []Property `json:"methods,omitempty"`
 	Params        []Field    `json:"params,omitempty"`
 	Result        *Type      `json:"result,omitempty"`
 	CheckType     *Type      `json:"checkType,omitempty"`
@@ -257,6 +259,8 @@ func typeString(t *Type, depth int) string {
 		return sb.String()
 	case KindNonPrimitive:
 		return "object"
+	case KindRest:
+		return "..." + typeString(t.Element, depth+1)
 	default:
 		return string(t.Kind)
 	}
@@ -550,7 +554,7 @@ func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB m
 			f.sameTypeSubst(ua.Constraint, sa, ub.Constraint, sb, seen, depth+1) &&
 			f.sameTypeSubst(ua.NameType, sa, ub.NameType, sb, seen, depth+1) &&
 			f.sameTypeSubst(ua.Element, sa, ub.Element, sb, seen, depth+1)
-	case KindKeyOf:
+	case KindKeyOf, KindRest:
 		return f.sameTypeSubst(ua.Element, sa, ub.Element, sb, seen, depth+1)
 	case KindIndexedAccess:
 		return f.sameTypeSubst(ua.Element, sa, ub.Element, sb, seen, depth+1) &&
@@ -634,6 +638,13 @@ func RemapTypeRefs(t Type, offset int) Type {
 		for i := range t.Properties {
 			out.Properties[i] = t.Properties[i]
 			out.Properties[i].Type = RemapTypeRefs(t.Properties[i].Type, offset)
+		}
+	}
+	if len(t.Methods) > 0 {
+		out.Methods = make([]Property, len(t.Methods))
+		for i := range t.Methods {
+			out.Methods[i] = t.Methods[i]
+			out.Methods[i].Type = RemapTypeRefs(t.Methods[i].Type, offset)
 		}
 	}
 	if len(t.Params) > 0 {
@@ -767,9 +778,9 @@ func (f *Facts) validateType(t *Type, path string, depth int, nodes *int, typeTa
 		if t.TypeParam == "" || t.Constraint == nil || t.Element == nil {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的映射类型缺少键参数、约束或值类型", path)
 		}
-	case KindKeyOf:
+	case KindKeyOf, KindRest:
 		if t.Element == nil {
-			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的 keyof 类型缺少目标类型", path)
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的 %s 类型缺少目标类型", path, t.Kind)
 		}
 	case KindIndexedAccess:
 		if t.Element == nil || t.Key == nil {
@@ -817,6 +828,15 @@ func (f *Facts) validateType(t *Type, path string, depth int, nodes *int, typeTa
 			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s.properties[] 缺少属性名", path)
 		}
 		if err := f.validateType(&prop.Type, path+".properties."+prop.Name, depth+1, nodes, typeTableIDs); err != nil {
+			return err
+		}
+	}
+	for i := range t.Methods {
+		m := &t.Methods[i]
+		if m.Name == "" {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s.methods[] 缺少方法名", path)
+		}
+		if err := f.validateType(&m.Type, path+".methods."+m.Name, depth+1, nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}

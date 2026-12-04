@@ -140,10 +140,12 @@ type Declaration struct {
 	Name          string         `json:"name"`
 	Start         int            `json:"start"`
 	Length        int            `json:"length"`
-	Type          *Type          `json:"type,omitempty"`
-	Result        *Type          `json:"result,omitempty"`
-	TypePredicate *TypePredicate `json:"typePredicate,omitempty"`
-	Parameters    []int          `json:"parameters,omitempty"`
+	TypeParams         []string       `json:"typeParams,omitempty"`
+	TypeParamVariances []string       `json:"typeParamVariances,omitempty"`
+	Type               *Type          `json:"type,omitempty"`
+	Result             *Type          `json:"result,omitempty"`
+	TypePredicate      *TypePredicate `json:"typePredicate,omitempty"`
+	Parameters         []int          `json:"parameters,omitempty"`
 	EnumMembers   []EnumMember   `json:"enumMembers,omitempty"`
 	Body          *Node          `json:"body,omitempty"`
 	Pattern       *Node          `json:"pattern,omitempty"`
@@ -158,12 +160,13 @@ type Declaration struct {
 // interface、union、any 或 other。Type 在适配层能给出结构化描述时附带；
 // 它只是类型空间的数据，不产生运行时值。
 type Alias struct {
-	Name       string   `json:"name"`
-	Start      int      `json:"start"`
-	Length     int      `json:"length"`
-	Kind       Kind     `json:"kind"`
-	TypeParams []string `json:"typeParams,omitempty"`
-	Type       *Type    `json:"type,omitempty"`
+	Name               string   `json:"name"`
+	Start              int      `json:"start"`
+	Length             int      `json:"length"`
+	Kind               Kind     `json:"kind"`
+	TypeParams         []string `json:"typeParams,omitempty"`
+	TypeParamVariances []string `json:"typeParamVariances,omitempty"`
+	Type               *Type    `json:"type,omitempty"`
 }
 
 // TypeEntry 是类型表中的一条递归类型定义。ID 从 1 开始，由 KindRef 的 Type.Ref 指向。

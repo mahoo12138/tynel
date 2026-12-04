@@ -23,7 +23,8 @@ func isTypeLevelExpr(t *frontend.Type) bool {
 		frontend.KindKeyOf,
 		frontend.KindIndexedAccess,
 		frontend.KindTemplateLiteral,
-		frontend.KindIntersection:
+		frontend.KindIntersection,
+		frontend.KindRest:
 		return true
 	case frontend.KindNamed:
 		return len(t.TypeArgs) > 0
@@ -192,14 +193,30 @@ func (e *Evaluator) evalCompositeChildren(r *frontend.Type, depth int) (*fronten
 		}
 	}
 	if len(r.Elements) > 0 {
-		out.Elements = make([]frontend.Type, len(r.Elements))
+		elems := make([]frontend.Type, 0, len(r.Elements))
 		for i := range r.Elements {
-			ev, err := e.evaluate(&r.Elements[i], depth+1)
+			el := &r.Elements[i]
+			if el.Kind == frontend.KindRest && el.Element != nil {
+				ev, err := e.evaluate(el.Element, depth+1)
+				if err != nil {
+					return nil, err
+				}
+				if ev != nil && ev.Kind == frontend.KindTuple {
+					elems = append(elems, ev.Elements...)
+					continue
+				}
+				if ev != nil {
+					elems = append(elems, frontend.Type{Kind: frontend.KindRest, Element: ev})
+					continue
+				}
+			}
+			ev, err := e.evaluate(el, depth+1)
 			if err != nil {
 				return nil, err
 			}
-			out.Elements[i] = *ev
+			elems = append(elems, *ev)
 		}
+		out.Elements = elems
 	}
 	if len(r.Properties) > 0 {
 		out.Properties = make([]frontend.Property, len(r.Properties))

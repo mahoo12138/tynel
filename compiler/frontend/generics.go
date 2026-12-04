@@ -52,6 +52,9 @@ func (f *Facts) TypeParametersOf(d *Declaration) []string {
 		for i := range t.Properties {
 			collect(&t.Properties[i].Type)
 		}
+		for i := range t.Methods {
+			collect(&t.Methods[i].Type)
+		}
 		for i := range t.Params {
 			collect(&t.Params[i].Type)
 		}
@@ -64,6 +67,12 @@ func (f *Facts) TypeParametersOf(d *Declaration) []string {
 		collect(t.NameType)
 		for i := range t.TemplateTypes {
 			collect(&t.TemplateTypes[i])
+		}
+	}
+	for _, name := range d.TypeParams {
+		if name != "" && !seen[name] {
+			seen[name] = true
+			names = append(names, name)
 		}
 	}
 	for _, id := range d.Parameters {
@@ -118,6 +127,9 @@ func (f *Facts) TypeParametersInType(t *Type) []string {
 		}
 		for i := range cur.Properties {
 			collect(&cur.Properties[i].Type)
+		}
+		for i := range cur.Methods {
+			collect(&cur.Methods[i].Type)
 		}
 		for i := range cur.Params {
 			collect(&cur.Params[i].Type)
@@ -352,6 +364,17 @@ func substituteType(t *Type, subst map[string]Type, depth int) (*Type, error) {
 			out.Properties[i].Type = *value
 		}
 	}
+	if len(t.Methods) > 0 {
+		out.Methods = make([]Property, len(t.Methods))
+		for i := range t.Methods {
+			value, err := substituteType(&t.Methods[i].Type, subst, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out.Methods[i] = t.Methods[i]
+			out.Methods[i].Type = *value
+		}
+	}
 	if len(t.Params) > 0 {
 		out.Params = make([]Field, len(t.Params))
 		for i := range t.Params {
@@ -461,6 +484,11 @@ func (f *Facts) containsTypeParameter(t *Type, seenRef map[int]bool) bool {
 	}
 	for i := range t.Properties {
 		if f.containsTypeParameter(&t.Properties[i].Type, seenRef) {
+			return true
+		}
+	}
+	for i := range t.Methods {
+		if f.containsTypeParameter(&t.Methods[i].Type, seenRef) {
 			return true
 		}
 	}

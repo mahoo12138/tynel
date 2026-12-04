@@ -36,6 +36,7 @@ type factType struct {
 	Element       *factType      `json:"element,omitempty"`
 	Elements      []factType     `json:"elements,omitempty"`
 	Properties    []factProperty `json:"properties,omitempty"`
+	Methods       []factProperty `json:"methods,omitempty"`
 	Params        []factField    `json:"params,omitempty"`
 	Result        *factType      `json:"result,omitempty"`
 	CheckType     *factType      `json:"checkType,omitempty"`
@@ -131,10 +132,12 @@ type factDeclaration struct {
 	Name          string             `json:"name"`
 	Start         int                `json:"start"`
 	Length        int                `json:"length"`
-	Type          *factType          `json:"type,omitempty"`
-	Result        *factType          `json:"result,omitempty"`
-	TypePredicate *factTypePredicate `json:"typePredicate,omitempty"`
-	Parameters    []int              `json:"parameters,omitempty"`
+	TypeParams         []string           `json:"typeParams,omitempty"`
+	TypeParamVariances []string           `json:"typeParamVariances,omitempty"`
+	Type               *factType          `json:"type,omitempty"`
+	Result             *factType          `json:"result,omitempty"`
+	TypePredicate      *factTypePredicate `json:"typePredicate,omitempty"`
+	Parameters         []int              `json:"parameters,omitempty"`
 	EnumMembers   []factEnumMember   `json:"enumMembers,omitempty"`
 	Body          *factNode          `json:"body,omitempty"`
 	Pattern       *factNode          `json:"pattern,omitempty"`
@@ -186,12 +189,13 @@ type factCall struct {
 }
 
 type factAlias struct {
-	Name       string    `json:"name"`
-	Start      int       `json:"start"`
-	Length     int       `json:"length"`
-	Kind       string    `json:"kind"`
-	TypeParams []string  `json:"typeParams,omitempty"`
-	Type       *factType `json:"type,omitempty"`
+	Name               string    `json:"name"`
+	Start              int       `json:"start"`
+	Length             int       `json:"length"`
+	Kind               string    `json:"kind"`
+	TypeParams         []string  `json:"typeParams,omitempty"`
+	TypeParamVariances []string  `json:"typeParamVariances,omitempty"`
+	Type               *factType `json:"type,omitempty"`
 }
 
 type factExpression struct {
@@ -794,30 +798,21 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 		Length: node.End() - b.startOf(node),
 	}
 	isAbstractClass := ast.HasSyntacticModifier(node, ast.ModifierFlagsAbstract)
-	for _, tp := range node.TypeParameters() {
-		tpName := ""
-		if tp.Name() != nil {
-			tpName = tp.Name().Text()
-		}
-		classBody.Children = append(classBody.Children, factNode{
-			Kind:   "TypeParameter",
-			Start:  b.startOf(tp),
-			Length: tp.End() - b.startOf(tp),
-			Name:   tpName,
-		})
-	}
+	clsTypeParams, clsVariances := extractTypeParams(node)
 
 	clsIdx := len(b.payload.Declarations)
 	b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
-		ID:       classID,
-		Module:   b.file.FileName(),
-		Exported: exported || isDefault,
-		Abstract: isAbstractClass,
-		Kind:     "class",
-		Name:     className,
-		Start:    b.startOf(node),
-		Length:   node.End() - b.startOf(node),
-		Type:     &instType,
+		ID:                 classID,
+		Module:             b.file.FileName(),
+		Exported:           exported || isDefault,
+		Abstract:           isAbstractClass,
+		Kind:               "class",
+		Name:               className,
+		Start:              b.startOf(node),
+		Length:             node.End() - b.startOf(node),
+		TypeParams:         clsTypeParams,
+		TypeParamVariances: clsVariances,
+		Type:               &instType,
 	})
 	if isDefault {
 		b.payload.Exports = append(b.payload.Exports, factExport{
@@ -953,16 +948,7 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 					})
 					continue
 				}
-				if len(m.TypeParameters()) > 0 {
-					for _, tp := range m.TypeParameters() {
-						classBody.Children = append(classBody.Children, factNode{
-							Kind:   "TypeParameter",
-							Start:  b.startOf(tp),
-							Length: tp.End() - b.startOf(tp),
-						})
-					}
-					continue
-				}
+				mTypeParams, mVariances := extractTypeParams(m)
 				mName := propertyName(mNameNode)
 				if mName == "" {
 					classBody.Children = append(classBody.Children, factNode{
@@ -983,17 +969,19 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 				mID := b.declare(b.checker.GetSymbolAtLocation(mNameNode))
 				b.declNameNodes[mNameNode] = true
 				mDecl := factDeclaration{
-					ID:        mID,
-					Module:    b.file.FileName(),
-					Owner:     classID,
-					Static:    isStatic,
-					Async:     isAsyncMeth,
-					Generator: isGenMeth,
-					Abstract:  isAbstractMeth,
-					Kind:      "method",
-					Name:      mName,
-					Start:     b.startOf(m),
-					Length:    m.End() - b.startOf(m),
+					ID:                 mID,
+					Module:             b.file.FileName(),
+					Owner:              classID,
+					Static:             isStatic,
+					Async:              isAsyncMeth,
+					Generator:          isGenMeth,
+					Abstract:           isAbstractMeth,
+					Kind:               "method",
+					Name:               mName,
+					Start:              b.startOf(m),
+					Length:             m.End() - b.startOf(m),
+					TypeParams:         mTypeParams,
+					TypeParamVariances: mVariances,
 				}
 				if sig := b.checker.GetSignatureFromDeclaration(m); sig != nil {
 					result := b.typeOf(b.checker.GetReturnTypeOfSignature(sig))
@@ -1307,12 +1295,10 @@ func (b *factBuilder) declareAlias(node *ast.Node) {
 		Start:  b.startOf(node),
 		Length: node.End() - b.startOf(node),
 	}
-	paramSet := make(map[string]bool)
-	for _, tp := range node.TypeParameters() {
-		if name := tp.Name(); name != nil && name.Text() != "" {
-			alias.TypeParams = append(alias.TypeParams, name.Text())
-			paramSet[name.Text()] = true
-		}
+	alias.TypeParams, alias.TypeParamVariances = extractTypeParams(node)
+	paramSet := make(map[string]bool, len(alias.TypeParams))
+	for _, name := range alias.TypeParams {
+		paramSet[name] = true
 	}
 	if ast.IsInterfaceDeclaration(node) {
 		alias.Kind = "interface"
@@ -1377,16 +1363,19 @@ func (b *factBuilder) declareFunction(node *ast.Node, exported, isDefault bool) 
 			fnID = b.nextID
 		}
 	}
+	fnTypeParams, fnVariances := extractTypeParams(node)
 	decl := factDeclaration{
-		ID:        fnID,
-		Module:    b.file.FileName(),
-		Exported:  exported || isDefault,
-		Async:     ast.HasSyntacticModifier(node, ast.ModifierFlagsAsync),
-		Generator: fn.AsteriskToken != nil,
-		Kind:      "function",
-		Name:      fnName,
-		Start:     b.startOf(node),
-		Length:    node.End() - b.startOf(node),
+		ID:                 fnID,
+		Module:             b.file.FileName(),
+		Exported:           exported || isDefault,
+		Async:              ast.HasSyntacticModifier(node, ast.ModifierFlagsAsync),
+		Generator:          fn.AsteriskToken != nil,
+		Kind:               "function",
+		Name:               fnName,
+		Start:              b.startOf(node),
+		Length:             node.End() - b.startOf(node),
+		TypeParams:         fnTypeParams,
+		TypeParamVariances: fnVariances,
 	}
 
 	// 优先从当前声明本身取实现签名（含函数重载实现体的完整联合返回类型），
@@ -2014,6 +2003,15 @@ func isTypeLevelTypeNode(node *ast.Node) bool {
 	case ast.KindTypeReference:
 		ref := node.AsTypeReferenceNode()
 		return ref.TypeArguments != nil && len(ref.TypeArguments.Nodes) > 0
+	case ast.KindTupleType:
+		tn := node.AsTupleTypeNode()
+		if tn.Elements != nil {
+			for _, el := range tn.Elements.Nodes {
+				if el.Kind == ast.KindRestType {
+					return true
+				}
+			}
+		}
 	}
 	return false
 }
@@ -2224,6 +2222,9 @@ func (b *factBuilder) typeFromNode(node *ast.Node, typeParams map[string]bool, d
 	case ast.KindArrayType:
 		el := b.typeFromNode(node.AsArrayTypeNode().ElementType, typeParams, depth+1)
 		return factType{Kind: "array", Element: &el}
+	case ast.KindRestType:
+		el := b.typeFromNode(node.AsRestTypeNode().Type, typeParams, depth+1)
+		return factType{Kind: "rest", Element: &el}
 	case ast.KindTupleType:
 		tn := node.AsTupleTypeNode()
 		var elems []factType
@@ -2387,6 +2388,16 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 	}
 	for _, prop := range b.checker.GetPropertiesOfType(t) {
 		if prop.Flags&ast.SymbolFlagsMethod != 0 {
+			if depth <= 2 && !isBundledSymbol(prop) && len(out.Methods) < maxFactTypeProperties {
+				mType := b.build(b.checker.GetTypeOfSymbol(prop), depth+1)
+				if mType.Kind == "function" {
+					out.Methods = append(out.Methods, factProperty{
+						Name:     prop.Name,
+						Optional: prop.Flags&ast.SymbolFlagsOptional != 0,
+						Type:     mType,
+					})
+				}
+			}
 			continue
 		}
 		if isBundledErrorCause(prop) {
@@ -3155,4 +3166,55 @@ func numericBits(text string) (uint64, error) {
 		return 0, fmt.Errorf("不是合法的数字文本 %q", text)
 	}
 	return math.Float64bits(float64(v)), nil
+}
+
+// extractTypeParams 提取类、方法、函数或类型别名上的类型参数名及变型标注（in / out / inout）。
+func extractTypeParams(node *ast.Node) ([]string, []string) {
+	if node == nil {
+		return nil, nil
+	}
+	tps := node.TypeParameters()
+	if len(tps) == 0 {
+		return nil, nil
+	}
+	var names []string
+	var variances []string
+	hasVariance := false
+	for _, tp := range tps {
+		if tp == nil || tp.Name() == nil || tp.Name().Text() == "" {
+			continue
+		}
+		names = append(names, tp.Name().Text())
+		isIn := ast.HasSyntacticModifier(tp, ast.ModifierFlagsIn)
+		isOut := ast.HasSyntacticModifier(tp, ast.ModifierFlagsOut)
+		v := ""
+		switch {
+		case isIn && isOut:
+			v = "inout"
+			hasVariance = true
+		case isIn:
+			v = "in"
+			hasVariance = true
+		case isOut:
+			v = "out"
+			hasVariance = true
+		}
+		variances = append(variances, v)
+	}
+	if !hasVariance {
+		variances = nil
+	}
+	return names, variances
+}
+
+func isBundledSymbol(sym *ast.Symbol) bool {
+	if sym == nil || len(sym.Declarations) == 0 {
+		return false
+	}
+	for _, decl := range sym.Declarations {
+		if file := ast.GetSourceFileOfNode(decl); file != nil && strings.HasPrefix(file.FileName(), "bundled:") {
+			return true
+		}
+	}
+	return false
 }

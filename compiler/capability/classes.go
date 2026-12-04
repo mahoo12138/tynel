@@ -369,7 +369,8 @@ func (c *checker) classNewExpression(n *frontend.Node) {
 				}
 				return
 			}
-			c.checkCallableArgs(n, ctor, cls.Name, args)
+			subst := c.classTypeSubst(cls, n.Type, ctor, args)
+			c.checkCallableArgsSubst(n, ctor, cls.Name, args, subst)
 			return
 		}
 	}
@@ -552,6 +553,109 @@ func (c *checker) checkCallableArgs(n *frontend.Node, decl *frontend.Declaration
 	}
 }
 
+func (c *checker) classTypeSubst(cls *frontend.Declaration, instType *frontend.Type, callable *frontend.Declaration, args []frontend.Node) map[string]frontend.Type {
+	if cls == nil || len(cls.TypeParams) == 0 {
+		return nil
+	}
+	subst := make(map[string]frontend.Type, len(cls.TypeParams))
+	if instType != nil {
+		r := c.facts.ResolveType(instType)
+		if len(r.TypeArgs) == len(cls.TypeParams) {
+			for i, tp := range cls.TypeParams {
+				subst[tp] = r.TypeArgs[i]
+			}
+			return subst
+		}
+	}
+	if callable != nil && len(args) == len(callable.Parameters) {
+		params := make([]frontend.Type, 0, len(callable.Parameters))
+		actuals := make([]frontend.Type, 0, len(args))
+		for i, pid := range callable.Parameters {
+			p, ok := c.facts.Declaration(pid)
+			if !ok || p.Type == nil || args[i].Type == nil {
+				return subst
+			}
+			params = append(params, *p.Type)
+			actuals = append(actuals, *args[i].Type)
+		}
+		if inferred, ok := c.facts.InferTypeParams(params, actuals); ok {
+			for k, v := range inferred {
+				subst[k] = v
+			}
+		}
+	}
+	return subst
+}
+
+func (c *checker) methodTypeSubst(cls *frontend.Declaration, baseType *frontend.Type, meth *frontend.Declaration, args []frontend.Node, callRes *frontend.Type) map[string]frontend.Type {
+	subst := c.classTypeSubst(cls, baseType, nil, nil)
+	if meth == nil || (len(meth.TypeParams) == 0 && len(subst) == 0) {
+		return subst
+	}
+	if subst == nil {
+		subst = make(map[string]frontend.Type)
+	}
+	if len(meth.TypeParams) > 0 && len(args) == len(meth.Parameters) {
+		params := make([]frontend.Type, 0, len(meth.Parameters))
+		actuals := make([]frontend.Type, 0, len(args))
+		for i, pid := range meth.Parameters {
+			p, ok := c.facts.Declaration(pid)
+			if !ok || p.Type == nil || args[i].Type == nil {
+				return subst
+			}
+			params = append(params, *p.Type)
+			actuals = append(actuals, *args[i].Type)
+		}
+		if inferred, ok := c.facts.InferTypeParams(params, actuals); ok {
+			for k, v := range inferred {
+				subst[k] = v
+			}
+		}
+		if callRes != nil && meth.Result != nil {
+			if inferred, ok := c.facts.InferTypeParams([]frontend.Type{*meth.Result}, []frontend.Type{*callRes}); ok {
+				for k, v := range inferred {
+					if _, exists := subst[k]; !exists {
+						subst[k] = v
+					}
+				}
+			}
+		}
+	}
+	return subst
+}
+
+func (c *checker) checkCallableArgsSubst(n *frontend.Node, decl *frontend.Declaration, label string, args []frontend.Node, subst map[string]frontend.Type) {
+	if len(subst) == 0 {
+		c.checkCallableArgs(n, decl, label, args)
+		return
+	}
+	arity := c.facts.ArityOf(decl)
+	if !arity.Allows(len(args)) {
+		c.report(n.Start, "cap.arg-count", "调用 %q 给了 %d 个实参，需要 %d 到 %d 个", label, len(args), arity.Required, arity.Total)
+		return
+	}
+	for i := range args {
+		if i >= len(decl.Parameters) {
+			c.valueNode(&args[i], "调用 "+label+" 的实参")
+			continue
+		}
+		p, ok := c.facts.Declaration(decl.Parameters[i])
+		if !ok || p.Type == nil {
+			c.valueNode(&args[i], "调用 "+label+" 的实参")
+			continue
+		}
+		if args[i].Kind == "ObjectLiteralExpression" || args[i].Kind == "ArrayLiteralExpression" {
+			c.node(&args[i])
+			continue
+		}
+		if args[i].Type == nil || !c.assignableToSubst(args[i].Type, p.Type, subst) {
+			c.report(args[i].Start, "cap.bad-type", "调用 %s 的实参是 %s，需要 %s", label, describeType(args[i].Type), describeType(p.Type))
+			return
+		}
+		c.node(&args[i])
+	}
+}
+
 // isClassRef 判断一个表达式节点是否指向类本身（本地类标识符、静态方法中的 this、
 // 跨模块导入类或命名空间导入类）。
 func (c *checker) isClassRef(n *frontend.Node) (classID int, isCrossModule bool, ok bool) {
@@ -632,7 +736,8 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 	if classID, isCross, ok := c.isClassRef(base); ok {
 		if !isCross {
 			if m := c.findClassMethodChain(classID, callee.Name, true); m != nil {
-				c.checkCallableArgs(n, m, callee.Name, args)
+				subst := c.methodTypeSubst(c.classesByID[classID], nil, m, args, n.Type)
+				c.checkCallableArgsSubst(n, m, callee.Name, args, subst)
 				return true
 			}
 			if sf := c.findClassStaticFieldChain(classID, callee.Name); sf != nil && sf.Type != nil && c.facts.ResolveType(sf.Type).Kind == frontend.KindFunction {
@@ -646,11 +751,36 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 		return true
 	}
 
-	// 3. 实例方法调用：this.m(...) 或 obj.m(...)
+	// 3. 实例方法调用：this.m(...)、obj.m(...) 或受结构协议约束的泛型参数 a.compareTo(b)
 	if base.Type == nil {
 		return false
 	}
 	baseType := c.facts.ResolveType(base.Type)
+	if baseType.Kind == frontend.KindTypeParameter && baseType.Constraint != nil {
+		constraint := c.facts.ResolveType(baseType.Constraint)
+		if constraint.Kind == frontend.KindObject {
+			var sig *frontend.Type
+			for i := range constraint.Methods {
+				if constraint.Methods[i].Name == callee.Name {
+					sig = c.facts.ResolveType(&constraint.Methods[i].Type)
+					break
+				}
+			}
+			if sig == nil {
+				if prop := propertyNamed(constraint, callee.Name); prop != nil && c.facts.ResolveType(&prop.Type).Kind == frontend.KindFunction {
+					sig = c.facts.ResolveType(&prop.Type)
+				}
+			}
+			if sig != nil && sig.Kind == frontend.KindFunction {
+				c.valueNode(base, "协议方法调用的接收者")
+				for i := range args {
+					c.valueNode(&args[i], "协议方法调用的实参")
+				}
+				return true
+			}
+		}
+		return false
+	}
 	if baseType.Kind != frontend.KindObject {
 		return false
 	}
@@ -663,13 +793,16 @@ func (c *checker) classMethodCall(n, callee *frontend.Node, args []frontend.Node
 	}
 	if base.Kind == "ThisKeyword" && c.currentClass != 0 && !c.inStaticMethod {
 		if m := c.findClassMethodChain(c.currentClass, callee.Name, false); m != nil {
-			c.checkCallableArgs(n, m, callee.Name, args)
+			subst := c.methodTypeSubst(c.classesByID[c.currentClass], baseType, m, args, n.Type)
+			c.checkCallableArgsSubst(n, m, callee.Name, args, subst)
 			return true
 		}
 	}
 	if m := c.findInstanceMethodByType(baseType, callee.Name); m != nil {
 		c.valueNode(base, "方法调用的接收者")
-		c.checkCallableArgs(n, m, callee.Name, args)
+		ownerCls := c.classesByID[m.Owner]
+		subst := c.methodTypeSubst(ownerCls, baseType, m, args, n.Type)
+		c.checkCallableArgsSubst(n, m, callee.Name, args, subst)
 		return true
 	}
 	if baseType.Name != "" && callee.Type != nil && c.facts.ResolveType(callee.Type).Kind == frontend.KindFunction && !c.isBundledGlobal(base) {

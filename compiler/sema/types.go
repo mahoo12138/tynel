@@ -644,6 +644,29 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 				return false
 			}
 		}
+		if len(ud.Methods) > 0 {
+			srcMethods := make(map[string]frontend.Property, len(us.Methods)+len(us.Properties))
+			for _, m := range us.Methods {
+				srcMethods[m.Name] = m
+			}
+			for _, p := range us.Properties {
+				if _, exists := srcMethods[p.Name]; !exists {
+					srcMethods[p.Name] = p
+				}
+			}
+			for _, dm := range ud.Methods {
+				sm, ok := srcMethods[dm.Name]
+				if !ok {
+					if dm.Optional {
+						continue
+					}
+					return false
+				}
+				if !e.assignableTo(&sm.Type, &dm.Type, seen, seenRef, dstSubst, depth+1) {
+					return false
+				}
+			}
+		}
 		return true
 	case frontend.KindFunction:
 		if ud.Result != nil && ud.Result.Kind != frontend.KindVoid {

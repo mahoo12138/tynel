@@ -264,6 +264,7 @@ type lowerer struct {
 	arrowParamBindings []map[string]arrowParamBinding // 箭头函数形参（含捕获的外层箭头形参）绑定栈
 	boxedDecls         map[int]bool                   // 被内层匿名函数捕获的可变 DeclLet ID 集合
 	genericInstances   map[string]*genericInstance    // 单态化实例缓存
+	genericDepth       int                            // 当前嵌套单态化深度
 	classesByID           map[int]*frontend.Declaration
 	classByName           map[string][]*frontend.Declaration
 	classMembers          map[int][]*frontend.Declaration
@@ -3625,6 +3626,12 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 	if instance, ok := l.genericInstances[key]; ok {
 		return instance, nil
 	}
+	if l.genericDepth >= maxGenericInstantiationDepth {
+		return nil, l.failSource(decl.Start, "lower.generic-recursion-limit", "泛型函数 %q 递归单态化深度超过上限 %d", decl.Name, maxGenericInstantiationDepth)
+	}
+	if len(l.genericInstances) >= maxGenericInstances {
+		return nil, l.failSource(decl.Start, "lower.generic-recursion-limit", "单态化泛型实例总数超过上限 %d（触发点：函数 %q）", maxGenericInstances, decl.Name)
+	}
 	name := l.instanceName(decl.Name, typeIDs)
 	fn := &nir.Function{Name: name, Async: decl.Async, Pos: l.pos(decl.Start)}
 	instance := &genericInstance{name: name, fn: fn}
@@ -3633,7 +3640,9 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 	savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels := l.result, l.inAsync, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels
 	savedSnapshot, savedModule, savedInit := l.snapshot, l.currentModule, l.inInit
 	savedSubst, savedArrows, savedArrowLocals, savedArrowBindings := l.types.subst, l.arrowParams, l.arrowParamLocals, l.arrowParamBindings
+	l.genericDepth++
 	restore := func() {
+		l.genericDepth--
 		l.result, l.inAsync, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels = savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels
 		l.snapshot, l.currentModule, l.inInit = savedSnapshot, savedModule, savedInit
 		l.types.subst, l.arrowParams, l.arrowParamLocals, l.arrowParamBindings = savedSubst, savedArrows, savedArrowLocals, savedArrowBindings
