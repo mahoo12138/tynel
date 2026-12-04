@@ -517,7 +517,16 @@ func (l *lowerer) function(decl *frontend.Declaration) (*nir.Function, error) {
 	}
 	bodyResult := fn.Result
 	genElemID := 0
-	if decl.Generator {
+	genResultID := fn.Result
+	if decl.Generator && decl.Async {
+		genObjID, elemID, ok := l.types.asyncGeneratorElemID(fn.Result)
+		if !ok {
+			return nil, l.fail(decl.Start, "lower.bad-type", "异步生成器函数 %q 返回类型必须是 AsyncGenerator<T>", decl.Name)
+		}
+		genElemID = elemID
+		genResultID = genObjID
+		bodyResult = nir.TypeVoid
+	} else if decl.Generator {
 		elemID, ok := l.types.generatorElemID(fn.Result)
 		if !ok {
 			return nil, l.fail(decl.Start, "lower.bad-type", "生成器函数 %q 返回类型必须是 Generator<T>", decl.Name)
@@ -573,7 +582,7 @@ func (l *lowerer) function(decl *frontend.Declaration) (*nir.Function, error) {
 	l.inAsync = decl.Async
 	l.inGenerator = decl.Generator
 	l.genElemType = genElemID
-	l.genResultType = fn.Result
+	l.genResultType = genResultID
 	defer func() {
 		l.result = 0
 		l.inAsync = false
@@ -1196,10 +1205,21 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 	if err != nil {
 		return nil, l.fail(decl.Start, "lower.bad-type", "for...of 的循环变量 %q：%v", decl.Name, err)
 	}
+	isForAwait := stmt.Op == "await"
 	resolvedIter := l.resolvedBaseTypeForNode(iterable)
 	arrayID, err := l.types.id(resolvedIter)
 	if err != nil {
 		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 的可迭代对象：%v", err)
+	}
+	if isForAwait {
+		if genObjID, elemID, ok := l.types.asyncGeneratorElemID(arrayID); ok {
+			genPromiseVal, genPre, err := l.expr(iterable, sc, 1)
+			if err != nil {
+				return nil, err
+			}
+			awaitedGen := &nir.Expr{Op: nir.OpAwait, Type: genObjID, Operand: genPromiseVal, Pos: l.pos(iterable.Start)}
+			return l.forOfGenerator(stmt, declNode, decl, iterable, bodyNode, awaitedGen, genPre, genObjID, elemID, declID, sc, labels)
+		}
 	}
 	if elemID, ok := l.types.generatorElemID(arrayID); ok {
 		genVal, genPre, err := l.expr(iterable, sc, 1)
@@ -1211,12 +1231,23 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 	array := l.types.arrayDef(arrayID)
 	if array == nil {
 		if resolvedIter != nil && resolvedIter.Kind == frontend.KindObject && resolvedIter.Name != "" {
+			if isForAwait && l.hasSymbolAsyncIterator(iterable, resolvedIter) {
+				return l.forAwaitCustomAsyncIterable(stmt, declNode, decl, iterable, bodyNode, resolvedIter, declID, sc, labels)
+			}
 			return l.forOfCustomIterable(stmt, declNode, decl, iterable, bodyNode, resolvedIter, declID, sc, labels)
 		}
-		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 只支持数组、Generator 或实现 [Symbol.iterator]() 的类")
+		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 只支持数组、Generator、AsyncGenerator 或实现 [Symbol.iterator]()/[Symbol.asyncIterator]() 的类")
 	}
+	awaitArrayElem := false
 	if declID != array.Element {
-		return nil, l.fail(decl.Start, "lower.bad-type", "for...of 的循环变量类型与数组元素类型不一致")
+		if isForAwait {
+			if pDef := l.types.promiseDef(array.Element); pDef != nil && pDef.Element == declID {
+				awaitArrayElem = true
+			}
+		}
+		if !awaitArrayElem {
+			return nil, l.fail(decl.Start, "lower.bad-type", "for...of 的循环变量类型与数组元素类型不一致")
+		}
 	}
 	value, pre, err := l.expr(iterable, sc, 1)
 	if err != nil {
@@ -1257,8 +1288,19 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 		Index: localExpr(indexName, l.pos(stmt.Start)),
 		Pos:   l.pos(declNode.Start),
 	}}
+	bindExpr := localExpr(elementName, l.pos(declNode.Start))
+	if awaitArrayElem {
+		awaitedName := l.tempName()
+		body = append(body, l.emitTemp(bodyScope, awaitedName, &nir.Expr{
+			Op:      nir.OpAwait,
+			Type:    declID,
+			Operand: bindExpr,
+			Pos:     l.pos(declNode.Start),
+		}, l.pos(declNode.Start), declID))
+		bindExpr = localExpr(awaitedName, l.pos(declNode.Start))
+	}
 	if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
-		boxStmts, err := l.emitBoxedDecl(bodyScope, decl, name, localExpr(elementName, l.pos(declNode.Start)), array.Element, declNode.Start, false)
+		boxStmts, err := l.emitBoxedDecl(bodyScope, decl, name, bindExpr, declID, declNode.Start, false)
 		if err != nil {
 			return nil, err
 		}
@@ -1267,7 +1309,7 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 		if !bodyScope.define(decl.ID, name, decl.Mutable) {
 			return nil, l.fail(decl.Start, "lower.duplicate-name", "for...of 的循环变量 %q 重复定义", decl.Name)
 		}
-		body = append(body, l.emitLet(bodyScope, name, localExpr(elementName, l.pos(declNode.Start)), l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, array.Element, decl.Mutable))
+		body = append(body, l.emitLet(bodyScope, name, bindExpr, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, declID, decl.Mutable))
 	}
 	l.loops = append(l.loops, loopFrame{id: id, labels: labels, continues: []nir.Stmt{indexNext}})
 	stmts, err := l.branchStmts(bodyNode, bodyScope)
@@ -3750,7 +3792,18 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 	fn.Result = resultID
 	bodyResult := resultID
 	genElemID := 0
-	if decl.Generator {
+	genResultID := resultID
+	if decl.Generator && decl.Async {
+		genObjID, elemID, ok := l.types.asyncGeneratorElemID(resultID)
+		if !ok {
+			l.finishDebugFunction()
+			restore()
+			return nil, l.fail(decl.Start, "lower.bad-type", "异步生成器泛型函数 %q 返回类型必须是 AsyncGenerator<T>", decl.Name)
+		}
+		genElemID = elemID
+		genResultID = genObjID
+		bodyResult = nir.TypeVoid
+	} else if decl.Generator {
 		elemID, ok := l.types.generatorElemID(resultID)
 		if !ok {
 			l.finishDebugFunction()
@@ -3792,7 +3845,7 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 	l.inAsync = decl.Async
 	l.inGenerator = decl.Generator
 	l.genElemType = genElemID
-	l.genResultType = resultID
+	l.genResultType = genResultID
 	var prologue []nir.Stmt
 	if decl.Generator {
 		bufName, bufStmt := l.emitGeneratorPrologue(sc, genElemID, decl.Start)

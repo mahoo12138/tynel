@@ -88,7 +88,7 @@
 | `try` / `catch` / `finally` / `throw` 与 `Error` 栈展开 | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | 支持 `Error` 及内置/用户子类，跨闭包/跨模块展开，未捕获异常退出码 `8`；`throw` 非 `Error` 按 `cap.throw-non-error` 拒绝 |
 | `async` / `await` 与 `Promise<T>` 组合器 | `parsed` | `SEMA` | `已验证` | `GoFork` | `supported` | 支持 `Promise.resolve`/`reject`/`all`/`race`/`allSettled`；C99 后端按 `backend.unsupported-nir-feature` 构建前显式拒绝 |
 | `for...of`、静态 `[Symbol.iterator]()`、`function*` / `yield` / `yield*` | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | 已在 `490f5f7` 落地：支持数组、`Generator<T>`（`.next()`）与实现 `[Symbol.iterator]()` 的类；`Generator.next(arg)` 双向传参仍按 `cap.arg-count` 拒绝 |
-| `async function*` 与 `for await...of`（Async Iterator） | `parsed` | `拒绝` | `拒绝` | `拒绝` | `planned` | 显式按 `cap.unsupported-syntax` 拒绝，规划于 Stage 18 `S18.5` |
+| `async function*` 与 `for await...of`（Async Iterator） | `parsed` | `SEMA` | `已验证` | `GoFork` | `supported` | Stage 18 `S18.5` 落地：支持 `async function*`、`yield`/`yield Promise`/`yield*`、`AsyncGenerator<T>`（`await .next()`）、`for await...of`（含 `break` 保持游标、`Promise<T>[]` 与同步可迭代）、`[Symbol.asyncIterator]()` 类与 `async *[Symbol.asyncIterator]()`；`AsyncGenerator.next(arg)` 双向传参仍按 `cap.arg-count` 拒绝，非 `async` 函数内 `for await...of` 按 `sema.invalid-await` 拒绝，C99 后端按 `backend.unsupported-nir-feature` 显式拒绝 |
 | `using` / `await using`（Explicit Resource Management） | `parsed` | `拒绝` | `拒绝` | `拒绝` | `planned` | 底层 `tynelrt.ResourceScope` 已就绪，语言层语法绑定规划于 Stage 18 `S18.6` |
 | `for...in` | `parsed` | `拒绝` | `拒绝` | `拒绝` | `planned` | 显式按 `cap.unsupported-syntax` 拒绝，规划于 Stage 18 `S18.7` |
 | `satisfies` 约束检查表达式 | `parsed` | `SEMA` | `编译期擦除` | `GoFork+C99` | `supported` | Stage 17 `S17.1` 落地：SEMA 独立校验约束且保留原表达式精确类型，NIR 零开销擦除；`satisfies any` 仍按 `cap.any` 拒绝 |

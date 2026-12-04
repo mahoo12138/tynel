@@ -120,6 +120,8 @@ func (t *typeTable) idDepth(typ *frontend.Type, depth int) (int, error) {
 		return t.promise(resolved, depth)
 	case frontend.KindGenerator:
 		return t.generator(resolved, depth)
+	case frontend.KindAsyncGenerator:
+		return t.asyncGenerator(resolved, depth)
 	case frontend.KindTuple:
 		return t.tuple(resolved, depth)
 	case frontend.KindUnion:
@@ -209,6 +211,8 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 		def, key, err = t.buildPromise(resolved, depth)
 	case frontend.KindGenerator:
 		def, key, err = t.buildGenerator(resolved, depth)
+	case frontend.KindAsyncGenerator:
+		def, key, err = t.buildAsyncGenerator(resolved, depth)
 	case frontend.KindTuple:
 		def, key, err = t.buildTuple(resolved, depth)
 	case frontend.KindUnion:
@@ -426,6 +430,39 @@ func (t *typeTable) generatorElemID(id int) (int, bool) {
 		return 0, false
 	}
 	return arrDef.Element, true
+}
+
+func (t *typeTable) asyncGenerator(typ *frontend.Type, depth int) (int, error) {
+	def, key, err := t.buildAsyncGenerator(typ, depth)
+	if err != nil {
+		return 0, err
+	}
+	return t.intern(def, key), nil
+}
+
+func (t *typeTable) buildAsyncGenerator(typ *frontend.Type, depth int) (nir.TypeDef, string, error) {
+	if typ.Element == nil {
+		return nir.TypeDef{}, "", fmt.Errorf("AsyncGenerator 缺少元素类型")
+	}
+	genDef, genKey, err := t.buildGenerator(typ, depth)
+	if err != nil {
+		return nir.TypeDef{}, "", err
+	}
+	genObjID := t.intern(genDef, genKey)
+	key := fmt.Sprintf("promise{%d}", genObjID)
+	return nir.TypeDef{Kind: nir.TypeKindPromise, Element: genObjID}, key, nil
+}
+
+func (t *typeTable) asyncGeneratorElemID(id int) (genObjID int, elemID int, ok bool) {
+	pDef := t.promiseDef(id)
+	if pDef == nil {
+		return 0, 0, false
+	}
+	elemID, ok = t.generatorElemID(pDef.Element)
+	if !ok {
+		return 0, 0, false
+	}
+	return pDef.Element, elemID, true
 }
 
 // findOrCreateJsonValueID 查找已注册的 @tynel/json JsonValue 6 成员联合类型 ID；

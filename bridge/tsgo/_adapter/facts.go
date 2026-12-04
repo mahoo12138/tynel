@@ -1270,7 +1270,9 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 			case ast.IsMethodDeclaration(m):
 				meth := m.AsMethodDeclaration()
 				mNameNode := meth.Name()
-				isSymIter := isSymbolIteratorName(mNameNode)
+				isSyncSymIter := isSymbolIteratorName(mNameNode)
+				isAsyncSymIter := isSymbolAsyncIteratorName(mNameNode)
+				isSymIter := isSyncSymIter || isAsyncSymIter
 				if mNameNode == nil || (mNameNode.Kind == ast.KindComputedPropertyName && !isSymIter) {
 					kind := "ComputedPropertyName"
 					if mNameNode != nil {
@@ -1285,8 +1287,10 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 				}
 				mTypeParams, mVariances := extractTypeParams(m)
 				mName := ""
-				if isSymIter {
+				if isSyncSymIter {
 					mName = "[Symbol.iterator]"
+				} else if isAsyncSymIter {
+					mName = "[Symbol.asyncIterator]"
 				} else if mNameNode.Kind == ast.KindPrivateIdentifier {
 					mName = privateMemberName(classID, mNameNode.Text())
 				} else {
@@ -2675,6 +2679,10 @@ func (b *factBuilder) typeFromNode(node *ast.Node, typeParams map[string]bool, d
 			el := args[0]
 			return factType{Kind: "generator", Element: &el}
 		}
+		if (name == "AsyncGenerator" || name == "AsyncIterableIterator") && len(args) >= 1 {
+			el := args[0]
+			return factType{Kind: "async-generator", Element: &el}
+		}
 		if name == "Array" && len(args) == 1 {
 			el := args[0]
 			return factType{Kind: "array", Element: &el}
@@ -2840,6 +2848,9 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 	if elem, ok := b.builtinGeneratorType(t, depth); ok {
 		return factType{Kind: "generator", Element: &elem}
 	}
+	if elem, ok := b.builtinAsyncGeneratorType(t, depth); ok {
+		return factType{Kind: "async-generator", Element: &elem}
+	}
 	if iterRes, ok := b.builtinIteratorYieldResultType(t, depth); ok {
 		return iterRes
 	}
@@ -2918,6 +2929,21 @@ func isSymbolIteratorName(nameNode *ast.Node) bool {
 	return pa.Name() != nil && pa.Name().Text() == "iterator"
 }
 
+func isSymbolAsyncIteratorName(nameNode *ast.Node) bool {
+	if nameNode == nil || nameNode.Kind != ast.KindComputedPropertyName {
+		return false
+	}
+	expr := nameNode.AsComputedPropertyName().Expression
+	if expr == nil || !ast.IsPropertyAccessExpression(expr) {
+		return false
+	}
+	pa := expr.AsPropertyAccessExpression()
+	if pa.Expression == nil || pa.Expression.Kind != ast.KindIdentifier || pa.Expression.Text() != "Symbol" {
+		return false
+	}
+	return pa.Name() != nil && pa.Name().Text() == "asyncIterator"
+}
+
 func isBundledTypeName(t *checker.Type, names ...string) bool {
 	sym := t.Symbol()
 	if sym == nil {
@@ -2969,6 +2995,17 @@ func makeIteratorResultFactType(valType factType) factType {
 
 func (b *factTypeBuilder) builtinGeneratorType(t *checker.Type, depth int) (factType, bool) {
 	if !isBundledTypeName(t, "Generator", "IterableIterator") {
+		return factType{}, false
+	}
+	args := b.checker.GetTypeArguments(t)
+	if len(args) < 1 {
+		return factType{}, false
+	}
+	return b.build(args[0], depth+1), true
+}
+
+func (b *factTypeBuilder) builtinAsyncGeneratorType(t *checker.Type, depth int) (factType, bool) {
+	if !isBundledTypeName(t, "AsyncGenerator", "AsyncIterableIterator") {
 		return factType{}, false
 	}
 	args := b.checker.GetTypeArguments(t)
@@ -3369,6 +3406,14 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 				} else if child.Type != nil && child.Type.Kind == "object" && child.Type.Name == "IteratorResult" && out.Name == "done" {
 					boolTyp := factType{Kind: "boolean"}
 					out.Type = &boolTyp
+				} else if child.Type != nil && child.Type.Kind == "object" && child.Type.Name == "IteratorResult" && out.Name == "value" && (out.Type == nil || out.Type.Kind == "any") {
+					for _, prop := range child.Type.Properties {
+						if prop.Name == "value" {
+							valTyp := prop.Type
+							out.Type = &valTyp
+							break
+						}
+					}
 				} else if child.Type != nil && child.Type.Kind == "string" && out.Name == "length" && (out.Type == nil || out.Type.Kind == "any") {
 					numTyp := factType{Kind: "number"}
 					out.Type = &numTyp

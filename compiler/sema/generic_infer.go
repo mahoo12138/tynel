@@ -175,7 +175,7 @@ func (c *checker) collectCandidates(
 	}
 
 	switch up.Kind {
-	case frontend.KindArray, frontend.KindList, frontend.KindSet, frontend.KindPromise, frontend.KindGenerator:
+	case frontend.KindArray, frontend.KindList, frontend.KindSet, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator:
 		return c.collectCandidates(up.Element, ua.Element, candidates, seen, depth+1)
 	case frontend.KindMap:
 		return c.collectCandidates(up.Key, ua.Key, candidates, seen, depth+1) &&

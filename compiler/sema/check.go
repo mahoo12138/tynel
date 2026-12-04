@@ -86,7 +86,8 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 	c.checkCalls()
 	c.checkDeclarations()
 	if facts.Module != nil {
-		c.checkNode(facts.Module, nil, false, nil)
+		// 模块顶层允许 top-level await（与 capability/promises.go 保持一致）。
+		c.checkNode(facts.Module, nil, true, nil)
 	}
 	return c.findings
 }
@@ -1667,6 +1668,9 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			return
 		}
 	case "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement":
+		if n.Kind == "ForOfStatement" && n.Op == "await" && !isAsync {
+			c.report(n.Start, "sema.invalid-await", "for await...of 只能在 async 函数或异步生成器内部使用")
+		}
 		// 循环体可能执行多次并改写变量；在进入条件/循环体前必须先失效循环内被写入变量的旧缩窄。
 		mutated := make(map[int]bool)
 		collectAssignedTargets(n, mutated)
@@ -2039,7 +2043,7 @@ func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName s
 		if propName != "toFixed" && propName != "toString" && propName != "valueOf" {
 			c.report(start, "sema.unknown-property", "类型 %s 上不存在属性 %q", base.String(), propName)
 		}
-	case frontend.KindGenerator:
+	case frontend.KindGenerator, frontend.KindAsyncGenerator:
 		if propName != "next" {
 			c.report(start, "sema.unknown-property", "类型 %s 上不支持属性或方法 %q", base.String(), propName)
 		}

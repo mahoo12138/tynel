@@ -206,6 +206,8 @@ func (l *lowerer) classMethodName(cls, meth *frontend.Declaration) string {
 	mName := meth.Name
 	if mName == "[Symbol.iterator]" {
 		mName = "$sym_iterator"
+	} else if mName == "[Symbol.asyncIterator]" {
+		mName = "$sym_async_iterator"
 	}
 	if meth.Accessor != "" {
 		if meth.Static {
@@ -1353,7 +1355,16 @@ func (l *lowerer) lowerClassMethodNamedWithThis(cls, meth *frontend.Declaration,
 	}
 	bodyResult := resultID
 	genElemID := 0
-	if meth.Generator {
+	genResultID := resultID
+	if meth.Generator && meth.Async {
+		genObjID, elemID, ok := l.types.asyncGeneratorElemID(resultID)
+		if !ok {
+			return nil, l.fail(meth.Start, "lower.bad-type", "异步生成器方法 %s.%s 返回类型必须是 AsyncGenerator<T>", cls.Name, meth.Name)
+		}
+		genElemID = elemID
+		genResultID = genObjID
+		bodyResult = nir.TypeVoid
+	} else if meth.Generator {
 		elemID, ok := l.types.generatorElemID(resultID)
 		if !ok {
 			return nil, l.fail(meth.Start, "lower.bad-type", "生成器方法 %s.%s 返回类型必须是 Generator<T>", cls.Name, meth.Name)
@@ -1431,7 +1442,7 @@ func (l *lowerer) lowerClassMethodNamedWithThis(cls, meth *frontend.Declaration,
 	savedGen, savedGenBuf, savedGenElem, savedGenRes := l.inGenerator, l.genBufName, l.genElemType, l.genResultType
 	l.inGenerator = meth.Generator
 	l.genElemType = genElemID
-	l.genResultType = resultID
+	l.genResultType = genResultID
 	defer func() {
 		l.inGenerator, l.genBufName, l.genElemType, l.genResultType = savedGen, savedGenBuf, savedGenElem, savedGenRes
 	}()

@@ -407,16 +407,8 @@ func TestS81CapabilityRejections(t *testing.T) {
 			src:  `function f(): void { const p = Promise.resolve(1); console.log(p); }`,
 			want: "cap.bad-console-call",
 		},
-		{
-			name: "generator-function",
-			src:  `function* gen(): IterableIterator<number> { yield 1; }`,
-			want: "cap.unsupported-syntax",
-		},
-		{
-			name: "async-generator",
-			src:  `async function* agen(): AsyncIterableIterator<number> { yield 1; }`,
-			want: "cap.unsupported-syntax",
-		},
+		// 注：function* 已在 Phase 3C 落地，async function* 已在 Stage 18 S18.5 落地，
+		// 对应正向与负向回归用例分别位于 phase3c_iterators_generators_test.go 与 async_iterators_test.go。
 	}
 
 	for _, tc := range cases {

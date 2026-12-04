@@ -122,7 +122,7 @@ func (e *Evaluator) evaluate(t *frontend.Type, depth int) (*frontend.Type, error
 	case frontend.KindTemplateLiteral:
 		return e.evalTemplateLiteral(r, depth+1)
 	case frontend.KindFunction, frontend.KindArray, frontend.KindTuple,
-		frontend.KindPromise, frontend.KindGenerator, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindObject:
+		frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindObject:
 		return e.evalCompositeChildren(r, depth+1)
 	default:
 		return r, nil
@@ -635,7 +635,7 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 
 	switch us.Kind {
 	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap,
-		frontend.KindSet, frontend.KindPromise, frontend.KindGenerator, frontend.KindTuple, frontend.KindFunction:
+		frontend.KindSet, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindFunction:
 		seen[pair] = true
 	}
 
@@ -668,7 +668,7 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 		return true
 	case frontend.KindTypeParameter, frontend.KindNamed:
 		return us.Name == ud.Name
-	case frontend.KindArray, frontend.KindList, frontend.KindSet, frontend.KindPromise, frontend.KindGenerator:
+	case frontend.KindArray, frontend.KindList, frontend.KindSet, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator:
 		return e.assignableTo(us.Element, ud.Element, seen, seenRef, dstSubst, depth+1)
 	case frontend.KindMap:
 		return e.assignableTo(us.Key, ud.Key, seen, seenRef, dstSubst, depth+1) &&
