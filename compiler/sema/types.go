@@ -16,12 +16,24 @@ const maxEvalDepth = 64
 
 // Evaluator 在给定的 frontend.Facts 上下文中执行类型解析、求值、子类型判定与缩窄运算。
 type Evaluator struct {
-	facts *frontend.Facts
+	facts       *frontend.Facts
+	maxSteps    int
+	steps       int
+	lastSteps   int
+	totalSteps  int
+	evalNesting int
+	memo        map[string]memoEntry
+	memoHits    int
+	memoMisses  int
+	inProgress  map[string]bool
 }
 
 // NewEvaluator 创建绑定到指定 Facts 的类型求值器（facts 可为 nil，此时仅处理非递归无别名类型）。
 func NewEvaluator(facts *frontend.Facts) *Evaluator {
-	return &Evaluator{facts: facts}
+	return &Evaluator{
+		facts:    facts,
+		maxSteps: defaultMaxEvalSteps,
+	}
 }
 
 // Resolve 沿 KindRef 和 KindNamed 展开别名与类型表引用，带环保护。
@@ -44,15 +56,47 @@ func (e *Evaluator) evaluate(t *frontend.Type, depth int) (*frontend.Type, error
 	if t == nil {
 		return nil, nil
 	}
+	topLevel := e.evalNesting == 0
+	if topLevel {
+		e.steps = 0
+	}
+	e.evalNesting++
+	defer func() {
+		e.evalNesting--
+		if topLevel {
+			e.lastSteps = e.steps
+		}
+	}()
+	if err := e.countStep(); err != nil {
+		return nil, err
+	}
 	if depth > maxEvalDepth {
-		return t, nil
+		return nil, &EvalBudgetError{
+			Kind:   "depth",
+			Limit:  maxEvalDepth,
+			Detail: fmt.Sprintf("类型求值超过最大递归深度 %d", maxEvalDepth),
+		}
 	}
 	if t.Kind == frontend.KindNamed && len(t.TypeArgs) > 0 {
-		if util, ok, err := e.evalBuiltinUtility(t.Name, t.TypeArgs, depth+1); ok || err != nil {
-			return util, err
-		}
-		if util, ok, err := e.evalExtraBuiltinUtility(t.Name, t.TypeArgs, depth+1); ok || err != nil {
-			return util, err
+		if utilKey, ok := instantiationMemoKey("util:"+t.Name, t.TypeArgs); ok {
+			if cached, hit := e.memoLookup(utilKey); hit {
+				return cached.typ, cached.err
+			}
+			if util, handled, err := e.evalBuiltinUtility(t.Name, t.TypeArgs, depth+1); handled || err != nil {
+				e.memoStore(utilKey, util, err)
+				return util, err
+			}
+			if util, handled, err := e.evalExtraBuiltinUtility(t.Name, t.TypeArgs, depth+1); handled || err != nil {
+				e.memoStore(utilKey, util, err)
+				return util, err
+			}
+		} else {
+			if util, handled, err := e.evalBuiltinUtility(t.Name, t.TypeArgs, depth+1); handled || err != nil {
+				return util, err
+			}
+			if util, handled, err := e.evalExtraBuiltinUtility(t.Name, t.TypeArgs, depth+1); handled || err != nil {
+				return util, err
+			}
 		}
 		if inst, ok, err := e.evalGenericAlias(t.Name, t.TypeArgs, depth+1); ok || err != nil {
 			return inst, err

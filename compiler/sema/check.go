@@ -194,6 +194,13 @@ func (c *checker) report(start int, code, format string, args ...any) {
 	})
 }
 
+func evalErrorCode(err error) string {
+	if IsEvalBudgetError(err) {
+		return "sema.type-complexity"
+	}
+	return "sema.intersection-conflict"
+}
+
 func (c *checker) checkAliases() {
 	for i := range c.facts.Aliases {
 		al := &c.facts.Aliases[i]
@@ -201,7 +208,7 @@ func (c *checker) checkAliases() {
 			continue
 		}
 		if _, err := c.eval.Evaluate(al.Type); err != nil {
-			c.report(al.Start, "sema.intersection-conflict", "类型 %q 求值失败：%v", al.Name, err)
+			c.report(al.Start, evalErrorCode(err), "类型 %q 求值失败：%v", al.Name, err)
 		}
 	}
 }
@@ -850,7 +857,7 @@ func (c *checker) checkDeclarations() {
 		d := &c.facts.Declarations[i]
 		if d.Type != nil {
 			if _, err := c.eval.Evaluate(d.Type); err != nil {
-				c.report(d.Start, "sema.intersection-conflict", "声明 %q 的类型求值失败：%v", d.Name, err)
+				c.report(d.Start, evalErrorCode(err), "声明 %q 的类型求值失败：%v", d.Name, err)
 			}
 		}
 		if (d.Kind == frontend.DeclConst || d.Kind == frontend.DeclModuleLet || d.Kind == frontend.DeclVar) && d.Body != nil {
@@ -1826,7 +1833,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			if n.TargetType != nil {
 				target, err := c.eval.Evaluate(n.TargetType)
 				if err != nil {
-					c.report(n.Start, "sema.intersection-conflict", "satisfies 目标类型求值失败：%v", err)
+					c.report(n.Start, evalErrorCode(err), "satisfies 目标类型求值失败：%v", err)
 				} else if target != nil {
 					if exprType := c.effectiveType(&n.Children[0], env); exprType != nil {
 						if !c.eval.AssignableTo(exprType, target) {

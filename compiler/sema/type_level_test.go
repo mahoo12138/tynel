@@ -1,6 +1,8 @@
 package sema_test
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Mahoo12138/tynel/compiler/frontend"
@@ -440,5 +442,262 @@ func TestTypeLevelRecursiveDeepReadonlyAndSemaEnforcement(t *testing.T) {
 	}
 	if !foundReadonly {
 		t.Fatalf("期望 sema.Check 报 sema.readonly-assign，实际诊断: %+v", findings)
+	}
+}
+
+func TestTypeEvalMemoCacheHitsAndIsolation(t *testing.T) {
+	facts := &frontend.Facts{
+		SchemaVersion: 1,
+		Session:       "memo-test",
+		File:          "memo.ts",
+		Aliases: []frontend.Alias{
+			{
+				Name:       "Wrap",
+				Start:      0,
+				Length:     10,
+				Kind:       frontend.KindObject,
+				TypeParams: []string{"T"},
+				Type: &frontend.Type{
+					Kind: frontend.KindObject,
+					Properties: []frontend.Property{
+						{Name: "value", Type: frontend.Type{Kind: frontend.KindTypeParameter, Name: "T"}},
+					},
+				},
+			},
+			{
+				Name:       "Pair",
+				Start:      20,
+				Length:     10,
+				Kind:       frontend.KindObject,
+				TypeParams: []string{"A", "B"},
+				Type: &frontend.Type{
+					Kind: frontend.KindObject,
+					Properties: []frontend.Property{
+						{Name: "left", Type: frontend.Type{Kind: frontend.KindTypeParameter, Name: "A"}},
+						{Name: "right", Type: frontend.Type{Kind: frontend.KindTypeParameter, Name: "B"}},
+					},
+				},
+			},
+		},
+	}
+
+	eval := sema.NewEvaluator(facts)
+	wrapNum := frontend.Type{
+		Kind:     frontend.KindNamed,
+		Name:     "Wrap",
+		TypeArgs: []frontend.Type{{Kind: frontend.KindNumber}},
+	}
+	pairExpr := &frontend.Type{
+		Kind:     frontend.KindNamed,
+		Name:     "Pair",
+		TypeArgs: []frontend.Type{wrapNum, wrapNum},
+	}
+
+	res1, err := eval.Evaluate(pairExpr)
+	if err != nil {
+		t.Fatalf("first Evaluate failed: %v", err)
+	}
+	stats1 := eval.Stats()
+	if stats1.MemoHits == 0 {
+		t.Fatalf("expected diamond instantiation Pair<Wrap<number>, Wrap<number>> to hit memo cache, stats=%+v", stats1)
+	}
+
+	res1.Name = "MUTATED"
+
+	res2, err := eval.Evaluate(pairExpr)
+	if err != nil {
+		t.Fatalf("second Evaluate failed: %v", err)
+	}
+	if res2.Name == "MUTATED" {
+		t.Fatal("mutating returned type corrupted memo cache entry")
+	}
+	stats2 := eval.Stats()
+	if stats2.MemoHits <= stats1.MemoHits {
+		t.Fatalf("expected second Evaluate to hit memo cache, before=%+v after=%+v", stats1, stats2)
+	}
+	if stats2.LastSteps >= stats1.LastSteps {
+		t.Fatalf("expected cached Evaluate to use fewer steps: first=%d second=%d", stats1.LastSteps, stats2.LastSteps)
+	}
+}
+
+func TestTypeEvalCyclicAliasDetectedImmediately(t *testing.T) {
+	facts := &frontend.Facts{
+		SchemaVersion: 1,
+		Session:       "cycle-test",
+		File:          "cycle.ts",
+		Aliases: []frontend.Alias{
+			{
+				Name:       "Loop",
+				Start:      0,
+				Length:     20,
+				Kind:       frontend.KindNamed,
+				TypeParams: []string{"T"},
+				Type: &frontend.Type{
+					Kind:     frontend.KindNamed,
+					Name:     "Loop",
+					TypeArgs: []frontend.Type{{Kind: frontend.KindTypeParameter, Name: "T"}},
+				},
+			},
+			{
+				Name:   "Bad",
+				Start:  25,
+				Length: 15,
+				Kind:   frontend.KindNamed,
+				Type: &frontend.Type{
+					Kind:     frontend.KindNamed,
+					Name:     "Loop",
+					TypeArgs: []frontend.Type{{Kind: frontend.KindNumber}},
+				},
+			},
+		},
+	}
+
+	eval := sema.NewEvaluator(facts)
+	_, err := eval.Evaluate(facts.Aliases[1].Type)
+	if err == nil {
+		t.Fatal("expected cyclic generic alias to fail")
+	}
+	var budgetErr *sema.EvalBudgetError
+	if !errors.As(err, &budgetErr) || budgetErr.Kind != "cycle" {
+		t.Fatalf("expected EvalBudgetError(cycle), got %T: %v", err, err)
+	}
+	if stats := eval.Stats(); stats.LastSteps > 16 {
+		t.Fatalf("expected cycle to be caught early, took %d steps", stats.LastSteps)
+	}
+
+	findings := sema.Check(nil, facts)
+	foundComplexity := false
+	for _, f := range findings {
+		if f.Code == "sema.type-complexity" {
+			foundComplexity = true
+			break
+		}
+	}
+	if !foundComplexity {
+		t.Fatalf("expected sema.type-complexity finding, got %+v", findings)
+	}
+}
+
+func TestTypeEvalDepthBudgetNoSilentFallback(t *testing.T) {
+	deepPromise := frontend.Type{Kind: frontend.KindNumber}
+	for i := 0; i < 70; i++ {
+		inner := deepPromise
+		deepPromise = frontend.Type{Kind: frontend.KindPromise, Element: &inner}
+	}
+	awaited := &frontend.Type{
+		Kind:     frontend.KindNamed,
+		Name:     "Awaited",
+		TypeArgs: []frontend.Type{deepPromise},
+	}
+	eval := sema.NewEvaluator(nil)
+	_, err := eval.Evaluate(awaited)
+	if err == nil {
+		t.Fatal("expected deep Awaited to return depth budget error instead of silent fallback")
+	}
+	var budgetErr *sema.EvalBudgetError
+	if !errors.As(err, &budgetErr) || budgetErr.Kind != "depth" {
+		t.Fatalf("expected EvalBudgetError(depth), got %T: %v", err, err)
+	}
+
+	facts := &frontend.Facts{
+		SchemaVersion: 1,
+		Session:       "depth-test",
+		File:          "depth.ts",
+		Aliases: []frontend.Alias{
+			{
+				Name:       "Grow",
+				Start:      0,
+				Length:     25,
+				Kind:       frontend.KindNamed,
+				TypeParams: []string{"T"},
+				Type: &frontend.Type{
+					Kind: frontend.KindNamed,
+					Name: "Grow",
+					TypeArgs: []frontend.Type{
+						{
+							Kind:     frontend.KindTuple,
+							Elements: []frontend.Type{{Kind: frontend.KindTypeParameter, Name: "T"}},
+						},
+					},
+				},
+			},
+			{
+				Name:   "Deep",
+				Start:  30,
+				Length: 18,
+				Kind:   frontend.KindNamed,
+				Type: &frontend.Type{
+					Kind:     frontend.KindNamed,
+					Name:     "Grow",
+					TypeArgs: []frontend.Type{{Kind: frontend.KindNumber}},
+				},
+			},
+		},
+	}
+	findings := sema.Check(nil, facts)
+	foundComplexity := false
+	for _, f := range findings {
+		if f.Code == "sema.type-complexity" {
+			foundComplexity = true
+			break
+		}
+	}
+	if !foundComplexity {
+		t.Fatalf("expected sema.type-complexity for Grow<number>, got %+v", findings)
+	}
+}
+
+func TestTypeEvalStepBudgetAndNoCachePoisoning(t *testing.T) {
+	members := make([]frontend.Type, 20)
+	for i := range members {
+		members[i] = frontend.StringLiteral("k" + strings.Repeat("a", i+1))
+	}
+	expr := &frontend.Type{
+		Kind:     frontend.KindNamed,
+		Name:     "Uppercase",
+		TypeArgs: []frontend.Type{{Kind: frontend.KindUnion, Members: members}},
+	}
+
+	eval := sema.NewEvaluator(nil)
+	eval.SetMaxEvalSteps(10)
+	_, err := eval.Evaluate(expr)
+	if err == nil {
+		t.Fatal("expected step budget error under tight limit")
+	}
+	var budgetErr *sema.EvalBudgetError
+	if !errors.As(err, &budgetErr) || budgetErr.Kind != "steps" {
+		t.Fatalf("expected EvalBudgetError(steps), got %T: %v", err, err)
+	}
+
+	eval.SetMaxEvalSteps(10_000)
+	res, err := eval.Evaluate(expr)
+	if err != nil {
+		t.Fatalf("expected evaluation to succeed after raising step budget, got: %v", err)
+	}
+	if res == nil || res.Kind != frontend.KindUnion || len(res.Members) != 20 {
+		t.Fatalf("unexpected Uppercase union result: %v", res)
+	}
+}
+
+func TestTypeEvalTemplateExpansionCapDegradesCleanly(t *testing.T) {
+	makeUnion := func(prefix string, n int) frontend.Type {
+		ms := make([]frontend.Type, n)
+		for i := 0; i < n; i++ {
+			ms[i] = frontend.StringLiteral(prefix + string(rune('a'+i)))
+		}
+		return frontend.Type{Kind: frontend.KindUnion, Members: ms}
+	}
+	tpl := &frontend.Type{
+		Kind:          frontend.KindTemplateLiteral,
+		TemplateTexts: []string{"", "-", ""},
+		TemplateTypes: []frontend.Type{makeUnion("l", 16), makeUnion("r", 16)},
+	}
+	eval := sema.NewEvaluator(nil)
+	res, err := eval.Evaluate(tpl)
+	if err != nil {
+		t.Fatalf("expected template expansion cap to degrade cleanly, got err: %v", err)
+	}
+	if res == nil || res.Kind != frontend.KindString || res.IsLiteral() {
+		t.Fatalf("expected degraded string type, got %v", res)
 	}
 }

@@ -70,9 +70,14 @@ func (e *Evaluator) evalGenericAlias(name string, args []frontend.Type, depth in
 		return nil, false, nil
 	}
 	if depth > maxEvalDepth {
-		return nil, true, fmt.Errorf("泛型类型别名 %q 递归展开超过最大深度 %d", name, maxEvalDepth)
+		return nil, true, &EvalBudgetError{
+			Kind:   "depth",
+			Limit:  maxEvalDepth,
+			Detail: fmt.Sprintf("泛型类型别名 %q 递归展开超过最大深度 %d", name, maxEvalDepth),
+		}
 	}
 	env := make(map[string]frontend.Type, len(target.TypeParams))
+	evalArgs := make([]frontend.Type, 0, len(target.TypeParams))
 	for i, param := range target.TypeParams {
 		if i < len(args) {
 			ev, err := e.evaluate(&args[i], depth+1)
@@ -81,10 +86,35 @@ func (e *Evaluator) evalGenericAlias(name string, args []frontend.Type, depth in
 			}
 			if ev != nil {
 				env[param] = *ev
+				evalArgs = append(evalArgs, *ev)
 			} else {
 				env[param] = args[i]
+				evalArgs = append(evalArgs, args[i])
 			}
 		}
+	}
+	memoKey, hasKey := instantiationMemoKey("alias:"+name, evalArgs)
+	if hasKey {
+		if cached, hit := e.memoLookup(memoKey); hit {
+			return cached.typ, true, cached.err
+		}
+		if e.inProgress[memoKey] {
+			return nil, true, &EvalBudgetError{
+				Kind:   "cycle",
+				Detail: fmt.Sprintf("泛型类型别名 %q 存在循环实例化", name),
+			}
+		}
+		if e.inProgress == nil {
+			e.inProgress = make(map[string]bool, 16)
+		}
+		e.inProgress[memoKey] = true
+		defer delete(e.inProgress, memoKey)
+	}
+	finish := func(res *frontend.Type, err error) (*frontend.Type, bool, error) {
+		if hasKey {
+			e.memoStore(memoKey, res, err)
+		}
+		return res, true, err
 	}
 	// 分布条件类型：当泛型别名体是 `T extends U ? X : Y` 且 T 为裸类型参数、实参为联合或 never 时，
 	// 将 T 逐成员绑定后再对整个条件类型求值，确保 TrueType/FalseType 中的 T 也取当前成员类型。
@@ -92,7 +122,7 @@ func (e *Evaluator) evalGenericAlias(name string, args []frontend.Type, depth in
 		paramName := target.Type.CheckType.Name
 		if bound, ok := env[paramName]; ok {
 			if bound.Kind == frontend.KindNever {
-				return &frontend.Type{Kind: frontend.KindNever}, true, nil
+				return finish(&frontend.Type{Kind: frontend.KindNever}, nil)
 			}
 			if members := splitUnionForDistribute(&bound); len(members) > 0 {
 				results := make([]frontend.Type, 0, len(members))
@@ -102,20 +132,20 @@ func (e *Evaluator) evalGenericAlias(name string, args []frontend.Type, depth in
 					sub := substTypePartial(target.Type, mEnv)
 					part, err := e.evaluate(sub, depth+1)
 					if err != nil {
-						return nil, true, err
+						return finish(nil, err)
 					}
 					if part != nil {
 						results = append(results, *part)
 					}
 				}
 				res, err := e.evalUnion(results, depth+1)
-				return res, true, err
+				return finish(res, err)
 			}
 		}
 	}
 	substituted := substTypePartial(target.Type, env)
 	res, err := e.evaluate(substituted, depth+1)
-	return res, true, err
+	return finish(res, err)
 }
 
 func splitUnionForDistribute(t *frontend.Type) []frontend.Type {
@@ -337,7 +367,11 @@ func (e *Evaluator) evalExtraBuiltinUtility(name string, args []frontend.Type, d
 
 func (e *Evaluator) evalAwaited(t *frontend.Type, depth int) (*frontend.Type, error) {
 	if depth > maxEvalDepth {
-		return t, nil
+		return nil, &EvalBudgetError{
+			Kind:   "depth",
+			Limit:  maxEvalDepth,
+			Detail: fmt.Sprintf("Awaited 类型展开超过最大递归深度 %d", maxEvalDepth),
+		}
 	}
 	ev, err := e.evaluate(t, depth+1)
 	if err != nil || ev == nil {
@@ -431,7 +465,11 @@ func applyStringIntrinsic(op, s string) string {
 // 支持联合分布求值、infer 模式匹配与递归条件类型。
 func (e *Evaluator) evalConditional(t *frontend.Type, depth int) (*frontend.Type, error) {
 	if depth > maxEvalDepth {
-		return nil, fmt.Errorf("条件类型求值超过最大递归深度 %d", maxEvalDepth)
+		return nil, &EvalBudgetError{
+			Kind:   "depth",
+			Limit:  maxEvalDepth,
+			Detail: fmt.Sprintf("条件类型求值超过最大递归深度 %d", maxEvalDepth),
+		}
 	}
 	check, err := e.evaluate(t.CheckType, depth+1)
 	if err != nil || check == nil {
@@ -737,7 +775,11 @@ func (e *Evaluator) matchTemplateLiteralInfer(actual, pattern *frontend.Type, in
 // evalMapped 求值映射类型 `{ [K in Constraint as NameType]: Element }`（含 readonly / ? 修饰符与 Key Remapping）。
 func (e *Evaluator) evalMapped(t *frontend.Type, depth int) (*frontend.Type, error) {
 	if depth > maxEvalDepth {
-		return nil, fmt.Errorf("映射类型求值超过最大递归深度 %d", maxEvalDepth)
+		return nil, &EvalBudgetError{
+			Kind:   "depth",
+			Limit:  maxEvalDepth,
+			Detail: fmt.Sprintf("映射类型求值超过最大递归深度 %d", maxEvalDepth),
+		}
 	}
 	// 识别同态映射 `[K in keyof Source]`，以便在未显式指定修饰符时保留原属性的 optional / readonly。
 	var sourceProps map[string]frontend.Property

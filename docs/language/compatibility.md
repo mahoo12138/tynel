@@ -137,14 +137,14 @@
 | `any`、`as`、`<T>x`、非空断言 `x!` | `parsed` | `拒绝` | `拒绝` | `rejected` | `cap.any` / `cap.type-escape`；保持零 `any` 与零不安全逃逸红线 |
 | 高级泛型上下文推导（泛型回调/重载/多约束联合合并） | `parsed` | `SEMA+Facts` | `编译期擦除` | `planned` | 基础调用点推断已支持；复杂上下文推导与边界统一规划于 Stage 17 `S17.5` |
 
-### 4.2 类型计算预算与终止性约束（现状与缺口）
+### 4.2 类型计算预算与终止性约束（S17.2 已加固）
 
-| 约束维度 | 当前实现 | 位置 | Stage 17 加固项 |
+| 约束维度 | 当前实现 | 位置 | 状态 |
 | --- | --- | --- | --- |
-| 类型摘要验证深度/节点数 | `maxTypeDepth = 32`、`maxTypeNodes = 4096` | `compiler/frontend/type.go` | 保持 |
-| SEMA 类型求值递归深度 | `maxEvalDepth = 64`（子类型比较 `maxEvalDepth * 2 = 128`） | `compiler/sema/types.go` | 统一错误返回而非静默回退原类型 |
-| 模板字面量笛卡尔展开上限 | `maxTemplateExpansion = 128`（超限退化为 `string`） | `compiler/sema/type_eval.go` | 增补显式复杂度预算测试 |
-| 类型实例化缓存与总步数预算 | 尚未建立跨调用实例化 memo 缓存与总求值步数计数器 | `compiler/sema/type_eval.go` | Stage 17 `S17.2` 补齐缓存与恶意类型总步数预算 |
+| 类型摘要验证深度/节点数 | `maxTypeDepth = 32`、`maxTypeNodes = 4096` | `compiler/frontend/type.go` | `supported` |
+| SEMA 类型求值递归深度 | `maxEvalDepth = 64`（超限统一返回 `EvalBudgetError` 并报 `sema.type-complexity`，移除静默回退） | `compiler/sema/types.go`、`compiler/sema/type_eval.go` | `supported`（S17.2） |
+| 模板字面量笛卡尔展开上限 | `maxTemplateExpansion = 128`（超限安全退化为 `string`，含预算测试） | `compiler/sema/type_eval.go`、`compiler/sema/type_level_test.go` | `supported`（S17.2） |
+| 类型实例化缓存与总步数预算 | 跨调用实例化 memo 缓存（`maxMemoEntries = 4096`、值隔离拷贝）、直接/互递归循环实例化即时拦截、单次求值总步数预算 `defaultMaxEvalSteps = 10_000`（超限报 `sema.type-complexity` 且不污染缓存） | `compiler/sema/type_memo.go`、`compiler/sema/types.go`、`compiler/sema/type_eval.go` | `supported`（S17.2） |
 
 ---
 
