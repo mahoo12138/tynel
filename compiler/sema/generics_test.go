@@ -185,4 +185,136 @@ func TestSEMA003GenericCallCheckingAndControlledDiagnostics(t *testing.T) {
 			t.Fatalf("expected recursive generic TreeNode<number> to match TreeNode<T>, got: %+v", findings)
 		}
 	})
+
+	// 7. S17.5 高阶回调省略尾部未使用参数：mapItems<T, U>(xs: T[], fn: (x: T, idx: number) => U): U[]
+	t.Run("contextual_callback_omitting_trailing_param", func(t *testing.T) {
+		tpU := frontend.Type{Kind: frontend.KindTypeParameter, Name: "U"}
+		fnParam := frontend.Type{
+			Kind: frontend.KindFunction,
+			Params: []frontend.Field{
+				{Name: "item", Type: tpT},
+				{Name: "index", Type: numT},
+			},
+			Result: &tpU,
+		}
+		shortCallback := frontend.Type{
+			Kind:   frontend.KindFunction,
+			Params: []frontend.Field{{Name: "x", Type: numT}},
+			Result: &strT,
+		}
+		facts := &frontend.Facts{
+			File: "generic_callback.ts",
+			Declarations: []frontend.Declaration{
+				{ID: 1, Kind: frontend.DeclParameter, Name: "xs", Type: &frontend.Type{Kind: frontend.KindArray, Element: &tpT}},
+				{ID: 2, Kind: frontend.DeclParameter, Name: "fn", Type: &fnParam},
+				{ID: 3, Kind: frontend.DeclFunction, Name: "mapItems", Parameters: []int{1, 2}, Result: &frontend.Type{Kind: frontend.KindArray, Element: &tpU}},
+			},
+			Calls: []frontend.Call{
+				{
+					Start:  10,
+					Callee: 3,
+					Arguments: []frontend.Type{
+						{Kind: frontend.KindArray, Element: &numT},
+						shortCallback,
+					},
+					Result: frontend.Type{Kind: frontend.KindArray, Element: &strT},
+				},
+			},
+		}
+		findings := Check(nil, facts)
+		if len(findings) != 0 {
+			t.Fatalf("expected callback omitting trailing param to pass, got: %+v", findings)
+		}
+	})
+
+	// 8. S17.5 可空联合拆包（T | undefined）与多点最佳公共类型（BCT）合并
+	t.Run("nullable_union_unwrap_and_bct_merge", func(t *testing.T) {
+		optT := frontend.Type{
+			Kind:    frontend.KindUnion,
+			Members: []frontend.Type{tpT, {Kind: frontend.KindUndefined}},
+		}
+		baseObj := frontend.Type{
+			Kind:       frontend.KindObject,
+			Properties: []frontend.Property{{Name: "id", Type: numT}},
+		}
+		subObj := frontend.Type{
+			Kind: frontend.KindObject,
+			Properties: []frontend.Property{
+				{Name: "id", Type: numT},
+				{Name: "name", Type: strT},
+			},
+		}
+		numOrStr := frontend.Type{
+			Kind:    frontend.KindUnion,
+			Members: []frontend.Type{numT, strT},
+		}
+		facts := &frontend.Facts{
+			File: "generic_bct.ts",
+			Declarations: []frontend.Declaration{
+				{ID: 1, Kind: frontend.DeclParameter, Name: "v", Type: &optT},
+				{ID: 2, Kind: frontend.DeclParameter, Name: "fallback", Type: &tpT},
+				{ID: 3, Kind: frontend.DeclFunction, Name: "unwrapOr", Parameters: []int{1, 2}, Result: &tpT},
+				{ID: 4, Kind: frontend.DeclParameter, Name: "a", Type: &tpT},
+				{ID: 5, Kind: frontend.DeclParameter, Name: "b", Type: &tpT},
+				{ID: 6, Kind: frontend.DeclFunction, Name: "choose", Parameters: []int{4, 5}, Result: &tpT},
+			},
+			Calls: []frontend.Call{
+				{Start: 10, Callee: 3, Arguments: []frontend.Type{numT, numT}, Result: numT},
+				{Start: 20, Callee: 3, Arguments: []frontend.Type{{Kind: frontend.KindUndefined}, numT}, Result: numT},
+				{Start: 30, Callee: 6, Arguments: []frontend.Type{subObj, baseObj}, Result: baseObj},
+				{Start: 40, Callee: 6, Arguments: []frontend.Type{numT, strT}, Result: numOrStr},
+			},
+		}
+		findings := Check(nil, facts)
+		if len(findings) != 0 {
+			t.Fatalf("expected nullable unwrap and BCT merge calls to pass, got: %+v", findings)
+		}
+	})
+
+	// 9. S17.5 可选对象属性省略与交叉约束模式（T & { id: number }）
+	t.Run("optional_object_prop_and_intersection_pattern", func(t *testing.T) {
+		boxParam := frontend.Type{
+			Kind: frontend.KindObject,
+			Properties: []frontend.Property{
+				{Name: "value", Type: tpT},
+				{Name: "tag", Optional: true, Type: strT},
+			},
+		}
+		interParam := frontend.Type{
+			Kind: frontend.KindIntersection,
+			Members: []frontend.Type{
+				tpT,
+				{Kind: frontend.KindObject, Properties: []frontend.Property{{Name: "id", Type: numT}}},
+			},
+		}
+		validObj := frontend.Type{
+			Kind: frontend.KindObject,
+			Properties: []frontend.Property{
+				{Name: "id", Type: numT},
+				{Name: "name", Type: strT},
+			},
+		}
+		badObj := frontend.Type{
+			Kind:       frontend.KindObject,
+			Properties: []frontend.Property{{Name: "name", Type: strT}},
+		}
+		facts := &frontend.Facts{
+			File: "generic_inter.ts",
+			Declarations: []frontend.Declaration{
+				{ID: 1, Kind: frontend.DeclParameter, Name: "b", Type: &boxParam},
+				{ID: 2, Kind: frontend.DeclFunction, Name: "readBox", Parameters: []int{1}, Result: &tpT},
+				{ID: 3, Kind: frontend.DeclParameter, Name: "x", Type: &interParam},
+				{ID: 4, Kind: frontend.DeclFunction, Name: "withId", Parameters: []int{3}, Result: &tpT},
+			},
+			Calls: []frontend.Call{
+				{Start: 10, Callee: 2, Arguments: []frontend.Type{{Kind: frontend.KindObject, Properties: []frontend.Property{{Name: "value", Type: numT}}}}, Result: numT},
+				{Start: 20, Callee: 4, Arguments: []frontend.Type{validObj}, Result: validObj},
+				{Start: 30, Callee: 4, Arguments: []frontend.Type{badObj}, Result: badObj},
+			},
+		}
+		findings := Check(nil, facts)
+		if len(findings) != 1 || findings[0].Code != "sema.type-mismatch" {
+			t.Fatalf("expected exactly 1 sema.type-mismatch for badObj in withId, got: %+v", findings)
+		}
+	})
 }

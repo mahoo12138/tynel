@@ -135,7 +135,7 @@
 | `unknown`（安全顶层类型） | `parsed` | `SEMA` | `编译期擦除` / `受控边界` | `supported`（类型空间） | Stage 17 `S17.1` 落地：与 `any` 彻底分离为 `KindUnknown`，SEMA 完整实现顶层代数、安全缩窄（`typeof`/`instanceof`/nullish/谓词）与未缩窄操作拒绝；无界运行时值槽位受 NIR Schema 6 静态布局约束按 `cap.unknown-runtime` 显式拒绝 |
 | `satisfies` 运算符 | `parsed` | `SEMA` | `编译期擦除` | `supported` | Stage 17 `S17.1` 落地：纯编译期约束校验，保留原表达式精确类型，零运行时开销（Go Fork 与 C99 一致） |
 | `any`、`as`、`<T>x`、非空断言 `x!` | `parsed` | `拒绝` | `拒绝` | `rejected` | `cap.any` / `cap.type-escape`；保持零 `any` 与零不安全逃逸红线 |
-| 高级泛型上下文推导（泛型回调/重载/多约束联合合并） | `parsed` | `SEMA+Facts` | `编译期擦除` | `planned` | 基础调用点推断已支持；复杂上下文推导与边界统一规划于 Stage 17 `S17.5` |
+| 高级泛型上下文推导（高阶回调/可选属性/可空联合/交叉模式/BCT 合并） | `parsed` | `SEMA` | `编译期擦除` | `supported` | Stage 17 `S17.5` 落地：SEMA 独立多轮上下文推导（`compiler/sema/generic_infer.go`），支持回调省略尾部参数、对象可选属性、`T \| null`/`T \| undefined` 拆包、交叉约束模式与多点 BCT 合并；展开实参（`...args`）与无上下文可推断的仅返回值类型参数统一报 `sema.unsupported-generic` |
 
 ### 4.2 类型计算预算与终止性约束（S17.2 已加固）
 

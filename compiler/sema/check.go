@@ -213,13 +213,13 @@ func (c *checker) checkAliases() {
 	}
 }
 
-// GenericCoverageNote 描述 Tynel 独立语义层当前对泛型调用的检查覆盖边界：
-//   - 已支持：参数数量检查、位置/容器/对象/元组/函数/可空联合/KindRef 递归类型参数推断、
-//     类型参数约束（extends）校验、形参与返回类型实例化检查。
-//   - 受控诊断（不静默跳过）：含展开实参（spread）的泛型调用、含未实例化/仅返回值出现的
-//     类型参数且无上下文可推断的调用、含交叉类型模式推断的泛型调用，统一产出
-//     `sema.unsupported-generic` 诊断而非静默放过。
-const GenericCoverageNote = "supported: arity, positional/container/object/tuple/function/nullable/recursive inference, extends constraints, parameter & return instantiation; rejected with sema.unsupported-generic: spread args, uninferable return-only type params, intersection inference"
+// GenericCoverageNote 描述 Tynel 独立语义层当前对泛型调用的检查覆盖边界（Stage 17 S17.5 统一）：
+//   - 已支持：参数数量检查、多轮上下文推导（高阶回调省略尾部参数、对象可选属性、可空联合拆包、
+//     交叉约束模式、多点最佳公共类型 BCT 合并、KindRef 递归类型参数）、extends 约束校验、
+//     形参与返回类型实例化检查。
+//   - 受控诊断（不静默跳过）：含展开实参（spread）的泛型调用、含仅返回值出现且无上下文可推断的
+//     类型参数调用，统一产出 `sema.unsupported-generic` 诊断而非静默放过。
+const GenericCoverageNote = "supported: arity, multi-pass contextual callback/optional-prop/nullable/intersection/BCT/recursive inference, extends constraints, parameter & return instantiation; rejected with sema.unsupported-generic: spread args, uninferable return-only type params"
 
 func (c *checker) checkClasses() {
 	for id, cls := range c.classesByID {
@@ -615,16 +615,11 @@ func substitutePartialType(t *frontend.Type, subst map[string]frontend.Type) *fr
 func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *frontend.Declaration, typeParams []string, preSubst map[string]frontend.Type) {
 	paramTypes := make([]frontend.Type, len(call.Arguments))
 	hasConcreteMismatch := false
-	hasUnsupportedPattern := false
 	for idx, argType := range call.Arguments {
 		expected := substitutePartialType(c.expectedParamType(decl, idx), preSubst)
 		if expected == nil {
 			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 第 %d 个形参缺少类型摘要，无法独立验证", decl.Name, idx+1)
 			return
-		}
-		resolved := c.eval.Resolve(expected)
-		if resolved != nil && resolved.Kind == frontend.KindIntersection {
-			hasUnsupportedPattern = true
 		}
 		if !c.facts.ContainsTypeParameter(expected) {
 			if !c.eval.AssignableTo(&argType, expected) {
@@ -638,50 +633,15 @@ func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *fronte
 	if hasConcreteMismatch {
 		return
 	}
-	if hasUnsupportedPattern {
-		c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 包含暂不支持的交叉类型模式推断", decl.Name)
-		return
-	}
 
-	inferred, ok := c.facts.InferTypeParams(paramTypes, call.Arguments)
+	constraints := c.collectTypeParamConstraints(decl)
+	subst, ok := c.inferGenericSubst(paramTypes, call.Arguments, typeParams, constraints, preSubst, decl.Result, &call.Result)
 	if !ok {
 		c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 的实参类型无法与形参签名统一", decl.Name)
 		return
 	}
-	constraints := c.collectTypeParamConstraints(decl)
-	subst := make(map[string]frontend.Type, len(preSubst)+len(inferred))
-	for k, v := range preSubst {
-		subst[k] = v
-	}
-	for k, v := range inferred {
-		if !c.constraintRequiresLiteral(constraints[k]) {
-			v = widenLiteralType(v)
-		}
-		if existing, exists := subst[k]; exists && !c.eval.sameExact(&existing, &v) {
-			c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 中类型参数 %q 推断冲突（%s vs %s）",
-				decl.Name, k, existing.String(), v.String())
-			return
-		}
-		subst[k] = v
-	}
 
-	// 若仍有仅出现在返回类型中的类型参数，尝试从调用点已知返回类型补全；否则明确拒绝而非静默跳过。
 	for _, tp := range typeParams {
-		if _, bound := subst[tp]; !bound {
-			if decl.Result != nil && call.Result.Kind != "" && call.Result.Kind != frontend.KindAny {
-				partialRes := substitutePartialType(decl.Result, subst)
-				if extra, ok := c.facts.InferTypeParams([]frontend.Type{*partialRes}, []frontend.Type{call.Result}); ok {
-					for k, v := range extra {
-						if _, exists := subst[k]; !exists {
-							if !c.constraintRequiresLiteral(constraints[k]) {
-								v = widenLiteralType(v)
-							}
-							subst[k] = v
-						}
-					}
-				}
-			}
-		}
 		if _, bound := subst[tp]; !bound {
 			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 无法推断类型参数 %q，独立语义检查不能静默跳过", decl.Name, tp)
 			return
@@ -699,6 +659,9 @@ func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *fronte
 			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 约束实例化失败：%v", decl.Name, err)
 			return
 		}
+		if ev, err := c.eval.Evaluate(instConstraint); err == nil && ev != nil {
+			instConstraint = ev
+		}
 		bound := subst[tp]
 		if !c.eval.AssignableToWithSubst(&bound, instConstraint, subst) {
 			c.report(call.Start, "sema.generic-constraint", "类型实参 %s 不满足 %q 中类型参数 %q 的约束 %s",
@@ -714,6 +677,9 @@ func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *fronte
 			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 形参实例化失败：%v", decl.Name, err)
 			return
 		}
+		if ev, err := c.eval.Evaluate(instExpected); err == nil && ev != nil {
+			instExpected = ev
+		}
 		if !c.eval.AssignableToWithSubst(&argType, instExpected, subst) {
 			c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 第 %d 个实参类型 %s 不能赋值给实例化形参类型 %s",
 				decl.Name, idx+1, argType.String(), instExpected.String())
@@ -726,6 +692,9 @@ func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *fronte
 		if err != nil {
 			c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 返回类型实例化失败：%v", decl.Name, err)
 			return
+		}
+		if ev, err := c.eval.Evaluate(instResult); err == nil && ev != nil {
+			instResult = ev
 		}
 		if !c.eval.AssignableTo(instResult, &call.Result) && !c.eval.AssignableToWithSubst(&call.Result, instResult, subst) {
 			c.report(call.Start, "sema.type-mismatch", "泛型调用 %q 实例化返回类型 %s 与调用结果类型 %s 不兼容",
@@ -855,7 +824,7 @@ func (c *checker) paramAt(decl *frontend.Declaration, index int) *frontend.Decla
 func (c *checker) checkDeclarations() {
 	for i := range c.facts.Declarations {
 		d := &c.facts.Declarations[i]
-		if d.Type != nil {
+		if d.Type != nil && !c.facts.ContainsTypeParameter(d.Type) {
 			if _, err := c.eval.Evaluate(d.Type); err != nil {
 				c.report(d.Start, evalErrorCode(err), "声明 %q 的类型求值失败：%v", d.Name, err)
 			}
