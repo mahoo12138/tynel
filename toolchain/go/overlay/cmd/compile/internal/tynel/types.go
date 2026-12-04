@@ -120,6 +120,11 @@ const (
 	supportSyncChannelIsClosed     = "tynelSyncChannelIsClosed"
 	supportSyncChannelLen          = "tynelSyncChannelLen"
 	supportSyncChannelCap          = "tynelSyncChannelCap"
+	supportSyncSelectCaseRecvRaw   = "tynelSyncSelectCaseRecvRaw"
+	supportSyncSelectCaseSendRaw   = "tynelSyncSelectCaseSendRaw"
+	supportSyncSelectCaseTimeoutRaw = "tynelSyncSelectCaseTimeoutRaw"
+	supportSyncSelectWait          = "tynelSyncSelectWait"
+	supportSyncSelectTry           = "tynelSyncSelectTry"
 )
 
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
@@ -235,6 +240,11 @@ type supportSymbols struct {
 	syncChannelIsClosed          *irName
 	syncChannelLen               *irName
 	syncChannelCap               *irName
+	syncSelectCaseRecvRaw        *irName
+	syncSelectCaseSendRaw        *irName
+	syncSelectCaseTimeoutRaw     *irName
+	syncSelectWait               *irName
+	syncSelectTry                *irName
 	defs           map[int]typeDef
 	objects        map[int]*objectInfo
 	byPointer      map[*irType]*objectInfo
@@ -476,6 +486,11 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportSyncChannelIsClosed, &s.syncChannelIsClosed},
 		{supportSyncChannelLen, &s.syncChannelLen},
 		{supportSyncChannelCap, &s.syncChannelCap},
+		{supportSyncSelectCaseRecvRaw, &s.syncSelectCaseRecvRaw},
+		{supportSyncSelectCaseSendRaw, &s.syncSelectCaseSendRaw},
+		{supportSyncSelectCaseTimeoutRaw, &s.syncSelectCaseTimeoutRaw},
+		{supportSyncSelectWait, &s.syncSelectWait},
+		{supportSyncSelectTry, &s.syncSelectTry},
 	} {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err

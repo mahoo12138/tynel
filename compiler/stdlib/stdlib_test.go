@@ -129,7 +129,10 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 				if err != nil {
 					return natives.TypePattern{}, err
 				}
-				params := make([]natives.TypePattern, len(parts))
+				var params []natives.TypePattern
+				if len(parts) > 0 {
+					params = make([]natives.TypePattern, len(parts))
+				}
 				for i, part := range parts {
 					kv := strings.SplitN(strings.TrimSpace(part), ":", 2)
 					if len(kv) != 2 {
@@ -348,7 +351,7 @@ func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/encoding", 16)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/regex", 13)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/net", 25)
-	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/sync", 11)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/sync", 17)
 }
 
 func TestSnapshotMatchesFixture(t *testing.T) {

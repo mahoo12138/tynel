@@ -780,7 +780,7 @@ func (s *supportSymbols) asyncNativeHelper(target *irPkg, nativeID string, typeA
 	return nil, fmt.Errorf("未支持的 async 原生包装 %q", nativeID)
 }
 
-// syncWrappedNatives 列出由 syncNativeHelper 生成静态 Go IR 包装器的 9 项 @tynel/sync 绑定。
+// syncWrappedNatives 列出由 syncNativeHelper 生成静态 Go IR 包装器的 14 项 @tynel/sync 绑定。
 var syncWrappedNatives = []string{
 	"tynel.sync.channel_cap",
 	"tynel.sync.channel_close",
@@ -791,11 +791,16 @@ var syncWrappedNatives = []string{
 	"tynel.sync.channel_send",
 	"tynel.sync.channel_try_recv",
 	"tynel.sync.channel_try_send",
+	"tynel.sync.select_recv",
+	"tynel.sync.select_send",
+	"tynel.sync.select_timeout",
+	"tynel.sync.select_try",
+	"tynel.sync.select_wait",
 }
 
 // syncNativeHelper 生成并缓存 @tynel/sync 通道与同步原语的类型化 Go IR 包装助手。
-func (s *supportSymbols) syncNativeHelper(target *irPkg, nativeID string, typeArgs []typeID, paramObjID, resultTypeID typeID, pos irPos) (*irFunc, error) {
-	key := fmt.Sprintf("sync#%s#ta%v#p%d#r%d", nativeID, typeArgs, paramObjID, resultTypeID)
+func (s *supportSymbols) syncNativeHelper(target *irPkg, nativeID string, typeArgs []typeID, paramObjID, extraObjID, resultTypeID typeID, pos irPos) (*irFunc, error) {
+	key := fmt.Sprintf("sync#%s#ta%v#p%d#e%d#r%d", nativeID, typeArgs, paramObjID, extraObjID, resultTypeID)
 	if fn, ok := s.collFuncs[key]; ok {
 		return fn, nil
 	}
@@ -1051,6 +1056,176 @@ func (s *supportSymbols) syncNativeHelper(target *irPkg, nativeID string, typeAr
 		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_ch_cap$p%d", paramObjID), []*irType{pInfo.ptrType}, []*irType{irTypeFloat64()}, pos)
 		fn.Body = []irNode{
 			irNewReturn(pos, []irNode{irNewCall(pos, s.syncChannelCap, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.select_recv":
+		if len(typeArgs) != 1 {
+			return nil, fmt.Errorf("select_recv 需要 1 个类型实参")
+		}
+		chInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		recvObj, err := s.object(extraObjID)
+		if err != nil {
+			return nil, err
+		}
+		resInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		uInfo, ok := s.unionByPtr[recvObj.fieldTypes["value"]]
+		if !ok {
+			return nil, fmt.Errorf("select_recv 回调参数 value 字段不是联合类型")
+		}
+		undefTag, hasUndef := uInfo.tags[typeUndefined]
+		if !hasUndef {
+			return nil, fmt.Errorf("select_recv 回调参数 value 联合缺少 undefined 成员")
+		}
+		valTag, hasValTag := uInfo.tags[typeArgs[0]]
+		valSym := uInfo.payloadField[typeArgs[0]]
+		valGoType := uInfo.payloadType[typeArgs[0]]
+
+		cbType := irNewSignature([]*irField{irNewField(pos, nil, recvObj.ptrType)}, nil)
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_sel_recv$p%d$e%d$r%d", paramObjID, extraObjID, resultTypeID), []*irType{chInfo.ptrType, cbType}, []*irType{resInfo.ptrType}, pos)
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+
+		wrapSig := irNewSignature([]*irField{
+			irNewField(pos, irNewLocalSym("_v"), irTypeAny()),
+			irNewField(pos, irNewLocalSym("_ok"), irTypeBool()),
+			irNewField(pos, irNewLocalSym("_closed"), irTypeBool()),
+		}, nil)
+		wrapClo := irNewClosureFunc(pos, wrapSig, fn, target)
+		cbCap := irNewClosureVar(pos, wrapClo, fn.Dcl[1])
+		uLocal := irNewLocal(wrapClo, pos, irNewLocalSym("_u"), uInfo.ptrType)
+		recvLocal := irNewLocal(wrapClo, pos, irNewLocalSym("_recv"), recvObj.ptrType)
+
+		var okBranch []irNode
+		if hasValTag && valSym != nil && valGoType != nil {
+			okBranch = []irNode{
+				irNewAssign(pos, uLocal, irNewAlloc(pos, uInfo.structType)),
+				irNewAssign(pos, irNewSelector(pos, uLocal, uInfo.tagField), irLitInt32(pos, valTag)),
+				irNewAssign(pos, irNewSelector(pos, uLocal, valSym), irNewTypeAssert(pos, wrapClo.Dcl[0], valGoType)),
+			}
+		} else {
+			okBranch = []irNode{
+				irNewAssign(pos, uLocal, irNewTypeAssert(pos, wrapClo.Dcl[0], uInfo.ptrType)),
+			}
+		}
+		elseBranch := []irNode{
+			irNewAssign(pos, uLocal, irNewAlloc(pos, uInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, uLocal, uInfo.tagField), irLitInt32(pos, undefTag)),
+		}
+
+		wrapClo.Body = []irNode{
+			irNewDecl(pos, uLocal),
+			irNewIf(pos, wrapClo.Dcl[1], okBranch, elseBranch),
+			irNewDecl(pos, recvLocal),
+			irNewAssign(pos, recvLocal, irNewAlloc(pos, recvObj.structType)),
+			irNewAssign(pos, irNewSelector(pos, recvLocal, recvObj.fields["closed"]), wrapClo.Dcl[2]),
+			irNewAssign(pos, irNewSelector(pos, recvLocal, recvObj.fields["ok"]), wrapClo.Dcl[1]),
+			irNewAssign(pos, irNewSelector(pos, recvLocal, recvObj.fields["value"]), uLocal),
+			irNewCall(pos, cbCap, []irNode{recvLocal}),
+			irNewReturn(pos, nil),
+		}
+		wrapExpr := irTypecheckClosure(wrapClo)
+
+		idVal := irNewLocal(fn, pos, irNewLocalSym("_id"), irTypeFloat64())
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), resInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssign(pos, idVal, irNewCall(pos, s.syncSelectCaseRecvRaw, []irNode{irNewSelector(pos, fn.Dcl[0], chInfo.fields["_id"]), wrapExpr})),
+			irNewAssign(pos, res, irNewAlloc(pos, resInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, resInfo.fields["_caseBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "select-case")})),
+			irNewAssign(pos, irNewSelector(pos, res, resInfo.fields["_id"]), idVal),
+			irNewReturn(pos, []irNode{res}),
+		}
+		return fn, nil
+
+	case "tynel.sync.select_send":
+		if len(typeArgs) != 1 {
+			return nil, fmt.Errorf("select_send 需要 1 个类型实参")
+		}
+		chInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		valType, err := s.typeFor(typeArgs[0])
+		if err != nil {
+			return nil, err
+		}
+		resInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		cbType := irNewSignature(nil, nil)
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_sel_send$p%d$t%d$r%d", paramObjID, typeArgs[0], resultTypeID), []*irType{chInfo.ptrType, valType, cbType}, []*irType{resInfo.ptrType}, pos)
+		idVal := irNewLocal(fn, pos, irNewLocalSym("_id"), irTypeFloat64())
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), resInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssign(pos, idVal, irNewCall(pos, s.syncSelectCaseSendRaw, []irNode{irNewSelector(pos, fn.Dcl[0], chInfo.fields["_id"]), fn.Dcl[1], fn.Dcl[2]})),
+			irNewAssign(pos, res, irNewAlloc(pos, resInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, resInfo.fields["_caseBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "select-case")})),
+			irNewAssign(pos, irNewSelector(pos, res, resInfo.fields["_id"]), idVal),
+			irNewReturn(pos, []irNode{res}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.select_timeout":
+		resInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		cbType := irNewSignature(nil, nil)
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_sel_timeout$r%d", resultTypeID), []*irType{irTypeFloat64(), cbType}, []*irType{resInfo.ptrType}, pos)
+		idVal := irNewLocal(fn, pos, irNewLocalSym("_id"), irTypeFloat64())
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), resInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssign(pos, idVal, irNewCall(pos, s.syncSelectCaseTimeoutRaw, []irNode{fn.Dcl[0], fn.Dcl[1]})),
+			irNewAssign(pos, res, irNewAlloc(pos, resInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, resInfo.fields["_caseBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "select-case")})),
+			irNewAssign(pos, irNewSelector(pos, res, resInfo.fields["_id"]), idVal),
+			irNewReturn(pos, []irNode{res}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.select_wait", "tynel.sync.select_try":
+		cInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		inSliceType := irNewSlice(cInfo.ptrType)
+		idsSliceType := irNewSlice(irTypeFloat64())
+		retType := s.promisePtrType
+		targetSym := s.syncSelectWait
+		namePrefix := "_tynel_sync_sel_wait"
+		if nativeID == "tynel.sync.select_try" {
+			retType = irTypeFloat64()
+			targetSym = s.syncSelectTry
+			namePrefix = "_tynel_sync_sel_try"
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("%s$p%d", namePrefix, paramObjID), []*irType{inSliceType}, []*irType{retType}, pos)
+		nLocal := irNewLocal(fn, pos, irNewLocalSym("_n"), irTypeInt())
+		idsLocal := irNewLocal(fn, pos, irNewLocalSym("_ids"), idsSliceType)
+		idxLocal := irNewLocal(fn, pos, irNewLocalSym("_i"), irTypeInt())
+		loopBody := []irNode{
+			irNewIf(pos, irNewBinary(pos, irOpGE, idxLocal, nLocal), []irNode{irNewBreak(pos, nil)}, nil),
+			irNewAssign(pos, irNewIndex(pos, idsLocal, idxLocal), irNewSelector(pos, irNewIndex(pos, fn.Dcl[0], idxLocal), cInfo.fields["_id"])),
+			irNewAssign(pos, idxLocal, irNewBinary(pos, irOpAdd, idxLocal, irLitInt(pos, 1))),
+		}
+		fn.Body = []irNode{
+			irNewAssign(pos, nLocal, irNewLen(pos, fn.Dcl[0])),
+			irNewAssign(pos, idsLocal, irNewMakeSlice(pos, idsSliceType, nLocal)),
+			irNewAssign(pos, idxLocal, irLitInt(pos, 0)),
+			irNewFor(pos, loopBody, nil),
+			irNewReturn(pos, []irNode{irNewCall(pos, targetSym, []irNode{idsLocal})}),
 		}
 		s.collFuncs[key] = fn
 		s.collOrder = append(s.collOrder, fn)

@@ -303,3 +303,361 @@ func invokeSafe(invoke func(int) *tynelrt.Promise, idx int) *tynelrt.Promise {
 	}
 	return res
 }
+
+type selectCaseKind uint8
+
+const (
+	selectKindRecv selectCaseKind = iota + 1
+	selectKindSend
+	selectKindTimeout
+)
+
+type selectCase struct {
+	kind      selectCaseKind
+	chID      float64
+	sendVal   any
+	onRecv    func(any, bool, bool)
+	onSent    func()
+	timeout   time.Duration
+	onTimeout func()
+}
+
+var (
+	selectCaseNextID atomic.Uint64
+	selectCaseMu     sync.Mutex
+	selectCaseTable  = make(map[uint64]*selectCase)
+	selectSeq        atomic.Uint64
+)
+
+func registerSelectCase(sc *selectCase) float64 {
+	id := selectCaseNextID.Add(1)
+	selectCaseMu.Lock()
+	selectCaseTable[id] = sc
+	selectCaseMu.Unlock()
+	return float64(id)
+}
+
+func takeSelectCases(ids []float64, op string) ([]*selectCase, *tynelrt.Error) {
+	cases := make([]*selectCase, len(ids))
+	selectCaseMu.Lock()
+	for i, raw := range ids {
+		if math.IsNaN(raw) || math.IsInf(raw, 0) || raw < 1 || raw != math.Trunc(raw) {
+			selectCaseMu.Unlock()
+			return nil, tynelrt.ErrorNewNamed(
+				tynelrt.StringFromUTF8("TypeError"),
+				tynelrt.StringFromUTF8(op+": invalid SelectCase handle"),
+			)
+		}
+		sc := selectCaseTable[uint64(raw)]
+		if sc == nil {
+			selectCaseMu.Unlock()
+			return nil, tynelrt.ErrorNewNamed(
+				tynelrt.StringFromUTF8("TypeError"),
+				tynelrt.StringFromUTF8(op+": SelectCase handle already consumed or invalid"),
+			)
+		}
+		cases[i] = sc
+	}
+	for _, raw := range ids {
+		delete(selectCaseTable, uint64(raw))
+	}
+	selectCaseMu.Unlock()
+	return cases, nil
+}
+
+// SelectCaseRecvRaw 注册一个通道接收分支并返回句柄 ID。
+func SelectCaseRecvRaw(chID float64, onRecv func(any, bool, bool)) float64 {
+	return registerSelectCase(&selectCase{
+		kind:   selectKindRecv,
+		chID:   chID,
+		onRecv: onRecv,
+	})
+}
+
+// SelectCaseSendRaw 注册一个通道发送分支并返回句柄 ID。
+func SelectCaseSendRaw(chID float64, val any, onSent func()) float64 {
+	return registerSelectCase(&selectCase{
+		kind:    selectKindSend,
+		chID:    chID,
+		sendVal: val,
+		onSent:  onSent,
+	})
+}
+
+// SelectCaseTimeoutRaw 注册一个超时分支并返回句柄 ID。
+func SelectCaseTimeoutRaw(ms float64, onTimeout func()) float64 {
+	d, err := validateDurationMs(ms, "selectTimeout")
+	if err != nil {
+		tynelrt.ErrorThrow(err)
+	}
+	return registerSelectCase(&selectCase{
+		kind:      selectKindTimeout,
+		timeout:   d,
+		onTimeout: onTimeout,
+	})
+}
+
+// SelectTry 非阻塞检查全部就绪分支，轮转起点选出一个立即执行其回调并返回下标；若无就绪分支返回 -1。
+func SelectTry(caseIDs []float64) float64 {
+	if len(caseIDs) == 0 {
+		return -1
+	}
+	cases, err := takeSelectCases(caseIDs, "selectTry")
+	if err != nil {
+		tynelrt.ErrorThrow(err)
+	}
+	n := len(cases)
+	start := int(selectSeq.Add(1) % uint64(n))
+
+	chanMu.Lock()
+	for offset := 0; offset < n; offset++ {
+		i := (start + offset) % n
+		sc := cases[i]
+		switch sc.kind {
+		case selectKindRecv:
+			c := lookupChannelLocked(sc.chID)
+			if c == nil {
+				chanMu.Unlock()
+				tynelrt.ErrorThrow(invalidChannelErr("selectTry"))
+			}
+			val, ok, closed := c.tryRecvLocked()
+			if ok || closed {
+				chanMu.Unlock()
+				if sc.onRecv != nil {
+					sc.onRecv(val, ok, closed)
+				}
+				return float64(i)
+			}
+		case selectKindSend:
+			c := lookupChannelLocked(sc.chID)
+			if c == nil {
+				chanMu.Unlock()
+				tynelrt.ErrorThrow(invalidChannelErr("selectTry"))
+			}
+			sent, closed := c.trySendLocked(sc.sendVal)
+			if closed {
+				chanMu.Unlock()
+				tynelrt.ErrorThrow(closedSendErr())
+			}
+			if sent {
+				chanMu.Unlock()
+				if sc.onSent != nil {
+					sc.onSent()
+				}
+				return float64(i)
+			}
+		case selectKindTimeout:
+			if sc.timeout == 0 {
+				chanMu.Unlock()
+				if sc.onTimeout != nil {
+					sc.onTimeout()
+				}
+				return float64(i)
+			}
+		}
+	}
+	chanMu.Unlock()
+	return -1
+}
+
+// SelectWait 异步等待任一分支就绪，公平轮转起始下标执行被选中分支回调并落定为分支下标。
+func SelectWait(caseIDs []float64) *tynelrt.Promise {
+	if len(caseIDs) == 0 {
+		return tynelrt.PromiseRejected(tynelrt.ErrorNewNamed(
+			tynelrt.StringFromUTF8("RangeError"),
+			tynelrt.StringFromUTF8("selectWait: cases must not be empty"),
+		))
+	}
+	cases, err := takeSelectCases(caseIDs, "selectWait")
+	if err != nil {
+		return tynelrt.PromiseRejected(err)
+	}
+	n := len(cases)
+	start := int(selectSeq.Add(1) % uint64(n))
+
+	shortestTimeoutIdx := -1
+	var shortestTimeout time.Duration
+
+	chanMu.Lock()
+	for offset := 0; offset < n; offset++ {
+		i := (start + offset) % n
+		sc := cases[i]
+		switch sc.kind {
+		case selectKindRecv:
+			c := lookupChannelLocked(sc.chID)
+			if c == nil {
+				chanMu.Unlock()
+				return tynelrt.PromiseRejected(invalidChannelErr("selectWait"))
+			}
+			val, ok, closed := c.tryRecvLocked()
+			if ok || closed {
+				chanMu.Unlock()
+				return runSelectCallback(i, func() {
+					if sc.onRecv != nil {
+						sc.onRecv(val, ok, closed)
+					}
+				})
+			}
+		case selectKindSend:
+			c := lookupChannelLocked(sc.chID)
+			if c == nil {
+				chanMu.Unlock()
+				return tynelrt.PromiseRejected(invalidChannelErr("selectWait"))
+			}
+			sent, closed := c.trySendLocked(sc.sendVal)
+			if closed {
+				chanMu.Unlock()
+				return tynelrt.PromiseRejected(closedSendErr())
+			}
+			if sent {
+				chanMu.Unlock()
+				return runSelectCallback(i, func() {
+					if sc.onSent != nil {
+						sc.onSent()
+					}
+				})
+			}
+		case selectKindTimeout:
+			if shortestTimeoutIdx == -1 || sc.timeout < shortestTimeout {
+				shortestTimeoutIdx = i
+				shortestTimeout = sc.timeout
+			}
+		}
+	}
+
+	if shortestTimeoutIdx != -1 && shortestTimeout == 0 {
+		chanMu.Unlock()
+		sc := cases[shortestTimeoutIdx]
+		return runSelectCallback(shortestTimeoutIdx, func() {
+			if sc.onTimeout != nil {
+				sc.onTimeout()
+			}
+		})
+	}
+
+	claimed := &atomic.Bool{}
+	done := make(chan chanWakeup, 1)
+	var registered []*channel
+	for i, sc := range cases {
+		switch sc.kind {
+		case selectKindRecv:
+			c := lookupChannelLocked(sc.chID)
+			c.recvq = append(c.recvq, &chanWaiter{
+				isSend:  false,
+				claimed: claimed,
+				caseIdx: i,
+				done:    done,
+			})
+			registered = append(registered, c)
+		case selectKindSend:
+			c := lookupChannelLocked(sc.chID)
+			c.sendq = append(c.sendq, &chanWaiter{
+				isSend:  true,
+				val:     sc.sendVal,
+				claimed: claimed,
+				caseIdx: i,
+				done:    done,
+			})
+			registered = append(registered, c)
+		}
+	}
+	chanMu.Unlock()
+
+	cleanup := func() {
+		if len(registered) == 0 {
+			return
+		}
+		chanMu.Lock()
+		for _, c := range registered {
+			c.recvq = pruneWaiters(c.recvq, claimed)
+			c.sendq = pruneWaiters(c.sendq, claimed)
+		}
+		chanMu.Unlock()
+	}
+
+	out := tynelrt.PromiseNew()
+	go func() {
+		var timer *time.Timer
+		var timerC <-chan time.Time
+		if shortestTimeoutIdx != -1 {
+			timer = time.NewTimer(shortestTimeout)
+			defer timer.Stop()
+			timerC = timer.C
+		}
+		select {
+		case wk := <-done:
+			cleanup()
+			if wk.sendClosed {
+				tynelrt.PromiseReject(out, closedSendErr())
+				return
+			}
+			sc := cases[wk.caseIdx]
+			thrown, failed := tynelrt.RunProtected(func() {
+				switch sc.kind {
+				case selectKindRecv:
+					if sc.onRecv != nil {
+						sc.onRecv(wk.val, wk.ok, wk.closed)
+					}
+				case selectKindSend:
+					if sc.onSent != nil {
+						sc.onSent()
+					}
+				}
+			})
+			if failed {
+				tynelrt.PromiseReject(out, thrown)
+				return
+			}
+			tynelrt.PromiseResolve(out, float64(wk.caseIdx))
+		case <-timerC:
+			if claimed.CompareAndSwap(false, true) {
+				cleanup()
+				sc := cases[shortestTimeoutIdx]
+				thrown, failed := tynelrt.RunProtected(func() {
+					if sc.onTimeout != nil {
+						sc.onTimeout()
+					}
+				})
+				if failed {
+					tynelrt.PromiseReject(out, thrown)
+					return
+				}
+				tynelrt.PromiseResolve(out, float64(shortestTimeoutIdx))
+				return
+			}
+			wk := <-done
+			cleanup()
+			if wk.sendClosed {
+				tynelrt.PromiseReject(out, closedSendErr())
+				return
+			}
+			sc := cases[wk.caseIdx]
+			thrown, failed := tynelrt.RunProtected(func() {
+				switch sc.kind {
+				case selectKindRecv:
+					if sc.onRecv != nil {
+						sc.onRecv(wk.val, wk.ok, wk.closed)
+					}
+				case selectKindSend:
+					if sc.onSent != nil {
+						sc.onSent()
+					}
+				}
+			})
+			if failed {
+				tynelrt.PromiseReject(out, thrown)
+				return
+			}
+			tynelrt.PromiseResolve(out, float64(wk.caseIdx))
+		}
+	}()
+	return out
+}
+
+func runSelectCallback(idx int, fn func()) *tynelrt.Promise {
+	thrown, failed := tynelrt.RunProtected(fn)
+	if failed {
+		return tynelrt.PromiseRejected(thrown)
+	}
+	return tynelrt.PromiseResolved(float64(idx))
+}

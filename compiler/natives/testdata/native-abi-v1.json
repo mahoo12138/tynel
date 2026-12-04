@@ -3396,6 +3396,91 @@
       "doc": "非阻塞尝试向 Channel<T> 发送元素，满或无接收者返回 false，关闭时抛 Error"
     },
     {
+      "id": "tynel.sync.select_recv",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_channelBrand:string,_id:number,_phantom:array<T>}",
+        "fn(object{closed:bool,ok:bool,value:optional<T>})=>void"
+      ],
+      "resultSpec": "object{_caseBrand:string,_id:number}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "构造异步多路选择接收分支 SelectCase（选中后回调强类型 ChannelRecv<T>）"
+    },
+    {
+      "id": "tynel.sync.select_send",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_channelBrand:string,_id:number,_phantom:array<T>}",
+        "T",
+        "fn()=>void"
+      ],
+      "resultSpec": "object{_caseBrand:string,_id:number}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "构造异步多路选择发送分支 SelectCase（发送成功后触发回调）"
+    },
+    {
+      "id": "tynel.sync.select_timeout",
+      "paramSpecs": [
+        "number",
+        "fn()=>void"
+      ],
+      "resultSpec": "object{_caseBrand:string,_id:number}",
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "构造毫秒超时分支 SelectCase（到期后触发回调）"
+    },
+    {
+      "id": "tynel.sync.select_try",
+      "paramSpecs": [
+        "array<object{_caseBrand:string,_id:number}>"
+      ],
+      "resultSpec": "number",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "非阻塞多路选择：轮转检查就绪分支并执行其回调返回下标，无就绪返回 -1"
+    },
+    {
+      "id": "tynel.sync.select_wait",
+      "paramSpecs": [
+        "array<object{_caseBrand:string,_id:number}>"
+      ],
+      "resultSpec": "promise<number>",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步多路选择：公平等待任一分支就绪，执行其回调并落定为分支下标"
+    },
+    {
       "id": "tynel.test.assert",
       "params": [
         2,

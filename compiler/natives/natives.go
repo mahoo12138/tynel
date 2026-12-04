@@ -301,6 +301,7 @@ func buildRegistry() map[string]Binding {
 		taskGroupSpec    = "object{_groupBrand:string,_id:number,_signal:promise<void>}"
 		channelSpec      = "object{_channelBrand:string,_id:number,_phantom:array<T>}"
 		channelRecvSpec  = "object{closed:bool,ok:bool,value:optional<T>}"
+		selectCaseSpec   = "object{_caseBrand:string,_id:number}"
 		queryEntrySpec   = "object{key:string,value:string}"
 		regexSpec        = "object{_pattern:string,_regexBrand:string}"
 		regexMatchSpec   = "object{end:number,groups:array<string>,matched:bool,start:number,text:string}"
@@ -562,7 +563,7 @@ func buildRegistry() map[string]Binding {
 		{"tynel.net.http_serve", nil, []string{"string", "fn(" + httpSrvReqSpec + ")=>promise<" + httpSrvRespSpec + ">"}, "promise<" + netResultSpec(httpServerSpec) + ">", EffectIO, "启动异步 HTTP Server 并并发调度异步处理器"},
 		{"tynel.net.http_server_close", nil, []string{httpServerSpec}, "promise<" + netStatusSpec + ">", EffectIO, "异步优雅关闭 HTTP Server 并释放句柄"},
 
-		// @tynel/sync Channel<T> (9)
+		// @tynel/sync Channel<T> & Select (14)
 		{"tynel.sync.channel_cap", []string{"T"}, []string{channelSpec}, "number", EffectRead, "返回 Channel<T> 的缓冲区容量（无缓冲通道为 0）"},
 		{"tynel.sync.channel_close", []string{"T"}, []string{channelSpec}, "void", EffectMutate, "幂等关闭 Channel<T>，唤醒阻塞接收者并拒绝阻塞发送者"},
 		{"tynel.sync.channel_is_closed", []string{"T"}, []string{channelSpec}, "bool", EffectRead, "非阻塞查询 Channel<T> 是否已关闭"},
@@ -572,6 +573,11 @@ func buildRegistry() map[string]Binding {
 		{"tynel.sync.channel_send", []string{"T"}, []string{channelSpec, "T"}, "promise<void>", EffectMutate, "异步向 Channel<T> 发送元素，通道关闭时以 Error 拒绝"},
 		{"tynel.sync.channel_try_recv", []string{"T"}, []string{channelSpec}, channelRecvSpec, EffectMutate, "非阻塞尝试从 Channel<T> 接收一个元素，返回 ChannelRecv<T>"},
 		{"tynel.sync.channel_try_send", []string{"T"}, []string{channelSpec, "T"}, "bool", EffectMutate, "非阻塞尝试向 Channel<T> 发送元素，满或无接收者返回 false，关闭时抛 Error"},
+		{"tynel.sync.select_recv", []string{"T"}, []string{channelSpec, "fn(" + channelRecvSpec + ")=>void"}, selectCaseSpec, EffectAlloc, "构造异步多路选择接收分支 SelectCase（选中后回调强类型 ChannelRecv<T>）"},
+		{"tynel.sync.select_send", []string{"T"}, []string{channelSpec, "T", "fn()=>void"}, selectCaseSpec, EffectAlloc, "构造异步多路选择发送分支 SelectCase（发送成功后触发回调）"},
+		{"tynel.sync.select_timeout", nil, []string{"number", "fn()=>void"}, selectCaseSpec, EffectClock, "构造毫秒超时分支 SelectCase（到期后触发回调）"},
+		{"tynel.sync.select_try", nil, []string{"array<" + selectCaseSpec + ">"}, "number", EffectMutate, "非阻塞多路选择：轮转检查就绪分支并执行其回调返回下标，无就绪返回 -1"},
+		{"tynel.sync.select_wait", nil, []string{"array<" + selectCaseSpec + ">"}, "promise<number>", EffectMutate, "异步多路选择：公平等待任一分支就绪，执行其回调并落定为分支下标"},
 	}
 
 	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(clockSpecs)+len(specBindings))

@@ -1172,17 +1172,54 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 			}
 		}
 		if strings.HasPrefix(e.Function, "tynel.sync.") {
-			var paramObjID typeID
-			if e.Function != "tynel.sync.channel_new" && len(e.Args) > 0 {
-				argType, err := b.exprType(&e.Args[0], sc)
-				if err != nil {
-					return nil, errAt(epos, err)
+			var paramObjID, extraObjID typeID
+			switch e.Function {
+			case "tynel.sync.channel_new", "tynel.sync.select_timeout":
+			case "tynel.sync.select_recv":
+				if len(e.Args) > 0 {
+					argType, err := b.exprType(&e.Args[0], sc)
+					if err != nil {
+						return nil, errAt(epos, err)
+					}
+					if info, ok := b.support.byPointer[argType]; ok {
+						paramObjID = typeID(info.id)
+					}
 				}
-				if info, ok := b.support.byPointer[argType]; ok {
-					paramObjID = typeID(info.id)
+				if len(e.Args) > 1 {
+					fnType, err := b.exprType(&e.Args[1], sc)
+					if err != nil {
+						return nil, errAt(epos, err)
+					}
+					if params := fnType.Params(); len(params) > 0 {
+						if info, ok := b.support.byPointer[params[0].Type]; ok {
+							extraObjID = typeID(info.id)
+						}
+					}
+				}
+			case "tynel.sync.select_wait", "tynel.sync.select_try":
+				if len(e.Args) > 0 {
+					argType, err := b.exprType(&e.Args[0], sc)
+					if err != nil {
+						return nil, errAt(epos, err)
+					}
+					if irIsSliceType(argType) {
+						if info, ok := b.support.byPointer[argType.Elem()]; ok {
+							paramObjID = typeID(info.id)
+						}
+					}
+				}
+			default:
+				if len(e.Args) > 0 {
+					argType, err := b.exprType(&e.Args[0], sc)
+					if err != nil {
+						return nil, errAt(epos, err)
+					}
+					if info, ok := b.support.byPointer[argType]; ok {
+						paramObjID = typeID(info.id)
+					}
 				}
 			}
-			target, err := b.support.syncNativeHelper(b.target, e.Function, e.TypeArgs, paramObjID, e.Type, irDefaultPos())
+			target, err := b.support.syncNativeHelper(b.target, e.Function, e.TypeArgs, paramObjID, extraObjID, e.Type, irDefaultPos())
 			if err != nil {
 				return nil, errAt(epos, err)
 			}

@@ -255,14 +255,35 @@ type ChannelRecvItem struct {
 	Value  any
 }
 
-type channel struct {
-	id      uint64
-	ch      chan any
-	closeCh chan struct{}
-	cap     int
+type chanWakeup struct {
+	caseIdx    int
+	val        any
+	ok         bool
+	closed     bool
+	sendClosed bool
+}
 
-	mu     sync.Mutex
+type chanWaiter struct {
+	isSend  bool
+	val     any
+	claimed *atomic.Bool
+	caseIdx int
+	done    chan chanWakeup
+}
+
+func (w *chanWaiter) claim() bool {
+	return w.claimed == nil || w.claimed.CompareAndSwap(false, true)
+}
+
+type channel struct {
+	id     uint64
+	cap    int
+	buf    []any
+	head   int
+	count  int
 	closed bool
+	sendq  []*chanWaiter
+	recvq  []*chanWaiter
 }
 
 var (
@@ -282,14 +303,88 @@ func invalidChannelErr(op string) *tynelrt.Error {
 	)
 }
 
-func lookupChannel(id float64) *channel {
+func lookupChannelLocked(id float64) *channel {
 	if math.IsNaN(id) || math.IsInf(id, 0) || id < 1 || id != math.Trunc(id) {
 		return nil
 	}
-	chanMu.Lock()
-	c := chanTable[uint64(id)]
-	chanMu.Unlock()
-	return c
+	return chanTable[uint64(id)]
+}
+
+func (c *channel) popRecvWaiterLocked() *chanWaiter {
+	for len(c.recvq) > 0 {
+		w := c.recvq[0]
+		c.recvq[0] = nil
+		c.recvq = c.recvq[1:]
+		if w.claim() {
+			return w
+		}
+	}
+	return nil
+}
+
+func (c *channel) popSendWaiterLocked() *chanWaiter {
+	for len(c.sendq) > 0 {
+		w := c.sendq[0]
+		c.sendq[0] = nil
+		c.sendq = c.sendq[1:]
+		if w.claim() {
+			return w
+		}
+	}
+	return nil
+}
+
+func (c *channel) trySendLocked(val any) (sent bool, closed bool) {
+	if c.closed {
+		return false, true
+	}
+	if rw := c.popRecvWaiterLocked(); rw != nil {
+		rw.done <- chanWakeup{caseIdx: rw.caseIdx, val: val, ok: true, closed: false}
+		return true, false
+	}
+	if c.count < c.cap {
+		c.buf[(c.head+c.count)%c.cap] = val
+		c.count++
+		return true, false
+	}
+	return false, false
+}
+
+func (c *channel) tryRecvLocked() (val any, ok bool, closed bool) {
+	if c.count > 0 {
+		v := c.buf[c.head]
+		c.buf[c.head] = nil
+		c.head = (c.head + 1) % c.cap
+		c.count--
+		if sw := c.popSendWaiterLocked(); sw != nil {
+			c.buf[(c.head+c.count)%c.cap] = sw.val
+			c.count++
+			sw.done <- chanWakeup{caseIdx: sw.caseIdx}
+		}
+		return v, true, false
+	}
+	if sw := c.popSendWaiterLocked(); sw != nil {
+		sw.done <- chanWakeup{caseIdx: sw.caseIdx}
+		return sw.val, true, false
+	}
+	if c.closed {
+		return nil, false, true
+	}
+	return nil, false, false
+}
+
+func pruneWaiters(q []*chanWaiter, claimed *atomic.Bool) []*chanWaiter {
+	n := 0
+	for _, w := range q {
+		if w.claimed != claimed {
+			q[n] = w
+			n++
+		}
+	}
+	for i := n; i < len(q); i++ {
+		q[i] = nil
+	}
+	return q[:n]
 }
 
 // ChannelNew 创建一个新的有界（capacity > 0）或无缓冲（capacity == 0）通道并返回句柄 ID。
@@ -303,10 +398,11 @@ func ChannelNew(capacity float64) float64 {
 	capInt := int(capacity)
 	id := chanNextID.Add(1)
 	c := &channel{
-		id:      id,
-		ch:      make(chan any, capInt),
-		closeCh: make(chan struct{}),
-		cap:     capInt,
+		id:  id,
+		cap: capInt,
+	}
+	if capInt > 0 {
+		c.buf = make([]any, capInt)
 	}
 	chanMu.Lock()
 	chanTable[id] = c
@@ -316,152 +412,157 @@ func ChannelNew(capacity float64) float64 {
 
 // ChannelSend 异步向通道发送一个值。
 func ChannelSend(id float64, val any) *tynelrt.Promise {
-	c := lookupChannel(id)
+	chanMu.Lock()
+	c := lookupChannelLocked(id)
 	if c == nil {
+		chanMu.Unlock()
 		return tynelrt.PromiseRejected(invalidChannelErr("channelSend"))
 	}
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	sent, closed := c.trySendLocked(val)
+	if closed {
+		chanMu.Unlock()
 		return tynelrt.PromiseRejected(closedSendErr())
 	}
-	if c.cap > 0 {
-		select {
-		case c.ch <- val:
-			c.mu.Unlock()
-			return tynelrt.PromiseResolved(nil)
-		default:
-		}
+	if sent {
+		chanMu.Unlock()
+		return tynelrt.PromiseResolved(nil)
 	}
-	c.mu.Unlock()
+	w := &chanWaiter{
+		isSend: true,
+		val:    val,
+		done:   make(chan chanWakeup, 1),
+	}
+	c.sendq = append(c.sendq, w)
+	chanMu.Unlock()
 
 	out := tynelrt.PromiseNew()
 	go func() {
-		select {
-		case <-c.closeCh:
+		wk := <-w.done
+		if wk.sendClosed {
 			tynelrt.PromiseReject(out, closedSendErr())
-		case c.ch <- val:
-			tynelrt.PromiseResolve(out, nil)
+			return
 		}
+		tynelrt.PromiseResolve(out, nil)
 	}()
 	return out
 }
 
 // ChannelTrySend 非阻塞尝试向通道发送一个值。
 func ChannelTrySend(id float64, val any) bool {
-	c := lookupChannel(id)
+	chanMu.Lock()
+	c := lookupChannelLocked(id)
 	if c == nil {
+		chanMu.Unlock()
 		tynelrt.ErrorThrow(invalidChannelErr("channelTrySend"))
 	}
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	sent, closed := c.trySendLocked(val)
+	chanMu.Unlock()
+	if closed {
 		tynelrt.ErrorThrow(closedSendErr())
 	}
-	select {
-	case c.ch <- val:
-		c.mu.Unlock()
-		return true
-	default:
-		c.mu.Unlock()
-		return false
-	}
+	return sent
 }
 
 // ChannelRecvRaw 异步从通道接收下一个元素，Promise 落定为 ChannelRecvItem。
 func ChannelRecvRaw(id float64) *tynelrt.Promise {
-	c := lookupChannel(id)
+	chanMu.Lock()
+	c := lookupChannelLocked(id)
 	if c == nil {
+		chanMu.Unlock()
 		return tynelrt.PromiseRejected(invalidChannelErr("channelRecv"))
 	}
-	select {
-	case v := <-c.ch:
-		return tynelrt.PromiseResolved(ChannelRecvItem{Ok: true, Closed: false, Value: v})
-	default:
+	val, ok, closed := c.tryRecvLocked()
+	if ok || closed {
+		chanMu.Unlock()
+		return tynelrt.PromiseResolved(ChannelRecvItem{Ok: ok, Closed: closed, Value: val})
 	}
+	w := &chanWaiter{
+		isSend: false,
+		done:   make(chan chanWakeup, 1),
+	}
+	c.recvq = append(c.recvq, w)
+	chanMu.Unlock()
 
 	out := tynelrt.PromiseNew()
 	go func() {
-		select {
-		case v := <-c.ch:
-			tynelrt.PromiseResolve(out, ChannelRecvItem{Ok: true, Closed: false, Value: v})
-		case <-c.closeCh:
-			select {
-			case v := <-c.ch:
-				tynelrt.PromiseResolve(out, ChannelRecvItem{Ok: true, Closed: false, Value: v})
-			default:
-				tynelrt.PromiseResolve(out, ChannelRecvItem{Ok: false, Closed: true})
-			}
-		}
+		wk := <-w.done
+		tynelrt.PromiseResolve(out, ChannelRecvItem{Ok: wk.ok, Closed: wk.closed, Value: wk.val})
 	}()
 	return out
 }
 
 // ChannelTryRecv 非阻塞尝试从通道接收一个元素，返回 (value, ok, closed)。
 func ChannelTryRecv(id float64) (any, bool, bool) {
-	c := lookupChannel(id)
+	chanMu.Lock()
+	c := lookupChannelLocked(id)
 	if c == nil {
+		chanMu.Unlock()
 		tynelrt.ErrorThrow(invalidChannelErr("channelTryRecv"))
 	}
-	select {
-	case v := <-c.ch:
-		return v, true, false
-	default:
-		c.mu.Lock()
-		closed := c.closed
-		c.mu.Unlock()
-		if closed {
-			select {
-			case v := <-c.ch:
-				return v, true, false
-			default:
-				return nil, false, true
-			}
-		}
-		return nil, false, false
-	}
+	val, ok, closed := c.tryRecvLocked()
+	chanMu.Unlock()
+	return val, ok, closed
 }
 
-// ChannelClose 幂等关闭通道。
+// ChannelClose 幂等关闭通道，并唤醒全部等待中的发送/接收者。
 func ChannelClose(id float64) {
-	c := lookupChannel(id)
-	if c == nil {
+	chanMu.Lock()
+	c := lookupChannelLocked(id)
+	if c == nil || c.closed {
+		chanMu.Unlock()
 		return
 	}
-	c.mu.Lock()
-	if !c.closed {
-		c.closed = true
-		close(c.closeCh)
+	c.closed = true
+	for _, rw := range c.recvq {
+		if rw.claim() {
+			rw.done <- chanWakeup{caseIdx: rw.caseIdx, ok: false, closed: true}
+		}
 	}
-	c.mu.Unlock()
+	for _, sw := range c.sendq {
+		if sw.claim() {
+			sw.done <- chanWakeup{caseIdx: sw.caseIdx, sendClosed: true}
+		}
+	}
+	c.recvq = nil
+	c.sendq = nil
+	chanMu.Unlock()
 }
 
 // ChannelIsClosed 非阻塞查询通道是否已关闭。
 func ChannelIsClosed(id float64) bool {
-	c := lookupChannel(id)
+	chanMu.Lock()
+	c := lookupChannelLocked(id)
 	if c == nil {
+		chanMu.Unlock()
 		return true
 	}
-	c.mu.Lock()
 	closed := c.closed
-	c.mu.Unlock()
+	chanMu.Unlock()
 	return closed
 }
 
 // ChannelLen 返回通道当前缓冲区中的元素个数。
 func ChannelLen(id float64) float64 {
-	c := lookupChannel(id)
+	chanMu.Lock()
+	c := lookupChannelLocked(id)
 	if c == nil {
+		chanMu.Unlock()
 		return 0
 	}
-	return float64(len(c.ch))
+	n := c.count
+	chanMu.Unlock()
+	return float64(n)
 }
 
 // ChannelCap 返回通道的缓冲区容量。
 func ChannelCap(id float64) float64 {
-	c := lookupChannel(id)
+	chanMu.Lock()
+	c := lookupChannelLocked(id)
 	if c == nil {
+		chanMu.Unlock()
 		return 0
 	}
-	return float64(c.cap)
+	n := c.cap
+	chanMu.Unlock()
+	return float64(n)
 }

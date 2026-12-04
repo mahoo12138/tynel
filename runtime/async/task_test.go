@@ -189,3 +189,54 @@ func TestUnbufferedChannelRendezvousAndCloseWakeup(t *testing.T) {
 		t.Fatal("通道关闭后阻塞中的发送应以 Error 拒绝")
 	}
 }
+
+func TestSelectWaitAndSelectTry(t *testing.T) {
+	ch1 := ChannelNew(1)
+	ch2 := ChannelNew(0)
+
+	// 1. SelectTry 无就绪分支返回 -1
+	gotTry := SelectTry([]float64{
+		SelectCaseRecvRaw(ch1, func(any, bool, bool) {}),
+		SelectCaseRecvRaw(ch2, func(any, bool, bool) {}),
+	})
+	if gotTry != -1 {
+		t.Fatalf("无就绪分支时 SelectTry 应返回 -1，实际 %v", gotTry)
+	}
+
+	// 2. SelectTry 命中就绪发送分支
+	sentFlag := false
+	gotSend := SelectTry([]float64{
+		SelectCaseRecvRaw(ch2, func(any, bool, bool) {}),
+		SelectCaseSendRaw(ch1, float64(88), func() { sentFlag = true }),
+	})
+	if gotSend != 1 || !sentFlag {
+		t.Fatalf("SelectTry 应命中下标 1，实际 idx=%v sentFlag=%v", gotSend, sentFlag)
+	}
+
+	// 3. SelectWait 命中异步接收分支
+	var recvVal any
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		_ = ChannelSend(ch2, "from-ch2")
+	}()
+	// 先把 ch1 排空
+	_, _, _ = ChannelTryRecv(ch1)
+	wIdx := tynelrt.PromiseAwait(SelectWait([]float64{
+		SelectCaseRecvRaw(ch1, func(v any, ok, closed bool) { recvVal = v }),
+		SelectCaseRecvRaw(ch2, func(v any, ok, closed bool) { recvVal = v }),
+		SelectCaseTimeoutRaw(300, func() { recvVal = "timeout" }),
+	}))
+	if wIdx != float64(1) || recvVal != "from-ch2" {
+		t.Fatalf("SelectWait 应命中 ch2(1)，实际 idx=%v val=%v", wIdx, recvVal)
+	}
+
+	// 4. SelectWait 超时分支
+	timedOut := false
+	tIdx := tynelrt.PromiseAwait(SelectWait([]float64{
+		SelectCaseRecvRaw(ch1, func(any, bool, bool) {}),
+		SelectCaseTimeoutRaw(15, func() { timedOut = true }),
+	}))
+	if tIdx != float64(1) || !timedOut {
+		t.Fatalf("SelectWait 应命中超时分支 1，实际 idx=%v timedOut=%v", tIdx, timedOut)
+	}
+}

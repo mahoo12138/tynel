@@ -172,6 +172,17 @@ func tynelSyncChannelClose(id float64)                        { rtasync.ChannelC
 func tynelSyncChannelIsClosed(id float64) bool                { return rtasync.ChannelIsClosed(id) }
 func tynelSyncChannelLen(id float64) float64                  { return rtasync.ChannelLen(id) }
 func tynelSyncChannelCap(id float64) float64                  { return rtasync.ChannelCap(id) }
+func tynelSyncSelectCaseRecvRaw(chID float64, onRecv func(any, bool, bool)) float64 {
+	return rtasync.SelectCaseRecvRaw(chID, onRecv)
+}
+func tynelSyncSelectCaseSendRaw(chID float64, val any, onSent func()) float64 {
+	return rtasync.SelectCaseSendRaw(chID, val, onSent)
+}
+func tynelSyncSelectCaseTimeoutRaw(ms float64, onTimeout func()) float64 {
+	return rtasync.SelectCaseTimeoutRaw(ms, onTimeout)
+}
+func tynelSyncSelectWait(caseIDs []float64) *tynelPromise { return rtasync.SelectWait(caseIDs) }
+func tynelSyncSelectTry(caseIDs []float64) float64        { return rtasync.SelectTry(caseIDs) }
 
 // Native ABI v1: @tynel/math（runtime/math）。
 func tynelMathAbs(x float64) float64         { return rtmath.Abs(x) }

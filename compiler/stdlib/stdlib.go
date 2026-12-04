@@ -652,8 +652,13 @@ func buildCatalog() map[string]*Module {
 		{"channelIsClosed", "tynel.sync.channel_is_closed"},
 		{"channelLen", "tynel.sync.channel_len"},
 		{"channelCap", "tynel.sync.channel_cap"},
+		{"selectRecv", "tynel.sync.select_recv"},
+		{"selectSend", "tynel.sync.select_send"},
+		{"selectTimeout", "tynel.sync.select_timeout"},
+		{"selectWait", "tynel.sync.select_wait"},
+		{"selectTry", "tynel.sync.select_try"},
 	})
-	for _, typeName := range []string{"Channel", "ChannelRecv"} {
+	for _, typeName := range []string{"Channel", "ChannelRecv", "SelectCase"} {
 		syncMod.Exports[typeName] = Export{
 			Name:     typeName,
 			Kind:     ExportType,

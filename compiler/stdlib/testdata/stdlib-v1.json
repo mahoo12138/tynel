@@ -5,8 +5,8 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "4d6c287ed39e7e21bfca738441403bd43e8dc0a8fcae2a00ee7fd302c6f21ced",
-  "digest": "4038f3e0420db437ebe4c417d589dee3ae03993633b176964f339aad88e7d87e",
+  "nativeDigest": "572cd4819b10c95a181b4c183ad8d3180b3ccc2b5f6a73c2793d4104b2bf929b",
+  "digest": "7091b7c10a61ece7e1efd90428587b430601618517f7cd8106768b6139c5cf60",
   "modules": [
     {
       "specifier": "@tynel/async",
@@ -1628,7 +1628,7 @@
     {
       "specifier": "@tynel/sync",
       "virtualPath": "/__tynel__/stdlib/sync.d.ts",
-      "sha256": "11d0f87b1d7b13fbf9e350cb3d570a56cbda88c4d38579a556d94a12ce805894",
+      "sha256": "d7b77808726e73cd57addfb439ef283b07847d17e15340d0eb76438a92d20587",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -1643,6 +1643,11 @@
         },
         {
           "name": "ChannelRecv",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "SelectCase",
           "kind": "type",
           "typeOnly": true
         },
@@ -1699,6 +1704,36 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.sync.channel_try_send"
+        },
+        {
+          "name": "selectRecv",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.select_recv"
+        },
+        {
+          "name": "selectSend",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.select_send"
+        },
+        {
+          "name": "selectTimeout",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.select_timeout"
+        },
+        {
+          "name": "selectTry",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.select_try"
+        },
+        {
+          "name": "selectWait",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.select_wait"
         }
       ]
     },
