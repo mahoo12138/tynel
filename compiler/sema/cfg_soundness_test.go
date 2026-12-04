@@ -780,3 +780,102 @@ func TestCFGSoundnessMethodCallEffectPropagation(t *testing.T) {
 		}
 	})
 }
+
+func TestCFGSoundnessInNarrowingAndDoWhileAssignment(t *testing.T) {
+	numT := frontend.Type{Kind: frontend.KindNumber}
+	boolT := frontend.Type{Kind: frontend.KindBoolean}
+	_, _, petType := makePetTypes()
+
+	// 1. `"bark" in pet` 在 then 分支缩窄为 Dog（允许 pet.bark），else 分支缩窄为 Cat（允许 pet.meow，拒绝 pet.bark）
+	t.Run("in_operator_narrows_then_and_else", func(t *testing.T) {
+		facts := &frontend.Facts{
+			File: "in_narrow.ts",
+			Declarations: []frontend.Declaration{
+				{ID: 10, Kind: frontend.DeclParameter, Name: "pet", Type: &petType},
+			},
+			Module: &frontend.Node{
+				Kind: "Block",
+				Children: []frontend.Node{{
+					Kind: "IfStatement",
+					Children: []frontend.Node{
+						{
+							Kind: "BinaryExpression",
+							Op:   "in",
+							Children: []frontend.Node{
+								{Kind: "StringLiteral", Name: "bark"},
+								{Kind: "Identifier", Name: "pet", Target: 10, Type: &petType},
+							},
+						},
+						{
+							Kind: "Block",
+							Children: []frontend.Node{{
+								Kind:     "PropertyAccessExpression",
+								Name:     "bark",
+								Children: []frontend.Node{{Kind: "Identifier", Name: "pet", Target: 10, Type: &petType}},
+							}},
+						},
+						{
+							Kind: "Block",
+							Children: []frontend.Node{{
+								Kind:     "PropertyAccessExpression",
+								Name:     "meow",
+								Children: []frontend.Node{{Kind: "Identifier", Name: "pet", Target: 10, Type: &petType}},
+							}},
+						},
+					},
+				}},
+			},
+		}
+		if findings := Check(nil, facts); len(findings) != 0 {
+			t.Fatalf("expected 0 findings for valid in-operator narrowing, got %+v", findings)
+		}
+	})
+
+	// 2. do { x = 1; } while (flag); 至少执行一次循环体，循环后读取 x 视为必然已赋值
+	t.Run("do_while_propagates_definite_assignment", func(t *testing.T) {
+		facts := &frontend.Facts{
+			File: "do_while_assign.ts",
+			Declarations: []frontend.Declaration{
+				{ID: 1, Kind: frontend.DeclParameter, Name: "flag", Type: &boolT},
+				{ID: 2, Kind: frontend.DeclLocal, Name: "x", Mutable: true, Type: &numT},
+				{
+					ID:         3,
+					Kind:       frontend.DeclFunction,
+					Name:       "f",
+					Parameters: []int{1},
+					Result:     &numT,
+					Body: &frontend.Node{
+						Kind: "Block",
+						Children: []frontend.Node{
+							{Kind: "VariableDeclaration", Decl: 2, Start: 10},
+							{
+								Kind: "DoStatement",
+								Children: []frontend.Node{
+									{
+										Kind: "Block",
+										Children: []frontend.Node{{
+											Kind: "BinaryExpression",
+											Op:   "=",
+											Children: []frontend.Node{
+												{Kind: "Identifier", Name: "x", Target: 2, Type: &numT},
+												{Kind: "NumericLiteral", Type: &numT},
+											},
+										}},
+									},
+									{Kind: "Identifier", Name: "flag", Target: 1, Type: &boolT},
+								},
+							},
+							{Kind: "ReturnStatement", Children: []frontend.Node{
+								{Kind: "Identifier", Name: "x", Target: 2, Start: 80, Type: &numT},
+							}},
+						},
+					},
+				},
+			},
+		}
+		if findings := Check(nil, facts); len(findings) != 0 {
+			t.Fatalf("expected 0 findings after do-while definite assignment, got %+v", findings)
+		}
+	})
+}
+

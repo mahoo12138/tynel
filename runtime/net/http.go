@@ -80,9 +80,16 @@ func HttpFetch(method, rawURL string, headerNames, headerVals []string, body str
 			req.Header.Add(headerNames[i], headerVals[i])
 		}
 	}
-	tr := &http.Transport{DisableKeepAlives: true}
+	timeout := httpTimeoutFromMs(timeoutMs)
+	dialer := &net.Dialer{Timeout: timeout, KeepAlive: -1}
+	tr := &http.Transport{
+		DisableKeepAlives:     true,
+		DialContext:           dialer.DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: timeout,
+	}
 	defer tr.CloseIdleConnections()
-	client := &http.Client{Timeout: httpTimeoutFromMs(timeoutMs), Transport: tr}
+	client := &http.Client{Timeout: timeout, Transport: tr}
 	resp, err := client.Do(req)
 	if err != nil {
 		return false, 0, "", nil, nil, "", "httpFetch failed: " + err.Error()
@@ -169,6 +176,8 @@ func HttpServe(addr string, handler HttpHandlerFunc) (bool, float64, string, str
 	srv := &http.Server{
 		Handler:           muxHandler,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 	id := allocHandleID()
 	httpServersMu.Lock()

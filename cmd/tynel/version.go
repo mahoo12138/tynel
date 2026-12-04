@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/abi"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/natives"
+	"github.com/Mahoo12138/tynel/compiler/nir"
 	"github.com/Mahoo12138/tynel/compiler/stdlib"
 	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
@@ -18,11 +20,68 @@ var (
 	commit  = "none"
 )
 
-// version 显示程序版本、目标平台和锁定的工具链身份。锁定的版本与提交
-// 来自仓库内的锁文件，不另存一份常量，避免与准备入口各自记录。
+type versionJSON struct {
+	Version          string   `json:"version"`
+	Commit           string   `json:"commit"`
+	Target           string   `json:"target,omitempty"`
+	CrossTargets     []string `json:"crossTargets,omitempty"`
+	ToolchainVersion string   `json:"toolchainVersion,omitempty"`
+	BuildMode        string   `json:"buildMode,omitempty"`
+	NIRSchema        int      `json:"nirSchema"`
+	RuntimeABI       string   `json:"runtimeABI"`
+	RuntimeABIV2     string   `json:"runtimeABIV2"`
+	NativeABI        string   `json:"nativeABI"`
+	StdlibVersion    string   `json:"stdlibVersion"`
+	StdlibModules    int      `json:"stdlibModules"`
+	StdlibDigest     string   `json:"stdlibDigest"`
+	Prepared         bool     `json:"prepared"`
+}
+
+// version 显示程序版本、目标平台和锁定的工具链身份。支持 --json 机器可读输出。
 func (a *app) version(args []string) error {
-	if len(args) > 0 {
-		return diagnostic.New(diagnostic.Usage, "cli.unexpected-argument", "version 不接受参数：%q", args[0])
+	asJSON := false
+	for _, arg := range args {
+		if arg == "--json" {
+			asJSON = true
+			continue
+		}
+		return diagnostic.New(diagnostic.Usage, "cli.unexpected-argument", "version 不接受参数：%q", arg)
+	}
+	if asJSON {
+		out := versionJSON{
+			Version:       version,
+			Commit:        commit,
+			NIRSchema:     nir.SchemaVersion,
+			RuntimeABI:    abi.VersionString(),
+			RuntimeABIV2:  abi.VersionV2String(),
+			NativeABI:     natives.VersionString(),
+			StdlibVersion: stdlib.VersionString(),
+			StdlibModules: len(stdlib.Modules()),
+			StdlibDigest:  stdlib.Digest(),
+		}
+		if a.hasRoot {
+			lockPath := filepath.Join(a.root, filepath.FromSlash(toolchain.LockPath))
+			if lock, err := toolchain.LoadLock(lockPath); err == nil {
+				out.Target = lock.Targets.Host
+				out.ToolchainVersion = lock.Fork.ToolchainVersion
+				for _, item := range lock.Targets.Tier2 {
+					out.CrossTargets = append(out.CrossTargets, item.Name)
+				}
+			}
+			out.BuildMode = toolchain.BuildModeUnbuilt
+			if st, err := toolchain.LoadForkStamp(filepath.Join(a.root, filepath.FromSlash(toolchain.ForkStampPath))); err == nil &&
+				st.SchemaVersion == toolchain.ForkStampSchemaVersion && st.BuildMode != "" {
+				out.BuildMode = st.BuildMode
+			}
+			if report, err := toolchain.LoadReport(filepath.Join(a.root, filepath.FromSlash(toolchain.ReportPath))); err == nil {
+				if _, ok := report.SDK(); ok {
+					out.Prepared = true
+				}
+			}
+		}
+		enc := json.NewEncoder(a.stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(out)
 	}
 	fmt.Fprintf(a.stdout, "tynel %s (commit %s)\n", version, commit)
 	if !a.hasRoot {

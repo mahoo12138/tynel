@@ -175,7 +175,7 @@ func runContext(ctx context.Context, args []string, stdout, stderr io.Writer) in
 
 func (a *app) dispatch(command string, args []string) error {
 	switch command {
-	case "version":
+	case "version", "-v", "--version":
 		return a.version(args)
 	case "help", "-h", "--help":
 		return a.help(args)

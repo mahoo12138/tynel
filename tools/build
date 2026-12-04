@@ -5,9 +5,10 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 GO=$("$ROOT/tools/toolchain/build-fork" --go-bin)
 
+VERSION=${TYNEL_VERSION:-$(git -C "$ROOT" describe --tags --exact-match 2>/dev/null || print -- dev)}
 COMMIT=${TYNEL_COMMIT:-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || print -- none)}
 
 mkdir -p "$ROOT/bin"
 cd "$ROOT"
-"$GO" build -trimpath -ldflags "-X main.commit=$COMMIT" -o "$ROOT/bin/tynel" ./cmd/tynel
-print -- "已生成 $ROOT/bin/tynel（commit $COMMIT）"
+"$GO" build -trimpath -ldflags "-X main.version=$VERSION -X main.commit=$COMMIT" -o "$ROOT/bin/tynel" ./cmd/tynel
+print -- "已生成 $ROOT/bin/tynel（version $VERSION, commit $COMMIT）"

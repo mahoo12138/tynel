@@ -1035,6 +1035,12 @@ func (c *checker) extractNarrowings(cond *frontend.Node, env map[int]*frontend.T
 			_, aElse := c.extractNarrowings(lhs, env)
 			_, bElse := c.extractNarrowings(rhs, aElse)
 			return thenEnv, bElse
+		case "in":
+			if targetID, matched, excluded, ok := c.matchInCheck(lhs, rhs, env); ok {
+				thenEnv[targetID] = matched
+				elseEnv[targetID] = excluded
+				return thenEnv, elseEnv
+			}
 		case "===", "!==":
 			neg := cond.Op == "!=="
 			if targetID, targetType, ok := c.matchTypeofCheck(lhs, rhs); ok {
@@ -1165,6 +1171,62 @@ func (c *checker) matchNullishCheck(lhs, rhs *frontend.Node) (int, *frontend.Typ
 		return id, t, true
 	}
 	return check(rhs, lhs)
+}
+
+func (c *checker) matchInCheck(lhs, rhs *frontend.Node, env map[int]*frontend.Type) (int, *frontend.Type, *frontend.Type, bool) {
+	if lhs == nil || rhs == nil {
+		return 0, nil, nil, false
+	}
+	if lhs.Kind != "StringLiteral" && lhs.Kind != "NoSubstitutionTemplateLiteral" {
+		return 0, nil, nil, false
+	}
+	propName := lhs.Name
+	if propName == "" || rhs.Kind != "Identifier" || rhs.Target <= 0 {
+		return 0, nil, nil, false
+	}
+	cur := c.eval.Resolve(c.currentDeclType(rhs.Target, env))
+	if cur == nil || cur.Kind != frontend.KindUnion {
+		return 0, nil, nil, false
+	}
+	var matched, excluded []frontend.Type
+	for i := range cur.Members {
+		m := c.eval.Resolve(&cur.Members[i])
+		if m == nil || m.Kind != frontend.KindObject {
+			excluded = append(excluded, cur.Members[i])
+			continue
+		}
+		hasProp := false
+		isOptional := false
+		for _, p := range m.Properties {
+			if p.Name == propName {
+				hasProp = true
+				isOptional = p.Optional
+				break
+			}
+		}
+		if hasProp {
+			matched = append(matched, cur.Members[i])
+			if isOptional {
+				excluded = append(excluded, cur.Members[i])
+			}
+		} else {
+			excluded = append(excluded, cur.Members[i])
+		}
+	}
+	if len(matched) == 0 {
+		return 0, nil, nil, false
+	}
+	collapse := func(ms []frontend.Type) *frontend.Type {
+		if len(ms) == 0 {
+			return &frontend.Type{Kind: frontend.KindNever}
+		}
+		if len(ms) == 1 {
+			cp := ms[0]
+			return &cp
+		}
+		return &frontend.Type{Kind: frontend.KindUnion, Members: ms}
+	}
+	return rhs.Target, collapse(matched), collapse(excluded), true
 }
 
 func (c *checker) matchDiscriminantCheck(lhs, rhs *frontend.Node, env map[int]*frontend.Type) (int, *frontend.Type, *frontend.Type, bool) {
@@ -1521,6 +1583,18 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			bodyState := loopState.Clone()
 			bodyState.Types, _ = c.extractNarrowings(&n.Children[0], loopState.Types)
 			c.checkNode(&n.Children[1], expectedRet, isAsync, bodyState)
+		} else if n.Kind == "DoStatement" && len(n.Children) >= 2 {
+			// do { body } while (cond) 至少执行一次 body：若 body 内无提前 break 且必然赋值，则外层必然已赋值。
+			bodyState := loopState.Clone()
+			c.checkNode(&n.Children[0], expectedRet, isAsync, bodyState)
+			c.checkNode(&n.Children[1], expectedRet, isAsync, bodyState)
+			if !containsSwitchBreak([]frontend.Node{n.Children[0]}) {
+				for id, assigned := range bodyState.Assigned {
+					if assigned {
+						state.Assigned[id] = true
+					}
+				}
+			}
 		} else {
 			for i := range n.Children {
 				if n.Kind == "ForOfStatement" && i == 0 {
