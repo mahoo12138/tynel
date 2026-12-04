@@ -125,6 +125,33 @@ const (
 	supportSyncSelectCaseTimeoutRaw = "tynelSyncSelectCaseTimeoutRaw"
 	supportSyncSelectWait          = "tynelSyncSelectWait"
 	supportSyncSelectTry           = "tynelSyncSelectTry"
+	supportSyncMutexNew            = "tynelSyncMutexNew"
+	supportSyncMutexLock           = "tynelSyncMutexLock"
+	supportSyncMutexTryLock        = "tynelSyncMutexTryLock"
+	supportSyncMutexUnlock         = "tynelSyncMutexUnlock"
+	supportSyncRWMutexNew          = "tynelSyncRWMutexNew"
+	supportSyncRWMutexRLock        = "tynelSyncRWMutexRLock"
+	supportSyncRWMutexTryRLock     = "tynelSyncRWMutexTryRLock"
+	supportSyncRWMutexRUnlock      = "tynelSyncRWMutexRUnlock"
+	supportSyncRWMutexLock         = "tynelSyncRWMutexLock"
+	supportSyncRWMutexTryLock      = "tynelSyncRWMutexTryLock"
+	supportSyncRWMutexUnlock       = "tynelSyncRWMutexUnlock"
+	supportSyncWaitGroupNew        = "tynelSyncWaitGroupNew"
+	supportSyncWaitGroupAdd        = "tynelSyncWaitGroupAdd"
+	supportSyncWaitGroupDone       = "tynelSyncWaitGroupDone"
+	supportSyncWaitGroupWait       = "tynelSyncWaitGroupWait"
+	supportSyncOnceNew             = "tynelSyncOnceNew"
+	supportSyncOnceDo              = "tynelSyncOnceDo"
+	supportSyncOnceIsDone          = "tynelSyncOnceIsDone"
+	supportSyncSemaphoreNew        = "tynelSyncSemaphoreNew"
+	supportSyncSemaphoreAcquire    = "tynelSyncSemaphoreAcquire"
+	supportSyncSemaphoreTryAcquire = "tynelSyncSemaphoreTryAcquire"
+	supportSyncSemaphoreRelease    = "tynelSyncSemaphoreRelease"
+	supportSyncSemaphoreAvailable  = "tynelSyncSemaphoreAvailable"
+	supportSyncCondNew             = "tynelSyncCondNew"
+	supportSyncCondWait            = "tynelSyncCondWait"
+	supportSyncCondSignal          = "tynelSyncCondSignal"
+	supportSyncCondBroadcast       = "tynelSyncCondBroadcast"
 )
 
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
@@ -245,6 +272,33 @@ type supportSymbols struct {
 	syncSelectCaseTimeoutRaw     *irName
 	syncSelectWait               *irName
 	syncSelectTry                *irName
+	syncMutexNew                 *irName
+	syncMutexLock                *irName
+	syncMutexTryLock             *irName
+	syncMutexUnlock              *irName
+	syncRWMutexNew               *irName
+	syncRWMutexRLock             *irName
+	syncRWMutexTryRLock          *irName
+	syncRWMutexRUnlock           *irName
+	syncRWMutexLock              *irName
+	syncRWMutexTryLock           *irName
+	syncRWMutexUnlock            *irName
+	syncWaitGroupNew             *irName
+	syncWaitGroupAdd             *irName
+	syncWaitGroupDone            *irName
+	syncWaitGroupWait            *irName
+	syncOnceNew                  *irName
+	syncOnceDo                   *irName
+	syncOnceIsDone               *irName
+	syncSemaphoreNew             *irName
+	syncSemaphoreAcquire         *irName
+	syncSemaphoreTryAcquire      *irName
+	syncSemaphoreRelease         *irName
+	syncSemaphoreAvailable       *irName
+	syncCondNew                  *irName
+	syncCondWait                 *irName
+	syncCondSignal               *irName
+	syncCondBroadcast            *irName
 	defs           map[int]typeDef
 	objects        map[int]*objectInfo
 	byPointer      map[*irType]*objectInfo
@@ -491,6 +545,33 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportSyncSelectCaseTimeoutRaw, &s.syncSelectCaseTimeoutRaw},
 		{supportSyncSelectWait, &s.syncSelectWait},
 		{supportSyncSelectTry, &s.syncSelectTry},
+		{supportSyncMutexNew, &s.syncMutexNew},
+		{supportSyncMutexLock, &s.syncMutexLock},
+		{supportSyncMutexTryLock, &s.syncMutexTryLock},
+		{supportSyncMutexUnlock, &s.syncMutexUnlock},
+		{supportSyncRWMutexNew, &s.syncRWMutexNew},
+		{supportSyncRWMutexRLock, &s.syncRWMutexRLock},
+		{supportSyncRWMutexTryRLock, &s.syncRWMutexTryRLock},
+		{supportSyncRWMutexRUnlock, &s.syncRWMutexRUnlock},
+		{supportSyncRWMutexLock, &s.syncRWMutexLock},
+		{supportSyncRWMutexTryLock, &s.syncRWMutexTryLock},
+		{supportSyncRWMutexUnlock, &s.syncRWMutexUnlock},
+		{supportSyncWaitGroupNew, &s.syncWaitGroupNew},
+		{supportSyncWaitGroupAdd, &s.syncWaitGroupAdd},
+		{supportSyncWaitGroupDone, &s.syncWaitGroupDone},
+		{supportSyncWaitGroupWait, &s.syncWaitGroupWait},
+		{supportSyncOnceNew, &s.syncOnceNew},
+		{supportSyncOnceDo, &s.syncOnceDo},
+		{supportSyncOnceIsDone, &s.syncOnceIsDone},
+		{supportSyncSemaphoreNew, &s.syncSemaphoreNew},
+		{supportSyncSemaphoreAcquire, &s.syncSemaphoreAcquire},
+		{supportSyncSemaphoreTryAcquire, &s.syncSemaphoreTryAcquire},
+		{supportSyncSemaphoreRelease, &s.syncSemaphoreRelease},
+		{supportSyncSemaphoreAvailable, &s.syncSemaphoreAvailable},
+		{supportSyncCondNew, &s.syncCondNew},
+		{supportSyncCondWait, &s.syncCondWait},
+		{supportSyncCondSignal, &s.syncCondSignal},
+		{supportSyncCondBroadcast, &s.syncCondBroadcast},
 	} {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err

@@ -183,6 +183,35 @@ func tynelSyncSelectCaseTimeoutRaw(ms float64, onTimeout func()) float64 {
 }
 func tynelSyncSelectWait(caseIDs []float64) *tynelPromise { return rtasync.SelectWait(caseIDs) }
 func tynelSyncSelectTry(caseIDs []float64) float64        { return rtasync.SelectTry(caseIDs) }
+func tynelSyncMutexNew() float64                          { return rtasync.MutexNew() }
+func tynelSyncMutexLock(id float64) *tynelPromise         { return rtasync.MutexLock(id) }
+func tynelSyncMutexTryLock(id float64) bool               { return rtasync.MutexTryLock(id) }
+func tynelSyncMutexUnlock(id float64)                     { rtasync.MutexUnlock(id) }
+func tynelSyncRWMutexNew() float64                        { return rtasync.RWMutexNew() }
+func tynelSyncRWMutexRLock(id float64) *tynelPromise      { return rtasync.RWMutexRLock(id) }
+func tynelSyncRWMutexTryRLock(id float64) bool            { return rtasync.RWMutexTryRLock(id) }
+func tynelSyncRWMutexRUnlock(id float64)                  { rtasync.RWMutexRUnlock(id) }
+func tynelSyncRWMutexLock(id float64) *tynelPromise       { return rtasync.RWMutexLock(id) }
+func tynelSyncRWMutexTryLock(id float64) bool             { return rtasync.RWMutexTryLock(id) }
+func tynelSyncRWMutexUnlock(id float64)                   { rtasync.RWMutexUnlock(id) }
+func tynelSyncWaitGroupNew() float64                      { return rtasync.WaitGroupNew() }
+func tynelSyncWaitGroupAdd(id, delta float64)             { rtasync.WaitGroupAdd(id, delta) }
+func tynelSyncWaitGroupDone(id float64)                   { rtasync.WaitGroupDone(id) }
+func tynelSyncWaitGroupWait(id float64) *tynelPromise     { return rtasync.WaitGroupWait(id) }
+func tynelSyncOnceNew() float64                           { return rtasync.OnceNew() }
+func tynelSyncOnceDo(id float64, fn func())               { rtasync.OnceDo(id, fn) }
+func tynelSyncOnceIsDone(id float64) bool                 { return rtasync.OnceIsDone(id) }
+func tynelSyncSemaphoreNew(permits float64) float64       { return rtasync.SemaphoreNew(permits) }
+func tynelSyncSemaphoreAcquire(id, n float64) *tynelPromise {
+	return rtasync.SemaphoreAcquire(id, n)
+}
+func tynelSyncSemaphoreTryAcquire(id, n float64) bool { return rtasync.SemaphoreTryAcquire(id, n) }
+func tynelSyncSemaphoreRelease(id, n float64)         { rtasync.SemaphoreRelease(id, n) }
+func tynelSyncSemaphoreAvailable(id float64) float64  { return rtasync.SemaphoreAvailable(id) }
+func tynelSyncCondNew(mutexID float64) float64        { return rtasync.CondNew(mutexID) }
+func tynelSyncCondWait(id float64) *tynelPromise      { return rtasync.CondWait(id) }
+func tynelSyncCondSignal(id float64)                  { rtasync.CondSignal(id) }
+func tynelSyncCondBroadcast(id float64)               { rtasync.CondBroadcast(id) }
 
 // Native ABI v1: @tynel/math（runtime/math）。
 func tynelMathAbs(x float64) float64         { return rtmath.Abs(x) }

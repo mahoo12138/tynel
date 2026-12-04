@@ -302,6 +302,12 @@ func buildRegistry() map[string]Binding {
 		channelSpec      = "object{_channelBrand:string,_id:number,_phantom:array<T>}"
 		channelRecvSpec  = "object{closed:bool,ok:bool,value:optional<T>}"
 		selectCaseSpec   = "object{_caseBrand:string,_id:number}"
+		mutexSpec        = "object{_id:number,_mutexBrand:string}"
+		rwMutexSpec      = "object{_id:number,_rwMutexBrand:string}"
+		waitGroupSpec    = "object{_id:number,_waitGroupBrand:string}"
+		onceSpec         = "object{_id:number,_onceBrand:string}"
+		semaphoreSpec    = "object{_id:number,_semaphoreBrand:string}"
+		condSpec         = "object{_condBrand:string,_id:number}"
 		queryEntrySpec   = "object{key:string,value:string}"
 		regexSpec        = "object{_pattern:string,_regexBrand:string}"
 		regexMatchSpec   = "object{end:number,groups:array<string>,matched:bool,start:number,text:string}"
@@ -563,7 +569,7 @@ func buildRegistry() map[string]Binding {
 		{"tynel.net.http_serve", nil, []string{"string", "fn(" + httpSrvReqSpec + ")=>promise<" + httpSrvRespSpec + ">"}, "promise<" + netResultSpec(httpServerSpec) + ">", EffectIO, "启动异步 HTTP Server 并并发调度异步处理器"},
 		{"tynel.net.http_server_close", nil, []string{httpServerSpec}, "promise<" + netStatusSpec + ">", EffectIO, "异步优雅关闭 HTTP Server 并释放句柄"},
 
-		// @tynel/sync Channel<T> & Select (14)
+		// @tynel/sync Channel<T>, Select & Synchronization Primitives (41)
 		{"tynel.sync.channel_cap", []string{"T"}, []string{channelSpec}, "number", EffectRead, "返回 Channel<T> 的缓冲区容量（无缓冲通道为 0）"},
 		{"tynel.sync.channel_close", []string{"T"}, []string{channelSpec}, "void", EffectMutate, "幂等关闭 Channel<T>，唤醒阻塞接收者并拒绝阻塞发送者"},
 		{"tynel.sync.channel_is_closed", []string{"T"}, []string{channelSpec}, "bool", EffectRead, "非阻塞查询 Channel<T> 是否已关闭"},
@@ -573,11 +579,38 @@ func buildRegistry() map[string]Binding {
 		{"tynel.sync.channel_send", []string{"T"}, []string{channelSpec, "T"}, "promise<void>", EffectMutate, "异步向 Channel<T> 发送元素，通道关闭时以 Error 拒绝"},
 		{"tynel.sync.channel_try_recv", []string{"T"}, []string{channelSpec}, channelRecvSpec, EffectMutate, "非阻塞尝试从 Channel<T> 接收一个元素，返回 ChannelRecv<T>"},
 		{"tynel.sync.channel_try_send", []string{"T"}, []string{channelSpec, "T"}, "bool", EffectMutate, "非阻塞尝试向 Channel<T> 发送元素，满或无接收者返回 false，关闭时抛 Error"},
+		{"tynel.sync.cond_broadcast", nil, []string{condSpec}, "void", EffectMutate, "唤醒等待在 Cond 上的全部任务并使其按序重新获取关联 Mutex"},
+		{"tynel.sync.cond_new", nil, []string{mutexSpec}, condSpec, EffectAlloc, "创建绑定到指定 Mutex 的条件变量 Cond"},
+		{"tynel.sync.cond_signal", nil, []string{condSpec}, "void", EffectMutate, "唤醒等待在 Cond 上的队首任务并使其重新获取关联 Mutex"},
+		{"tynel.sync.cond_wait", nil, []string{condSpec}, "promise<void>", EffectMutate, "原子释放关联 Mutex 并等待 Cond 通知，唤醒且重新持锁后落定"},
+		{"tynel.sync.mutex_lock", nil, []string{mutexSpec}, "promise<void>", EffectMutate, "异步按 FIFO 获取互斥锁 Mutex"},
+		{"tynel.sync.mutex_new", nil, []string{}, mutexSpec, EffectAlloc, "创建未锁定的异步互斥锁 Mutex"},
+		{"tynel.sync.mutex_try_lock", nil, []string{mutexSpec}, "bool", EffectMutate, "非阻塞尝试获取互斥锁 Mutex"},
+		{"tynel.sync.mutex_unlock", nil, []string{mutexSpec}, "void", EffectMutate, "释放互斥锁并唤醒队首等待者（未锁定时抛出 Error）"},
+		{"tynel.sync.once_do", nil, []string{onceSpec, "fn()=>void"}, "void", EffectMutate, "保证回调在 Once 生命周期内最多执行一次"},
+		{"tynel.sync.once_is_done", nil, []string{onceSpec}, "bool", EffectRead, "查询 Once 是否已完成首次执行"},
+		{"tynel.sync.once_new", nil, []string{}, onceSpec, EffectAlloc, "创建新的单次执行控制对象 Once"},
+		{"tynel.sync.rw_mutex_lock", nil, []string{rwMutexSpec}, "promise<void>", EffectMutate, "异步获取 RWMutex 独占写锁"},
+		{"tynel.sync.rw_mutex_new", nil, []string{}, rwMutexSpec, EffectAlloc, "创建新的写者优先读写锁 RWMutex"},
+		{"tynel.sync.rw_mutex_r_lock", nil, []string{rwMutexSpec}, "promise<void>", EffectMutate, "异步获取 RWMutex 共享读锁"},
+		{"tynel.sync.rw_mutex_r_unlock", nil, []string{rwMutexSpec}, "void", EffectMutate, "释放一个 RWMutex 共享读锁（无活跃读锁时抛出 Error）"},
+		{"tynel.sync.rw_mutex_try_lock", nil, []string{rwMutexSpec}, "bool", EffectMutate, "非阻塞尝试获取 RWMutex 独占写锁"},
+		{"tynel.sync.rw_mutex_try_r_lock", nil, []string{rwMutexSpec}, "bool", EffectMutate, "非阻塞尝试获取 RWMutex 共享读锁"},
+		{"tynel.sync.rw_mutex_unlock", nil, []string{rwMutexSpec}, "void", EffectMutate, "释放 RWMutex 独占写锁并唤醒等待读者或写者（未写锁定时抛出 Error）"},
 		{"tynel.sync.select_recv", []string{"T"}, []string{channelSpec, "fn(" + channelRecvSpec + ")=>void"}, selectCaseSpec, EffectAlloc, "构造异步多路选择接收分支 SelectCase（选中后回调强类型 ChannelRecv<T>）"},
 		{"tynel.sync.select_send", []string{"T"}, []string{channelSpec, "T", "fn()=>void"}, selectCaseSpec, EffectAlloc, "构造异步多路选择发送分支 SelectCase（发送成功后触发回调）"},
 		{"tynel.sync.select_timeout", nil, []string{"number", "fn()=>void"}, selectCaseSpec, EffectClock, "构造毫秒超时分支 SelectCase（到期后触发回调）"},
 		{"tynel.sync.select_try", nil, []string{"array<" + selectCaseSpec + ">"}, "number", EffectMutate, "非阻塞多路选择：轮转检查就绪分支并执行其回调返回下标，无就绪返回 -1"},
 		{"tynel.sync.select_wait", nil, []string{"array<" + selectCaseSpec + ">"}, "promise<number>", EffectMutate, "异步多路选择：公平等待任一分支就绪，执行其回调并落定为分支下标"},
+		{"tynel.sync.semaphore_acquire", nil, []string{semaphoreSpec, "number"}, "promise<void>", EffectMutate, "异步按 FIFO 获取 n 个信号量许可"},
+		{"tynel.sync.semaphore_available", nil, []string{semaphoreSpec}, "number", EffectRead, "返回 Semaphore 当前可用许可数"},
+		{"tynel.sync.semaphore_new", nil, []string{"number"}, semaphoreSpec, EffectAlloc, "创建容量上限为 permits 的加权计数信号量 Semaphore"},
+		{"tynel.sync.semaphore_release", nil, []string{semaphoreSpec, "number"}, "void", EffectMutate, "归还 n 个信号量许可并唤醒队首可满足等待者（超限抛出 RangeError）"},
+		{"tynel.sync.semaphore_try_acquire", nil, []string{semaphoreSpec, "number"}, "bool", EffectMutate, "非阻塞尝试获取 n 个信号量许可"},
+		{"tynel.sync.wait_group_add", nil, []string{waitGroupSpec, "number"}, "void", EffectMutate, "按整数增量调整 WaitGroup 计数（为负抛出 RangeError，归零唤醒等待者）"},
+		{"tynel.sync.wait_group_done", nil, []string{waitGroupSpec}, "void", EffectMutate, "将 WaitGroup 计数减 1"},
+		{"tynel.sync.wait_group_new", nil, []string{}, waitGroupSpec, EffectAlloc, "创建计数为 0 的异步 WaitGroup"},
+		{"tynel.sync.wait_group_wait", nil, []string{waitGroupSpec}, "promise<void>", EffectMutate, "异步等待 WaitGroup 计数归零"},
 	}
 
 	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(clockSpecs)+len(specBindings))

@@ -780,7 +780,7 @@ func (s *supportSymbols) asyncNativeHelper(target *irPkg, nativeID string, typeA
 	return nil, fmt.Errorf("未支持的 async 原生包装 %q", nativeID)
 }
 
-// syncWrappedNatives 列出由 syncNativeHelper 生成静态 Go IR 包装器的 14 项 @tynel/sync 绑定。
+// syncWrappedNatives 列出由 syncNativeHelper 生成静态 Go IR 包装器的 41 项 @tynel/sync 绑定。
 var syncWrappedNatives = []string{
 	"tynel.sync.channel_cap",
 	"tynel.sync.channel_close",
@@ -791,11 +791,38 @@ var syncWrappedNatives = []string{
 	"tynel.sync.channel_send",
 	"tynel.sync.channel_try_recv",
 	"tynel.sync.channel_try_send",
+	"tynel.sync.cond_broadcast",
+	"tynel.sync.cond_new",
+	"tynel.sync.cond_signal",
+	"tynel.sync.cond_wait",
+	"tynel.sync.mutex_lock",
+	"tynel.sync.mutex_new",
+	"tynel.sync.mutex_try_lock",
+	"tynel.sync.mutex_unlock",
+	"tynel.sync.once_do",
+	"tynel.sync.once_is_done",
+	"tynel.sync.once_new",
+	"tynel.sync.rw_mutex_lock",
+	"tynel.sync.rw_mutex_new",
+	"tynel.sync.rw_mutex_r_lock",
+	"tynel.sync.rw_mutex_r_unlock",
+	"tynel.sync.rw_mutex_try_lock",
+	"tynel.sync.rw_mutex_try_r_lock",
+	"tynel.sync.rw_mutex_unlock",
 	"tynel.sync.select_recv",
 	"tynel.sync.select_send",
 	"tynel.sync.select_timeout",
 	"tynel.sync.select_try",
 	"tynel.sync.select_wait",
+	"tynel.sync.semaphore_acquire",
+	"tynel.sync.semaphore_available",
+	"tynel.sync.semaphore_new",
+	"tynel.sync.semaphore_release",
+	"tynel.sync.semaphore_try_acquire",
+	"tynel.sync.wait_group_add",
+	"tynel.sync.wait_group_done",
+	"tynel.sync.wait_group_new",
+	"tynel.sync.wait_group_wait",
 }
 
 // syncNativeHelper 生成并缓存 @tynel/sync 通道与同步原语的类型化 Go IR 包装助手。
@@ -1226,6 +1253,179 @@ func (s *supportSymbols) syncNativeHelper(target *irPkg, nativeID string, typeAr
 			irNewAssign(pos, idxLocal, irLitInt(pos, 0)),
 			irNewFor(pos, loopBody, nil),
 			irNewReturn(pos, []irNode{irNewCall(pos, targetSym, []irNode{idsLocal})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.mutex_new", "tynel.sync.rw_mutex_new", "tynel.sync.wait_group_new", "tynel.sync.once_new":
+		rInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		var targetSym *irName
+		var brandField, brandVal, namePrefix string
+		switch nativeID {
+		case "tynel.sync.mutex_new":
+			targetSym, brandField, brandVal, namePrefix = s.syncMutexNew, "_mutexBrand", "mutex", "_tynel_sync_mutex_new"
+		case "tynel.sync.rw_mutex_new":
+			targetSym, brandField, brandVal, namePrefix = s.syncRWMutexNew, "_rwMutexBrand", "rw-mutex", "_tynel_sync_rw_new"
+		case "tynel.sync.wait_group_new":
+			targetSym, brandField, brandVal, namePrefix = s.syncWaitGroupNew, "_waitGroupBrand", "wait-group", "_tynel_sync_wg_new"
+		case "tynel.sync.once_new":
+			targetSym, brandField, brandVal, namePrefix = s.syncOnceNew, "_onceBrand", "once", "_tynel_sync_once_new"
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("%s$r%d", namePrefix, resultTypeID), nil, []*irType{rInfo.ptrType}, pos)
+		idVal := irNewLocal(fn, pos, irNewLocalSym("_id"), irTypeFloat64())
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), rInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssign(pos, idVal, irNewCall(pos, targetSym, nil)),
+			irNewAssign(pos, res, irNewAlloc(pos, rInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields[brandField]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, brandVal)})),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_id"]), idVal),
+			irNewReturn(pos, []irNode{res}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.semaphore_new":
+		rInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_sem_new$r%d", resultTypeID), []*irType{irTypeFloat64()}, []*irType{rInfo.ptrType}, pos)
+		idVal := irNewLocal(fn, pos, irNewLocalSym("_id"), irTypeFloat64())
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), rInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssign(pos, idVal, irNewCall(pos, s.syncSemaphoreNew, []irNode{fn.Dcl[0]})),
+			irNewAssign(pos, res, irNewAlloc(pos, rInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_semaphoreBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "semaphore")})),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_id"]), idVal),
+			irNewReturn(pos, []irNode{res}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.cond_new":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		rInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_cond_new$p%d$r%d", paramObjID, resultTypeID), []*irType{pInfo.ptrType}, []*irType{rInfo.ptrType}, pos)
+		idVal := irNewLocal(fn, pos, irNewLocalSym("_id"), irTypeFloat64())
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), rInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssign(pos, idVal, irNewCall(pos, s.syncCondNew, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])})),
+			irNewAssign(pos, res, irNewAlloc(pos, rInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_condBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "cond")})),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_id"]), idVal),
+			irNewReturn(pos, []irNode{res}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.once_do":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		cbType := irNewSignature(nil, nil)
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_once_do$p%d", paramObjID), []*irType{pInfo.ptrType, cbType}, nil, pos)
+		fn.Body = []irNode{
+			irNewCall(pos, s.syncOnceDo, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"]), fn.Dcl[1]}),
+			irNewReturn(pos, nil),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.mutex_lock", "tynel.sync.rw_mutex_r_lock", "tynel.sync.rw_mutex_lock", "tynel.sync.wait_group_wait", "tynel.sync.cond_wait",
+		"tynel.sync.mutex_try_lock", "tynel.sync.rw_mutex_try_r_lock", "tynel.sync.rw_mutex_try_lock", "tynel.sync.once_is_done",
+		"tynel.sync.mutex_unlock", "tynel.sync.rw_mutex_r_unlock", "tynel.sync.rw_mutex_unlock", "tynel.sync.wait_group_done", "tynel.sync.cond_signal", "tynel.sync.cond_broadcast",
+		"tynel.sync.semaphore_available":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		var targetSym *irName
+		var retTypes []*irType
+		var namePrefix string
+		switch nativeID {
+		case "tynel.sync.mutex_lock":
+			targetSym, retTypes, namePrefix = s.syncMutexLock, []*irType{s.promisePtrType}, "_tynel_sync_mutex_lock"
+		case "tynel.sync.rw_mutex_r_lock":
+			targetSym, retTypes, namePrefix = s.syncRWMutexRLock, []*irType{s.promisePtrType}, "_tynel_sync_rw_rlock"
+		case "tynel.sync.rw_mutex_lock":
+			targetSym, retTypes, namePrefix = s.syncRWMutexLock, []*irType{s.promisePtrType}, "_tynel_sync_rw_lock"
+		case "tynel.sync.wait_group_wait":
+			targetSym, retTypes, namePrefix = s.syncWaitGroupWait, []*irType{s.promisePtrType}, "_tynel_sync_wg_wait"
+		case "tynel.sync.cond_wait":
+			targetSym, retTypes, namePrefix = s.syncCondWait, []*irType{s.promisePtrType}, "_tynel_sync_cond_wait"
+		case "tynel.sync.mutex_try_lock":
+			targetSym, retTypes, namePrefix = s.syncMutexTryLock, []*irType{irTypeBool()}, "_tynel_sync_mutex_trylock"
+		case "tynel.sync.rw_mutex_try_r_lock":
+			targetSym, retTypes, namePrefix = s.syncRWMutexTryRLock, []*irType{irTypeBool()}, "_tynel_sync_rw_tryrlock"
+		case "tynel.sync.rw_mutex_try_lock":
+			targetSym, retTypes, namePrefix = s.syncRWMutexTryLock, []*irType{irTypeBool()}, "_tynel_sync_rw_trylock"
+		case "tynel.sync.once_is_done":
+			targetSym, retTypes, namePrefix = s.syncOnceIsDone, []*irType{irTypeBool()}, "_tynel_sync_once_done"
+		case "tynel.sync.semaphore_available":
+			targetSym, retTypes, namePrefix = s.syncSemaphoreAvailable, []*irType{irTypeFloat64()}, "_tynel_sync_sem_avail"
+		case "tynel.sync.mutex_unlock":
+			targetSym, namePrefix = s.syncMutexUnlock, "_tynel_sync_mutex_unlock"
+		case "tynel.sync.rw_mutex_r_unlock":
+			targetSym, namePrefix = s.syncRWMutexRUnlock, "_tynel_sync_rw_runlock"
+		case "tynel.sync.rw_mutex_unlock":
+			targetSym, namePrefix = s.syncRWMutexUnlock, "_tynel_sync_rw_unlock"
+		case "tynel.sync.wait_group_done":
+			targetSym, namePrefix = s.syncWaitGroupDone, "_tynel_sync_wg_done"
+		case "tynel.sync.cond_signal":
+			targetSym, namePrefix = s.syncCondSignal, "_tynel_sync_cond_signal"
+		case "tynel.sync.cond_broadcast":
+			targetSym, namePrefix = s.syncCondBroadcast, "_tynel_sync_cond_broadcast"
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("%s$p%d", namePrefix, paramObjID), []*irType{pInfo.ptrType}, retTypes, pos)
+		call := irNewCall(pos, targetSym, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])})
+		if len(retTypes) == 0 {
+			fn.Body = []irNode{call, irNewReturn(pos, nil)}
+		} else {
+			fn.Body = []irNode{irNewReturn(pos, []irNode{call})}
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.wait_group_add", "tynel.sync.semaphore_acquire", "tynel.sync.semaphore_try_acquire", "tynel.sync.semaphore_release":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		var targetSym *irName
+		var retTypes []*irType
+		var namePrefix string
+		switch nativeID {
+		case "tynel.sync.wait_group_add":
+			targetSym, namePrefix = s.syncWaitGroupAdd, "_tynel_sync_wg_add"
+		case "tynel.sync.semaphore_acquire":
+			targetSym, retTypes, namePrefix = s.syncSemaphoreAcquire, []*irType{s.promisePtrType}, "_tynel_sync_sem_acq"
+		case "tynel.sync.semaphore_try_acquire":
+			targetSym, retTypes, namePrefix = s.syncSemaphoreTryAcquire, []*irType{irTypeBool()}, "_tynel_sync_sem_tryacq"
+		case "tynel.sync.semaphore_release":
+			targetSym, namePrefix = s.syncSemaphoreRelease, "_tynel_sync_sem_rel"
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("%s$p%d", namePrefix, paramObjID), []*irType{pInfo.ptrType, irTypeFloat64()}, retTypes, pos)
+		call := irNewCall(pos, targetSym, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"]), fn.Dcl[1]})
+		if len(retTypes) == 0 {
+			fn.Body = []irNode{call, irNewReturn(pos, nil)}
+		} else {
+			fn.Body = []irNode{irNewReturn(pos, []irNode{call})}
 		}
 		s.collFuncs[key] = fn
 		s.collOrder = append(s.collOrder, fn)

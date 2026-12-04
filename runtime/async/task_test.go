@@ -1,6 +1,7 @@
 package async
 
 import (
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -238,5 +239,119 @@ func TestSelectWaitAndSelectTry(t *testing.T) {
 	}))
 	if tIdx != float64(1) || !timedOut {
 		t.Fatalf("SelectWait 应命中超时分支 1，实际 idx=%v timedOut=%v", tIdx, timedOut)
+	}
+}
+
+func TestSyncPrimitivesMutexRWMutexWaitGroupOnceSemCond(t *testing.T) {
+	// 1. Mutex
+	m := MutexNew()
+	if !MutexTryLock(m) || MutexTryLock(m) {
+		t.Fatal("Mutex TryLock 状态异常")
+	}
+	MutexUnlock(m)
+	var counter int
+	var g sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		g.Add(1)
+		go func() {
+			defer g.Done()
+			for j := 0; j < 25; j++ {
+				tynelrt.PromiseAwait(MutexLock(m))
+				counter++
+				MutexUnlock(m)
+			}
+		}()
+	}
+	g.Wait()
+	if counter != 200 {
+		t.Fatalf("Mutex 计数=%d，期望 200", counter)
+	}
+
+	// 2. RWMutex 写者优先
+	rw := RWMutexNew()
+	if !RWMutexTryRLock(rw) || !RWMutexTryRLock(rw) || RWMutexTryLock(rw) {
+		t.Fatal("RWMutex 读锁/写锁互斥异常")
+	}
+	wLock := RWMutexLock(rw)
+	if RWMutexTryRLock(rw) {
+		t.Fatal("有等待写者时 TryRLock 应返回 false")
+	}
+	rWait := RWMutexRLock(rw)
+	RWMutexRUnlock(rw)
+	RWMutexRUnlock(rw)
+	tynelrt.PromiseAwait(wLock)
+	RWMutexUnlock(rw)
+	tynelrt.PromiseAwait(rWait)
+	RWMutexRUnlock(rw)
+
+	// 3. WaitGroup
+	wg := WaitGroupNew()
+	WaitGroupAdd(wg, 3)
+	var done int32
+	for i := 0; i < 3; i++ {
+		go func() {
+			time.Sleep(10 * time.Millisecond)
+			atomic.AddInt32(&done, 1)
+			WaitGroupDone(wg)
+		}()
+	}
+	tynelrt.PromiseAwait(WaitGroupWait(wg))
+	if atomic.LoadInt32(&done) != 3 {
+		t.Fatalf("WaitGroup 完成数=%d，期望 3", done)
+	}
+
+	// 4. Once
+	o := OnceNew()
+	var calls int32
+	for i := 0; i < 6; i++ {
+		g.Add(1)
+		go func() {
+			defer g.Done()
+			OnceDo(o, func() { atomic.AddInt32(&calls, 1) })
+		}()
+	}
+	g.Wait()
+	if atomic.LoadInt32(&calls) != 1 || !OnceIsDone(o) {
+		t.Fatalf("Once 执行异常：calls=%d done=%v", calls, OnceIsDone(o))
+	}
+
+	// 5. Semaphore
+	sem := SemaphoreNew(3)
+	if !SemaphoreTryAcquire(sem, 2) || SemaphoreAvailable(sem) != 1 || SemaphoreTryAcquire(sem, 2) {
+		t.Fatal("Semaphore TryAcquire 状态异常")
+	}
+	acq := SemaphoreAcquire(sem, 2)
+	SemaphoreRelease(sem, 1)
+	tynelrt.PromiseAwait(acq)
+	if SemaphoreAvailable(sem) != 0 {
+		t.Fatalf("Semaphore avail=%v，期望 0", SemaphoreAvailable(sem))
+	}
+	SemaphoreRelease(sem, 3)
+
+	// 6. Cond
+	cm := MutexNew()
+	c := CondNew(cm)
+	ready := false
+	var woken int32
+	for i := 0; i < 3; i++ {
+		g.Add(1)
+		go func() {
+			defer g.Done()
+			tynelrt.PromiseAwait(MutexLock(cm))
+			for !ready {
+				tynelrt.PromiseAwait(CondWait(c))
+			}
+			atomic.AddInt32(&woken, 1)
+			MutexUnlock(cm)
+		}()
+	}
+	time.Sleep(15 * time.Millisecond)
+	tynelrt.PromiseAwait(MutexLock(cm))
+	ready = true
+	CondBroadcast(c)
+	MutexUnlock(cm)
+	g.Wait()
+	if atomic.LoadInt32(&woken) != 3 {
+		t.Fatalf("CondBroadcast 唤醒数=%d，期望 3", woken)
 	}
 }

@@ -3396,6 +3396,271 @@
       "doc": "非阻塞尝试向 Channel<T> 发送元素，满或无接收者返回 false，关闭时抛 Error"
     },
     {
+      "id": "tynel.sync.cond_broadcast",
+      "paramSpecs": [
+        "object{_condBrand:string,_id:number}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "唤醒等待在 Cond 上的全部任务并使其按序重新获取关联 Mutex"
+    },
+    {
+      "id": "tynel.sync.cond_new",
+      "paramSpecs": [
+        "object{_id:number,_mutexBrand:string}"
+      ],
+      "resultSpec": "object{_condBrand:string,_id:number}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建绑定到指定 Mutex 的条件变量 Cond"
+    },
+    {
+      "id": "tynel.sync.cond_signal",
+      "paramSpecs": [
+        "object{_condBrand:string,_id:number}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "唤醒等待在 Cond 上的队首任务并使其重新获取关联 Mutex"
+    },
+    {
+      "id": "tynel.sync.cond_wait",
+      "paramSpecs": [
+        "object{_condBrand:string,_id:number}"
+      ],
+      "resultSpec": "promise<void>",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "原子释放关联 Mutex 并等待 Cond 通知，唤醒且重新持锁后落定"
+    },
+    {
+      "id": "tynel.sync.mutex_lock",
+      "paramSpecs": [
+        "object{_id:number,_mutexBrand:string}"
+      ],
+      "resultSpec": "promise<void>",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步按 FIFO 获取互斥锁 Mutex"
+    },
+    {
+      "id": "tynel.sync.mutex_new",
+      "paramSpecs": [],
+      "resultSpec": "object{_id:number,_mutexBrand:string}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建未锁定的异步互斥锁 Mutex"
+    },
+    {
+      "id": "tynel.sync.mutex_try_lock",
+      "paramSpecs": [
+        "object{_id:number,_mutexBrand:string}"
+      ],
+      "resultSpec": "bool",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "非阻塞尝试获取互斥锁 Mutex"
+    },
+    {
+      "id": "tynel.sync.mutex_unlock",
+      "paramSpecs": [
+        "object{_id:number,_mutexBrand:string}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "释放互斥锁并唤醒队首等待者（未锁定时抛出 Error）"
+    },
+    {
+      "id": "tynel.sync.once_do",
+      "paramSpecs": [
+        "object{_id:number,_onceBrand:string}",
+        "fn()=>void"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "保证回调在 Once 生命周期内最多执行一次"
+    },
+    {
+      "id": "tynel.sync.once_is_done",
+      "paramSpecs": [
+        "object{_id:number,_onceBrand:string}"
+      ],
+      "resultSpec": "bool",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "查询 Once 是否已完成首次执行"
+    },
+    {
+      "id": "tynel.sync.once_new",
+      "paramSpecs": [],
+      "resultSpec": "object{_id:number,_onceBrand:string}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建新的单次执行控制对象 Once"
+    },
+    {
+      "id": "tynel.sync.rw_mutex_lock",
+      "paramSpecs": [
+        "object{_id:number,_rwMutexBrand:string}"
+      ],
+      "resultSpec": "promise<void>",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步获取 RWMutex 独占写锁"
+    },
+    {
+      "id": "tynel.sync.rw_mutex_new",
+      "paramSpecs": [],
+      "resultSpec": "object{_id:number,_rwMutexBrand:string}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建新的写者优先读写锁 RWMutex"
+    },
+    {
+      "id": "tynel.sync.rw_mutex_r_lock",
+      "paramSpecs": [
+        "object{_id:number,_rwMutexBrand:string}"
+      ],
+      "resultSpec": "promise<void>",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步获取 RWMutex 共享读锁"
+    },
+    {
+      "id": "tynel.sync.rw_mutex_r_unlock",
+      "paramSpecs": [
+        "object{_id:number,_rwMutexBrand:string}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "释放一个 RWMutex 共享读锁（无活跃读锁时抛出 Error）"
+    },
+    {
+      "id": "tynel.sync.rw_mutex_try_lock",
+      "paramSpecs": [
+        "object{_id:number,_rwMutexBrand:string}"
+      ],
+      "resultSpec": "bool",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "非阻塞尝试获取 RWMutex 独占写锁"
+    },
+    {
+      "id": "tynel.sync.rw_mutex_try_r_lock",
+      "paramSpecs": [
+        "object{_id:number,_rwMutexBrand:string}"
+      ],
+      "resultSpec": "bool",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "非阻塞尝试获取 RWMutex 共享读锁"
+    },
+    {
+      "id": "tynel.sync.rw_mutex_unlock",
+      "paramSpecs": [
+        "object{_id:number,_rwMutexBrand:string}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "释放 RWMutex 独占写锁并唤醒等待读者或写者（未写锁定时抛出 Error）"
+    },
+    {
       "id": "tynel.sync.select_recv",
       "typeParams": [
         "T"
@@ -3479,6 +3744,143 @@
         "windows/amd64"
       ],
       "doc": "异步多路选择：公平等待任一分支就绪，执行其回调并落定为分支下标"
+    },
+    {
+      "id": "tynel.sync.semaphore_acquire",
+      "paramSpecs": [
+        "object{_id:number,_semaphoreBrand:string}",
+        "number"
+      ],
+      "resultSpec": "promise<void>",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步按 FIFO 获取 n 个信号量许可"
+    },
+    {
+      "id": "tynel.sync.semaphore_available",
+      "paramSpecs": [
+        "object{_id:number,_semaphoreBrand:string}"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回 Semaphore 当前可用许可数"
+    },
+    {
+      "id": "tynel.sync.semaphore_new",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "object{_id:number,_semaphoreBrand:string}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建容量上限为 permits 的加权计数信号量 Semaphore"
+    },
+    {
+      "id": "tynel.sync.semaphore_release",
+      "paramSpecs": [
+        "object{_id:number,_semaphoreBrand:string}",
+        "number"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "归还 n 个信号量许可并唤醒队首可满足等待者（超限抛出 RangeError）"
+    },
+    {
+      "id": "tynel.sync.semaphore_try_acquire",
+      "paramSpecs": [
+        "object{_id:number,_semaphoreBrand:string}",
+        "number"
+      ],
+      "resultSpec": "bool",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "非阻塞尝试获取 n 个信号量许可"
+    },
+    {
+      "id": "tynel.sync.wait_group_add",
+      "paramSpecs": [
+        "object{_id:number,_waitGroupBrand:string}",
+        "number"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按整数增量调整 WaitGroup 计数（为负抛出 RangeError，归零唤醒等待者）"
+    },
+    {
+      "id": "tynel.sync.wait_group_done",
+      "paramSpecs": [
+        "object{_id:number,_waitGroupBrand:string}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将 WaitGroup 计数减 1"
+    },
+    {
+      "id": "tynel.sync.wait_group_new",
+      "paramSpecs": [],
+      "resultSpec": "object{_id:number,_waitGroupBrand:string}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建计数为 0 的异步 WaitGroup"
+    },
+    {
+      "id": "tynel.sync.wait_group_wait",
+      "paramSpecs": [
+        "object{_id:number,_waitGroupBrand:string}"
+      ],
+      "resultSpec": "promise<void>",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步等待 WaitGroup 计数归零"
     },
     {
       "id": "tynel.test.assert",

@@ -5,8 +5,8 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "572cd4819b10c95a181b4c183ad8d3180b3ccc2b5f6a73c2793d4104b2bf929b",
-  "digest": "7091b7c10a61ece7e1efd90428587b430601618517f7cd8106768b6139c5cf60",
+  "nativeDigest": "0149a6f5656cb099dbccbe407112532f45969c5d79d8f6c110327f4868dcbac3",
+  "digest": "8a2e076a4ccc770e5bd251272256ad33215c5ce490e813a4dd60d5ac2267ce10",
   "modules": [
     {
       "specifier": "@tynel/async",
@@ -1628,7 +1628,7 @@
     {
       "specifier": "@tynel/sync",
       "virtualPath": "/__tynel__/stdlib/sync.d.ts",
-      "sha256": "d7b77808726e73cd57addfb439ef283b07847d17e15340d0eb76438a92d20587",
+      "sha256": "8b34c0a3c2662682a7043d8c0670eb3e8b3c4c9650ab813534e06de63c45acd1",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -1647,7 +1647,37 @@
           "typeOnly": true
         },
         {
+          "name": "Cond",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "Mutex",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "Once",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "RWMutex",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
           "name": "SelectCase",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "Semaphore",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "WaitGroup",
           "kind": "type",
           "typeOnly": true
         },
@@ -1706,6 +1736,114 @@
           "nativeId": "tynel.sync.channel_try_send"
         },
         {
+          "name": "condBroadcast",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.cond_broadcast"
+        },
+        {
+          "name": "condNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.cond_new"
+        },
+        {
+          "name": "condSignal",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.cond_signal"
+        },
+        {
+          "name": "condWait",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.cond_wait"
+        },
+        {
+          "name": "mutexLock",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.mutex_lock"
+        },
+        {
+          "name": "mutexNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.mutex_new"
+        },
+        {
+          "name": "mutexTryLock",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.mutex_try_lock"
+        },
+        {
+          "name": "mutexUnlock",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.mutex_unlock"
+        },
+        {
+          "name": "onceDo",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.once_do"
+        },
+        {
+          "name": "onceIsDone",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.once_is_done"
+        },
+        {
+          "name": "onceNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.once_new"
+        },
+        {
+          "name": "rwMutexLock",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.rw_mutex_lock"
+        },
+        {
+          "name": "rwMutexNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.rw_mutex_new"
+        },
+        {
+          "name": "rwMutexRLock",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.rw_mutex_r_lock"
+        },
+        {
+          "name": "rwMutexRUnlock",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.rw_mutex_r_unlock"
+        },
+        {
+          "name": "rwMutexTryLock",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.rw_mutex_try_lock"
+        },
+        {
+          "name": "rwMutexTryRLock",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.rw_mutex_try_r_lock"
+        },
+        {
+          "name": "rwMutexUnlock",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.rw_mutex_unlock"
+        },
+        {
           "name": "selectRecv",
           "kind": "native",
           "typeKind": "function",
@@ -1734,6 +1872,60 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.sync.select_wait"
+        },
+        {
+          "name": "semaphoreAcquire",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.semaphore_acquire"
+        },
+        {
+          "name": "semaphoreAvailable",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.semaphore_available"
+        },
+        {
+          "name": "semaphoreNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.semaphore_new"
+        },
+        {
+          "name": "semaphoreRelease",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.semaphore_release"
+        },
+        {
+          "name": "semaphoreTryAcquire",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.semaphore_try_acquire"
+        },
+        {
+          "name": "waitGroupAdd",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.wait_group_add"
+        },
+        {
+          "name": "waitGroupDone",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.wait_group_done"
+        },
+        {
+          "name": "waitGroupNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.wait_group_new"
+        },
+        {
+          "name": "waitGroupWait",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.wait_group_wait"
         }
       ]
     },

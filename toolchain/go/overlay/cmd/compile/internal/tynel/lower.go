@@ -1174,7 +1174,10 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 		if strings.HasPrefix(e.Function, "tynel.sync.") {
 			var paramObjID, extraObjID typeID
 			switch e.Function {
-			case "tynel.sync.channel_new", "tynel.sync.select_timeout":
+			case "tynel.sync.channel_new", "tynel.sync.select_timeout",
+				"tynel.sync.mutex_new", "tynel.sync.rw_mutex_new",
+				"tynel.sync.wait_group_new", "tynel.sync.once_new",
+				"tynel.sync.semaphore_new":
 			case "tynel.sync.select_recv":
 				if len(e.Args) > 0 {
 					argType, err := b.exprType(&e.Args[0], sc)
