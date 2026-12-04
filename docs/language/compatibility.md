@@ -1,8 +1,8 @@
 # TypeScript 兼容性与运行时能力矩阵
 
-> 文档版本：1.0（Stage 16 基线重建）
-> 修订日期：2026-12-04
-> 当前里程碑：Stage 16（Language Baseline）已完成；代码审计基线 `490f5f7`（含 Stage 15 收口 `7c303eaf` 及后续 Phase 3A/3B/3C 语言与类型演进提交）
+> 文档版本：1.1（Stage 17–20 语言与运行时演进收口）
+> 修订日期：2026-12-05
+> 当前里程碑：Stage 20（Language & Runtime Integration）已完成（见 [Stage 20 综合验收报告](../validation/stage-20-language-and-runtime-integration.md)）
 > 语法基线：`microsoft/typescript-go` 标签 `typescript/v7.0.2`，提交 `2bd066d87f5b`
 > 关联文档：[语言宪章](../../LANGUAGE.md)、[长期路线图](../../ROADMAP.md)、[v1 版本冻结规范](../reference/release-v1-freeze.md)、[操作支持表](../reference/support.md)、[语义索引](semantics/README.md)、[Stage 16 综合审计报告](../validation/stage-16-language-baseline.md)
 
@@ -101,15 +101,15 @@
 | 构造 | Grammar | Type Semantics | Runtime Semantics | Backend | 状态 | 边界说明与证据 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 显式相对 `.ts` 命名/默认/命名空间/类型/副作用导入导出 | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | 支持 `export * from` 与冲突检测（`module.duplicate-export`）、无环依赖图（`graph.cycle`）与确定性初始化顺序 |
-| `@tynel/*` 内置标准库模块与本地包（`tynel.json`/`tynel.lock`） | `tynel-ext` | `SEMA` | `已验证` | `GoFork` | `supported` | 16 个内置模块与本地 `path`/`archive` 依赖；未知裸说明符按 `project.bare-module` 拒绝 |
-| 动态 `import()` | `parsed` | `未定义` | `未实现` | `拒绝` | `deferred` | 需在 Stage 18 `S18.3` 评估 AOT 静态依赖图边界 |
+| `@tynel/*` 内置标准库模块与本地包（`tynel.json`/`tynel.lock`） | `tynel-ext` | `SEMA` | `已验证` | `GoFork` | `supported` | 17 个内置模块与本地 `path`/`archive` 依赖；未知裸说明符按 `project.bare-module` 拒绝 |
+| 动态 `import()` | `parsed` | `未定义` | `未实现` | `拒绝` | `deferred` | 保持 AOT 静态依赖图红线，延期至独立 RFC |
 | CommonJS `require` / npm 解析 / JSON 模块 | `—` | `未定义` | `未实现` | `拒绝` | `not-targeted` | 不以 Node.js / npm 生态兼容为目标 |
 
 ### 3.5 Tynel 独立扩展登记（与原生 TypeScript 区分）
 
 | 扩展项 | 层次 | 说明 |
 | --- | --- | --- |
-| `@tynel/*` 16 个内置标准库模块 | 模块与标准库 | 编译器内置模块命名空间，提供严格类型化系统/集合/文本/网络/异步/测试能力，替代 JS 全局宿主对象（如 `Math`、`Date`、Node API） |
+| `@tynel/*` 17 个内置标准库模块 | 模块与标准库 | 编译器内置模块命名空间，提供严格类型化系统/集合/文本/网络/异步/并发同步/测试能力，替代 JS 全局宿主对象（如 `Math`、`Date`、Node API） |
 | 不变品牌值类型（`List<T>`、`Map<K, V>`、`Set<T>`、`Bytes`、`StringBuilder`） | 类型与运行时 | 仅可通过 `import type` 引入并由标准库构造，防止结构伪造，保持 Go GC 指针可见 |
 | 确定性 9 级进程退出码契约（`0`–`8`） | 运行时 ABI | 严格区分成功（`0`）、源码/语义错误（`1`）、CLI 用法（`2`）、能力限制（`3`）、环境/供应链（`4`）、内部故障（`5`）、数据错误（`6`）、断言失败（`7`）、未捕获异常（`8`） |
 
@@ -172,8 +172,8 @@
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
 | `version`（含 `--json`）、`check`、`build`、`run`、`build-ir` | `supported` | CLI 契约稳定，含退出码 `0`–`8` 与 `--diagnostics=json` |
-| `init`、`pkg`、`fmt`、`test`、`doc`、`lsp`、`debug`、`profile` | `supported` | Stage 14 生产工具链验收通过；Stage 17–19 新增语法/API 需在 Stage 20 `S20.4` 同步全量适配 |
-| `gofork` 生产后端 | `supported` | 覆盖全部 NIR Schema 6 操作码与 16 个 `@tynel/*` 模块（`TypeKindIntersect` 标为 `limited`，在 SEMA/Lower 展平） |
+| `init`、`pkg`、`fmt`、`test`、`doc`、`lsp`、`debug`、`profile` | `supported` | Stage 14 验收通过，Stage 20 `S20.3` 已完成对 Stage 17–19 新增语法与 17 个标准库模块的全量回归适配 |
+| `gofork` 生产后端 | `supported` | 覆盖全部 NIR Schema 6 操作码与 17 个 `@tynel/*` 模块（`TypeKindIntersect` 标为 `limited`，在 SEMA/Lower 展平） |
 | `c99` 差分后端 | `supported`（子集） | 支持基础类型、控制流、对象/数组/元组/联合、字符串、闭包、异常（Arena 内存模型）；对 `async`/`Promise`、`Native ABI`、`List`/`Map`/`Set`/`Bytes`/`StringBuilder`、`OpToString` 在构建前通过 `FeatureMatrix` 显式拒绝 |
 | `darwin/arm64` | `supported` | Tier 1（`compile-and-run-verified`） |
 | `linux/arm64`、`linux/amd64`、`windows/amd64` | `planned` | 本地 `dump targets` 为 Tier 2（`cross-compile-verified`，纯 Go `CGO_ENABLED=0`）；CI 矩阵已配置多平台验证，晋升 Tier 1 需持续保持实机运行门禁 |
