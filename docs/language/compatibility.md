@@ -71,7 +71,7 @@
 | `class` 基础、继承、多态、抽象类、`super`、`instanceof` | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | 支持 `constructor`、参数属性、实例/静态成员、`private`/`protected`/`readonly`、`implements`、`extends` 单继承、`abstract`、`override` 与 `Error` 子类化；未绑定方法逃逸按 `cap.unbound-method` 拒绝 |
 | 泛型类、泛型方法、泛型基类继承、`get`/`set` 访问器 | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | 已在 `3ce2728` 与 `934e328` 落地（单态化与访问器降低），含 `tests/source/generics_protocol_test.go` 与 `phase3b_accessors_generic_base_test.go` |
 | ECMAScript 私有字段 `#field`、私有方法与私有访问器 | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | Stage 18 `S18.1` 落地：按声明类 ID 词法隔离编码（`$priv$<id>$<name>`），支持实例/静态私有字段、`readonly #id`、`#method()`、`get #x`/`set #x`、同类他实例访问及子类同名 `#field` 隔离；外部越权访问在默认模式与 `TYNEL_CHECKER=sema` 均拒绝（`sema.private-access`） |
-| `declare` / `.d.ts` 环境声明（用户源码侧） | `parsed` | `拒绝` | `拒绝` | `拒绝` | `planned` | 内置标准库 `.d.ts` 由编译器受控加载；用户侧 `.d.ts` 与 `declare` 按 `cap.unsupported-declaration` 拒绝，规划于 Stage 18 `S18.2` |
+| `declare` / `.d.ts` 环境声明（用户源码侧） | `parsed` | `SEMA` | `编译期擦除` | `GoFork+C99` | `supported`（类型空间） | Stage 18 `S18.2` 落地：支持用户侧 `.d.ts` 声明文件的 `import type` / `export type` 消费（含混合环境签名 `.d.ts`）以及 `.ts` 内 `declare type`/`declare interface`；从 `.d.ts` 导入运行时值按 `cap.ambient-value-import` 拦截，`.ts` 内无实现的 `declare function/const/class` 继续按 `cap.unsupported-declaration` 拒绝 |
 | TypeScript `namespace` 与模块增强 | `parsed` | `未定义` | `未实现` | `拒绝` | `planned` | 规划于 Stage 18 `S18.3` |
 | 装饰器（Decorators） | `parsed` | `未定义` | `未实现` | `拒绝` | `deferred` | 规划于 Stage 18 `S18.7`（需先锁定版本基线与初始化顺序 RFC） |
 

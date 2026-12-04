@@ -33,12 +33,18 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 		return nil, err
 	}
 	c := &checker{
-		snapshot:      snapshot,
-		facts:         facts,
-		imports:       valueImports(facts),
-		namespaces:    namespaceImports(facts),
-		typeParams:    make(map[string]bool),
-		genericParams: make(map[int]bool),
+		snapshot:          snapshot,
+		facts:             facts,
+		isDeclarationFile: strings.HasSuffix(facts.File, ".d.ts"),
+		imports:           valueImports(facts),
+		namespaces:        namespaceImports(facts),
+		typeParams:        make(map[string]bool),
+		genericParams:     make(map[int]bool),
+	}
+	for _, imp := range facts.Imports {
+		if !imp.TypeOnly && strings.HasSuffix(imp.Module, ".d.ts") {
+			c.report(imp.Start, "cap.ambient-value-import", "不能从声明文件 %q 导入运行时值 %q；.d.ts 仅提供编译期类型，请改用 import type", imp.Module, imp.Imported)
+		}
 	}
 	c.indexClasses()
 	for i := range facts.Declarations {
@@ -305,9 +311,10 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 }
 
 type checker struct {
-	snapshot       *source.Snapshot
-	facts          *frontend.Facts
-	imports        map[importKey]bool
+	snapshot          *source.Snapshot
+	facts             *frontend.Facts
+	isDeclarationFile bool
+	imports           map[importKey]bool
 	namespaces     map[string]string
 	findings       []*diagnostic.Diagnostic
 	err            error
@@ -357,6 +364,16 @@ func valueImports(facts *frontend.Facts) map[importKey]bool {
 const EntryName = "main"
 
 func (c *checker) declaration(d *frontend.Declaration) {
+	// 纯声明文件（.d.ts）不进入运行时初始化与 NIR 降低，允许包含环境声明签名；
+	// 任何从 .ts 向 .d.ts 发起的值导入已在导入表入口被 cap.ambient-value-import 拦截。
+	if c.isDeclarationFile && d.Body == nil {
+		switch d.Kind {
+		case frontend.DeclFunction, frontend.DeclConst, frontend.DeclModuleLet, frontend.DeclVar,
+			frontend.DeclConstructor, frontend.DeclMethod, frontend.DeclClass, frontend.DeclEnum,
+			frontend.DeclParameter, frontend.DeclField, frontend.DeclStaticField:
+			return
+		}
+	}
 	switch d.Kind {
 	case frontend.DeclFunction:
 		if d.Name == EntryName {

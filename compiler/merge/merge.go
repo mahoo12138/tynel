@@ -70,12 +70,15 @@ func Build(units []Unit, order []string) (*Merged, error) {
 		m.Bodies[path] = unit.Facts.Module
 	}
 
-	// 第一遍：给每个模块的每个声明分配全局 ID，并确定函数名。
+	// 第一遍：给每个模块的每个声明分配全局 ID，并确定函数名（纯声明文件 .d.ts 不产出运行时声明）。
 	ids := make(map[string]map[int]int, len(units))
 	nextID := 0
 	for i, unit := range units {
 		path := unit.Facts.ModulePath
 		ids[path] = map[int]int{}
+		if strings.HasSuffix(path, ".d.ts") {
+			continue
+		}
 		for _, decl := range unit.Facts.Declarations {
 			nextID++
 			ids[path][decl.ID] = nextID
@@ -288,6 +291,16 @@ func Build(units []Unit, order []string) (*Merged, error) {
 				ID:   entry.ID + typeTableOffset,
 				Type: frontend.RemapTypeRefs(entry.Type, typeTableOffset),
 			})
+		}
+		if strings.HasSuffix(path, ".d.ts") {
+			m.Bodies[path] = nil
+			for _, alias := range unit.Facts.Aliases {
+				copy := alias
+				copy.Type = frontend.RemapTypePtrRefs(alias.Type, typeTableOffset)
+				merged.Aliases = append(merged.Aliases, copy)
+			}
+			typeTableOffset += maxUnitRef
+			continue
 		}
 		unitStdlib := map[stdlibKey]map[string]bool{}
 		nsImports := map[string]string{} // 本地命名空间名 → 目标模块路径
