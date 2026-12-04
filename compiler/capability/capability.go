@@ -647,6 +647,10 @@ func (c *checker) node(n *frontend.Node) {
 			c.report(n.Start, "cap.loop-target", "%s 不在循环里", n.Kind)
 		}
 	case "VariableStatement":
+		if n.Op == "using" || n.Op == "await-using" {
+			c.report(n.Start, "cap.unsupported-syntax", "模块级 %s 不在本阶段子集内，请在函数或块级作用域中使用", n.Op)
+			return
+		}
 		if n.Decl != 0 {
 			if decl, ok := c.facts.Declaration(n.Decl); ok {
 				// 模块级 let/var 已经在 declaration 里报过一次，这里只跳过
@@ -659,6 +663,10 @@ func (c *checker) node(n *frontend.Node) {
 		list := variableList(n)
 		if list == nil {
 			c.report(n.Start, "cap.unsupported-syntax", "局部变量语句缺少声明列表")
+			return
+		}
+		if list.Op == "using" || list.Op == "await-using" {
+			c.usingStatement(n, list)
 			return
 		}
 		if len(list.Children) != 1 {

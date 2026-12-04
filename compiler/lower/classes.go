@@ -202,13 +202,23 @@ func (l *lowerer) classInitName(cls *frontend.Declaration) string {
 	return fmt.Sprintf("$cls$%d$%s$init", cls.ID, cls.Name)
 }
 
-func (l *lowerer) classMethodName(cls, meth *frontend.Declaration) string {
-	mName := meth.Name
-	if mName == "[Symbol.iterator]" {
-		mName = "$sym_iterator"
-	} else if mName == "[Symbol.asyncIterator]" {
-		mName = "$sym_async_iterator"
+func mangleSymbolMethodName(name string) string {
+	switch name {
+	case "[Symbol.iterator]":
+		return "$sym_iterator"
+	case "[Symbol.asyncIterator]":
+		return "$sym_async_iterator"
+	case "[Symbol.dispose]":
+		return "$sym_dispose"
+	case "[Symbol.asyncDispose]":
+		return "$sym_async_dispose"
+	default:
+		return name
 	}
+}
+
+func (l *lowerer) classMethodName(cls, meth *frontend.Declaration) string {
+	mName := mangleSymbolMethodName(meth.Name)
 	if meth.Accessor != "" {
 		if meth.Static {
 			return fmt.Sprintf("$cls$%d$%s$static$%s$%s", cls.ID, cls.Name, meth.Accessor, mName)
@@ -222,7 +232,7 @@ func (l *lowerer) classMethodName(cls, meth *frontend.Declaration) string {
 }
 
 func (l *lowerer) classVCallName(root *frontend.Declaration, methodName string) string {
-	return fmt.Sprintf("$cls$%d$%s$vcall$%s", root.ID, root.Name, methodName)
+	return fmt.Sprintf("$cls$%d$%s$vcall$%s", root.ID, root.Name, mangleSymbolMethodName(methodName))
 }
 
 func (l *lowerer) classStaticFieldName(cls, sf *frontend.Declaration) string {

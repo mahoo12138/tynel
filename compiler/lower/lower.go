@@ -823,15 +823,7 @@ func (l *lowerer) blockStmts(block *frontend.Node, sc *scope) ([]nir.Stmt, error
 	if block.Kind != "Block" {
 		return nil, l.fail(block.Start, "lower.bad-body", "语句块是 %s，应为 Block", block.Kind)
 	}
-	var body []nir.Stmt
-	for i := range block.Children {
-		stmt, err := l.statement(&block.Children[i], sc)
-		if err != nil {
-			return nil, err
-		}
-		body = append(body, stmt...)
-	}
-	return body, nil
+	return l.lowerStmtSlice(block.Children, sc)
 }
 
 func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {

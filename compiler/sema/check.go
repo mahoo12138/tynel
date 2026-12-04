@@ -1419,6 +1419,14 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 		}
 		return
+	case "VariableDeclarationList":
+		if n.Op == "await-using" && !isAsync {
+			c.report(n.Start, "sema.invalid-await", "await using 只能在 async 函数或异步生成器内部使用")
+		}
+		for i := range n.Children {
+			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
+		}
+		return
 	case "VariableDeclaration":
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], expectedRet, isAsync, state)

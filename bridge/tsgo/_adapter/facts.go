@@ -519,7 +519,17 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 			})
 		case ast.IsVariableStatement(stmt):
 			list := stmt.AsVariableStatement().DeclarationList.AsVariableDeclarationList()
-			constDecl := list.Flags&ast.NodeFlagsConst != 0
+			vk := varListKind(list.Flags)
+			if vk == "using" || vk == "await-using" {
+				module.Children = append(module.Children, factNode{
+					Kind:   "VariableStatement",
+					Op:     vk,
+					Start:  b.startOf(stmt),
+					Length: stmt.End() - b.startOf(stmt),
+				})
+				continue
+			}
+			constDecl := vk == "const"
 			exported := ast.HasSyntacticModifier(stmt, ast.ModifierFlagsExport)
 			for _, decl := range list.Declarations.Nodes {
 				item := b.declareVariable(decl, exported)
@@ -798,7 +808,17 @@ func (b *factBuilder) collectModuleDeclaration(stmt *ast.Node, prefix []string, 
 					})
 				case ast.IsVariableStatement(s):
 					list := s.AsVariableStatement().DeclarationList.AsVariableDeclarationList()
-					constDecl := list.Flags&ast.NodeFlagsConst != 0
+					vk := varListKind(list.Flags)
+					if vk == "using" || vk == "await-using" {
+						module.Children = append(module.Children, factNode{
+							Kind:   "VariableStatement",
+							Op:     vk,
+							Start:  b.startOf(s),
+							Length: s.End() - b.startOf(s),
+						})
+						continue
+					}
+					constDecl := vk == "const"
 					for _, decl := range list.Declarations.Nodes {
 						prevExpLen := len(b.payload.Exports)
 						item := b.declareVariable(decl, memberExported)
@@ -1272,7 +1292,9 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 				mNameNode := meth.Name()
 				isSyncSymIter := isSymbolIteratorName(mNameNode)
 				isAsyncSymIter := isSymbolAsyncIteratorName(mNameNode)
-				isSymIter := isSyncSymIter || isAsyncSymIter
+				isSyncDispose := isSymbolDisposeName(mNameNode)
+				isAsyncDispose := isSymbolAsyncDisposeName(mNameNode)
+				isSymIter := isSyncSymIter || isAsyncSymIter || isSyncDispose || isAsyncDispose
 				if mNameNode == nil || (mNameNode.Kind == ast.KindComputedPropertyName && !isSymIter) {
 					kind := "ComputedPropertyName"
 					if mNameNode != nil {
@@ -1291,6 +1313,10 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 					mName = "[Symbol.iterator]"
 				} else if isAsyncSymIter {
 					mName = "[Symbol.asyncIterator]"
+				} else if isSyncDispose {
+					mName = "[Symbol.dispose]"
+				} else if isAsyncDispose {
+					mName = "[Symbol.asyncDispose]"
 				} else if mNameNode.Kind == ast.KindPrivateIdentifier {
 					mName = privateMemberName(classID, mNameNode.Text())
 				} else {
@@ -2005,7 +2031,12 @@ func (b *factBuilder) declareLocals(node *ast.Node) {
 			}
 		}
 	}
-	if ast.IsVariableDeclaration(node) && (ast.IsVarConst(node) || ast.IsVarLet(node)) {
+	isUsingVar := false
+	if ast.IsVariableDeclaration(node) && node.Parent != nil && node.Parent.Kind == ast.KindVariableDeclarationList {
+		vk := varListKind(node.Parent.Flags)
+		isUsingVar = vk == "using" || vk == "await-using"
+	}
+	if ast.IsVariableDeclaration(node) && (ast.IsVarConst(node) || ast.IsVarLet(node) || isUsingVar) {
 		if name := node.Name(); name != nil {
 			if ast.IsBindingPattern(name) {
 				b.declarePatternBindings(name, ast.IsVarLet(node))
@@ -2014,7 +2045,7 @@ func (b *factBuilder) declareLocals(node *ast.Node) {
 				id := b.declare(b.checker.GetSymbolAtLocation(name))
 				kind := "local"
 				mutable := false
-				if ast.IsVarLet(node) {
+				if !isUsingVar && ast.IsVarLet(node) {
 					kind = "let"
 					mutable = true
 				}
@@ -2930,6 +2961,18 @@ func isSymbolIteratorName(nameNode *ast.Node) bool {
 }
 
 func isSymbolAsyncIteratorName(nameNode *ast.Node) bool {
+	return isSymbolPropertyName(nameNode, "asyncIterator")
+}
+
+func isSymbolDisposeName(nameNode *ast.Node) bool {
+	return isSymbolPropertyName(nameNode, "dispose")
+}
+
+func isSymbolAsyncDisposeName(nameNode *ast.Node) bool {
+	return isSymbolPropertyName(nameNode, "asyncDispose")
+}
+
+func isSymbolPropertyName(nameNode *ast.Node, prop string) bool {
 	if nameNode == nil || nameNode.Kind != ast.KindComputedPropertyName {
 		return false
 	}
@@ -2941,7 +2984,22 @@ func isSymbolAsyncIteratorName(nameNode *ast.Node) bool {
 	if pa.Expression == nil || pa.Expression.Kind != ast.KindIdentifier || pa.Expression.Text() != "Symbol" {
 		return false
 	}
-	return pa.Name() != nil && pa.Name().Text() == "asyncIterator"
+	return pa.Name() != nil && pa.Name().Text() == prop
+}
+
+func varListKind(flags ast.NodeFlags) string {
+	switch flags & ast.NodeFlagsBlockScoped {
+	case ast.NodeFlagsAwaitUsing:
+		return "await-using"
+	case ast.NodeFlagsUsing:
+		return "using"
+	case ast.NodeFlagsConst:
+		return "const"
+	case ast.NodeFlagsLet:
+		return "let"
+	default:
+		return "var"
+	}
 }
 
 func isBundledTypeName(t *checker.Type, names ...string) bool {
@@ -3435,6 +3493,10 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 	case node.Kind == ast.KindForOfStatement:
 		if node.AsForInOrOfStatement().AwaitModifier != nil {
 			out.Op = "await"
+		}
+	case node.Kind == ast.KindVariableDeclarationList:
+		if vk := varListKind(node.Flags); vk == "using" || vk == "await-using" {
+			out.Op = vk
 		}
 	case node.Kind == ast.KindTryStatement:
 		ts := node.AsTryStatement()
