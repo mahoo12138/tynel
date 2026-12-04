@@ -36,11 +36,18 @@ const (
 	KindNull          Kind = "null"
 	KindUndefined     Kind = "undefined"
 	KindNever         Kind = "never"
-	KindBigInt        Kind = "bigint"
-	KindSymbol        Kind = "symbol"
-	KindTypeParameter Kind = "type-parameter"
-	KindInterface     Kind = "interface"
-	KindOther         Kind = "other"
+	KindBigInt          Kind = "bigint"
+	KindSymbol          Kind = "symbol"
+	KindTypeParameter   Kind = "type-parameter"
+	KindInterface       Kind = "interface"
+	KindConditional     Kind = "conditional"
+	KindInfer           Kind = "infer"
+	KindMapped          Kind = "mapped"
+	KindKeyOf           Kind = "keyof"
+	KindIndexedAccess   Kind = "indexed-access"
+	KindTemplateLiteral Kind = "template-literal"
+	KindNonPrimitive    Kind = "non-primitive"
+	KindOther           Kind = "other"
 )
 
 // valid 报告类别是否在允许集合内。校验按枚举比较，不做字符串规整。
@@ -49,7 +56,9 @@ func (k Kind) valid() bool {
 	case KindNumber, KindBoolean, KindString, KindVoid, KindAny,
 		KindObject, KindArray, KindList, KindMap, KindSet, KindStringBuilder, KindBytes, KindError, KindPromise, KindTuple, KindFunction, KindNamed, KindRef,
 		KindUnion, KindIntersection, KindNull, KindUndefined, KindNever,
-		KindBigInt, KindSymbol, KindTypeParameter, KindInterface, KindOther:
+		KindBigInt, KindSymbol, KindTypeParameter, KindInterface,
+		KindConditional, KindInfer, KindMapped, KindKeyOf, KindIndexedAccess, KindTemplateLiteral, KindNonPrimitive,
+		KindOther:
 		return true
 	}
 	return false
@@ -77,6 +86,16 @@ type Type struct {
 	Properties    []Property `json:"properties,omitempty"`
 	Params        []Field    `json:"params,omitempty"`
 	Result        *Type      `json:"result,omitempty"`
+	CheckType     *Type      `json:"checkType,omitempty"`
+	ExtendsType   *Type      `json:"extendsType,omitempty"`
+	TrueType      *Type      `json:"trueType,omitempty"`
+	FalseType     *Type      `json:"falseType,omitempty"`
+	TypeParam     string     `json:"typeParam,omitempty"`
+	NameType      *Type      `json:"nameType,omitempty"`
+	ReadonlyMod   string     `json:"readonlyMod,omitempty"`
+	OptionalMod   string     `json:"optionalMod,omitempty"`
+	TemplateTexts []string   `json:"templateTexts,omitempty"`
+	TemplateTypes []Type     `json:"templateTypes,omitempty"`
 }
 
 // IsLiteral 报告该类型是否携带显式字面量值（空字符串字面量 "" 依赖 HasLiteral 区分普通 string）。
@@ -194,6 +213,50 @@ func typeString(t *Type, depth int) string {
 			return t.Name
 		}
 		return "type-parameter"
+	case KindConditional:
+		return typeString(t.CheckType, depth+1) + " extends " + typeString(t.ExtendsType, depth+1) + " ? " + typeString(t.TrueType, depth+1) + " : " + typeString(t.FalseType, depth+1)
+	case KindInfer:
+		if t.Constraint != nil {
+			return "infer " + t.Name + " extends " + typeString(t.Constraint, depth+1)
+		}
+		return "infer " + t.Name
+	case KindMapped:
+		prefix := ""
+		if t.ReadonlyMod == "+" {
+			prefix = "readonly "
+		} else if t.ReadonlyMod == "-" {
+			prefix = "-readonly "
+		}
+		opt := ""
+		if t.OptionalMod == "+" {
+			opt = "?"
+		} else if t.OptionalMod == "-" {
+			opt = "-?"
+		}
+		asPart := ""
+		if t.NameType != nil {
+			asPart = " as " + typeString(t.NameType, depth+1)
+		}
+		return "{ " + prefix + "[" + t.TypeParam + " in " + typeString(t.Constraint, depth+1) + asPart + "]" + opt + ": " + typeString(t.Element, depth+1) + " }"
+	case KindKeyOf:
+		return "keyof " + typeString(t.Element, depth+1)
+	case KindIndexedAccess:
+		return typeString(t.Element, depth+1) + "[" + typeString(t.Key, depth+1) + "]"
+	case KindTemplateLiteral:
+		var sb strings.Builder
+		sb.WriteByte('`')
+		for i, txt := range t.TemplateTexts {
+			sb.WriteString(txt)
+			if i < len(t.TemplateTypes) {
+				sb.WriteString("${")
+				sb.WriteString(typeString(&t.TemplateTypes[i], depth+1))
+				sb.WriteByte('}')
+			}
+		}
+		sb.WriteByte('`')
+		return sb.String()
+	case KindNonPrimitive:
+		return "object"
 	default:
 		return string(t.Kind)
 	}
@@ -473,6 +536,35 @@ func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB m
 		return ua.Name == ub.Name
 	case KindRef:
 		return ua.Ref == ub.Ref
+	case KindConditional:
+		return f.sameTypeSubst(ua.CheckType, sa, ub.CheckType, sb, seen, depth+1) &&
+			f.sameTypeSubst(ua.ExtendsType, sa, ub.ExtendsType, sb, seen, depth+1) &&
+			f.sameTypeSubst(ua.TrueType, sa, ub.TrueType, sb, seen, depth+1) &&
+			f.sameTypeSubst(ua.FalseType, sa, ub.FalseType, sb, seen, depth+1)
+	case KindInfer:
+		return ua.Name == ub.Name && f.sameTypeSubst(ua.Constraint, sa, ub.Constraint, sb, seen, depth+1)
+	case KindMapped:
+		return ua.TypeParam == ub.TypeParam &&
+			ua.ReadonlyMod == ub.ReadonlyMod &&
+			ua.OptionalMod == ub.OptionalMod &&
+			f.sameTypeSubst(ua.Constraint, sa, ub.Constraint, sb, seen, depth+1) &&
+			f.sameTypeSubst(ua.NameType, sa, ub.NameType, sb, seen, depth+1) &&
+			f.sameTypeSubst(ua.Element, sa, ub.Element, sb, seen, depth+1)
+	case KindKeyOf:
+		return f.sameTypeSubst(ua.Element, sa, ub.Element, sb, seen, depth+1)
+	case KindIndexedAccess:
+		return f.sameTypeSubst(ua.Element, sa, ub.Element, sb, seen, depth+1) &&
+			f.sameTypeSubst(ua.Key, sa, ub.Key, sb, seen, depth+1)
+	case KindTemplateLiteral:
+		if len(ua.TemplateTexts) != len(ub.TemplateTexts) {
+			return false
+		}
+		for i := range ua.TemplateTexts {
+			if ua.TemplateTexts[i] != ub.TemplateTexts[i] {
+				return false
+			}
+		}
+		return f.sameTypeListSubst(ua.TemplateTypes, sa, ub.TemplateTypes, sb, seen, depth)
 	}
 	return true
 }
@@ -554,6 +646,32 @@ func RemapTypeRefs(t Type, offset int) Type {
 	if t.Result != nil {
 		res := RemapTypeRefs(*t.Result, offset)
 		out.Result = &res
+	}
+	if t.CheckType != nil {
+		v := RemapTypeRefs(*t.CheckType, offset)
+		out.CheckType = &v
+	}
+	if t.ExtendsType != nil {
+		v := RemapTypeRefs(*t.ExtendsType, offset)
+		out.ExtendsType = &v
+	}
+	if t.TrueType != nil {
+		v := RemapTypeRefs(*t.TrueType, offset)
+		out.TrueType = &v
+	}
+	if t.FalseType != nil {
+		v := RemapTypeRefs(*t.FalseType, offset)
+		out.FalseType = &v
+	}
+	if t.NameType != nil {
+		v := RemapTypeRefs(*t.NameType, offset)
+		out.NameType = &v
+	}
+	if len(t.TemplateTypes) > 0 {
+		out.TemplateTypes = make([]Type, len(t.TemplateTypes))
+		for i := range t.TemplateTypes {
+			out.TemplateTypes[i] = RemapTypeRefs(t.TemplateTypes[i], offset)
+		}
 	}
 	return out
 }
@@ -637,6 +755,30 @@ func (f *Facts) validateType(t *Type, path string, depth int, nodes *int, typeTa
 		if t.Result == nil {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的函数类型缺少返回类型", path)
 		}
+	case KindConditional:
+		if t.CheckType == nil || t.ExtendsType == nil || t.TrueType == nil || t.FalseType == nil {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的条件类型缺少必要分支", path)
+		}
+	case KindInfer:
+		if t.Name == "" {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的 infer 类型缺少类型变量名", path)
+		}
+	case KindMapped:
+		if t.TypeParam == "" || t.Constraint == nil || t.Element == nil {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的映射类型缺少键参数、约束或值类型", path)
+		}
+	case KindKeyOf:
+		if t.Element == nil {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的 keyof 类型缺少目标类型", path)
+		}
+	case KindIndexedAccess:
+		if t.Element == nil || t.Key == nil {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的索引访问类型缺少对象或键类型", path)
+		}
+	case KindTemplateLiteral:
+		if len(t.TemplateTexts) != len(t.TemplateTypes)+1 {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的模板字面量类型文本段与插值数量不匹配", path)
+		}
 	}
 
 	if t.Constraint != nil {
@@ -685,6 +827,36 @@ func (f *Facts) validateType(t *Type, path string, depth int, nodes *int, typeTa
 	}
 	if t.Result != nil {
 		if err := f.validateType(t.Result, path+".result", depth+1, nodes, typeTableIDs); err != nil {
+			return err
+		}
+	}
+	if t.CheckType != nil {
+		if err := f.validateType(t.CheckType, path+".checkType", depth+1, nodes, typeTableIDs); err != nil {
+			return err
+		}
+	}
+	if t.ExtendsType != nil {
+		if err := f.validateType(t.ExtendsType, path+".extendsType", depth+1, nodes, typeTableIDs); err != nil {
+			return err
+		}
+	}
+	if t.TrueType != nil {
+		if err := f.validateType(t.TrueType, path+".trueType", depth+1, nodes, typeTableIDs); err != nil {
+			return err
+		}
+	}
+	if t.FalseType != nil {
+		if err := f.validateType(t.FalseType, path+".falseType", depth+1, nodes, typeTableIDs); err != nil {
+			return err
+		}
+	}
+	if t.NameType != nil {
+		if err := f.validateType(t.NameType, path+".nameType", depth+1, nodes, typeTableIDs); err != nil {
+			return err
+		}
+	}
+	for i := range t.TemplateTypes {
+		if err := f.validateType(&t.TemplateTypes[i], path+".templateTypes[]", depth+1, nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}

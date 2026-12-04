@@ -38,6 +38,16 @@ type factType struct {
 	Properties    []factProperty `json:"properties,omitempty"`
 	Params        []factField    `json:"params,omitempty"`
 	Result        *factType      `json:"result,omitempty"`
+	CheckType     *factType      `json:"checkType,omitempty"`
+	ExtendsType   *factType      `json:"extendsType,omitempty"`
+	TrueType      *factType      `json:"trueType,omitempty"`
+	FalseType     *factType      `json:"falseType,omitempty"`
+	TypeParam     string         `json:"typeParam,omitempty"`
+	NameType      *factType      `json:"nameType,omitempty"`
+	ReadonlyMod   string         `json:"readonlyMod,omitempty"`
+	OptionalMod   string         `json:"optionalMod,omitempty"`
+	TemplateTexts []string       `json:"templateTexts,omitempty"`
+	TemplateTypes []factType     `json:"templateTypes,omitempty"`
 }
 
 type factTypeEntry struct {
@@ -1297,9 +1307,11 @@ func (b *factBuilder) declareAlias(node *ast.Node) {
 		Start:  b.startOf(node),
 		Length: node.End() - b.startOf(node),
 	}
+	paramSet := make(map[string]bool)
 	for _, tp := range node.TypeParameters() {
 		if name := tp.Name(); name != nil && name.Text() != "" {
 			alias.TypeParams = append(alias.TypeParams, name.Text())
+			paramSet[name.Text()] = true
 		}
 	}
 	if ast.IsInterfaceDeclaration(node) {
@@ -1313,6 +1325,10 @@ func (b *factBuilder) declareAlias(node *ast.Node) {
 		switch {
 		case typeNode == nil:
 			alias.Kind = "other"
+		case len(alias.TypeParams) > 0 && isTypeLevelTypeNode(typeNode):
+			typ := b.typeFromNode(typeNode, paramSet, 0)
+			alias.Kind = b.underlyingKind(typ)
+			alias.Type = &typ
 		case typeNode.Kind == ast.KindUnionType:
 			alias.Kind = "union"
 		case typeNode.Kind == ast.KindAnyKeyword:
@@ -1321,6 +1337,11 @@ func (b *factBuilder) declareAlias(node *ast.Node) {
 			typ := b.typeOf(b.checker.GetTypeAtLocation(typeNode))
 			alias.Kind = b.underlyingKind(typ)
 			alias.Type = &typ
+			if alias.Kind == "other" && isTypeLevelTypeNode(typeNode) {
+				typ = b.typeFromNode(typeNode, paramSet, 0)
+				alias.Kind = b.underlyingKind(typ)
+				alias.Type = &typ
+			}
 		}
 		if typeNode != nil && alias.Type == nil {
 			typ := b.typeOf(b.checker.GetTypeAtLocation(typeNode))
@@ -1971,10 +1992,351 @@ func (b *factTypeBuilder) buildInner(t *checker.Type, depth int) factType {
 			return out
 		}
 		return b.fallback(t)
+	case flags&checker.TypeFlagsNonPrimitive != 0:
+		return factType{Kind: "non-primitive"}
 	case flags&checker.TypeFlagsObject != 0:
 		return b.object(t, depth+1)
 	}
 	return b.fallback(t)
+}
+
+func isTypeLevelTypeNode(node *ast.Node) bool {
+	for node != nil && node.Kind == ast.KindParenthesizedType {
+		node = node.AsParenthesizedTypeNode().Type
+	}
+	if node == nil {
+		return false
+	}
+	switch node.Kind {
+	case ast.KindConditionalType, ast.KindInferType, ast.KindMappedType,
+		ast.KindTypeOperator, ast.KindIndexedAccessType, ast.KindTemplateLiteralType:
+		return true
+	case ast.KindTypeReference:
+		ref := node.AsTypeReferenceNode()
+		return ref.TypeArguments != nil && len(ref.TypeArguments.Nodes) > 0
+	}
+	return false
+}
+
+func (b *factBuilder) typeFromNode(node *ast.Node, typeParams map[string]bool, depth int) factType {
+	if node == nil || depth > 32 {
+		return factType{Kind: "other"}
+	}
+	switch node.Kind {
+	case ast.KindParenthesizedType:
+		return b.typeFromNode(node.AsParenthesizedTypeNode().Type, typeParams, depth+1)
+	case ast.KindNumberKeyword:
+		return factType{Kind: "number"}
+	case ast.KindStringKeyword:
+		return factType{Kind: "string"}
+	case ast.KindBooleanKeyword:
+		return factType{Kind: "boolean"}
+	case ast.KindVoidKeyword:
+		return factType{Kind: "void"}
+	case ast.KindAnyKeyword, ast.KindUnknownKeyword:
+		return factType{Kind: "any"}
+	case ast.KindNullKeyword:
+		return factType{Kind: "null"}
+	case ast.KindUndefinedKeyword:
+		return factType{Kind: "undefined"}
+	case ast.KindNeverKeyword:
+		return factType{Kind: "never"}
+	case ast.KindBigIntKeyword:
+		return factType{Kind: "bigint"}
+	case ast.KindSymbolKeyword:
+		return factType{Kind: "symbol"}
+	case ast.KindObjectKeyword:
+		return factType{Kind: "non-primitive"}
+	case ast.KindLiteralType:
+		lit := node.AsLiteralTypeNode().Literal
+		if lit == nil {
+			return factType{Kind: "other"}
+		}
+		switch lit.Kind {
+		case ast.KindStringLiteral, ast.KindNoSubstitutionTemplateLiteral:
+			return factType{Kind: "string", Literal: lit.Text(), HasLiteral: true}
+		case ast.KindNumericLiteral:
+			return factType{Kind: "number", Literal: lit.Text(), HasLiteral: true}
+		case ast.KindTrueKeyword:
+			return factType{Kind: "boolean", Literal: "true", HasLiteral: true}
+		case ast.KindFalseKeyword:
+			return factType{Kind: "boolean", Literal: "false", HasLiteral: true}
+		case ast.KindNullKeyword:
+			return factType{Kind: "null"}
+		}
+		return b.typeOf(b.checker.GetTypeAtLocation(node))
+	case ast.KindConditionalType:
+		cn := node.AsConditionalTypeNode()
+		check := b.typeFromNode(cn.CheckType, typeParams, depth+1)
+		extends := b.typeFromNode(cn.ExtendsType, typeParams, depth+1)
+		trueParams := typeParams
+		inferNames := collectASTInferNames(cn.ExtendsType)
+		if len(inferNames) > 0 {
+			trueParams = make(map[string]bool, len(typeParams)+len(inferNames))
+			for k, v := range typeParams {
+				trueParams[k] = v
+			}
+			for _, name := range inferNames {
+				trueParams[name] = true
+			}
+		}
+		trueT := b.typeFromNode(cn.TrueType, trueParams, depth+1)
+		falseT := b.typeFromNode(cn.FalseType, typeParams, depth+1)
+		return factType{
+			Kind:        "conditional",
+			CheckType:   &check,
+			ExtendsType: &extends,
+			TrueType:    &trueT,
+			FalseType:   &falseT,
+		}
+	case ast.KindInferType:
+		in := node.AsInferTypeNode()
+		name := ""
+		var constraint *factType
+		if in.TypeParameter != nil {
+			tp := in.TypeParameter.AsTypeParameterDeclaration()
+			if in.TypeParameter.Name() != nil {
+				name = in.TypeParameter.Name().Text()
+			}
+			if tp.Constraint != nil {
+				c := b.typeFromNode(tp.Constraint, typeParams, depth+1)
+				constraint = &c
+			}
+		}
+		return factType{Kind: "infer", Name: name, Constraint: constraint}
+	case ast.KindMappedType:
+		mn := node.AsMappedTypeNode()
+		paramName := ""
+		var constraint factType
+		if mn.TypeParameter != nil {
+			tp := mn.TypeParameter.AsTypeParameterDeclaration()
+			if mn.TypeParameter.Name() != nil {
+				paramName = mn.TypeParameter.Name().Text()
+			}
+			if tp.Constraint != nil {
+				constraint = b.typeFromNode(tp.Constraint, typeParams, depth+1)
+			}
+		}
+		innerParams := make(map[string]bool, len(typeParams)+1)
+		for k, v := range typeParams {
+			innerParams[k] = v
+		}
+		if paramName != "" {
+			innerParams[paramName] = true
+		}
+		var nameType *factType
+		if mn.NameType != nil {
+			nt := b.typeFromNode(mn.NameType, innerParams, depth+1)
+			nameType = &nt
+		}
+		var elem factType
+		if mn.Type != nil {
+			elem = b.typeFromNode(mn.Type, innerParams, depth+1)
+		} else {
+			elem = factType{Kind: "any"}
+		}
+		roMod := ""
+		if mn.ReadonlyToken != nil {
+			if mn.ReadonlyToken.Kind == ast.KindMinusToken {
+				roMod = "-"
+			} else {
+				roMod = "+"
+			}
+		}
+		optMod := ""
+		if mn.QuestionToken != nil {
+			if mn.QuestionToken.Kind == ast.KindMinusToken {
+				optMod = "-"
+			} else {
+				optMod = "+"
+			}
+		}
+		return factType{
+			Kind:        "mapped",
+			TypeParam:   paramName,
+			Constraint:  &constraint,
+			NameType:    nameType,
+			Element:     &elem,
+			ReadonlyMod: roMod,
+			OptionalMod: optMod,
+		}
+	case ast.KindTypeOperator:
+		op := node.AsTypeOperatorNode()
+		switch op.Operator {
+		case ast.KindKeyOfKeyword:
+			el := b.typeFromNode(op.Type, typeParams, depth+1)
+			return factType{Kind: "keyof", Element: &el}
+		case ast.KindReadonlyKeyword:
+			return b.typeFromNode(op.Type, typeParams, depth+1)
+		}
+		return b.typeOf(b.checker.GetTypeAtLocation(node))
+	case ast.KindIndexedAccessType:
+		ia := node.AsIndexedAccessTypeNode()
+		obj := b.typeFromNode(ia.ObjectType, typeParams, depth+1)
+		key := b.typeFromNode(ia.IndexType, typeParams, depth+1)
+		return factType{Kind: "indexed-access", Element: &obj, Key: &key}
+	case ast.KindTemplateLiteralType:
+		tl := node.AsTemplateLiteralTypeNode()
+		texts := []string{""}
+		if tl.Head != nil {
+			texts[0] = tl.Head.Text()
+		}
+		var types []factType
+		if tl.TemplateSpans != nil {
+			for _, spanNode := range tl.TemplateSpans.Nodes {
+				span := spanNode.AsTemplateLiteralTypeSpan()
+				types = append(types, b.typeFromNode(span.Type, typeParams, depth+1))
+				if span.Literal != nil {
+					texts = append(texts, span.Literal.Text())
+				} else {
+					texts = append(texts, "")
+				}
+			}
+		}
+		return factType{Kind: "template-literal", TemplateTexts: texts, TemplateTypes: types}
+	case ast.KindTypeReference:
+		ref := node.AsTypeReferenceNode()
+		name := ""
+		if ref.TypeName != nil && ast.IsIdentifier(ref.TypeName) {
+			name = ref.TypeName.Text()
+		}
+		if name != "" && (ref.TypeArguments == nil || len(ref.TypeArguments.Nodes) == 0) && typeParams[name] {
+			return factType{Kind: "type-parameter", Name: name}
+		}
+		var args []factType
+		if ref.TypeArguments != nil {
+			for _, arg := range ref.TypeArguments.Nodes {
+				args = append(args, b.typeFromNode(arg, typeParams, depth+1))
+			}
+		}
+		if name == "Promise" && len(args) == 1 {
+			el := args[0]
+			return factType{Kind: "promise", Element: &el}
+		}
+		if name == "Array" && len(args) == 1 {
+			el := args[0]
+			return factType{Kind: "array", Element: &el}
+		}
+		if name != "" {
+			return factType{Kind: "named", Name: name, TypeArgs: args}
+		}
+		return b.typeOf(b.checker.GetTypeAtLocation(node))
+	case ast.KindArrayType:
+		el := b.typeFromNode(node.AsArrayTypeNode().ElementType, typeParams, depth+1)
+		return factType{Kind: "array", Element: &el}
+	case ast.KindTupleType:
+		tn := node.AsTupleTypeNode()
+		var elems []factType
+		if tn.Elements != nil {
+			for _, el := range tn.Elements.Nodes {
+				elems = append(elems, b.typeFromNode(el, typeParams, depth+1))
+			}
+		}
+		return factType{Kind: "tuple", Elements: elems}
+	case ast.KindUnionType:
+		un := node.AsUnionTypeNode()
+		var members []factType
+		if un.Types != nil {
+			for _, m := range un.Types.Nodes {
+				members = append(members, b.typeFromNode(m, typeParams, depth+1))
+			}
+		}
+		return factType{Kind: "union", Members: members}
+	case ast.KindIntersectionType:
+		in := node.AsIntersectionTypeNode()
+		var members []factType
+		if in.Types != nil {
+			for _, m := range in.Types.Nodes {
+				members = append(members, b.typeFromNode(m, typeParams, depth+1))
+			}
+		}
+		return factType{Kind: "intersection", Members: members}
+	case ast.KindFunctionType:
+		fn := node.AsFunctionTypeNode()
+		var params []factField
+		if fn.Parameters != nil {
+			for _, p := range fn.Parameters.Nodes {
+				pd := p.AsParameterDeclaration()
+				pName := ""
+				if p.Name() != nil {
+					pName = p.Name().Text()
+				}
+				var pType factType
+				if pd.Type != nil {
+					pType = b.typeFromNode(pd.Type, typeParams, depth+1)
+				} else {
+					pType = factType{Kind: "any"}
+				}
+				params = append(params, factField{
+					Name:     pName,
+					Optional: pd.QuestionToken != nil,
+					Rest:     pd.DotDotDotToken != nil,
+					Type:     pType,
+				})
+			}
+		}
+		var res factType
+		if fn.Type != nil {
+			res = b.typeFromNode(fn.Type, typeParams, depth+1)
+		} else {
+			res = factType{Kind: "void"}
+		}
+		return factType{Kind: "function", Params: params, Result: &res}
+	case ast.KindTypeLiteral:
+		tl := node.AsTypeLiteralNode()
+		var props []factProperty
+		if tl.Members != nil {
+			for _, m := range tl.Members.Nodes {
+				if m.Kind != ast.KindPropertySignature {
+					continue
+				}
+				ps := m.AsPropertySignatureDeclaration()
+				pName := propertyName(ps.Name())
+				if pName == "" {
+					continue
+				}
+				var pType factType
+				if ps.Type != nil {
+					pType = b.typeFromNode(ps.Type, typeParams, depth+1)
+				} else {
+					pType = factType{Kind: "any"}
+				}
+				props = append(props, factProperty{
+					Name:     pName,
+					Optional: ps.QuestionToken != nil,
+					Readonly: ast.HasSyntacticModifier(m, ast.ModifierFlagsReadonly),
+					Type:     pType,
+				})
+			}
+		}
+		return factType{Kind: "object", Properties: props}
+	default:
+		return b.typeOf(b.checker.GetTypeAtLocation(node))
+	}
+}
+
+func collectASTInferNames(node *ast.Node) []string {
+	if node == nil {
+		return nil
+	}
+	var names []string
+	var walk func(*ast.Node)
+	walk = func(n *ast.Node) {
+		if n == nil {
+			return
+		}
+		if n.Kind == ast.KindInferType {
+			if tp := n.AsInferTypeNode().TypeParameter; tp != nil && tp.Name() != nil {
+				names = append(names, tp.Name().Text())
+			}
+		}
+		n.ForEachChild(func(child *ast.Node) bool {
+			walk(child)
+			return false
+		})
+	}
+	walk(node)
+	return names
 }
 
 // object 展开数组、元组、函数和普通对象。顺序有意义：元组和数组也是对象，

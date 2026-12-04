@@ -187,7 +187,7 @@ func (c *checker) report(start int, code, format string, args ...any) {
 func (c *checker) checkAliases() {
 	for i := range c.facts.Aliases {
 		al := &c.facts.Aliases[i]
-		if al.Type == nil {
+		if al.Type == nil || len(al.TypeParams) > 0 {
 			continue
 		}
 		if _, err := c.eval.Evaluate(al.Type); err != nil {

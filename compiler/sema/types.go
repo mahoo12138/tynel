@@ -12,7 +12,7 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 )
 
-const maxEvalDepth = 32
+const maxEvalDepth = 64
 
 // Evaluator 在给定的 frontend.Facts 上下文中执行类型解析、求值、子类型判定与缩窄运算。
 type Evaluator struct {
@@ -51,6 +51,12 @@ func (e *Evaluator) evaluate(t *frontend.Type, depth int) (*frontend.Type, error
 		if util, ok, err := e.evalBuiltinUtility(t.Name, t.TypeArgs, depth+1); ok || err != nil {
 			return util, err
 		}
+		if util, ok, err := e.evalExtraBuiltinUtility(t.Name, t.TypeArgs, depth+1); ok || err != nil {
+			return util, err
+		}
+		if inst, ok, err := e.evalGenericAlias(t.Name, t.TypeArgs, depth+1); ok || err != nil {
+			return inst, err
+		}
 	}
 	r := e.Resolve(t)
 	if r == nil {
@@ -61,6 +67,19 @@ func (e *Evaluator) evaluate(t *frontend.Type, depth int) (*frontend.Type, error
 		return e.evalIntersection(r.Members, depth+1)
 	case frontend.KindUnion:
 		return e.evalUnion(r.Members, depth+1)
+	case frontend.KindConditional:
+		return e.evalConditional(r, depth+1)
+	case frontend.KindMapped:
+		return e.evalMapped(r, depth+1)
+	case frontend.KindKeyOf:
+		return e.KeyOf(r.Element)
+	case frontend.KindIndexedAccess:
+		return e.evalIndexAccess(r.Element, r.Key, depth+1)
+	case frontend.KindTemplateLiteral:
+		return e.evalTemplateLiteral(r, depth+1)
+	case frontend.KindFunction, frontend.KindArray, frontend.KindTuple,
+		frontend.KindPromise, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindObject:
+		return e.evalCompositeChildren(r, depth+1)
 	default:
 		return r, nil
 	}
@@ -201,11 +220,16 @@ func (e *Evaluator) extractLiteralKeys(t *frontend.Type, depth int) ([]string, b
 		return nil, false
 	}
 	switch ev.Kind {
+	case frontend.KindNever:
+		return nil, true
 	case frontend.KindString:
-		if !ev.IsLiteral() {
-			return nil, false
+		if ev.IsLiteral() {
+			return []string{ev.Literal}, true
 		}
-		return []string{ev.Literal}, true
+		if len(ev.LiteralValues) > 0 {
+			return append([]string(nil), ev.LiteralValues...), true
+		}
+		return nil, false
 	case frontend.KindUnion:
 		var out []string
 		for i := range ev.Members {
@@ -215,7 +239,7 @@ func (e *Evaluator) extractLiteralKeys(t *frontend.Type, depth int) ([]string, b
 			}
 			out = append(out, ks...)
 		}
-		return out, len(out) > 0
+		return out, true
 	default:
 		return nil, false
 	}
@@ -438,55 +462,9 @@ func (e *Evaluator) KeyOf(t *frontend.Type) (*frontend.Type, error) {
 	return e.evalUnion(members, 0)
 }
 
-// IndexAccess 求值索引访问类型 `T[K]`（支持对象属性字面量键、键联合、数组数字索引）。
+// IndexAccess 求值索引访问类型 `T[K]`（支持对象属性字面量键、键联合、数组及元组数字索引）。
 func (e *Evaluator) IndexAccess(objType, keyType *frontend.Type) (*frontend.Type, error) {
-	obj, err := e.Evaluate(objType)
-	if err != nil || obj == nil {
-		return nil, err
-	}
-	key, err := e.Evaluate(keyType)
-	if err != nil || key == nil {
-		return nil, err
-	}
-	if key.Kind == frontend.KindUnion {
-		members := make([]frontend.Type, 0, len(key.Members))
-		for i := range key.Members {
-			part, err := e.IndexAccess(obj, &key.Members[i])
-			if err != nil {
-				return nil, err
-			}
-			members = append(members, *part)
-		}
-		return e.evalUnion(members, 0)
-	}
-	switch obj.Kind {
-	case frontend.KindObject:
-		if key.Kind != frontend.KindString || !key.IsLiteral() {
-			return nil, fmt.Errorf("对象索引访问键必须是字符串字面量，实际为 %s", key.String())
-		}
-		for i := range obj.Properties {
-			if obj.Properties[i].Name == key.Literal {
-				p := obj.Properties[i]
-				if p.Optional {
-					return e.evalUnion([]frontend.Type{p.Type, {Kind: frontend.KindUndefined}}, 0)
-				}
-				cp := p.Type
-				return &cp, nil
-			}
-		}
-		return nil, fmt.Errorf("类型 %s 上不存在属性 %q", obj.String(), key.Literal)
-	case frontend.KindArray:
-		if key.Kind != frontend.KindNumber {
-			return nil, fmt.Errorf("数组索引访问键必须是 number，实际为 %s", key.String())
-		}
-		if obj.Element == nil {
-			return &frontend.Type{Kind: frontend.KindNever}, nil
-		}
-		cp := *obj.Element
-		return &cp, nil
-	default:
-		return nil, fmt.Errorf("不支持对类型 %s 进行索引访问", obj.String())
-	}
+	return e.evalIndexAccess(objType, keyType, 0)
 }
 
 type subPair struct {
@@ -528,13 +506,13 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 		seenRef[rp] = true
 	}
 	us := e.Resolve(src)
-	if us != nil && (us.Kind == frontend.KindIntersection || (us.Kind == frontend.KindNamed && len(us.TypeArgs) > 0)) {
+	if isTypeLevelExpr(us) {
 		if ev, err := e.evaluate(us, 0); err == nil && ev != nil {
 			us = ev
 		}
 	}
 	ud := e.Resolve(dst)
-	if ud != nil && (ud.Kind == frontend.KindIntersection || (ud.Kind == frontend.KindNamed && len(ud.TypeArgs) > 0)) {
+	if isTypeLevelExpr(ud) {
 		if ev, err := e.evaluate(ud, 0); err == nil && ev != nil {
 			ud = ev
 		}
@@ -555,6 +533,9 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 	}
 	if us.Kind == frontend.KindNever {
 		return true
+	}
+	if ud.Kind == frontend.KindNonPrimitive {
+		return isNonPrimitiveKind(us.Kind)
 	}
 	pair := subPair{a: us, b: ud}
 	if seen[pair] {

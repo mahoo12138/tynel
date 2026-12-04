@@ -56,6 +56,15 @@ func (f *Facts) TypeParametersOf(d *Declaration) []string {
 			collect(&t.Params[i].Type)
 		}
 		collect(t.Result)
+		collect(t.Constraint)
+		collect(t.CheckType)
+		collect(t.ExtendsType)
+		collect(t.TrueType)
+		collect(t.FalseType)
+		collect(t.NameType)
+		for i := range t.TemplateTypes {
+			collect(&t.TemplateTypes[i])
+		}
 	}
 	for _, id := range d.Parameters {
 		if param, ok := f.Declaration(id); ok {
@@ -114,6 +123,15 @@ func (f *Facts) TypeParametersInType(t *Type) []string {
 			collect(&cur.Params[i].Type)
 		}
 		collect(cur.Result)
+		collect(cur.Constraint)
+		collect(cur.CheckType)
+		collect(cur.ExtendsType)
+		collect(cur.TrueType)
+		collect(cur.FalseType)
+		collect(cur.NameType)
+		for i := range cur.TemplateTypes {
+			collect(&cur.TemplateTypes[i])
+		}
 	}
 	collect(t)
 	return names
@@ -350,6 +368,46 @@ func substituteType(t *Type, subst map[string]Type, depth int) (*Type, error) {
 			return nil, err
 		}
 	}
+	if t.Constraint != nil {
+		if out.Constraint, err = substituteType(t.Constraint, subst, depth+1); err != nil {
+			return nil, err
+		}
+	}
+	if t.CheckType != nil {
+		if out.CheckType, err = substituteType(t.CheckType, subst, depth+1); err != nil {
+			return nil, err
+		}
+	}
+	if t.ExtendsType != nil {
+		if out.ExtendsType, err = substituteType(t.ExtendsType, subst, depth+1); err != nil {
+			return nil, err
+		}
+	}
+	if t.TrueType != nil {
+		if out.TrueType, err = substituteType(t.TrueType, subst, depth+1); err != nil {
+			return nil, err
+		}
+	}
+	if t.FalseType != nil {
+		if out.FalseType, err = substituteType(t.FalseType, subst, depth+1); err != nil {
+			return nil, err
+		}
+	}
+	if t.NameType != nil {
+		if out.NameType, err = substituteType(t.NameType, subst, depth+1); err != nil {
+			return nil, err
+		}
+	}
+	if len(t.TemplateTypes) > 0 {
+		out.TemplateTypes = make([]Type, len(t.TemplateTypes))
+		for i := range t.TemplateTypes {
+			value, err := substituteType(&t.TemplateTypes[i], subst, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out.TemplateTypes[i] = *value
+		}
+	}
 	return &out, nil
 }
 
@@ -411,7 +469,21 @@ func (f *Facts) containsTypeParameter(t *Type, seenRef map[int]bool) bool {
 			return true
 		}
 	}
-	return f.containsTypeParameter(t.Result, seenRef)
+	if f.containsTypeParameter(t.Result, seenRef) ||
+		f.containsTypeParameter(t.Constraint, seenRef) ||
+		f.containsTypeParameter(t.CheckType, seenRef) ||
+		f.containsTypeParameter(t.ExtendsType, seenRef) ||
+		f.containsTypeParameter(t.TrueType, seenRef) ||
+		f.containsTypeParameter(t.FalseType, seenRef) ||
+		f.containsTypeParameter(t.NameType, seenRef) {
+		return true
+	}
+	for i := range t.TemplateTypes {
+		if f.containsTypeParameter(&t.TemplateTypes[i], seenRef) {
+			return true
+		}
+	}
+	return false
 }
 
 // InferNativeTypeParams 根据原生绑定声明的模式（paramPats、resultPat）与调用点

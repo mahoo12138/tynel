@@ -146,6 +146,19 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 			if reason := c.objectProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "接口 %q 的%s", alias.Name, reason)
 			}
+		case frontend.KindConditional, frontend.KindInfer, frontend.KindMapped,
+			frontend.KindKeyOf, frontend.KindIndexedAccess, frontend.KindTemplateLiteral,
+			frontend.KindNonPrimitive, frontend.KindNever, frontend.KindNull,
+			frontend.KindUndefined, frontend.KindVoid:
+			// 类型级计算别名只活在类型空间，不分配运行时值；具体实例化在值声明处接受严格校验。
+		case frontend.KindNamed:
+			if len(alias.TypeParams) == 0 {
+				description := string(alias.Kind)
+				if alias.Type != nil {
+					description = alias.Type.String()
+				}
+				c.report(alias.Start, "cap.bad-type", "类型别名 %q 最终是 %s，本阶段只支持标量与对象类型", alias.Name, description)
+			}
 		case frontend.KindAny:
 			c.report(alias.Start, "cap.any", "类型别名 %q 是 any 或 unknown", alias.Name)
 		default:
