@@ -5,8 +5,8 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "7abfc6b6a455ffb5cf9484e7d60066ab81a6d7ff9bbbab2144e12c943e81d236",
-  "digest": "adf2211364bfb884c410f83bbe9e9e9e68f0b32d4f9ba9868467a951d66c022c",
+  "nativeDigest": "4d6c287ed39e7e21bfca738441403bd43e8dc0a8fcae2a00ee7fd302c6f21ced",
+  "digest": "4038f3e0420db437ebe4c417d589dee3ae03993633b176964f339aad88e7d87e",
   "modules": [
     {
       "specifier": "@tynel/async",
@@ -1622,6 +1622,83 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.regex.test"
+        }
+      ]
+    },
+    {
+      "specifier": "@tynel/sync",
+      "virtualPath": "/__tynel__/stdlib/sync.d.ts",
+      "sha256": "11d0f87b1d7b13fbf9e350cb3d570a56cbda88c4d38579a556d94a12ce805894",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "exports": [
+        {
+          "name": "Channel",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "ChannelRecv",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "channelCap",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.channel_cap"
+        },
+        {
+          "name": "channelClose",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.channel_close"
+        },
+        {
+          "name": "channelIsClosed",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.channel_is_closed"
+        },
+        {
+          "name": "channelLen",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.channel_len"
+        },
+        {
+          "name": "channelNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.channel_new"
+        },
+        {
+          "name": "channelRecv",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.channel_recv"
+        },
+        {
+          "name": "channelSend",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.channel_send"
+        },
+        {
+          "name": "channelTryRecv",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.channel_try_recv"
+        },
+        {
+          "name": "channelTrySend",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.channel_try_send"
         }
       ]
     },

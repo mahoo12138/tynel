@@ -1171,6 +1171,31 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 				return irNewCall(epos, target.Nname, args), nil
 			}
 		}
+		if strings.HasPrefix(e.Function, "tynel.sync.") {
+			var paramObjID typeID
+			if e.Function != "tynel.sync.channel_new" && len(e.Args) > 0 {
+				argType, err := b.exprType(&e.Args[0], sc)
+				if err != nil {
+					return nil, errAt(epos, err)
+				}
+				if info, ok := b.support.byPointer[argType]; ok {
+					paramObjID = typeID(info.id)
+				}
+			}
+			target, err := b.support.syncNativeHelper(b.target, e.Function, e.TypeArgs, paramObjID, e.Type, irDefaultPos())
+			if err != nil {
+				return nil, errAt(epos, err)
+			}
+			args := make([]irNode, 0, len(e.Args))
+			for i := range e.Args {
+				a, err := b.expr(&e.Args[i], sc, epos)
+				if err != nil {
+					return nil, errAt(epos, err)
+				}
+				args = append(args, a)
+			}
+			return irNewCall(epos, target.Nname, args), nil
+		}
 		if _, isNetWrap := netAsyncSupportMap[e.Function]; isNetWrap {
 			var paramObjID typeID
 			if e.Function == "tynel.net.tcp_accept" || e.Function == "tynel.net.tcp_listener_close" ||

@@ -299,6 +299,8 @@ func buildRegistry() map[string]Binding {
 		deferredSpec     = "object{_promise:promise<T>}"
 		taskSpec         = "object{_promise:promise<T>,_signal:promise<void>,_taskBrand:string}"
 		taskGroupSpec    = "object{_groupBrand:string,_id:number,_signal:promise<void>}"
+		channelSpec      = "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+		channelRecvSpec  = "object{closed:bool,ok:bool,value:optional<T>}"
 		queryEntrySpec   = "object{key:string,value:string}"
 		regexSpec        = "object{_pattern:string,_regexBrand:string}"
 		regexMatchSpec   = "object{end:number,groups:array<string>,matched:bool,start:number,text:string}"
@@ -559,6 +561,17 @@ func buildRegistry() map[string]Binding {
 		{"tynel.net.http_post", nil, []string{"string", "string", "string", "number"}, "promise<" + netResultSpec(httpRespSpec) + ">", EffectIO, "异步发送 HTTP POST 请求"},
 		{"tynel.net.http_serve", nil, []string{"string", "fn(" + httpSrvReqSpec + ")=>promise<" + httpSrvRespSpec + ">"}, "promise<" + netResultSpec(httpServerSpec) + ">", EffectIO, "启动异步 HTTP Server 并并发调度异步处理器"},
 		{"tynel.net.http_server_close", nil, []string{httpServerSpec}, "promise<" + netStatusSpec + ">", EffectIO, "异步优雅关闭 HTTP Server 并释放句柄"},
+
+		// @tynel/sync Channel<T> (9)
+		{"tynel.sync.channel_cap", []string{"T"}, []string{channelSpec}, "number", EffectRead, "返回 Channel<T> 的缓冲区容量（无缓冲通道为 0）"},
+		{"tynel.sync.channel_close", []string{"T"}, []string{channelSpec}, "void", EffectMutate, "幂等关闭 Channel<T>，唤醒阻塞接收者并拒绝阻塞发送者"},
+		{"tynel.sync.channel_is_closed", []string{"T"}, []string{channelSpec}, "bool", EffectRead, "非阻塞查询 Channel<T> 是否已关闭"},
+		{"tynel.sync.channel_len", []string{"T"}, []string{channelSpec}, "number", EffectRead, "返回 Channel<T> 当前缓冲区内的元素个数"},
+		{"tynel.sync.channel_new", []string{"T"}, []string{"number"}, channelSpec, EffectAlloc, "创建容量为 capacity（0 为无缓冲）的泛型通道 Channel<T>"},
+		{"tynel.sync.channel_recv", []string{"T"}, []string{channelSpec}, "promise<" + channelRecvSpec + ">", EffectMutate, "异步从 Channel<T> 接收下一个元素，关闭排空后返回 ok=false, closed=true"},
+		{"tynel.sync.channel_send", []string{"T"}, []string{channelSpec, "T"}, "promise<void>", EffectMutate, "异步向 Channel<T> 发送元素，通道关闭时以 Error 拒绝"},
+		{"tynel.sync.channel_try_recv", []string{"T"}, []string{channelSpec}, channelRecvSpec, EffectMutate, "非阻塞尝试从 Channel<T> 接收一个元素，返回 ChannelRecv<T>"},
+		{"tynel.sync.channel_try_send", []string{"T"}, []string{channelSpec, "T"}, "bool", EffectMutate, "非阻塞尝试向 Channel<T> 发送元素，满或无接收者返回 false，关闭时抛 Error"},
 	}
 
 	out := make(map[string]Binding, len(pureSpecs)+len(processSpecs)+len(ioSpecs)+len(clockSpecs)+len(specBindings))

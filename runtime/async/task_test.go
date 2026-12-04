@@ -123,3 +123,69 @@ func TestTaskGroupBoundedAndFailFast(t *testing.T) {
 		t.Fatalf("fail-fast 未取消同组子任务：cancelled=%v siblingAborted=%v", CancelTokenIsCancelled(sig2), siblingAborted.Load())
 	}
 }
+
+func TestBufferedChannelSendRecvDrainAndClose(t *testing.T) {
+	id := ChannelNew(2)
+	if ChannelCap(id) != 2 || ChannelLen(id) != 0 || ChannelIsClosed(id) {
+		t.Fatalf("初始通道状态异常：cap=%v len=%v closed=%v", ChannelCap(id), ChannelLen(id), ChannelIsClosed(id))
+	}
+	if !ChannelTrySend(id, float64(10)) || !ChannelTrySend(id, float64(20)) {
+		t.Fatal("缓冲未满时 TrySend 应返回 true")
+	}
+	if ChannelTrySend(id, float64(30)) {
+		t.Fatal("缓冲已满时 TrySend 应返回 false")
+	}
+	if ChannelLen(id) != 2 {
+		t.Fatalf("len=%v，期望 2", ChannelLen(id))
+	}
+	ChannelClose(id)
+	ChannelClose(id)
+	if !ChannelIsClosed(id) {
+		t.Fatal("关闭后 ChannelIsClosed 应为 true")
+	}
+	r1 := tynelrt.PromiseAwait(ChannelRecvRaw(id)).(ChannelRecvItem)
+	if !r1.Ok || r1.Closed || r1.Value != float64(10) {
+		t.Fatalf("r1 不符：%+v", r1)
+	}
+	v2, ok2, closed2 := ChannelTryRecv(id)
+	if !ok2 || closed2 || v2 != float64(20) {
+		t.Fatalf("r2 不符：v=%v ok=%v closed=%v", v2, ok2, closed2)
+	}
+	r3 := tynelrt.PromiseAwait(ChannelRecvRaw(id)).(ChannelRecvItem)
+	if r3.Ok || !r3.Closed {
+		t.Fatalf("排空后应返回 ok=false closed=true，实际 %+v", r3)
+	}
+	p := ChannelSend(id, float64(99))
+	<-p.Done()
+	_, err, settled := p.Peek()
+	if !settled || err == nil {
+		t.Fatalf("向已关闭通道发送应拒绝，实际 settled=%v err=%v", settled, err)
+	}
+}
+
+func TestUnbufferedChannelRendezvousAndCloseWakeup(t *testing.T) {
+	id := ChannelNew(0)
+	if ChannelCap(id) != 0 {
+		t.Fatalf("无缓冲通道 cap=%v，期望 0", ChannelCap(id))
+	}
+	if _, ok, closed := ChannelTryRecv(id); ok || closed {
+		t.Fatalf("空未关闭通道 TryRecv 应返回 (false, false)，实际 (%v, %v)", ok, closed)
+	}
+	sendP := ChannelSend(id, "hello")
+	recvP := ChannelRecvRaw(id)
+	item := tynelrt.PromiseAwait(recvP).(ChannelRecvItem)
+	tynelrt.PromiseAwait(sendP)
+	if !item.Ok || item.Closed || item.Value != "hello" {
+		t.Fatalf("无缓冲交会结果不符：%+v", item)
+	}
+	blockedSend := ChannelSend(id, "late")
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		ChannelClose(id)
+	}()
+	<-blockedSend.Done()
+	_, err, _ := blockedSend.Peek()
+	if err == nil {
+		t.Fatal("通道关闭后阻塞中的发送应以 Error 拒绝")
+	}
+}

@@ -106,6 +106,20 @@ const (
 	supportAsyncTaskGroupNew                = "tynelAsyncTaskGroupNew"
 	supportAsyncTaskGroupSpawn              = "tynelAsyncTaskGroupSpawn"
 	supportAsyncTaskGroupWait               = "tynelAsyncTaskGroupWait"
+
+	supportChannelRecvItemType     = "tynelChannelRecvItem"
+	supportSyncChannelNew          = "tynelSyncChannelNew"
+	supportSyncChannelSend         = "tynelSyncChannelSend"
+	supportSyncChannelTrySend      = "tynelSyncChannelTrySend"
+	supportSyncChannelRecvRaw      = "tynelSyncChannelRecvRaw"
+	supportSyncChannelRecvOk       = "tynelSyncChannelRecvOk"
+	supportSyncChannelRecvClosed   = "tynelSyncChannelRecvClosed"
+	supportSyncChannelRecvValue    = "tynelSyncChannelRecvValue"
+	supportSyncChannelTryRecv      = "tynelSyncChannelTryRecv"
+	supportSyncChannelClose        = "tynelSyncChannelClose"
+	supportSyncChannelIsClosed     = "tynelSyncChannelIsClosed"
+	supportSyncChannelLen          = "tynelSyncChannelLen"
+	supportSyncChannelCap          = "tynelSyncChannelCap"
 )
 
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
@@ -208,6 +222,19 @@ type supportSymbols struct {
 	asyncTaskGroupNew            *irName
 	asyncTaskGroupSpawn          *irName
 	asyncTaskGroupWait           *irName
+	channelRecvItemType          *irType
+	syncChannelNew               *irName
+	syncChannelSend              *irName
+	syncChannelTrySend           *irName
+	syncChannelRecvRaw           *irName
+	syncChannelRecvOk            *irName
+	syncChannelRecvClosed        *irName
+	syncChannelRecvValue         *irName
+	syncChannelTryRecv           *irName
+	syncChannelClose             *irName
+	syncChannelIsClosed          *irName
+	syncChannelLen               *irName
+	syncChannelCap               *irName
 	defs           map[int]typeDef
 	objects        map[int]*objectInfo
 	byPointer      map[*irType]*objectInfo
@@ -437,6 +464,18 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportAsyncTaskGroupNew, &s.asyncTaskGroupNew},
 		{supportAsyncTaskGroupSpawn, &s.asyncTaskGroupSpawn},
 		{supportAsyncTaskGroupWait, &s.asyncTaskGroupWait},
+		{supportSyncChannelNew, &s.syncChannelNew},
+		{supportSyncChannelSend, &s.syncChannelSend},
+		{supportSyncChannelTrySend, &s.syncChannelTrySend},
+		{supportSyncChannelRecvRaw, &s.syncChannelRecvRaw},
+		{supportSyncChannelRecvOk, &s.syncChannelRecvOk},
+		{supportSyncChannelRecvClosed, &s.syncChannelRecvClosed},
+		{supportSyncChannelRecvValue, &s.syncChannelRecvValue},
+		{supportSyncChannelTryRecv, &s.syncChannelTryRecv},
+		{supportSyncChannelClose, &s.syncChannelClose},
+		{supportSyncChannelIsClosed, &s.syncChannelIsClosed},
+		{supportSyncChannelLen, &s.syncChannelLen},
+		{supportSyncChannelCap, &s.syncChannelCap},
 	} {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err
@@ -520,6 +559,14 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 	s.promiseSettledItemType = settledTypeName.Type()
 	if !irIsStructType(s.promiseSettledItemType) {
 		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportPromiseSettledItemType)
+	}
+	chanRecvTypeName, err := lookup(supportChannelRecvItemType)
+	if err != nil {
+		return nil, err
+	}
+	s.channelRecvItemType = chanRecvTypeName.Type()
+	if !irIsStructType(s.channelRecvItemType) {
+		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportChannelRecvItemType)
 	}
 	irDeferCheckSize()
 	defer irResumeCheckSize()

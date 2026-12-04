@@ -3232,6 +3232,170 @@
       "doc": "判定输入字符串中是否存在匹配"
     },
     {
+      "id": "tynel.sync.channel_cap",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回 Channel<T> 的缓冲区容量（无缓冲通道为 0）"
+    },
+    {
+      "id": "tynel.sync.channel_close",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等关闭 Channel<T>，唤醒阻塞接收者并拒绝阻塞发送者"
+    },
+    {
+      "id": "tynel.sync.channel_is_closed",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+      ],
+      "resultSpec": "bool",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "非阻塞查询 Channel<T> 是否已关闭"
+    },
+    {
+      "id": "tynel.sync.channel_len",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回 Channel<T> 当前缓冲区内的元素个数"
+    },
+    {
+      "id": "tynel.sync.channel_new",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "object{_channelBrand:string,_id:number,_phantom:array<T>}",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建容量为 capacity（0 为无缓冲）的泛型通道 Channel<T>"
+    },
+    {
+      "id": "tynel.sync.channel_recv",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+      ],
+      "resultSpec": "promise<object{closed:bool,ok:bool,value:optional<T>}>",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步从 Channel<T> 接收下一个元素，关闭排空后返回 ok=false, closed=true"
+    },
+    {
+      "id": "tynel.sync.channel_send",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_channelBrand:string,_id:number,_phantom:array<T>}",
+        "T"
+      ],
+      "resultSpec": "promise<void>",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步向 Channel<T> 发送元素，通道关闭时以 Error 拒绝"
+    },
+    {
+      "id": "tynel.sync.channel_try_recv",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+      ],
+      "resultSpec": "object{closed:bool,ok:bool,value:optional<T>}",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "非阻塞尝试从 Channel<T> 接收一个元素，返回 ChannelRecv<T>"
+    },
+    {
+      "id": "tynel.sync.channel_try_send",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_channelBrand:string,_id:number,_phantom:array<T>}",
+        "T"
+      ],
+      "resultSpec": "bool",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "非阻塞尝试向 Channel<T> 发送元素，满或无接收者返回 false，关闭时抛 Error"
+    },
+    {
       "id": "tynel.test.assert",
       "params": [
         2,

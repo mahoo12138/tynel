@@ -38,8 +38,8 @@ func TestS143StdlibStabilityAndZeroGoLeakage(t *testing.T) {
 	}
 
 	mods := Modules()
-	if len(mods) != 16 {
-		t.Fatalf("期望 16 个内置标准库模块，实际 %d", len(mods))
+	if len(mods) != 17 {
+		t.Fatalf("期望 17 个内置标准库模块，实际 %d", len(mods))
 	}
 
 	forbiddenGoTokens := []string{

@@ -38,7 +38,7 @@
 | 中间表示 | NIR Schema 6（`tynel-nir/6`，Go `nir.Verify` + 纯 Tynel `nir-checker` 双重验证） |
 | Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，overlay 模式，零 `src/runtime` / `cmd/link` / `cmd/asm` 补丁） |
 | 后端体系 | `gofork`（生产后端，Runtime ABI v1）；`c99`（差分与解耦验证后端，Runtime ABI v2，零 Go Runtime） |
-| 标准库与 Native ABI | `tynel-stdlib/1`（**16 个 `@tynel/*` 模块**）；`tynel-native-abi/1`（**261 项原生绑定**） |
+| 标准库与 Native ABI | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**）；`tynel-native-abi/1`（**270 项原生绑定**） |
 | 原生目标 | Tier 1 实机验证：`darwin/arm64`；Tier 2 纯 Go `CGO_ENABLED=0` 交叉编译：`linux/arm64`、`linux/amd64`、`windows/amd64`（`gofork` 同时登记 `darwin/amd64`） |
 | 用户命令 | `version`、`init`、`pkg`、`fmt`、`check`、`test`、`doc`、`lsp`、`build`、`run`、`debug`、`profile` |
 | 开发命令 | `dump`（`targets` / `toolchain` / `abi` / `natives` / `stdlib` / `facts` / `nir` / `graph` / `modules` / `init`）、`build-ir`、`toolchain` |
@@ -150,13 +150,13 @@
 
 ## 5. Go Runtime / Tynel Runtime 能力矩阵（S16.3）
 
-> 审计范围：`runtime/*`（18 个包）与 `compiler/stdlib/declarations/*.d.ts`（16 个模块，261 项 Native ABI 绑定）。本表严格区分 Go 底层能力与 Tynel 公共契约，禁止暴露 Go 内部类型。
+> 审计范围：`runtime/*`（18 个包）与 `compiler/stdlib/declarations/*.d.ts`（17 个模块，270 项 Native ABI 绑定）。本表严格区分 Go 底层能力与 Tynel 公共契约，禁止暴露 Go 内部类型。
 
 | Go Runtime 能力域 | Go 底层能力 | Tynel 当前已暴露 API | 当前状态 | 缺口与 Stage 19 规划 |
 | --- | --- | --- | --- | --- |
 | GC、对象分配与生命周期 | Go 并发三色 GC、写屏障、栈逃逸分析 | GC 可见对象/数组/闭包布局（`tynel-runtime-abi/1`），`GOGC=1` 压测通过；`tynelrt.ResourceScope`（内部） | `supported` | 语言层 `using`/`await using`（S18.6）接入 `ResourceScope` |
-| 异步结果与任务调度 | goroutine 调度器、work-stealing | `Promise<T>`、`async`/`await`、`Promise.all`/`race`/`allSettled`；`@tynel/async`（32 项导出：含 Stage 19 `S19.1` 落地的 `Task<T>`、`taskSpawn`/`taskSpawnWithToken`/`taskAwait`/`taskCancel`/`taskIsDone`/`taskIsCancelled` 与结构化 `TaskGroup` 有界并发/fail-fast 取消原语） | `supported` | S19.1 已完成；后续在 S19.2–S19.6 补齐 `Channel`/`Select`/同步与原子/定时诊断原语 |
-| 通道通信与多路选择 | Go `chan`、`select` | 无公共 API | `planned` | 规划于 Stage 19 `S19.2`（`Channel<T>`）与 `S19.3`（`Select`），拟放入 `@tynel/sync` |
+| 异步结果与任务调度 | goroutine 调度器、work-stealing | `Promise<T>`、`async`/`await`、`Promise.all`/`race`/`allSettled`；`@tynel/async`（32 项导出：含 Stage 19 `S19.1` 落地的 `Task<T>`、`taskSpawn`/`taskSpawnWithToken`/`taskAwait`/`taskCancel`/`taskIsDone`/`taskIsCancelled` 与结构化 `TaskGroup` 有界并发/fail-fast 取消原语） | `supported` | S19.1 已完成；后续在 S19.3–S19.6 补齐 `Select`/同步与原子/定时诊断原语 |
+| 通道通信与多路选择 | Go `chan`、`select` | `@tynel/sync`（Stage 19 `S19.2` 落地：`Channel<T>`、`ChannelRecv<T>`、`channelNew`/`channelSend`/`channelTrySend`/`channelRecv`/`channelTryRecv`/`channelClose`/`channelIsClosed`/`channelLen`/`channelCap`） | `supported`（通道） | S19.2 `Channel<T>` 已完成；多路选择 `Select` 规划于 `S19.3` |
 | 互斥、读写锁与同步原语 | `sync.Mutex`、`RWMutex`、`WaitGroup`、`Once`、`Cond`、信号量 | 无公共 API（仅 runtime 内部使用） | `planned` | 规划于 Stage 19 `S19.4`（`Mutex`/`RWMutex`/`WaitGroup`/`Once`/`Semaphore`/`Cond`） |
 | 原子操作与内存模型 | `sync/atomic`、Go Memory Model | 无公共 API | `planned` | 规划于 Stage 19 `S19.5`（原子类型与 happens-before 规范） |
 | 定时器与周期触发 | `time.Timer`、`time.Ticker` | `@tynel/time` 同步 `sleepMs`、墙上/单调时钟、UTC 历法；`@tynel/async` `sleep` / `withTimeout` | `supported`（基础） | 缺少可取消 `Timer` / `Ticker` 与任务上下文传播（S19.6） |

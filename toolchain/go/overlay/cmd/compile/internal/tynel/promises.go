@@ -779,3 +779,282 @@ func (s *supportSymbols) asyncNativeHelper(target *irPkg, nativeID string, typeA
 	}
 	return nil, fmt.Errorf("未支持的 async 原生包装 %q", nativeID)
 }
+
+// syncWrappedNatives 列出由 syncNativeHelper 生成静态 Go IR 包装器的 9 项 @tynel/sync 绑定。
+var syncWrappedNatives = []string{
+	"tynel.sync.channel_cap",
+	"tynel.sync.channel_close",
+	"tynel.sync.channel_is_closed",
+	"tynel.sync.channel_len",
+	"tynel.sync.channel_new",
+	"tynel.sync.channel_recv",
+	"tynel.sync.channel_send",
+	"tynel.sync.channel_try_recv",
+	"tynel.sync.channel_try_send",
+}
+
+// syncNativeHelper 生成并缓存 @tynel/sync 通道与同步原语的类型化 Go IR 包装助手。
+func (s *supportSymbols) syncNativeHelper(target *irPkg, nativeID string, typeArgs []typeID, paramObjID, resultTypeID typeID, pos irPos) (*irFunc, error) {
+	key := fmt.Sprintf("sync#%s#ta%v#p%d#r%d", nativeID, typeArgs, paramObjID, resultTypeID)
+	if fn, ok := s.collFuncs[key]; ok {
+		return fn, nil
+	}
+
+	switch nativeID {
+	case "tynel.sync.channel_new":
+		rInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_ch_new$r%d", resultTypeID), []*irType{irTypeFloat64()}, []*irType{rInfo.ptrType}, pos)
+		idVal := irNewLocal(fn, pos, irNewLocalSym("_id"), irTypeFloat64())
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), rInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssign(pos, idVal, irNewCall(pos, s.syncChannelNew, []irNode{fn.Dcl[0]})),
+			irNewAssign(pos, res, irNewAlloc(pos, rInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_channelBrand"]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, "channel")})),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_id"]), idVal),
+			irNewReturn(pos, []irNode{res}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.channel_send":
+		if len(typeArgs) != 1 {
+			return nil, fmt.Errorf("channel_send 需要 1 个类型实参")
+		}
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		valType, err := s.typeFor(typeArgs[0])
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_ch_send$p%d$t%d", paramObjID, typeArgs[0]), []*irType{pInfo.ptrType, valType}, []*irType{s.promisePtrType}, pos)
+		fn.Body = []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.syncChannelSend, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"]), fn.Dcl[1]})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.channel_try_send":
+		if len(typeArgs) != 1 {
+			return nil, fmt.Errorf("channel_try_send 需要 1 个类型实参")
+		}
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		valType, err := s.typeFor(typeArgs[0])
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_ch_try_send$p%d$t%d", paramObjID, typeArgs[0]), []*irType{pInfo.ptrType, valType}, []*irType{irTypeBool()}, pos)
+		fn.Body = []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.syncChannelTrySend, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"]), fn.Dcl[1]})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.channel_recv":
+		if len(typeArgs) != 1 {
+			return nil, fmt.Errorf("channel_recv 需要 1 个类型实参")
+		}
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		pDef, ok := s.defs[int(resultTypeID)]
+		if !ok || pDef.Kind != "promise" {
+			return nil, fmt.Errorf("channel_recv 返回类型 %d 不是 promise", resultTypeID)
+		}
+		resObj, err := s.object(pDef.Element)
+		if err != nil {
+			return nil, err
+		}
+		uInfo, ok := s.unionByPtr[resObj.fieldTypes["value"]]
+		if !ok {
+			return nil, fmt.Errorf("channel_recv 结果对象 value 字段不是联合类型")
+		}
+		undefTag, hasUndef := uInfo.tags[typeUndefined]
+		if !hasUndef {
+			return nil, fmt.Errorf("channel_recv 结果对象 value 联合缺少 undefined 成员")
+		}
+		valTag, hasValTag := uInfo.tags[typeArgs[0]]
+		valSym := uInfo.payloadField[typeArgs[0]]
+		valGoType := uInfo.payloadType[typeArgs[0]]
+
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_ch_recv$p%d$r%d", paramObjID, resultTypeID), []*irType{pInfo.ptrType}, []*irType{s.promisePtrType}, pos)
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+
+		rawPLocal := irNewLocal(fn, pos, irNewLocalSym("rawP"), s.promisePtrType)
+		cloSig := irNewSignature(nil, []*irField{irNewField(pos, nil, irTypeAny())})
+		clo := irNewClosureFunc(pos, cloSig, fn, target)
+		rawPCap := irNewClosureVar(pos, clo, rawPLocal)
+
+		itemLocal := irNewLocal(clo, pos, irNewLocalSym("_item"), s.channelRecvItemType)
+		okLocal := irNewLocal(clo, pos, irNewLocalSym("_ok"), irTypeBool())
+		resLocal := irNewLocal(clo, pos, irNewLocalSym("_res"), resObj.ptrType)
+		uLocal := irNewLocal(clo, pos, irNewLocalSym("_u"), uInfo.ptrType)
+
+		var okBranch []irNode
+		if hasValTag && valSym != nil && valGoType != nil {
+			okBranch = []irNode{
+				irNewAssign(pos, uLocal, irNewAlloc(pos, uInfo.structType)),
+				irNewAssign(pos, irNewSelector(pos, uLocal, uInfo.tagField), irLitInt32(pos, valTag)),
+				irNewAssign(pos, irNewSelector(pos, uLocal, valSym), irNewTypeAssert(pos, irNewCall(pos, s.syncChannelRecvValue, []irNode{itemLocal}), valGoType)),
+			}
+		} else {
+			okBranch = []irNode{
+				irNewAssign(pos, uLocal, irNewTypeAssert(pos, irNewCall(pos, s.syncChannelRecvValue, []irNode{itemLocal}), uInfo.ptrType)),
+			}
+		}
+		elseBranch := []irNode{
+			irNewAssign(pos, uLocal, irNewAlloc(pos, uInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, uLocal, uInfo.tagField), irLitInt32(pos, undefTag)),
+		}
+
+		clo.Body = []irNode{
+			irNewDecl(pos, itemLocal),
+			irNewAssign(pos, itemLocal, irNewTypeAssert(pos, irNewCall(pos, s.promiseAwait, []irNode{rawPCap}), s.channelRecvItemType)),
+			irNewDecl(pos, okLocal),
+			irNewAssign(pos, okLocal, irNewCall(pos, s.syncChannelRecvOk, []irNode{itemLocal})),
+			irNewDecl(pos, uLocal),
+			irNewIf(pos, okLocal, okBranch, elseBranch),
+			irNewDecl(pos, resLocal),
+			irNewAssign(pos, resLocal, irNewAlloc(pos, resObj.structType)),
+			irNewAssign(pos, irNewSelector(pos, resLocal, resObj.fields["closed"]), irNewCall(pos, s.syncChannelRecvClosed, []irNode{itemLocal})),
+			irNewAssign(pos, irNewSelector(pos, resLocal, resObj.fields["ok"]), okLocal),
+			irNewAssign(pos, irNewSelector(pos, resLocal, resObj.fields["value"]), uLocal),
+			irNewReturn(pos, []irNode{resLocal}),
+		}
+		cloExpr := irTypecheckClosure(clo)
+
+		fn.Body = []irNode{
+			irNewDecl(pos, rawPLocal),
+			irNewAssign(pos, rawPLocal, irNewCall(pos, s.syncChannelRecvRaw, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])})),
+			irNewReturn(pos, []irNode{irNewCall(pos, s.promiseGo, []irNode{cloExpr})}),
+		}
+		return fn, nil
+
+	case "tynel.sync.channel_try_recv":
+		if len(typeArgs) != 1 {
+			return nil, fmt.Errorf("channel_try_recv 需要 1 个类型实参")
+		}
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		resObj, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		uInfo, ok := s.unionByPtr[resObj.fieldTypes["value"]]
+		if !ok {
+			return nil, fmt.Errorf("channel_try_recv 结果对象 value 字段不是联合类型")
+		}
+		undefTag, hasUndef := uInfo.tags[typeUndefined]
+		if !hasUndef {
+			return nil, fmt.Errorf("channel_try_recv 结果对象 value 联合缺少 undefined 成员")
+		}
+		valTag, hasValTag := uInfo.tags[typeArgs[0]]
+		valSym := uInfo.payloadField[typeArgs[0]]
+		valGoType := uInfo.payloadType[typeArgs[0]]
+
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_ch_try_recv$p%d$r%d", paramObjID, resultTypeID), []*irType{pInfo.ptrType}, []*irType{resObj.ptrType}, pos)
+		valAny := irNewLocal(fn, pos, irNewLocalSym("_val"), irTypeAny())
+		okLocal := irNewLocal(fn, pos, irNewLocalSym("_ok"), irTypeBool())
+		closedLocal := irNewLocal(fn, pos, irNewLocalSym("_closed"), irTypeBool())
+		uLocal := irNewLocal(fn, pos, irNewLocalSym("_u"), uInfo.ptrType)
+		resLocal := irNewLocal(fn, pos, irNewLocalSym("_res"), resObj.ptrType)
+
+		var okBranch []irNode
+		if hasValTag && valSym != nil && valGoType != nil {
+			okBranch = []irNode{
+				irNewAssign(pos, uLocal, irNewAlloc(pos, uInfo.structType)),
+				irNewAssign(pos, irNewSelector(pos, uLocal, uInfo.tagField), irLitInt32(pos, valTag)),
+				irNewAssign(pos, irNewSelector(pos, uLocal, valSym), irNewTypeAssert(pos, valAny, valGoType)),
+			}
+		} else {
+			okBranch = []irNode{
+				irNewAssign(pos, uLocal, irNewTypeAssert(pos, valAny, uInfo.ptrType)),
+			}
+		}
+		elseBranch := []irNode{
+			irNewAssign(pos, uLocal, irNewAlloc(pos, uInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, uLocal, uInfo.tagField), irLitInt32(pos, undefTag)),
+		}
+
+		fn.Body = []irNode{
+			irNewAssignMulti(pos, []irNode{valAny, okLocal, closedLocal}, irNewCall(pos, s.syncChannelTryRecv, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])})),
+			irNewIf(pos, okLocal, okBranch, elseBranch),
+			irNewAssign(pos, resLocal, irNewAlloc(pos, resObj.structType)),
+			irNewAssign(pos, irNewSelector(pos, resLocal, resObj.fields["closed"]), closedLocal),
+			irNewAssign(pos, irNewSelector(pos, resLocal, resObj.fields["ok"]), okLocal),
+			irNewAssign(pos, irNewSelector(pos, resLocal, resObj.fields["value"]), uLocal),
+			irNewReturn(pos, []irNode{resLocal}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.channel_close":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_ch_close$p%d", paramObjID), []*irType{pInfo.ptrType}, nil, pos)
+		fn.Body = []irNode{
+			irNewCall(pos, s.syncChannelClose, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])}),
+			irNewReturn(pos, nil),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.channel_is_closed":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_ch_is_closed$p%d", paramObjID), []*irType{pInfo.ptrType}, []*irType{irTypeBool()}, pos)
+		fn.Body = []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.syncChannelIsClosed, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.channel_len":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_ch_len$p%d", paramObjID), []*irType{pInfo.ptrType}, []*irType{irTypeFloat64()}, pos)
+		fn.Body = []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.syncChannelLen, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.sync.channel_cap":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_ch_cap$p%d", paramObjID), []*irType{pInfo.ptrType}, []*irType{irTypeFloat64()}, pos)
+		fn.Body = []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.syncChannelCap, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+	}
+	return nil, fmt.Errorf("未支持的 sync 原生包装 %q", nativeID)
+}

@@ -50,6 +50,9 @@ type tynelPromise = tynelrt.Promise
 // tynelPromiseSettledItem 与 tynelrt.PromiseSettledItem 共享同一 GC 可见结构体物理布局。
 type tynelPromiseSettledItem = tynelrt.PromiseSettledItem
 
+// tynelChannelRecvItem 与 rtasync.ChannelRecvItem 共享同一 GC 可见结构体物理布局。
+type tynelChannelRecvItem = rtasync.ChannelRecvItem
+
 // 核心字符串、数值与边界检查支持（runtime/tynelrt）。
 func tynelStringFromUTF8(v string) tynelString       { return tynelrt.StringFromUTF8(v) }
 func tynelStringConcat(a, b tynelString) tynelString { return tynelrt.StringConcat(a, b) }
@@ -153,6 +156,22 @@ func tynelAsyncTaskGroupSpawn(id float64, invoke func(*tynelPromise) *tynelPromi
 func tynelAsyncTaskGroupWait(id float64) *tynelPromise {
 	return rtasync.TaskGroupWait(id)
 }
+
+// Native ABI v1: @tynel/sync（runtime/async）。
+func tynelSyncChannelNew(capacity float64) float64           { return rtasync.ChannelNew(capacity) }
+func tynelSyncChannelSend(id float64, val any) *tynelPromise { return rtasync.ChannelSend(id, val) }
+func tynelSyncChannelTrySend(id float64, val any) bool       { return rtasync.ChannelTrySend(id, val) }
+func tynelSyncChannelRecvRaw(id float64) *tynelPromise       { return rtasync.ChannelRecvRaw(id) }
+func tynelSyncChannelRecvOk(item tynelChannelRecvItem) bool  { return item.Ok }
+func tynelSyncChannelRecvClosed(item tynelChannelRecvItem) bool {
+	return item.Closed
+}
+func tynelSyncChannelRecvValue(item tynelChannelRecvItem) any { return item.Value }
+func tynelSyncChannelTryRecv(id float64) (any, bool, bool)    { return rtasync.ChannelTryRecv(id) }
+func tynelSyncChannelClose(id float64)                        { rtasync.ChannelClose(id) }
+func tynelSyncChannelIsClosed(id float64) bool                { return rtasync.ChannelIsClosed(id) }
+func tynelSyncChannelLen(id float64) float64                  { return rtasync.ChannelLen(id) }
+func tynelSyncChannelCap(id float64) float64                  { return rtasync.ChannelCap(id) }
 
 // Native ABI v1: @tynel/math（runtime/math）。
 func tynelMathAbs(x float64) float64         { return rtmath.Abs(x) }

@@ -85,6 +85,9 @@ var regexDeclaration []byte
 //go:embed declarations/net.d.ts
 var netDeclaration []byte
 
+//go:embed declarations/sync.d.ts
+var syncDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
@@ -636,6 +639,29 @@ func buildCatalog() map[string]*Module {
 	}
 	netMod.SHA256 = hashModule(netMod)
 
+	syncMod := buildNativeModule("@tynel/sync", "/__tynel__/stdlib/sync.d.ts", syncDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"channelNew", "tynel.sync.channel_new"},
+		{"channelSend", "tynel.sync.channel_send"},
+		{"channelTrySend", "tynel.sync.channel_try_send"},
+		{"channelRecv", "tynel.sync.channel_recv"},
+		{"channelTryRecv", "tynel.sync.channel_try_recv"},
+		{"channelClose", "tynel.sync.channel_close"},
+		{"channelIsClosed", "tynel.sync.channel_is_closed"},
+		{"channelLen", "tynel.sync.channel_len"},
+		{"channelCap", "tynel.sync.channel_cap"},
+	})
+	for _, typeName := range []string{"Channel", "ChannelRecv"} {
+		syncMod.Exports[typeName] = Export{
+			Name:     typeName,
+			Kind:     ExportType,
+			TypeOnly: true,
+		}
+	}
+	syncMod.SHA256 = hashModule(syncMod)
+
 	return map[string]*Module{
 		mathMod.Specifier:        mathMod,
 		textMod.Specifier:        textMod,
@@ -653,6 +679,7 @@ func buildCatalog() map[string]*Module {
 		encodingMod.Specifier:    encodingMod,
 		regexMod.Specifier:       regexMod,
 		netMod.Specifier:         netMod,
+		syncMod.Specifier:        syncMod,
 	}
 }
 

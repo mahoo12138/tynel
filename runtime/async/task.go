@@ -245,3 +245,223 @@ func TaskGroupWait(id float64) *tynelrt.Promise {
 	}()
 	return out
 }
+
+const maxChannelCap = 1 << 20
+
+// ChannelRecvItem 是异步接收 Promise 落定后的内部结果载荷。
+type ChannelRecvItem struct {
+	Ok     bool
+	Closed bool
+	Value  any
+}
+
+type channel struct {
+	id      uint64
+	ch      chan any
+	closeCh chan struct{}
+	cap     int
+
+	mu     sync.Mutex
+	closed bool
+}
+
+var (
+	chanNextID atomic.Uint64
+	chanMu     sync.Mutex
+	chanTable  = make(map[uint64]*channel)
+)
+
+func closedSendErr() *tynelrt.Error {
+	return tynelrt.ErrorNew(tynelrt.StringFromUTF8("channel: send on closed channel"))
+}
+
+func invalidChannelErr(op string) *tynelrt.Error {
+	return tynelrt.ErrorNewNamed(
+		tynelrt.StringFromUTF8("TypeError"),
+		tynelrt.StringFromUTF8(op+": invalid channel handle"),
+	)
+}
+
+func lookupChannel(id float64) *channel {
+	if math.IsNaN(id) || math.IsInf(id, 0) || id < 1 || id != math.Trunc(id) {
+		return nil
+	}
+	chanMu.Lock()
+	c := chanTable[uint64(id)]
+	chanMu.Unlock()
+	return c
+}
+
+// ChannelNew 创建一个新的有界（capacity > 0）或无缓冲（capacity == 0）通道并返回句柄 ID。
+func ChannelNew(capacity float64) float64 {
+	if math.IsNaN(capacity) || math.IsInf(capacity, 0) || capacity < 0 || capacity != math.Trunc(capacity) || capacity > maxChannelCap {
+		tynelrt.ErrorThrow(tynelrt.ErrorNewNamed(
+			tynelrt.StringFromUTF8("RangeError"),
+			tynelrt.StringFromUTF8("channelNew: capacity must be a non-negative integer"),
+		))
+	}
+	capInt := int(capacity)
+	id := chanNextID.Add(1)
+	c := &channel{
+		id:      id,
+		ch:      make(chan any, capInt),
+		closeCh: make(chan struct{}),
+		cap:     capInt,
+	}
+	chanMu.Lock()
+	chanTable[id] = c
+	chanMu.Unlock()
+	return float64(id)
+}
+
+// ChannelSend 异步向通道发送一个值。
+func ChannelSend(id float64, val any) *tynelrt.Promise {
+	c := lookupChannel(id)
+	if c == nil {
+		return tynelrt.PromiseRejected(invalidChannelErr("channelSend"))
+	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return tynelrt.PromiseRejected(closedSendErr())
+	}
+	if c.cap > 0 {
+		select {
+		case c.ch <- val:
+			c.mu.Unlock()
+			return tynelrt.PromiseResolved(nil)
+		default:
+		}
+	}
+	c.mu.Unlock()
+
+	out := tynelrt.PromiseNew()
+	go func() {
+		select {
+		case <-c.closeCh:
+			tynelrt.PromiseReject(out, closedSendErr())
+		case c.ch <- val:
+			tynelrt.PromiseResolve(out, nil)
+		}
+	}()
+	return out
+}
+
+// ChannelTrySend 非阻塞尝试向通道发送一个值。
+func ChannelTrySend(id float64, val any) bool {
+	c := lookupChannel(id)
+	if c == nil {
+		tynelrt.ErrorThrow(invalidChannelErr("channelTrySend"))
+	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		tynelrt.ErrorThrow(closedSendErr())
+	}
+	select {
+	case c.ch <- val:
+		c.mu.Unlock()
+		return true
+	default:
+		c.mu.Unlock()
+		return false
+	}
+}
+
+// ChannelRecvRaw 异步从通道接收下一个元素，Promise 落定为 ChannelRecvItem。
+func ChannelRecvRaw(id float64) *tynelrt.Promise {
+	c := lookupChannel(id)
+	if c == nil {
+		return tynelrt.PromiseRejected(invalidChannelErr("channelRecv"))
+	}
+	select {
+	case v := <-c.ch:
+		return tynelrt.PromiseResolved(ChannelRecvItem{Ok: true, Closed: false, Value: v})
+	default:
+	}
+
+	out := tynelrt.PromiseNew()
+	go func() {
+		select {
+		case v := <-c.ch:
+			tynelrt.PromiseResolve(out, ChannelRecvItem{Ok: true, Closed: false, Value: v})
+		case <-c.closeCh:
+			select {
+			case v := <-c.ch:
+				tynelrt.PromiseResolve(out, ChannelRecvItem{Ok: true, Closed: false, Value: v})
+			default:
+				tynelrt.PromiseResolve(out, ChannelRecvItem{Ok: false, Closed: true})
+			}
+		}
+	}()
+	return out
+}
+
+// ChannelTryRecv 非阻塞尝试从通道接收一个元素，返回 (value, ok, closed)。
+func ChannelTryRecv(id float64) (any, bool, bool) {
+	c := lookupChannel(id)
+	if c == nil {
+		tynelrt.ErrorThrow(invalidChannelErr("channelTryRecv"))
+	}
+	select {
+	case v := <-c.ch:
+		return v, true, false
+	default:
+		c.mu.Lock()
+		closed := c.closed
+		c.mu.Unlock()
+		if closed {
+			select {
+			case v := <-c.ch:
+				return v, true, false
+			default:
+				return nil, false, true
+			}
+		}
+		return nil, false, false
+	}
+}
+
+// ChannelClose 幂等关闭通道。
+func ChannelClose(id float64) {
+	c := lookupChannel(id)
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if !c.closed {
+		c.closed = true
+		close(c.closeCh)
+	}
+	c.mu.Unlock()
+}
+
+// ChannelIsClosed 非阻塞查询通道是否已关闭。
+func ChannelIsClosed(id float64) bool {
+	c := lookupChannel(id)
+	if c == nil {
+		return true
+	}
+	c.mu.Lock()
+	closed := c.closed
+	c.mu.Unlock()
+	return closed
+}
+
+// ChannelLen 返回通道当前缓冲区中的元素个数。
+func ChannelLen(id float64) float64 {
+	c := lookupChannel(id)
+	if c == nil {
+		return 0
+	}
+	return float64(len(c.ch))
+}
+
+// ChannelCap 返回通道的缓冲区容量。
+func ChannelCap(id float64) float64 {
+	c := lookupChannel(id)
+	if c == nil {
+		return 0
+	}
+	return float64(c.cap)
+}
