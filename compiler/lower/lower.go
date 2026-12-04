@@ -917,6 +917,8 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 		return l.forStatement(stmt, sc)
 	case "ForOfStatement":
 		return l.forOfStatement(stmt, sc)
+	case "ForInStatement":
+		return l.forInStatement(stmt, sc)
 	case "DoStatement":
 		return l.doStatement(stmt, sc)
 	case "LabeledStatement":
@@ -1327,6 +1329,269 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 	}), nil
 }
 
+// forInStatement 降低 for (const k in obj)。目标对象只求值一次，按静态对象/类
+// 形状的可枚举属性顺序物化键数组（跳过 $classId、$err 与 #private 编码字段）；
+// 若对象含可选属性，同步生成运行时存在性掩码以跳过值为 undefined 的缺省可选字段。
+// 零 NIR Schema 6 扩展，Go Fork 与 C99 后端原生一致。
+func (l *lowerer) forInStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+	labels := l.takeLabels()
+	if len(stmt.Children) != 3 {
+		return nil, l.fail(stmt.Start, "lower.bad-arity", "for...in 有 %d 个子节点；需要循环变量、目标对象和循环体", len(stmt.Children))
+	}
+	list, target, bodyNode := &stmt.Children[0], &stmt.Children[1], &stmt.Children[2]
+	if list.Kind != "VariableDeclarationList" || len(list.Children) != 1 {
+		return nil, l.fail(list.Start, "lower.bad-declaration", "for...in 的循环变量只支持一个声明")
+	}
+	declNode := &list.Children[0]
+	if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
+		return nil, l.fail(declNode.Start, "lower.bad-declaration", "for...in 的循环变量缺少声明身份")
+	}
+	decl, ok := l.facts.Declaration(declNode.Decl)
+	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
+		return nil, l.fail(declNode.Start, "lower.bad-declaration", "for...in 的循环变量必须是 const 或 let")
+	}
+	if decl.Type == nil {
+		return nil, l.fail(declNode.Start, "lower.bad-type", "for...in 的循环变量缺少类型摘要")
+	}
+	declID, err := l.types.id(decl.Type)
+	if err != nil || declID != nir.TypeString {
+		return nil, l.fail(declNode.Start, "lower.bad-type", "for...in 的循环变量类型必须为 string")
+	}
+	if target.Type == nil {
+		return nil, l.fail(target.Start, "lower.bad-type", "for...in 的目标对象缺少类型摘要")
+	}
+	targetType := l.resolvedBaseTypeForNode(target)
+	if targetType != nil && targetType.Kind == frontend.KindIntersection {
+		flat, err := l.facts.FlattenIntersection(targetType)
+		if err != nil {
+			return nil, l.fail(target.Start, "lower.bad-type", "for...in 的目标交叉类型：%v", err)
+		}
+		targetType = flat
+	}
+	if targetType == nil || targetType.Kind != frontend.KindObject {
+		return nil, l.fail(target.Start, "lower.bad-type", "for...in 只支持静态形状对象、类实例或对象交叉类型")
+	}
+	objID, err := l.types.id(targetType)
+	if err != nil {
+		return nil, l.fail(target.Start, "lower.bad-type", "for...in 的目标对象：%v", err)
+	}
+	objDef := l.types.objectDef(objID)
+	if objDef == nil {
+		return nil, l.fail(target.Start, "lower.bad-type", "for...in 的目标对象没有静态布局")
+	}
+	nirProps := make(map[string]*nir.TypeProperty, len(objDef.Properties))
+	for i := range objDef.Properties {
+		nirProps[objDef.Properties[i].Name] = &objDef.Properties[i]
+	}
+	propByName := make(map[string]*frontend.Property, len(targetType.Properties))
+	for i := range targetType.Properties {
+		propByName[targetType.Properties[i].Name] = &targetType.Properties[i]
+	}
+	type enumProp struct {
+		name     string
+		optional bool
+	}
+	var enumProps []enumProp
+	seenProp := make(map[string]bool, len(targetType.Properties))
+	hasOptional := false
+	addProp := func(name string) {
+		if name == "" || seenProp[name] || name == "$classId" || name == "$err" || strings.HasPrefix(name, "$priv$") {
+			return
+		}
+		np := nirProps[name]
+		if np == nil {
+			return
+		}
+		seenProp[name] = true
+		p := propByName[name]
+		opt := p != nil && p.Optional && l.types.isUnionMember(np.Type, nir.TypeUndefined)
+		if opt {
+			hasOptional = true
+		}
+		enumProps = append(enumProps, enumProp{name: name, optional: opt})
+	}
+	// 类实例按继承链从基类到派生类的构造顺序枚举字段（与 JS super() 后初始化子类字段一致）。
+	if targetType.Name != "" && len(l.classByName[targetType.Name]) > 0 {
+		cls := l.classByName[targetType.Name][0]
+		var chain []*frontend.Declaration
+		visited := make(map[int]bool)
+		for cur := cls; cur != nil && !visited[cur.ID]; {
+			visited[cur.ID] = true
+			chain = append(chain, cur)
+			if cur.BaseClass == 0 {
+				break
+			}
+			cur = l.classesByID[cur.BaseClass]
+		}
+		for i := len(chain) - 1; i >= 0; i-- {
+			for _, m := range l.classMembers[chain[i].ID] {
+				if m.Kind == frontend.DeclField {
+					addProp(m.Name)
+				}
+			}
+		}
+	}
+	for i := range targetType.Properties {
+		addProp(targetType.Properties[i].Name)
+	}
+
+	// 始终求值目标表达式一次以保留副作用。
+	objVal, pre, err := l.expr(target, sc, 1)
+	if err != nil {
+		return nil, err
+	}
+	objName := l.tempName()
+	pre = append(pre, l.emitTemp(sc, objName, objVal, l.pos(target.Start), objID))
+
+	// 物化静态键数组 keys: string[]。
+	keyArrayID := l.types.arrayOf(nir.TypeString)
+	keyItems := make([]nir.Expr, 0, len(enumProps))
+	for _, ep := range enumProps {
+		s := nir.String(ep.name)
+		s.Pos = l.pos(stmt.Start)
+		keyItems = append(keyItems, s)
+	}
+	keysName := l.tempName()
+	l.addTempBinding(sc, keysName, keyArrayID, l.pos(stmt.Start))
+	pre = append(pre, nir.Stmt{
+		Op:    nir.OpArray,
+		Name:  keysName,
+		Type:  keyArrayID,
+		Items: keyItems,
+		Pos:   l.pos(stmt.Start),
+	})
+
+	// 若含可选属性，同步物化存在性数组 present: boolean[]，跳过运行时为 undefined 的可选属性。
+	presentName := ""
+	if hasOptional {
+		boolArrayID := l.types.arrayOf(nir.TypeBool)
+		presentItems := make([]nir.Expr, 0, len(enumProps))
+		for _, ep := range enumProps {
+			if !ep.optional {
+				presentItems = append(presentItems, *boolExpr(true, l.pos(stmt.Start)))
+				continue
+			}
+			fieldExpr := &nir.Expr{
+				Op:      nir.OpField,
+				Name:    ep.name,
+				Operand: localExpr(objName, l.pos(target.Start)),
+				Pos:     l.pos(stmt.Start),
+			}
+			isUndef := &nir.Expr{
+				Op:      nir.OpIs,
+				Type:    nir.TypeUndefined,
+				Operand: fieldExpr,
+				Pos:     l.pos(stmt.Start),
+			}
+			presentItems = append(presentItems, nir.Expr{
+				Op:      nir.OpNot,
+				Operand: isUndef,
+				Pos:     l.pos(stmt.Start),
+			})
+		}
+		presentName = l.tempName()
+		l.addTempBinding(sc, presentName, boolArrayID, l.pos(stmt.Start))
+		pre = append(pre, nir.Stmt{
+			Op:    nir.OpArray,
+			Name:  presentName,
+			Type:  boolArrayID,
+			Items: presentItems,
+			Pos:   l.pos(stmt.Start),
+		})
+	}
+
+	indexName := l.tempName()
+	pre = append(pre, l.emitLet(sc, indexName, numberExpr(0, l.pos(stmt.Start)), l.pos(stmt.Start), "", nir.DebugLocalTemporary, nir.TypeNumber, true))
+
+	id := l.nextLoop + 1
+	l.nextLoop = id
+	indexNext := nir.Stmt{
+		Op:   nir.OpSet,
+		Name: indexName,
+		Value: &nir.Expr{
+			Op:       nir.OpBinary,
+			Operator: "+",
+			Left:     localExpr(indexName, l.pos(stmt.Start)),
+			Right:    numberExpr(1, l.pos(stmt.Start)),
+			Pos:      l.pos(stmt.Start),
+		},
+		Pos: l.pos(stmt.Start),
+	}
+
+	bodyScope := l.childScope(sc, nir.DebugScopeLoop, bodyNode)
+	var body []nir.Stmt
+	if presentName != "" {
+		flagName := l.tempName()
+		l.addTempBinding(bodyScope, flagName, nir.TypeBool, l.pos(stmt.Start))
+		body = append(body, nir.Stmt{
+			Op:    nir.OpIndex,
+			Name:  flagName,
+			Type:  nir.TypeBool,
+			Value: localExpr(presentName, l.pos(stmt.Start)),
+			Index: localExpr(indexName, l.pos(stmt.Start)),
+			Pos:   l.pos(stmt.Start),
+		})
+		body = append(body, nir.Stmt{
+			Op:   nir.OpIf,
+			Cond: &nir.Expr{Op: nir.OpNot, Operand: localExpr(flagName, l.pos(stmt.Start)), Pos: l.pos(stmt.Start)},
+			Then: []nir.Stmt{
+				indexNext,
+				{Op: nir.OpContinue, Target: id, Pos: l.pos(stmt.Start)},
+			},
+			Pos: l.pos(stmt.Start),
+		})
+	}
+
+	l.nextFor++
+	name := fmt.Sprintf("%s$for%d", decl.Name, l.nextFor)
+	keyName := l.tempName()
+	l.addTempBinding(bodyScope, keyName, nir.TypeString, l.pos(declNode.Start))
+	body = append(body, nir.Stmt{
+		Op:    nir.OpIndex,
+		Name:  keyName,
+		Type:  nir.TypeString,
+		Value: localExpr(keysName, l.pos(stmt.Start)),
+		Index: localExpr(indexName, l.pos(stmt.Start)),
+		Pos:   l.pos(declNode.Start),
+	})
+	bindExpr := localExpr(keyName, l.pos(declNode.Start))
+	if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
+		boxStmts, err := l.emitBoxedDecl(bodyScope, decl, name, bindExpr, nir.TypeString, declNode.Start, false)
+		if err != nil {
+			return nil, err
+		}
+		body = append(body, boxStmts...)
+	} else {
+		if !bodyScope.define(decl.ID, name, decl.Mutable) {
+			return nil, l.fail(decl.Start, "lower.duplicate-name", "for...in 的循环变量 %q 重复定义", decl.Name)
+		}
+		body = append(body, l.emitLet(bodyScope, name, bindExpr, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, nir.TypeString, decl.Mutable))
+	}
+
+	l.loops = append(l.loops, loopFrame{id: id, labels: labels, continues: []nir.Stmt{indexNext}})
+	stmts, err := l.branchStmts(bodyNode, bodyScope)
+	l.loops = l.loops[:len(l.loops)-1]
+	if err != nil {
+		return nil, err
+	}
+	body = append(body, stmts...)
+	body = append(body, indexNext)
+	cond := &nir.Expr{
+		Op:       nir.OpCompare,
+		Operator: "<",
+		Left:     localExpr(indexName, l.pos(stmt.Start)),
+		Right:    &nir.Expr{Op: nir.OpLen, Operand: localExpr(keysName, l.pos(stmt.Start)), Pos: l.pos(stmt.Start)},
+		Pos:      l.pos(stmt.Start),
+	}
+	return append(pre, nir.Stmt{
+		Op:   nir.OpWhile,
+		Cond: cond,
+		Body: body,
+		ID:   id,
+		Pos:  l.pos(stmt.Start),
+	}), nil
+}
+
 // labeledStatement 降低 `label: 语句`。本阶段只接受循环标签；标签不产生
 // 运行时值，只在降低内层循环期间登记，由循环构造器建立循环帧时消费。
 func (l *lowerer) labeledStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
@@ -1339,7 +1604,7 @@ func (l *lowerer) labeledStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, 
 	}
 	inner := &stmt.Children[1]
 	switch inner.Kind {
-	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "SwitchStatement":
+	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "ForInStatement", "SwitchStatement":
 	default:
 		return nil, l.fail(inner.Start, "lower.bad-label", "标签 %q 只能用于循环或 switch 语句", label.Name)
 	}

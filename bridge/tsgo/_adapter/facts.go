@@ -1110,6 +1110,22 @@ func (b *factBuilder) fillExprConst(item pending) {
 	b.walk(item.node)
 }
 
+func (b *factBuilder) appendDecorators(dst *factNode, node *ast.Node) {
+	if dst == nil || node == nil || node.Modifiers() == nil {
+		return
+	}
+	for _, mod := range node.Modifiers().Nodes {
+		if ast.IsDecorator(mod) {
+			start := b.startOf(mod)
+			dst.Children = append(dst.Children, factNode{
+				Kind:   "Decorator",
+				Start:  start,
+				Length: mod.End() - start,
+			})
+		}
+	}
+}
+
 // declareClass 登记顶层类及其字段、构造器与方法声明；不受支持的类特性记入
 // DeclClass.Body 骨架节点，交由能力检查按源码位置拒绝。
 func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (int, []pending) {
@@ -1146,6 +1162,7 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 		Start:  b.startOf(node),
 		Length: node.End() - b.startOf(node),
 	}
+	b.appendDecorators(classBody, node)
 	isAbstractClass := ast.HasSyntacticModifier(node, ast.ModifierFlagsAbstract)
 	clsTypeParams, clsVariances := extractTypeParams(node)
 
@@ -1182,6 +1199,12 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 	var items []pending
 	if cls.Members != nil {
 		for _, m := range cls.Members.Nodes {
+			b.appendDecorators(classBody, m)
+			if ast.IsConstructorDeclaration(m) || ast.IsMethodDeclaration(m) || ast.IsGetAccessorDeclaration(m) || ast.IsSetAccessorDeclaration(m) {
+				for _, p := range m.Parameters() {
+					b.appendDecorators(classBody, p)
+				}
+			}
 			switch {
 			case ast.IsPropertyDeclaration(m):
 				prop := m.AsPropertyDeclaration()

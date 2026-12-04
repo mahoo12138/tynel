@@ -402,6 +402,8 @@ func (c *checker) checkClassDecl(d *frontend.Declaration) {
 				c.report(ch.Start, "cap.unsupported-syntax", "类访问器 get/set 不在当前子集内")
 			case ch.Kind == "PrivateIdentifier":
 				c.report(ch.Start, "cap.unsupported-syntax", "ES 私有字段 #private 不在当前子集内，请使用 private 修饰符")
+			case ch.Kind == "Decorator":
+				c.report(ch.Start, "cap.unsupported-syntax", "装饰器（Decorators）不在当前子集内；Stage 3 与 legacy 装饰器需等待初始化顺序与 AOT 元数据 RFC 后再评估")
 			default:
 				c.report(ch.Start, "cap.unsupported-syntax", "类成员 %s 不在当前子集内", ch.Kind)
 			}

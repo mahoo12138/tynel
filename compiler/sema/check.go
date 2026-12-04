@@ -1675,7 +1675,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 			return
 		}
-	case "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement":
+	case "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "ForInStatement":
 		if n.Kind == "ForOfStatement" && n.Op == "await" && !isAsync {
 			c.report(n.Start, "sema.invalid-await", "for await...of 只能在 async 函数或异步生成器内部使用")
 		}
@@ -1686,8 +1686,8 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			c.invalidateFlow(env, id)
 		}
 		loopState := state.Clone()
-		if n.Kind == "ForOfStatement" && len(n.Children) >= 1 {
-			// for (const x of xs) 的迭代变量由循环本身初始化。
+		if (n.Kind == "ForOfStatement" || n.Kind == "ForInStatement") && len(n.Children) >= 1 {
+			// for (const x of xs) / for (const k in obj) 的迭代变量由循环本身初始化。
 			markForOfDeclsAssigned(&n.Children[0], loopState.Assigned)
 		}
 		if n.Kind == "WhileStatement" && len(n.Children) >= 2 {
@@ -1709,7 +1709,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 		} else {
 			for i := range n.Children {
-				if n.Kind == "ForOfStatement" && i == 0 {
+				if (n.Kind == "ForOfStatement" || n.Kind == "ForInStatement") && i == 0 {
 					continue
 				}
 				c.checkNode(&n.Children[i], expectedRet, isAsync, loopState)

@@ -73,7 +73,7 @@
 | ECMAScript 私有字段 `#field`、私有方法与私有访问器 | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | Stage 18 `S18.1` 落地：按声明类 ID 词法隔离编码（`$priv$<id>$<name>`），支持实例/静态私有字段、`readonly #id`、`#method()`、`get #x`/`set #x`、同类他实例访问及子类同名 `#field` 隔离；外部越权访问在默认模式与 `TYNEL_CHECKER=sema` 均拒绝（`sema.private-access`） |
 | `declare` / `.d.ts` 环境声明（用户源码侧） | `parsed` | `SEMA` | `编译期擦除` | `GoFork+C99` | `supported`（类型空间） | Stage 18 `S18.2` 落地：支持用户侧 `.d.ts` 声明文件的 `import type` / `export type` 消费（含混合环境签名 `.d.ts`）以及 `.ts` 内 `declare type`/`declare interface`；从 `.d.ts` 导入运行时值按 `cap.ambient-value-import` 拦截，`.ts` 内无实现的 `declare function/const/class` 继续按 `cap.unsupported-declaration` 拒绝 |
 | TypeScript `namespace` 与模块增强 | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | Stage 18 `S18.3` 落地：支持同文件与跨模块 `export namespace`（常量/函数/类/枚举/嵌套 `A.B`/同名合并，确定性 `$ns$<Path>$<member>` 降级，零运行时对象开销）以及纯类型 `declare module` / `declare global` / `declare namespace`（编译期擦除）；非 `.d.ts` 中含值声明的 `declare module` 与 `declare namespace` 按 `cap.unsupported-declaration` 拒绝 |
-| 装饰器（Decorators） | `parsed` | `未定义` | `未实现` | `拒绝` | `deferred` | 规划于 Stage 18 `S18.7`（需先锁定版本基线与初始化顺序 RFC） |
+| 装饰器（Decorators） | `parsed` | `拒绝` | `拒绝` | `拒绝` | `deferred` | Stage 18 `S18.7` 评估收口：Stage 3 与 legacy 装饰器依赖一等类构造器、运行期原型/方法替换与动态元数据，与当前静态类布局及冻结的 NIR Schema 6 冲突，继续延期至独立 RFC；前端与能力层已补齐类/方法/字段/访问器/参数装饰器的显式 `cap.unsupported-syntax` 拦截（杜绝静默忽略） |
 
 ### 3.3 表达式、运算符与控制流
 
@@ -90,7 +90,7 @@
 | `for...of`、静态 `[Symbol.iterator]()`、`function*` / `yield` / `yield*` | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | 已在 `490f5f7` 落地：支持数组、`Generator<T>`（`.next()`）与实现 `[Symbol.iterator]()` 的类；`Generator.next(arg)` 双向传参仍按 `cap.arg-count` 拒绝 |
 | `async function*` 与 `for await...of`（Async Iterator） | `parsed` | `SEMA` | `已验证` | `GoFork` | `supported` | Stage 18 `S18.5` 落地：支持 `async function*`、`yield`/`yield Promise`/`yield*`、`AsyncGenerator<T>`（`await .next()`）、`for await...of`（含 `break` 保持游标、`Promise<T>[]` 与同步可迭代）、`[Symbol.asyncIterator]()` 类与 `async *[Symbol.asyncIterator]()`；`AsyncGenerator.next(arg)` 双向传参仍按 `cap.arg-count` 拒绝，非 `async` 函数内 `for await...of` 按 `sema.invalid-await` 拒绝，C99 后端按 `backend.unsupported-nir-feature` 显式拒绝 |
 | `using` / `await using`（Explicit Resource Management） | `parsed` | `SEMA` | `已验证` | `GoFork+C99`（`await using` 限 `GoFork`） | `supported` | Stage 18 `S18.6` 落地：支持块级 `using`（`[Symbol.dispose]()`）与异步 `await using`（`[Symbol.asyncDispose]()` 或回退 `[Symbol.dispose]()`），涵盖单/多声明严格 LIFO 释放、提前 `return`/`break`/`continue`/`throw` 栈展开、继承覆写虚分派与可空 `T \| null`/`T \| undefined` 保护；模块顶层 `using` 按 `cap.unsupported-syntax` 拒绝，非 `async` 函数内 `await using` 按 `sema.invalid-await` 拒绝 |
-| `for...in` | `parsed` | `拒绝` | `拒绝` | `拒绝` | `planned` | 显式按 `cap.unsupported-syntax` 拒绝，规划于 Stage 18 `S18.7` |
+| `for...in` | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | Stage 18 `S18.7` 落地：支持静态形状对象、接口、交叉对象（`A & B`）及类实例（含继承字段）的键枚举，自动跳过 `#private` 私有字段与未赋值可选属性，支持 `break`/`continue`/循环标签与 `let` 闭包捕获，零 NIR Schema 6 扩展；数组与模块级 `for...in` 继续按 `cap.unsupported-syntax` 拒绝 |
 | `satisfies` 约束检查表达式 | `parsed` | `SEMA` | `编译期擦除` | `GoFork+C99` | `supported` | Stage 17 `S17.1` 落地：SEMA 独立校验约束且保留原表达式精确类型，NIR 零开销擦除；`satisfies any` 仍按 `cap.any` 拒绝 |
 | `as` / `<T>x` / `x!` | `parsed` | `拒绝` | `拒绝` | `拒绝` | `rejected` | 继续按 `cap.type-escape` 严格拒绝，保持零不安全类型逃逸红线 |
 | `eval` / 动态 `Function` / `with` | `parsed` | `拒绝` | `拒绝` | `拒绝` | `not-targeted` | `cap.forbidden-global` / `cap.unsupported-syntax`，永久不纳入目标 |

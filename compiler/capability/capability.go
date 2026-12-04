@@ -966,7 +966,7 @@ func (c *checker) node(n *frontend.Node) {
 	case "YieldExpression":
 		c.yieldExpression(n)
 	case "ForInStatement":
-		c.report(n.Start, "cap.unsupported-syntax", "控制流 %s 不在本阶段子集内", n.Kind)
+		c.forInStatement(n)
 	case "NewExpression":
 		c.newExpression(n)
 	case "ArrowFunction", "FunctionExpression":
@@ -1464,7 +1464,7 @@ func (c *checker) labeledStatement(n *frontend.Node) {
 	}
 	inner := &n.Children[1]
 	switch inner.Kind {
-	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "SwitchStatement":
+	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "ForInStatement", "SwitchStatement":
 	default:
 		c.report(n.Start, "cap.unsupported-syntax", "标签 %q 只能用于循环或 switch 语句；块和 if 标签不在本阶段子集内", label.Name)
 		return
@@ -1616,6 +1616,64 @@ func (c *checker) forOfStatement(n *frontend.Node) {
 		return
 	}
 	c.valueNode(iterable, "for...of 的可迭代对象")
+	c.loopDepth++
+	c.node(body)
+	c.loopDepth--
+}
+
+// forInStatement 检查 for (const k in obj)。目标必须是静态形状对象、类实例
+// 或对象交叉类型；循环变量必须是单个 string 类型的 const 或 let，循环体按
+// 普通语句检查，break / continue / 标签均受支持。
+func (c *checker) forInStatement(n *frontend.Node) {
+	if !c.inFunction {
+		c.report(n.Start, "cap.unsupported-syntax", "模块级 for...in 不在本阶段子集内")
+		return
+	}
+	if len(n.Children) != 3 {
+		c.report(n.Start, "cap.unsupported-syntax", "for...in 有 %d 个子节点；需要循环变量、目标对象和循环体", len(n.Children))
+		return
+	}
+	list, target, body := &n.Children[0], &n.Children[1], &n.Children[2]
+	if list.Kind != "VariableDeclarationList" || len(list.Children) != 1 {
+		c.report(list.Start, "cap.unsupported-syntax", "for...in 的循环变量只支持一个 const 或 let 声明")
+		return
+	}
+	declNode := &list.Children[0]
+	if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
+		c.report(declNode.Start, "cap.unsupported-syntax", "for...in 的循环变量缺少局部声明；解构与 var 不在本阶段子集内")
+		return
+	}
+	decl, ok := c.facts.Declaration(declNode.Decl)
+	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
+		c.report(declNode.Start, "cap.unsupported-syntax", "for...in 的循环变量必须是 const 或 let")
+		return
+	}
+	if decl.Type == nil || c.facts.ResolveType(decl.Type).Kind != frontend.KindString {
+		c.report(declNode.Start, "cap.bad-type", "for...in 的循环变量类型需要 string，实际为 %s", describeType(decl.Type))
+		return
+	}
+	if target.Type == nil {
+		c.report(target.Start, "cap.bad-type", "for...in 的目标对象缺少类型摘要")
+		return
+	}
+	typ := c.facts.ResolveType(target.Type)
+	if typ.Kind == frontend.KindIntersection {
+		flat, err := c.facts.FlattenIntersection(typ)
+		if err != nil {
+			c.report(target.Start, "cap.bad-type", "for...in 的目标交叉类型：%v", err)
+			return
+		}
+		typ = flat
+	}
+	if typ.Kind != frontend.KindObject {
+		c.report(target.Start, "cap.unsupported-syntax", "for...in 只支持静态形状对象、类实例或对象交叉类型，实际为 %s", describeType(typ))
+		return
+	}
+	if reason := c.objectProblem(typ, 0); reason != "" {
+		c.report(target.Start, "cap.bad-type", "for...in 的目标对象%s", reason)
+		return
+	}
+	c.valueNode(target, "for...in 的目标对象")
 	c.loopDepth++
 	c.node(body)
 	c.loopDepth--
