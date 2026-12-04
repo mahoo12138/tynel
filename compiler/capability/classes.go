@@ -279,7 +279,7 @@ func substituteCapType(t frontend.Type, subst map[string]frontend.Type) frontend
 			return rep
 		}
 		return t
-	case frontend.KindArray, frontend.KindList, frontend.KindSet, frontend.KindPromise:
+	case frontend.KindArray, frontend.KindList, frontend.KindSet, frontend.KindPromise, frontend.KindGenerator:
 		if t.Element != nil {
 			cp := t
 			el := substituteCapType(*t.Element, subst)

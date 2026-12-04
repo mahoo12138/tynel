@@ -27,6 +27,7 @@ const (
 	KindBytes         Kind = "bytes"
 	KindError         Kind = "error"
 	KindPromise       Kind = "promise"
+	KindGenerator     Kind = "generator"
 	KindTuple         Kind = "tuple"
 	KindFunction      Kind = "function"
 	KindNamed         Kind = "named"
@@ -55,7 +56,7 @@ const (
 func (k Kind) valid() bool {
 	switch k {
 	case KindNumber, KindBoolean, KindString, KindVoid, KindAny,
-		KindObject, KindArray, KindList, KindMap, KindSet, KindStringBuilder, KindBytes, KindError, KindPromise, KindTuple, KindFunction, KindNamed, KindRef,
+		KindObject, KindArray, KindList, KindMap, KindSet, KindStringBuilder, KindBytes, KindError, KindPromise, KindGenerator, KindTuple, KindFunction, KindNamed, KindRef,
 		KindUnion, KindIntersection, KindNull, KindUndefined, KindNever,
 		KindBigInt, KindSymbol, KindTypeParameter, KindInterface,
 		KindConditional, KindInfer, KindMapped, KindKeyOf, KindIndexedAccess, KindTemplateLiteral, KindNonPrimitive, KindRest,
@@ -197,6 +198,11 @@ func typeString(t *Type, depth int) string {
 			return "Promise"
 		}
 		return "Promise<" + typeString(t.Element, depth+1) + ">"
+	case KindGenerator:
+		if t.Element == nil {
+			return "Generator"
+		}
+		return "Generator<" + typeString(t.Element, depth+1) + ">"
 	case KindTuple:
 		return "[" + joinTypes(t.Elements, depth+1, ", ") + "]"
 	case KindUnion:
@@ -472,7 +478,7 @@ func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB m
 		return false
 	}
 	switch ua.Kind {
-	case KindObject, KindArray, KindList, KindMap, KindSet, KindPromise, KindTuple, KindUnion, KindIntersection, KindFunction:
+	case KindObject, KindArray, KindList, KindMap, KindSet, KindPromise, KindGenerator, KindTuple, KindUnion, KindIntersection, KindFunction:
 		key := samePair{ptrA: ua, ptrB: ub, substA: len(sa) > 0, substB: len(sb) > 0}
 		if seen[key] {
 			return true
@@ -495,7 +501,7 @@ func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB m
 			}
 		}
 		return true
-	case KindArray, KindList, KindSet, KindPromise:
+	case KindArray, KindList, KindSet, KindPromise, KindGenerator:
 		return f.sameTypeSubst(ua.Element, sa, ub.Element, sb, seen, depth+1)
 	case KindMap:
 		return f.sameTypeSubst(ua.Key, sa, ub.Key, sb, seen, depth+1) && f.sameTypeSubst(ua.Element, sa, ub.Element, sb, seen, depth+1)
@@ -753,6 +759,10 @@ func (f *Facts) validateType(t *Type, path string, depth int, nodes *int, typeTa
 	case KindPromise:
 		if t.Element == nil {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的 Promise 类型缺少元素类型", path)
+		}
+	case KindGenerator:
+		if t.Element == nil {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的 Generator 类型缺少元素类型", path)
 		}
 	case KindTuple:
 		if len(t.Elements) == 0 {

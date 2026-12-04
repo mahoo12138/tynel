@@ -203,16 +203,20 @@ func (l *lowerer) classInitName(cls *frontend.Declaration) string {
 }
 
 func (l *lowerer) classMethodName(cls, meth *frontend.Declaration) string {
+	mName := meth.Name
+	if mName == "[Symbol.iterator]" {
+		mName = "$sym_iterator"
+	}
 	if meth.Accessor != "" {
 		if meth.Static {
-			return fmt.Sprintf("$cls$%d$%s$static$%s$%s", cls.ID, cls.Name, meth.Accessor, meth.Name)
+			return fmt.Sprintf("$cls$%d$%s$static$%s$%s", cls.ID, cls.Name, meth.Accessor, mName)
 		}
-		return fmt.Sprintf("$cls$%d$%s$%s$%s", cls.ID, cls.Name, meth.Accessor, meth.Name)
+		return fmt.Sprintf("$cls$%d$%s$%s$%s", cls.ID, cls.Name, meth.Accessor, mName)
 	}
 	if meth.Static {
-		return fmt.Sprintf("$cls$%d$%s$static$%s", cls.ID, cls.Name, meth.Name)
+		return fmt.Sprintf("$cls$%d$%s$static$%s", cls.ID, cls.Name, mName)
 	}
-	return fmt.Sprintf("$cls$%d$%s$%s", cls.ID, cls.Name, meth.Name)
+	return fmt.Sprintf("$cls$%d$%s$%s", cls.ID, cls.Name, mName)
 }
 
 func (l *lowerer) classVCallName(root *frontend.Declaration, methodName string) string {
@@ -1348,7 +1352,15 @@ func (l *lowerer) lowerClassMethodNamedWithThis(cls, meth *frontend.Declaration,
 		Pos:    l.pos(meth.Start),
 	}
 	bodyResult := resultID
-	if meth.Async {
+	genElemID := 0
+	if meth.Generator {
+		elemID, ok := l.types.generatorElemID(resultID)
+		if !ok {
+			return nil, l.fail(meth.Start, "lower.bad-type", "生成器方法 %s.%s 返回类型必须是 Generator<T>", cls.Name, meth.Name)
+		}
+		genElemID = elemID
+		bodyResult = nir.TypeVoid
+	} else if meth.Async {
 		pDef := l.types.promiseDef(resultID)
 		if pDef == nil {
 			return nil, l.fail(meth.Start, "lower.bad-type", "async 方法 %s.%s 返回类型必须是 Promise<T>", cls.Name, meth.Name)
@@ -1416,7 +1428,20 @@ func (l *lowerer) lowerClassMethodNamedWithThis(cls, meth *frontend.Declaration,
 		entries = append(entries, paramEntry{decl: param, rawName: rawName, rawType: rawType, valType: paramID})
 	}
 
+	savedGen, savedGenBuf, savedGenElem, savedGenRes := l.inGenerator, l.genBufName, l.genElemType, l.genResultType
+	l.inGenerator = meth.Generator
+	l.genElemType = genElemID
+	l.genResultType = resultID
+	defer func() {
+		l.inGenerator, l.genBufName, l.genElemType, l.genResultType = savedGen, savedGenBuf, savedGenElem, savedGenRes
+	}()
+
 	var prologue []nir.Stmt
+	if meth.Generator {
+		bufName, bufStmt := l.emitGeneratorPrologue(sc, genElemID, meth.Start)
+		l.genBufName = bufName
+		prologue = append(prologue, bufStmt)
+	}
 	for _, pe := range entries {
 		param := pe.decl
 		var valExpr *nir.Expr
@@ -1446,9 +1471,20 @@ func (l *lowerer) lowerClassMethodNamedWithThis(cls, meth *frontend.Declaration,
 		}
 	}
 
-	body, err := l.block(meth.Body, sc, bodyResult)
-	if err != nil {
-		return nil, err
+	var body []nir.Stmt
+	if meth.Generator {
+		body, err = l.blockStmts(meth.Body, sc)
+		if err != nil {
+			return nil, err
+		}
+		if !nir.BlockReturns(body) {
+			body = append(body, l.emitGeneratorReturn(sc, meth.Start)...)
+		}
+	} else {
+		body, err = l.block(meth.Body, sc, bodyResult)
+		if err != nil {
+			return nil, err
+		}
 	}
 	fn.Body = append(prologue, body...)
 	l.finishDebugFunction()

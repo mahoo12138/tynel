@@ -248,6 +248,10 @@ type lowerer struct {
 	types              *typeTable      // 事实类型 → NIR 类型 ID
 	result             int             // 当前正在降低的函数的返回类型 ID
 	inAsync            bool            // 当前函数/方法/箭头函数是否为 async
+	inGenerator        bool            // 当前函数/方法是否为生成器
+	genBufName         string          // 生成器隐藏列表缓冲区局部名
+	genElemType        int             // 生成器 yield 元素 NIR 类型 ID
+	genResultType      int             // 生成器返回值 NIR 对象类型 ID
 	temp               int             // 短路结果与实参物化的临时名序号
 	reserved           map[string]bool // 用户声明占用的名字，临时名必须绕开
 	loops              []loopFrame     // 当前函数内由内到外的循环
@@ -512,7 +516,15 @@ func (l *lowerer) function(decl *frontend.Declaration) (*nir.Function, error) {
 		Pos:    l.pos(decl.Start),
 	}
 	bodyResult := fn.Result
-	if decl.Async {
+	genElemID := 0
+	if decl.Generator {
+		elemID, ok := l.types.generatorElemID(fn.Result)
+		if !ok {
+			return nil, l.fail(decl.Start, "lower.bad-type", "生成器函数 %q 返回类型必须是 Generator<T>", decl.Name)
+		}
+		genElemID = elemID
+		bodyResult = nir.TypeVoid
+	} else if decl.Async {
 		pDef := l.types.promiseDef(fn.Result)
 		if pDef == nil {
 			return nil, l.fail(decl.Start, "lower.bad-type", "async 函数 %q 返回类型必须是 Promise<T>", decl.Name)
@@ -559,11 +571,23 @@ func (l *lowerer) function(decl *frontend.Declaration) (*nir.Function, error) {
 	}
 	l.result = bodyResult
 	l.inAsync = decl.Async
+	l.inGenerator = decl.Generator
+	l.genElemType = genElemID
+	l.genResultType = fn.Result
 	defer func() {
 		l.result = 0
 		l.inAsync = false
+		l.inGenerator = false
+		l.genBufName = ""
+		l.genElemType = 0
+		l.genResultType = 0
 	}()
 	var prologue []nir.Stmt
+	if decl.Generator {
+		bufName, bufStmt := l.emitGeneratorPrologue(sc, genElemID, decl.Start)
+		l.genBufName = bufName
+		prologue = append(prologue, bufStmt)
+	}
 	for _, pe := range entries {
 		param := pe.decl
 		var valExpr *nir.Expr
@@ -592,9 +616,20 @@ func (l *lowerer) function(decl *frontend.Declaration) (*nir.Function, error) {
 			prologue = append(prologue, bindStmts...)
 		}
 	}
-	body, err := l.block(decl.Body, sc, bodyResult)
-	if err != nil {
-		return nil, err
+	var body []nir.Stmt
+	if decl.Generator {
+		body, err = l.blockStmts(decl.Body, sc)
+		if err != nil {
+			return nil, err
+		}
+		if !nir.BlockReturns(body) {
+			body = append(body, l.emitGeneratorReturn(sc, decl.Start)...)
+		}
+	} else {
+		body, err = l.block(decl.Body, sc, bodyResult)
+		if err != nil {
+			return nil, err
+		}
 	}
 	fn.Body = append(prologue, body...)
 	l.finishDebugFunction()
@@ -793,6 +828,9 @@ func (l *lowerer) blockStmts(block *frontend.Node, sc *scope) ([]nir.Stmt, error
 func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 	switch stmt.Kind {
 	case "ReturnStatement":
+		if l.inGenerator {
+			return l.emitGeneratorReturn(sc, stmt.Start), nil
+		}
 		if len(stmt.Children) == 0 {
 			if l.inConstructor {
 				return []nir.Stmt{{Op: nir.OpReturn, Value: localExpr(l.thisName, l.pos(stmt.Start)), Pos: l.pos(stmt.Start)}}, nil
@@ -834,6 +872,8 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 		}
 		inner := &stmt.Children[0]
 		switch {
+		case inner.Kind == "YieldExpression":
+			return l.lowerYieldStmt(inner, sc)
 		case inner.Kind == "BinaryExpression" && inner.Op == "=":
 			return l.assignment(inner, sc)
 		case inner.Kind == "BinaryExpression" && isSupportedCompoundAssignment(inner.Op):
@@ -1149,20 +1189,31 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 	if iterable.Type == nil {
 		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 的可迭代对象缺少类型摘要")
 	}
-	arrayID, err := l.types.id(iterable.Type)
-	if err != nil {
-		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 的可迭代对象：%v", err)
-	}
-	array := l.types.arrayDef(arrayID)
-	if array == nil {
-		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 只支持数组")
-	}
 	if decl.Type == nil {
 		return nil, l.fail(declNode.Start, "lower.bad-type", "for...of 的循环变量缺少类型摘要")
 	}
 	declID, err := l.types.id(decl.Type)
 	if err != nil {
 		return nil, l.fail(decl.Start, "lower.bad-type", "for...of 的循环变量 %q：%v", decl.Name, err)
+	}
+	resolvedIter := l.resolvedBaseTypeForNode(iterable)
+	arrayID, err := l.types.id(resolvedIter)
+	if err != nil {
+		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 的可迭代对象：%v", err)
+	}
+	if elemID, ok := l.types.generatorElemID(arrayID); ok {
+		genVal, genPre, err := l.expr(iterable, sc, 1)
+		if err != nil {
+			return nil, err
+		}
+		return l.forOfGenerator(stmt, declNode, decl, iterable, bodyNode, genVal, genPre, arrayID, elemID, declID, sc, labels)
+	}
+	array := l.types.arrayDef(arrayID)
+	if array == nil {
+		if resolvedIter != nil && resolvedIter.Kind == frontend.KindObject && resolvedIter.Name != "" {
+			return l.forOfCustomIterable(stmt, declNode, decl, iterable, bodyNode, resolvedIter, declID, sc, labels)
+		}
+		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 只支持数组、Generator 或实现 [Symbol.iterator]() 的类")
 	}
 	if declID != array.Element {
 		return nil, l.fail(decl.Start, "lower.bad-type", "for...of 的循环变量类型与数组元素类型不一致")
@@ -3255,6 +3306,9 @@ func (l *lowerer) call(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		if res, pre, handled, err := l.tryPromiseStaticCall(n, callee, sc, depth); handled {
 			return res, pre, err
 		}
+		if res, pre, handled, err := l.tryGeneratorCall(n, callee, sc, depth); handled {
+			return res, pre, err
+		}
 		if res, pre, handled, err := l.tryClassMethodCall(n, callee, sc, depth); handled {
 			return res, pre, err
 		}
@@ -3690,7 +3744,17 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 	}
 	fn.Result = resultID
 	bodyResult := resultID
-	if decl.Async {
+	genElemID := 0
+	if decl.Generator {
+		elemID, ok := l.types.generatorElemID(resultID)
+		if !ok {
+			l.finishDebugFunction()
+			restore()
+			return nil, l.fail(decl.Start, "lower.bad-type", "生成器泛型函数 %q 返回类型必须是 Generator<T>", decl.Name)
+		}
+		genElemID = elemID
+		bodyResult = nir.TypeVoid
+	} else if decl.Async {
 		pDef := l.types.promiseDef(resultID)
 		if pDef == nil {
 			l.finishDebugFunction()
@@ -3718,15 +3782,35 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 		sc.params[id] = param.Name
 		l.addDebugLocal(sc, param.Name, param.Name, nir.DebugLocalParameter, paramID, l.pos(param.Start), false)
 	}
+	savedGen, savedGenBuf, savedGenElem, savedGenRes := l.inGenerator, l.genBufName, l.genElemType, l.genResultType
 	l.result = bodyResult
 	l.inAsync = decl.Async
-	body, err := l.block(decl.Body, sc, bodyResult)
+	l.inGenerator = decl.Generator
+	l.genElemType = genElemID
+	l.genResultType = resultID
+	var prologue []nir.Stmt
+	if decl.Generator {
+		bufName, bufStmt := l.emitGeneratorPrologue(sc, genElemID, decl.Start)
+		l.genBufName = bufName
+		prologue = append(prologue, bufStmt)
+	}
+	var body []nir.Stmt
+	if decl.Generator {
+		body, err = l.blockStmts(decl.Body, sc)
+	} else {
+		body, err = l.block(decl.Body, sc, bodyResult)
+	}
 	if err != nil {
+		l.inGenerator, l.genBufName, l.genElemType, l.genResultType = savedGen, savedGenBuf, savedGenElem, savedGenRes
 		l.finishDebugFunction()
 		restore()
 		return nil, err
 	}
-	fn.Body = body
+	if decl.Generator && !nir.BlockReturns(body) {
+		body = append(body, l.emitGeneratorReturn(sc, decl.Start)...)
+	}
+	l.inGenerator, l.genBufName, l.genElemType, l.genResultType = savedGen, savedGenBuf, savedGenElem, savedGenRes
+	fn.Body = append(prologue, body...)
 	l.finishDebugFunction()
 	restore()
 	l.lifted = append(l.lifted, *fn)

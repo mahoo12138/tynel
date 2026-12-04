@@ -43,6 +43,7 @@ func isNonPrimitiveKind(k frontend.Kind) bool {
 		frontend.KindMap,
 		frontend.KindSet,
 		frontend.KindPromise,
+		frontend.KindGenerator,
 		frontend.KindError,
 		frontend.KindStringBuilder,
 		frontend.KindBytes,
@@ -581,7 +582,7 @@ func (e *Evaluator) matchInfer(actual, pattern *frontend.Type, inferred map[stri
 		return e.AssignableTo(ua, ep)
 	}
 	switch pattern.Kind {
-	case frontend.KindPromise, frontend.KindArray, frontend.KindList, frontend.KindSet:
+	case frontend.KindPromise, frontend.KindGenerator, frontend.KindArray, frontend.KindList, frontend.KindSet:
 		if ua.Kind != pattern.Kind || ua.Element == nil || pattern.Element == nil {
 			return false
 		}

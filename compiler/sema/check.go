@@ -869,7 +869,9 @@ func (c *checker) checkDeclarations() {
 		}
 		if (d.Kind == frontend.DeclFunction || d.Kind == frontend.DeclMethod) && d.Body != nil {
 			expectedRet := d.Result
-			if d.Async && expectedRet != nil {
+			if d.Generator {
+				expectedRet = &frontend.Type{Kind: frontend.KindVoid}
+			} else if d.Async && expectedRet != nil {
 				r := c.eval.Resolve(expectedRet)
 				if r != nil && r.Kind == frontend.KindPromise {
 					expectedRet = r.Element
@@ -1980,6 +1982,10 @@ func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName s
 	case frontend.KindNumber:
 		if propName != "toFixed" && propName != "toString" && propName != "valueOf" {
 			c.report(start, "sema.unknown-property", "类型 %s 上不存在属性 %q", base.String(), propName)
+		}
+	case frontend.KindGenerator:
+		if propName != "next" {
+			c.report(start, "sema.unknown-property", "类型 %s 上不支持属性或方法 %q", base.String(), propName)
 		}
 	case frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes:
 		c.report(start, "sema.unknown-property", "标准库句柄类型 %s 不支持属性或方法访问 %q", base.String(), propName)

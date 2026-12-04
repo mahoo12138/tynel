@@ -118,6 +118,8 @@ func (t *typeTable) idDepth(typ *frontend.Type, depth int) (int, error) {
 		return t.errorType(), nil
 	case frontend.KindPromise:
 		return t.promise(resolved, depth)
+	case frontend.KindGenerator:
+		return t.generator(resolved, depth)
 	case frontend.KindTuple:
 		return t.tuple(resolved, depth)
 	case frontend.KindUnion:
@@ -205,6 +207,8 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 		def, key = nir.TypeDef{Kind: nir.TypeKindError}, "error"
 	case frontend.KindPromise:
 		def, key, err = t.buildPromise(resolved, depth)
+	case frontend.KindGenerator:
+		def, key, err = t.buildGenerator(resolved, depth)
 	case frontend.KindTuple:
 		def, key, err = t.buildTuple(resolved, depth)
 	case frontend.KindUnion:
@@ -372,6 +376,56 @@ func (t *typeTable) buildPromise(typ *frontend.Type, depth int) (nir.TypeDef, st
 	}
 	key := fmt.Sprintf("promise{%d}", element)
 	return nir.TypeDef{Kind: nir.TypeKindPromise, Element: element}, key, nil
+}
+
+func (t *typeTable) arrayOf(elemID int) int {
+	return t.intern(nir.TypeDef{Kind: nir.TypeKindArray, Element: elemID}, fmt.Sprintf("array{%d}", elemID))
+}
+
+func (t *typeTable) listOf(elemID int) int {
+	return t.intern(nir.TypeDef{Kind: nir.TypeKindList, Element: elemID}, fmt.Sprintf("list{%d}", elemID))
+}
+
+func (t *typeTable) generator(typ *frontend.Type, depth int) (int, error) {
+	def, key, err := t.buildGenerator(typ, depth)
+	if err != nil {
+		return 0, err
+	}
+	return t.intern(def, key), nil
+}
+
+func (t *typeTable) buildGenerator(typ *frontend.Type, depth int) (nir.TypeDef, string, error) {
+	if typ.Element == nil {
+		return nir.TypeDef{}, "", fmt.Errorf("Generator 缺少元素类型")
+	}
+	elemID, err := t.idDepth(typ.Element, depth+1)
+	if err != nil {
+		return nir.TypeDef{}, "", fmt.Errorf("Generator 元素：%w", err)
+	}
+	arrID := t.arrayOf(elemID)
+	key := fmt.Sprintf("generator{%d}", elemID)
+	return nir.TypeDef{
+		Kind: nir.TypeKindObject,
+		Properties: []nir.TypeProperty{
+			{Name: "$items", Type: arrID},
+			{Name: "$index", Type: nir.TypeNumber},
+		},
+	}, key, nil
+}
+
+func (t *typeTable) generatorElemID(id int) (int, bool) {
+	def := t.objectDef(id)
+	if def == nil || len(def.Properties) != 2 {
+		return 0, false
+	}
+	if def.Properties[0].Name != "$items" || def.Properties[1].Name != "$index" || def.Properties[1].Type != nir.TypeNumber {
+		return 0, false
+	}
+	arrDef := t.arrayDef(def.Properties[0].Type)
+	if arrDef == nil {
+		return 0, false
+	}
+	return arrDef.Element, true
 }
 
 // findOrCreateJsonValueID 查找已注册的 @tynel/json JsonValue 6 成员联合类型 ID；

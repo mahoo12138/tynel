@@ -208,7 +208,7 @@ func (f *Facts) unifyType(param, actual *Type, subst map[string]Type, seen map[s
 		return false
 	}
 	switch up.Kind {
-	case KindArray, KindList, KindSet, KindPromise:
+	case KindArray, KindList, KindSet, KindPromise, KindGenerator:
 		return f.unifyType(up.Element, ua.Element, subst, seen, depth+1)
 	case KindMap:
 		return f.unifyType(up.Key, ua.Key, subst, seen, depth+1) &&

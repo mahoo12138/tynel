@@ -938,7 +938,8 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 			case ast.IsMethodDeclaration(m):
 				meth := m.AsMethodDeclaration()
 				mNameNode := meth.Name()
-				if mNameNode == nil || mNameNode.Kind == ast.KindPrivateIdentifier || mNameNode.Kind == ast.KindComputedPropertyName {
+				isSymIter := isSymbolIteratorName(mNameNode)
+				if mNameNode == nil || mNameNode.Kind == ast.KindPrivateIdentifier || (mNameNode.Kind == ast.KindComputedPropertyName && !isSymIter) {
 					kind := "ComputedPropertyName"
 					if mNameNode != nil {
 						kind = kindName(mNameNode.Kind)
@@ -951,7 +952,12 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 					continue
 				}
 				mTypeParams, mVariances := extractTypeParams(m)
-				mName := propertyName(mNameNode)
+				mName := ""
+				if isSymIter {
+					mName = "[Symbol.iterator]"
+				} else {
+					mName = propertyName(mNameNode)
+				}
 				if mName == "" {
 					classBody.Children = append(classBody.Children, factNode{
 						Kind:   "ComputedPropertyName",
@@ -965,11 +971,17 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 				isGenMeth := meth.AsteriskToken != nil
 				isAbstractMeth := ast.HasSyntacticModifier(m, ast.ModifierFlagsAbstract)
 				// 类方法重载签名跳过，仅由实现体承载唯一 NIR 方法。
-				if !isAbstractMeth && m.Body() == nil && b.hasMethodImplementation(mNameNode) {
+				if !isAbstractMeth && !isSymIter && m.Body() == nil && b.hasMethodImplementation(mNameNode) {
 					continue
 				}
-				mID := b.declare(b.checker.GetSymbolAtLocation(mNameNode))
-				b.declNameNodes[mNameNode] = true
+				var mID int
+				if isSymIter {
+					b.nextID++
+					mID = b.nextID
+				} else {
+					mID = b.declare(b.checker.GetSymbolAtLocation(mNameNode))
+					b.declNameNodes[mNameNode] = true
+				}
 				mDecl := factDeclaration{
 					ID:                 mID,
 					Module:             b.file.FileName(),
@@ -1950,6 +1962,9 @@ func (b *factTypeBuilder) buildInner(t *checker.Type, depth int) factType {
 	flags := t.Flags()
 	if flags&checker.TypeFlagsUnion != 0 {
 		members := t.AsUnionOrIntersectionType().Types()
+		if iterRes, ok := b.builtinIteratorResultUnion(members, depth); ok {
+			return iterRes
+		}
 		// 联合里同种标量（包括 string/number/boolean 字面量联合，以及上游把
 		// boolean 拆成的 false | true）在运行时共享同一底层标量类型，按种类去重。
 		// 若全部成员去重后仅余一个标量，则直接坍缩为该标量类型。
@@ -2303,6 +2318,10 @@ func (b *factBuilder) typeFromNode(node *ast.Node, typeParams map[string]bool, d
 			el := args[0]
 			return factType{Kind: "promise", Element: &el}
 		}
+		if (name == "Generator" || name == "IterableIterator") && len(args) >= 1 {
+			el := args[0]
+			return factType{Kind: "generator", Element: &el}
+		}
 		if name == "Array" && len(args) == 1 {
 			el := args[0]
 			return factType{Kind: "array", Element: &el}
@@ -2465,6 +2484,12 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 	if elem, ok := b.builtinPromiseType(t, depth); ok {
 		return factType{Kind: "promise", Element: &elem}
 	}
+	if elem, ok := b.builtinGeneratorType(t, depth); ok {
+		return factType{Kind: "generator", Element: &elem}
+	}
+	if iterRes, ok := b.builtinIteratorYieldResultType(t, depth); ok {
+		return iterRes
+	}
 	if coll, ok := b.stdlibCollectionType(t, depth); ok {
 		return coll
 	}
@@ -2521,19 +2546,117 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 	return out
 }
 
-func (b *factTypeBuilder) builtinPromiseType(t *checker.Type, depth int) (factType, bool) {
-	sym := t.Symbol()
-	if sym == nil || sym.Name != "Promise" {
-		return factType{}, false
+func isSymbolIteratorName(nameNode *ast.Node) bool {
+	if nameNode == nil || nameNode.Kind != ast.KindComputedPropertyName {
+		return false
 	}
-	isBundled := false
-	for _, decl := range sym.Declarations {
-		if file := ast.GetSourceFileOfNode(decl); file != nil && strings.HasPrefix(file.FileName(), "bundled:") {
-			isBundled = true
+	expr := nameNode.AsComputedPropertyName().Expression
+	if expr == nil || !ast.IsPropertyAccessExpression(expr) {
+		return false
+	}
+	pa := expr.AsPropertyAccessExpression()
+	if pa.Expression == nil || pa.Expression.Kind != ast.KindIdentifier || pa.Expression.Text() != "Symbol" {
+		return false
+	}
+	return pa.Name() != nil && pa.Name().Text() == "iterator"
+}
+
+func isBundledTypeName(t *checker.Type, names ...string) bool {
+	sym := t.Symbol()
+	if sym == nil {
+		return false
+	}
+	matched := false
+	for _, n := range names {
+		if sym.Name == n {
+			matched = true
 			break
 		}
 	}
-	if !isBundled {
+	if !matched {
+		return false
+	}
+	for _, decl := range sym.Declarations {
+		if file := ast.GetSourceFileOfNode(decl); file != nil && strings.HasPrefix(file.FileName(), "bundled:") {
+			return true
+		}
+	}
+	return false
+}
+
+func makeIteratorResultFactType(valType factType) factType {
+	optVal := valType
+	if valType.Kind != "undefined" {
+		hasUndef := false
+		if valType.Kind == "union" {
+			for _, m := range valType.Members {
+				if m.Kind == "undefined" {
+					hasUndef = true
+					break
+				}
+			}
+		}
+		if !hasUndef {
+			optVal = factType{Kind: "union", Members: []factType{valType, {Kind: "undefined"}}}
+		}
+	}
+	return factType{
+		Kind: "object",
+		Name: "IteratorResult",
+		Properties: []factProperty{
+			{Name: "done", Type: factType{Kind: "boolean"}},
+			{Name: "value", Type: optVal},
+		},
+	}
+}
+
+func (b *factTypeBuilder) builtinGeneratorType(t *checker.Type, depth int) (factType, bool) {
+	if !isBundledTypeName(t, "Generator", "IterableIterator") {
+		return factType{}, false
+	}
+	args := b.checker.GetTypeArguments(t)
+	if len(args) < 1 {
+		return factType{}, false
+	}
+	return b.build(args[0], depth+1), true
+}
+
+func (b *factTypeBuilder) builtinIteratorYieldResultType(t *checker.Type, depth int) (factType, bool) {
+	if !isBundledTypeName(t, "IteratorYieldResult") {
+		return factType{}, false
+	}
+	args := b.checker.GetTypeArguments(t)
+	if len(args) < 1 {
+		return factType{}, false
+	}
+	return makeIteratorResultFactType(b.build(args[0], depth+1)), true
+}
+
+func (b *factTypeBuilder) builtinIteratorResultUnion(members []*checker.Type, depth int) (factType, bool) {
+	if len(members) != 2 {
+		return factType{}, false
+	}
+	var yieldMember *checker.Type
+	var hasReturn bool
+	for _, m := range members {
+		if isBundledTypeName(m, "IteratorYieldResult") {
+			yieldMember = m
+		} else if isBundledTypeName(m, "IteratorReturnResult") {
+			hasReturn = true
+		}
+	}
+	if yieldMember == nil || !hasReturn {
+		return factType{}, false
+	}
+	args := b.checker.GetTypeArguments(yieldMember)
+	if len(args) < 1 {
+		return factType{}, false
+	}
+	return makeIteratorResultFactType(b.build(args[0], depth+1)), true
+}
+
+func (b *factTypeBuilder) builtinPromiseType(t *checker.Type, depth int) (factType, bool) {
+	if !isBundledTypeName(t, "Promise") {
 		return factType{}, false
 	}
 	args := b.checker.GetTypeArguments(t)
@@ -2852,10 +2975,24 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 				} else if child.Type != nil && child.Type.Kind == "object" && child.Type.Name == "PromiseRejectedResult" && out.Name == "reason" && (out.Type == nil || out.Type.Kind == "any") {
 					errTyp := factType{Kind: "error"}
 					out.Type = &errTyp
+				} else if child.Type != nil && child.Type.Kind == "object" && child.Type.Name == "IteratorResult" && out.Name == "done" {
+					boolTyp := factType{Kind: "boolean"}
+					out.Type = &boolTyp
 				} else if child.Type != nil && child.Type.Kind == "string" && out.Name == "length" && (out.Type == nil || out.Type.Kind == "any") {
 					numTyp := factType{Kind: "number"}
 					out.Type = &numTyp
 				}
+			}
+		}
+		return out
+	case node.Kind == ast.KindYieldExpression:
+		ye := node.AsYieldExpression()
+		if ye.AsteriskToken != nil {
+			out.Op = "*"
+		}
+		if ye.Expression != nil {
+			if child := b.bodyNode(ye.Expression); child != nil {
+				out.Children = append(out.Children, *child)
 			}
 		}
 		return out
