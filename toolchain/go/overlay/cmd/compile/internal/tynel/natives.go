@@ -135,6 +135,7 @@ var nativeSupportMap = map[string]string{
 
 	"tynel.async.sleep":        "tynelAsyncSleep",
 	"tynel.async.yield_now":    "tynelAsyncYieldNow",
+	"tynel.async.runtime_gc":   "tynelAsyncRuntimeGC",
 	"tynel.async.with_timeout": "tynelAsyncWithTimeout",
 
 	"tynel.encoding.base64_encode":        "tynelEncodingBase64Encode",

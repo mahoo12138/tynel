@@ -38,7 +38,7 @@
 | 中间表示 | NIR Schema 6（`tynel-nir/6`，Go `nir.Verify` + 纯 Tynel `nir-checker` 双重验证） |
 | Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，overlay 模式，零 `src/runtime` / `cmd/link` / `cmd/asm` 补丁） |
 | 后端体系 | `gofork`（生产后端，Runtime ABI v1）；`c99`（差分与解耦验证后端，Runtime ABI v2，零 Go Runtime） |
-| 标准库与 Native ABI | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**）；`tynel-native-abi/1`（**313 项原生绑定**） |
+| 标准库与 Native ABI | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**）；`tynel-native-abi/1`（**322 项原生绑定**） |
 | 原生目标 | Tier 1 实机验证：`darwin/arm64`；Tier 2 纯 Go `CGO_ENABLED=0` 交叉编译：`linux/arm64`、`linux/amd64`、`windows/amd64`（`gofork` 同时登记 `darwin/amd64`） |
 | 用户命令 | `version`、`init`、`pkg`、`fmt`、`check`、`test`、`doc`、`lsp`、`build`、`run`、`debug`、`profile` |
 | 开发命令 | `dump`（`targets` / `toolchain` / `abi` / `natives` / `stdlib` / `facts` / `nir` / `graph` / `modules` / `init`）、`build-ir`、`toolchain` |
@@ -150,20 +150,20 @@
 
 ## 5. Go Runtime / Tynel Runtime 能力矩阵（S16.3）
 
-> 审计范围：`runtime/*`（18 个包）与 `compiler/stdlib/declarations/*.d.ts`（17 个模块，313 项 Native ABI 绑定）。本表严格区分 Go 底层能力与 Tynel 公共契约，禁止暴露 Go 内部类型。
+> 审计范围：`runtime/*`（18 个包）与 `compiler/stdlib/declarations/*.d.ts`（17 个模块，322 项 Native ABI 绑定）。本表严格区分 Go 底层能力与 Tynel 公共契约，禁止暴露 Go 内部类型。
 
 | Go Runtime 能力域 | Go 底层能力 | Tynel 当前已暴露 API | 当前状态 | 缺口与 Stage 19 规划 |
 | --- | --- | --- | --- | --- |
 | GC、对象分配与生命周期 | Go 并发三色 GC、写屏障、栈逃逸分析 | GC 可见对象/数组/闭包布局（`tynel-runtime-abi/1`），`GOGC=1` 压测通过；`tynelrt.ResourceScope`（内部） | `supported` | 语言层 `using`/`await using`（S18.6）接入 `ResourceScope` |
-| 异步结果与任务调度 | goroutine 调度器、work-stealing | `Promise<T>`、`async`/`await`、`Promise.all`/`race`/`allSettled`；`@tynel/async`（32 项导出：含 Stage 19 `S19.1` 落地的 `Task<T>`、`taskSpawn`/`taskSpawnWithToken`/`taskAwait`/`taskCancel`/`taskIsDone`/`taskIsCancelled` 与结构化 `TaskGroup` 有界并发/fail-fast 取消原语） | `supported` | S19.1 已完成；后续在 S19.6 补齐可取消定时与运行时诊断原语 |
+| 异步结果与任务调度 | goroutine 调度器、work-stealing | `Promise<T>`、`async`/`await`、`Promise.all`/`race`/`allSettled`；`@tynel/async`（44 项导出：含 `Task<T>`、`TaskGroup`、`Timer`、`Ticker`、`RuntimeStats`） | `supported` | Stage 19 全部任务调度、定时器与诊断原语已收口 |
 | 通道通信与多路选择 | Go `chan`、`select` | `@tynel/sync`（`Channel<T>`、`ChannelRecv<T>`、`SelectCase`、`channelNew`/`channelSend`/`channelTrySend`/`channelRecv`/`channelTryRecv`/`channelClose`/`channelIsClosed`/`channelLen`/`channelCap`、`selectRecv`/`selectSend`/`selectTimeout`/`selectWait`/`selectTry`） | `supported` | S19.2 `Channel<T>` 与 S19.3 零 reflect 异构多路选择 `Select` 已全部落地 |
 | 互斥、读写锁与同步原语 | `sync.Mutex`、`RWMutex`、`WaitGroup`、`Once`、`Cond`、信号量 | `@tynel/sync`（`Mutex`、`RWMutex`、`WaitGroup`、`Once`、`Semaphore`、`Cond` 及全部 27 项异步/非阻塞操作） | `supported` | S19.4 已完成，全量受控 Error 校验、零协程泄漏 |
 | 原子操作与内存模型 | `sync/atomic`、Go Memory Model | `@tynel/sync`（`AtomicInt`/`AtomicBool` 及 `Load`/`Store`/`Add`/`Swap`/`CompareAndSwap` 共 11 项顺序一致原语） | `supported` | S19.5 已完成：安全整数范围 `±(2^53-1)` 溢出保护 + 下文 happens-before 规范 |
-| 定时器与周期触发 | `time.Timer`、`time.Ticker` | `@tynel/time` 同步 `sleepMs`、墙上/单调时钟、UTC 历法；`@tynel/async` `sleep` / `withTimeout` | `supported`（基础） | 缺少可取消 `Timer` / `Ticker` 与任务上下文传播（S19.6） |
-| 网络轮询、DNS/TCP/TLS/HTTP | Go netpoller、`net`、`crypto/tls`、`net/http` | `@tynel/net`（25 项导出：DNS、TCP、TLS、HTTP Client/Server 含超时控制） | `supported` | 已具备生产基础，Stage 19/20 补齐与 `TaskGroup`/`CancellationToken` 集成 |
+| 定时器与周期触发 | `time.Timer`、`time.Ticker` | `@tynel/time` 同步时钟/UTC 历法；`@tynel/async` 可停止/可重置 `Timer`（`timerNew`/`Wait`/`Reset`/`Stop`）与周期 `Ticker`（`tickerNew`/`Next`/`Stop`） | `supported` | S19.6 已完成：基于 `AfterFunc` 零额外协程泄漏 |
+| 网络轮询、DNS/TCP/TLS/HTTP | Go netpoller、`net`、`crypto/tls`、`net/http` | `@tynel/net`（25 项导出：DNS、TCP、TLS、HTTP Client/Server 含超时控制） | `supported` | 已具备生产基础，Stage 20 推进综合压测与收口 |
 | 文件、路径、进程与 I/O | `os`、`path/filepath`、`os/exec` | `@tynel/fs`（21 项）、`@tynel/path`（15 项）、`@tynel/process`（11 项）、`@tynel/io`（8 项） | `supported` | 已支持文本/二进制读写、临时目录、stdin、环境变量与受控 `exec` |
 | 文本、集合、字节、编码、正则、JSON、加密、数学、测试 | Go stdlib 与自研线性正则/UTF-16 实现 | `@tynel/text`（46）、`@tynel/collections`（41）、`@tynel/math`（30）、`@tynel/bytes`（18）、`@tynel/json`（17）、`@tynel/encoding`（16）、`@tynel/regex`（13）、`@tynel/test`（10）、`@tynel/crypto`（3） | `supported` | 公共 `.d.ts` 经 `governance_audit_test.go` 守卫零 Go 类型泄漏 |
-| 运行时统计、诊断与性能观测 | `runtime.MemStats`、`runtime/pprof`、DWARF | CLI 层 `tynel debug`（DWARF/DAP）、`tynel profile`（CPU/Mem `.pprof`） | `supported`（CLI） | 缺少面向 Tynel 用户代码的基础运行时统计/调度诊断 API（S19.6） |
+| 运行时统计、诊断与性能观测 | `runtime.MemStats`、`runtime/pprof`、DWARF | CLI 层 `tynel debug`/`tynel profile`；`@tynel/async` `runtimeStats()`（`RuntimeStats`）与 `runtimeGc()` | `supported` | S19.6 已完成：零 Go 内部类型泄漏的用户态运行时统计与 GC 触发 |
 
 ---
 

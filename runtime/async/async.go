@@ -661,3 +661,260 @@ func runSelectCallback(idx int, fn func()) *tynelrt.Promise {
 	}
 	return tynelrt.PromiseResolved(float64(idx))
 }
+
+// ---------- Timer / Ticker / RuntimeStats (S19.6) ----------
+
+type timerState struct {
+	mu      sync.Mutex
+	timer   *time.Timer
+	active  bool
+	fired   bool
+	stopped bool
+	gen     uint64
+	waiters []*tynelrt.Promise
+}
+
+func (t *timerState) onFire(gen uint64) {
+	t.mu.Lock()
+	if t.gen != gen || !t.active {
+		t.mu.Unlock()
+		return
+	}
+	t.active = false
+	t.fired = true
+	wake := t.waiters
+	t.waiters = nil
+	t.mu.Unlock()
+	for _, p := range wake {
+		tynelrt.PromiseResolve(p, true)
+	}
+}
+
+type tickerState struct {
+	mu           sync.Mutex
+	interval     time.Duration
+	timer        *time.Timer
+	stopped      bool
+	pendingTicks int
+	gen          uint64
+	waiters      []*tynelrt.Promise
+}
+
+func (tk *tickerState) onTick(gen uint64) {
+	tk.mu.Lock()
+	if tk.stopped || tk.gen != gen {
+		tk.mu.Unlock()
+		return
+	}
+	tk.timer = time.AfterFunc(tk.interval, func() { tk.onTick(gen) })
+	if len(tk.waiters) > 0 {
+		p := tk.waiters[0]
+		tk.waiters[0] = nil
+		tk.waiters = tk.waiters[1:]
+		tk.mu.Unlock()
+		tynelrt.PromiseResolve(p, true)
+		return
+	}
+	tk.pendingTicks = 1
+	tk.mu.Unlock()
+}
+
+var (
+	timerTable  = make(map[uint64]*timerState)
+	tickerTable = make(map[uint64]*tickerState)
+)
+
+func lookupTimer(id float64, op string) (*timerState, *tynelrt.Error) {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		return nil, invalidSyncHandleErr(op, "Timer")
+	}
+	syncMu.Lock()
+	t := timerTable[hid]
+	syncMu.Unlock()
+	if t == nil {
+		return nil, invalidSyncHandleErr(op, "Timer")
+	}
+	return t, nil
+}
+
+func lookupTicker(id float64, op string) (*tickerState, *tynelrt.Error) {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		return nil, invalidSyncHandleErr(op, "Ticker")
+	}
+	syncMu.Lock()
+	tk := tickerTable[hid]
+	syncMu.Unlock()
+	if tk == nil {
+		return nil, invalidSyncHandleErr(op, "Ticker")
+	}
+	return tk, nil
+}
+
+// TimerNew 创建一个可停止、可重置的一次性异步定时器并返回句柄 ID。
+func TimerNew(ms float64) float64 {
+	d, err := validateDurationMs(ms, "timerNew")
+	if err != nil {
+		tynelrt.ErrorThrow(err)
+	}
+	id := syncNextID.Add(1)
+	t := &timerState{active: true, gen: 1}
+	t.timer = time.AfterFunc(d, func() { t.onFire(1) })
+	syncMu.Lock()
+	timerTable[id] = t
+	syncMu.Unlock()
+	return float64(id)
+}
+
+// TimerWait 异步等待定时器触发（返回 true）或被停止（返回 false）。
+func TimerWait(id float64) *tynelrt.Promise {
+	t, err := lookupTimer(id, "timerWait")
+	if err != nil {
+		return tynelrt.PromiseRejected(err)
+	}
+	t.mu.Lock()
+	if t.fired {
+		t.mu.Unlock()
+		return tynelrt.PromiseResolved(true)
+	}
+	if t.stopped {
+		t.mu.Unlock()
+		return tynelrt.PromiseResolved(false)
+	}
+	p := tynelrt.PromiseNew()
+	t.waiters = append(t.waiters, p)
+	t.mu.Unlock()
+	return p
+}
+
+// TimerReset 将定时器重置为 ms 毫秒，返回重置前定时器是否仍处于活动状态。
+func TimerReset(id, ms float64) bool {
+	d, err := validateDurationMs(ms, "timerReset")
+	if err != nil {
+		tynelrt.ErrorThrow(err)
+	}
+	t, err := lookupTimer(id, "timerReset")
+	if err != nil {
+		tynelrt.ErrorThrow(err)
+	}
+	t.mu.Lock()
+	wasActive := t.active
+	t.gen++
+	gen := t.gen
+	if t.timer != nil {
+		t.timer.Stop()
+	}
+	t.active = true
+	t.fired = false
+	t.stopped = false
+	t.timer = time.AfterFunc(d, func() { t.onFire(gen) })
+	t.mu.Unlock()
+	return wasActive
+}
+
+// TimerStop 停止定时器并唤醒全部等待者返回 false，返回停止前是否处于活动状态。
+func TimerStop(id float64) bool {
+	t, err := lookupTimer(id, "timerStop")
+	if err != nil {
+		tynelrt.ErrorThrow(err)
+	}
+	t.mu.Lock()
+	wasActive := t.active
+	t.gen++
+	t.active = false
+	t.stopped = true
+	if t.timer != nil {
+		t.timer.Stop()
+	}
+	wake := t.waiters
+	t.waiters = nil
+	t.mu.Unlock()
+	for _, p := range wake {
+		tynelrt.PromiseResolve(p, false)
+	}
+	return wasActive
+}
+
+// TickerNew 创建一个周期触发器（intervalMs 必须为有限正数）并返回句柄 ID。
+func TickerNew(intervalMs float64) float64 {
+	if math.IsNaN(intervalMs) || math.IsInf(intervalMs, 0) || intervalMs <= 0 || intervalMs > maxSleepMs {
+		tynelrt.ErrorThrow(tynelrt.ErrorNewNamed(
+			tynelrt.StringFromUTF8("RangeError"),
+			tynelrt.StringFromUTF8("tickerNew: interval must be a finite positive number"),
+		))
+	}
+	d := time.Duration(intervalMs * float64(time.Millisecond))
+	if d <= 0 {
+		d = time.Nanosecond
+	}
+	id := syncNextID.Add(1)
+	tk := &tickerState{interval: d, gen: 1}
+	tk.timer = time.AfterFunc(d, func() { tk.onTick(1) })
+	syncMu.Lock()
+	tickerTable[id] = tk
+	syncMu.Unlock()
+	return float64(id)
+}
+
+// TickerNext 异步等待下一次周期触发（返回 true）或停止信号（返回 false）。
+func TickerNext(id float64) *tynelrt.Promise {
+	tk, err := lookupTicker(id, "tickerNext")
+	if err != nil {
+		return tynelrt.PromiseRejected(err)
+	}
+	tk.mu.Lock()
+	if tk.stopped {
+		tk.mu.Unlock()
+		return tynelrt.PromiseResolved(false)
+	}
+	if tk.pendingTicks > 0 {
+		tk.pendingTicks--
+		tk.mu.Unlock()
+		return tynelrt.PromiseResolved(true)
+	}
+	p := tynelrt.PromiseNew()
+	tk.waiters = append(tk.waiters, p)
+	tk.mu.Unlock()
+	return p
+}
+
+// TickerStop 幂等停止周期触发器并唤醒全部等待者返回 false，保证零泄漏。
+func TickerStop(id float64) {
+	tk, err := lookupTicker(id, "tickerStop")
+	if err != nil {
+		tynelrt.ErrorThrow(err)
+	}
+	tk.mu.Lock()
+	if tk.stopped {
+		tk.mu.Unlock()
+		return
+	}
+	tk.stopped = true
+	tk.gen++
+	if tk.timer != nil {
+		tk.timer.Stop()
+	}
+	wake := tk.waiters
+	tk.waiters = nil
+	tk.mu.Unlock()
+	for _, p := range wake {
+		tynelrt.PromiseResolve(p, false)
+	}
+}
+
+// RuntimeStatsRaw 返回当前运行时的并发任务数、逻辑 CPU 数、GC 次数、堆分配字节数与堆对象数。
+func RuntimeStatsRaw() (float64, float64, float64, float64, float64) {
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	return float64(runtime.NumGoroutine()),
+		float64(runtime.NumCPU()),
+		float64(ms.NumGC),
+		float64(ms.HeapAlloc),
+		float64(ms.HeapObjects)
+}
+
+// RuntimeGC 触发一次受控垃圾回收周期。
+func RuntimeGC() {
+	runtime.GC()
+}

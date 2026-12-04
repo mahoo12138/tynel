@@ -229,6 +229,32 @@
       "doc": "以最大并发度 limit 并发执行 fn(item) 并保序返回 Promise<R[]>"
     },
     {
+      "id": "tynel.async.runtime_gc",
+      "paramSpecs": [],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "触发一次受控垃圾回收周期"
+    },
+    {
+      "id": "tynel.async.runtime_stats",
+      "paramSpecs": [],
+      "resultSpec": "object{activeTasks:number,cpuCount:number,gcCount:number,heapAllocBytes:number,heapObjects:number}",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回当前运行时的活跃任务数、逻辑 CPU 数、GC 次数与堆内存统计"
+    },
+    {
       "id": "tynel.async.sleep",
       "paramSpecs": [
         "number"
@@ -461,6 +487,112 @@
         "windows/amd64"
       ],
       "doc": "立即启动关联父取消令牌的独立异步任务并返回 Task<T> 句柄"
+    },
+    {
+      "id": "tynel.async.ticker_new",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "object{_id:number,_tickerBrand:string}",
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建以正毫秒周期触发的异步周期触发器 Ticker"
+    },
+    {
+      "id": "tynel.async.ticker_next",
+      "paramSpecs": [
+        "object{_id:number,_tickerBrand:string}"
+      ],
+      "resultSpec": "promise<bool>",
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步等待下一次 Ticker 周期触发（返回 true）或停止信号（返回 false）"
+    },
+    {
+      "id": "tynel.async.ticker_stop",
+      "paramSpecs": [
+        "object{_id:number,_tickerBrand:string}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等停止 Ticker 并唤醒等待者，保证零泄漏"
+    },
+    {
+      "id": "tynel.async.timer_new",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "object{_id:number,_timerBrand:string}",
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建可停止、可重置的一次性异步定时器 Timer"
+    },
+    {
+      "id": "tynel.async.timer_reset",
+      "paramSpecs": [
+        "object{_id:number,_timerBrand:string}",
+        "number"
+      ],
+      "resultSpec": "bool",
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将 Timer 重置为指定毫秒数，返回重置前是否处于活动状态"
+    },
+    {
+      "id": "tynel.async.timer_stop",
+      "paramSpecs": [
+        "object{_id:number,_timerBrand:string}"
+      ],
+      "resultSpec": "bool",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "停止 Timer 并唤醒等待者返回 false，返回停止前是否处于活动状态"
+    },
+    {
+      "id": "tynel.async.timer_wait",
+      "paramSpecs": [
+        "object{_id:number,_timerBrand:string}"
+      ],
+      "resultSpec": "promise<bool>",
+      "effect": "clock",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "异步等待 Timer 触发（返回 true）或被停止（返回 false）"
     },
     {
       "id": "tynel.async.with_timeout",

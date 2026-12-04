@@ -5,13 +5,13 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "5a9905825d5d6e16491daaba5efe64b96bcce97ef036fa3c9ea87ad976c42893",
-  "digest": "b4bda38bef185825b6d0ccbb61fcb8aeca44c1e92d317ce67a2bdb85656b58ce",
+  "nativeDigest": "f4f8cbf6605b1c633ee6de5f61d22b848ff9c04d5adccfb280753e107c2aaf43",
+  "digest": "443c642b6a744ad7cf80dc7a970318b4342a3d4d8a1e35f715aecff84cc687ba",
   "modules": [
     {
       "specifier": "@tynel/async",
       "virtualPath": "/__tynel__/stdlib/async.d.ts",
-      "sha256": "e0943bff7dce3fa8ad08fa773add7b9f5004ce269317f2d153f9575d41a4bfca",
+      "sha256": "ece6402e5ac68878106989b5a151db5ed7df4fbc59803753c52ce9648a51b71b",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -35,12 +35,27 @@
           "typeOnly": true
         },
         {
+          "name": "RuntimeStats",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
           "name": "Task",
           "kind": "type",
           "typeOnly": true
         },
         {
           "name": "TaskGroup",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "Ticker",
+          "kind": "type",
+          "typeOnly": true
+        },
+        {
+          "name": "Timer",
           "kind": "type",
           "typeOnly": true
         },
@@ -109,6 +124,18 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.async.map_concurrent"
+        },
+        {
+          "name": "runtimeGc",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.runtime_gc"
+        },
+        {
+          "name": "runtimeStats",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.runtime_stats"
         },
         {
           "name": "sleep",
@@ -193,6 +220,48 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.async.task_spawn_with_token"
+        },
+        {
+          "name": "tickerNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.ticker_new"
+        },
+        {
+          "name": "tickerNext",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.ticker_next"
+        },
+        {
+          "name": "tickerStop",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.ticker_stop"
+        },
+        {
+          "name": "timerNew",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.timer_new"
+        },
+        {
+          "name": "timerReset",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.timer_reset"
+        },
+        {
+          "name": "timerStop",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.timer_stop"
+        },
+        {
+          "name": "timerWait",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.timer_wait"
         },
         {
           "name": "withTimeout",

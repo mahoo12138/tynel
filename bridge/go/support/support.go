@@ -156,6 +156,17 @@ func tynelAsyncTaskGroupSpawn(id float64, invoke func(*tynelPromise) *tynelPromi
 func tynelAsyncTaskGroupWait(id float64) *tynelPromise {
 	return rtasync.TaskGroupWait(id)
 }
+func tynelAsyncTimerNew(ms float64) float64          { return rtasync.TimerNew(ms) }
+func tynelAsyncTimerWait(id float64) *tynelPromise   { return rtasync.TimerWait(id) }
+func tynelAsyncTimerReset(id, ms float64) bool       { return rtasync.TimerReset(id, ms) }
+func tynelAsyncTimerStop(id float64) bool            { return rtasync.TimerStop(id) }
+func tynelAsyncTickerNew(intervalMs float64) float64 { return rtasync.TickerNew(intervalMs) }
+func tynelAsyncTickerNext(id float64) *tynelPromise  { return rtasync.TickerNext(id) }
+func tynelAsyncTickerStop(id float64)                { rtasync.TickerStop(id) }
+func tynelAsyncRuntimeStatsRaw() (float64, float64, float64, float64, float64) {
+	return rtasync.RuntimeStatsRaw()
+}
+func tynelAsyncRuntimeGC() { rtasync.RuntimeGC() }
 
 // Native ABI v1: @tynel/sync（runtime/async）。
 func tynelSyncChannelNew(capacity float64) float64           { return rtasync.ChannelNew(capacity) }

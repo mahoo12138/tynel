@@ -546,8 +546,17 @@ func buildCatalog() map[string]*Module {
 		{"taskGroupCancel", "tynel.async.task_group_cancel"},
 		{"taskGroupSpawn", "tynel.async.task_group_spawn"},
 		{"taskGroupWait", "tynel.async.task_group_wait"},
+		{"timerNew", "tynel.async.timer_new"},
+		{"timerWait", "tynel.async.timer_wait"},
+		{"timerReset", "tynel.async.timer_reset"},
+		{"timerStop", "tynel.async.timer_stop"},
+		{"tickerNew", "tynel.async.ticker_new"},
+		{"tickerNext", "tynel.async.ticker_next"},
+		{"tickerStop", "tynel.async.ticker_stop"},
+		{"runtimeStats", "tynel.async.runtime_stats"},
+		{"runtimeGc", "tynel.async.runtime_gc"},
 	})
-	for _, typeName := range []string{"CancellationSource", "CancellationToken", "Deferred", "Task", "TaskGroup"} {
+	for _, typeName := range []string{"CancellationSource", "CancellationToken", "Deferred", "Task", "TaskGroup", "Timer", "Ticker", "RuntimeStats"} {
 		asyncMod.Exports[typeName] = Export{
 			Name:     typeName,
 			Kind:     ExportType,

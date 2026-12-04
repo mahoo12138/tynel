@@ -406,3 +406,39 @@ func TestAtomicsIntAndBoolHappensBefore(t *testing.T) {
 		t.Fatal("AtomicBool CAS/Swap 行为异常")
 	}
 }
+
+func TestTimerTickerAndRuntimeStats(t *testing.T) {
+	// 1. Timer 正常触发 + Reset
+	tm := TimerNew(15)
+	if fired := tynelrt.PromiseAwait(TimerWait(tm)).(bool); !fired {
+		t.Fatal("Timer 到期后应返回 true")
+	}
+	if wasActive := TimerReset(tm, 200); wasActive {
+		t.Fatal("已触发的 Timer 重置前 wasActive 应为 false")
+	}
+	waitStopped := TimerWait(tm)
+	if wasActive := TimerStop(tm); !wasActive {
+		t.Fatal("活动中的 Timer 停止时 wasActive 应为 true")
+	}
+	if fired := tynelrt.PromiseAwait(waitStopped).(bool); fired {
+		t.Fatal("被停止的 Timer 等待应返回 false")
+	}
+
+	// 2. Ticker 周期触发 + Stop 零泄漏
+	tk := TickerNew(10)
+	if !tynelrt.PromiseAwait(TickerNext(tk)).(bool) || !tynelrt.PromiseAwait(TickerNext(tk)).(bool) {
+		t.Fatal("Ticker 前两次触发应返回 true")
+	}
+	TickerStop(tk)
+	TickerStop(tk) // 幂等
+	if tynelrt.PromiseAwait(TickerNext(tk)).(bool) {
+		t.Fatal("已停止的 Ticker 调用 TickerNext 应返回 false")
+	}
+
+	// 3. RuntimeStatsRaw & RuntimeGC
+	RuntimeGC()
+	tasks, cpus, gcCount, heapBytes, heapObjs := RuntimeStatsRaw()
+	if tasks < 1 || cpus < 1 || gcCount < 1 || heapBytes <= 0 || heapObjs <= 0 {
+		t.Fatalf("RuntimeStatsRaw 数值异常：tasks=%v cpus=%v gc=%v bytes=%v objs=%v", tasks, cpus, gcCount, heapBytes, heapObjs)
+	}
+}

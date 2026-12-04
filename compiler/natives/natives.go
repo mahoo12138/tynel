@@ -299,6 +299,9 @@ func buildRegistry() map[string]Binding {
 		deferredSpec     = "object{_promise:promise<T>}"
 		taskSpec         = "object{_promise:promise<T>,_signal:promise<void>,_taskBrand:string}"
 		taskGroupSpec    = "object{_groupBrand:string,_id:number,_signal:promise<void>}"
+		timerSpec        = "object{_id:number,_timerBrand:string}"
+		tickerSpec       = "object{_id:number,_tickerBrand:string}"
+		runtimeStatsSpec = "object{activeTasks:number,cpuCount:number,gcCount:number,heapAllocBytes:number,heapObjects:number}"
 		channelSpec      = "object{_channelBrand:string,_id:number,_phantom:array<T>}"
 		channelRecvSpec  = "object{closed:bool,ok:bool,value:optional<T>}"
 		selectCaseSpec   = "object{_caseBrand:string,_id:number}"
@@ -523,6 +526,15 @@ func buildRegistry() map[string]Binding {
 		{"tynel.async.task_spawn", []string{"T"}, []string{"fn(" + cancelTokenSpec + ")=>promise<T>"}, taskSpec, EffectAlloc, "立即启动独立可取消异步任务并返回 Task<T> 句柄"},
 		{"tynel.async.task_spawn_with_token", []string{"T"}, []string{cancelTokenSpec, "fn(" + cancelTokenSpec + ")=>promise<T>"}, taskSpec, EffectAlloc, "立即启动关联父取消令牌的独立异步任务并返回 Task<T> 句柄"},
 		{"tynel.async.with_timeout", []string{"T"}, []string{"promise<T>", "number"}, "promise<T>", EffectClock, "为 Promise<T> 附加毫秒超时上限，超时以 Error(timeout) 拒绝"},
+		{"tynel.async.runtime_gc", nil, []string{}, "void", EffectMutate, "触发一次受控垃圾回收周期"},
+		{"tynel.async.runtime_stats", nil, []string{}, runtimeStatsSpec, EffectRead, "返回当前运行时的活跃任务数、逻辑 CPU 数、GC 次数与堆内存统计"},
+		{"tynel.async.ticker_new", nil, []string{"number"}, tickerSpec, EffectClock, "创建以正毫秒周期触发的异步周期触发器 Ticker"},
+		{"tynel.async.ticker_next", nil, []string{tickerSpec}, "promise<bool>", EffectClock, "异步等待下一次 Ticker 周期触发（返回 true）或停止信号（返回 false）"},
+		{"tynel.async.ticker_stop", nil, []string{tickerSpec}, "void", EffectMutate, "幂等停止 Ticker 并唤醒等待者，保证零泄漏"},
+		{"tynel.async.timer_new", nil, []string{"number"}, timerSpec, EffectClock, "创建可停止、可重置的一次性异步定时器 Timer"},
+		{"tynel.async.timer_reset", nil, []string{timerSpec, "number"}, "bool", EffectClock, "将 Timer 重置为指定毫秒数，返回重置前是否处于活动状态"},
+		{"tynel.async.timer_stop", nil, []string{timerSpec}, "bool", EffectMutate, "停止 Timer 并唤醒等待者返回 false，返回停止前是否处于活动状态"},
+		{"tynel.async.timer_wait", nil, []string{timerSpec}, "promise<bool>", EffectClock, "异步等待 Timer 触发（返回 true）或被停止（返回 false）"},
 		{"tynel.async.yield_now", nil, []string{}, "promise<void>", EffectClock, "主动让出调度时间片一次并落定为 Promise<void>"},
 
 		// @tynel/encoding (14)

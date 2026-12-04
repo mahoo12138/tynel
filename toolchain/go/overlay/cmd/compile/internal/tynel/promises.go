@@ -213,7 +213,7 @@ func (s *supportSymbols) promiseAllSettledHelper(target *irPkg, promArrTypeID ty
 	return fn, nil
 }
 
-// asyncWrappedNatives 列出由 asyncNativeHelper 生成静态 Go IR 包装器的 24 项 @tynel/async 绑定。
+// asyncWrappedNatives 列出由 asyncNativeHelper 生成静态 Go IR 包装器的 32 项 @tynel/async 绑定。
 var asyncWrappedNatives = []string{
 	"tynel.async.cancel_source_cancel",
 	"tynel.async.cancel_source_new",
@@ -226,6 +226,7 @@ var asyncWrappedNatives = []string{
 	"tynel.async.deferred_reject",
 	"tynel.async.deferred_resolve",
 	"tynel.async.map_concurrent",
+	"tynel.async.runtime_stats",
 	"tynel.async.sleep_cancellable",
 	"tynel.async.task_await",
 	"tynel.async.task_cancel",
@@ -239,6 +240,13 @@ var asyncWrappedNatives = []string{
 	"tynel.async.task_is_done",
 	"tynel.async.task_spawn",
 	"tynel.async.task_spawn_with_token",
+	"tynel.async.ticker_new",
+	"tynel.async.ticker_next",
+	"tynel.async.ticker_stop",
+	"tynel.async.timer_new",
+	"tynel.async.timer_reset",
+	"tynel.async.timer_stop",
+	"tynel.async.timer_wait",
 }
 
 // asyncNativeHelper 生成并缓存 @tynel/async 的对象句柄包装与多态并发原语助手。
@@ -772,6 +780,99 @@ func (s *supportSymbols) asyncNativeHelper(target *irPkg, nativeID string, typeA
 		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_tg_wait$p%d", paramObjID), []*irType{gInfo.ptrType}, []*irType{s.promisePtrType}, pos)
 		fn.Body = []irNode{
 			irNewReturn(pos, []irNode{irNewCall(pos, s.asyncTaskGroupWait, []irNode{irNewSelector(pos, fn.Dcl[0], gInfo.fields["_id"])})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.async.timer_new", "tynel.async.ticker_new":
+		rInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		targetSym := s.asyncTimerNew
+		brandField, brandVal, namePrefix := "_timerBrand", "timer", "_tynel_async_timer_new"
+		if nativeID == "tynel.async.ticker_new" {
+			targetSym = s.asyncTickerNew
+			brandField, brandVal, namePrefix = "_tickerBrand", "ticker", "_tynel_async_ticker_new"
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("%s$r%d", namePrefix, resultTypeID), []*irType{irTypeFloat64()}, []*irType{rInfo.ptrType}, pos)
+		idVal := irNewLocal(fn, pos, irNewLocalSym("_id"), irTypeFloat64())
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), rInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssign(pos, idVal, irNewCall(pos, targetSym, []irNode{fn.Dcl[0]})),
+			irNewAssign(pos, res, irNewAlloc(pos, rInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields[brandField]), irNewCall(pos, s.fromUTF8, []irNode{irLitString(pos, brandVal)})),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["_id"]), idVal),
+			irNewReturn(pos, []irNode{res}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.async.timer_wait", "tynel.async.timer_stop", "tynel.async.ticker_next", "tynel.async.ticker_stop":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		var targetSym *irName
+		var retTypes []*irType
+		var namePrefix string
+		switch nativeID {
+		case "tynel.async.timer_wait":
+			targetSym, retTypes, namePrefix = s.asyncTimerWait, []*irType{s.promisePtrType}, "_tynel_async_timer_wait"
+		case "tynel.async.timer_stop":
+			targetSym, retTypes, namePrefix = s.asyncTimerStop, []*irType{irTypeBool()}, "_tynel_async_timer_stop"
+		case "tynel.async.ticker_next":
+			targetSym, retTypes, namePrefix = s.asyncTickerNext, []*irType{s.promisePtrType}, "_tynel_async_ticker_next"
+		case "tynel.async.ticker_stop":
+			targetSym, namePrefix = s.asyncTickerStop, "_tynel_async_ticker_stop"
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("%s$p%d", namePrefix, paramObjID), []*irType{pInfo.ptrType}, retTypes, pos)
+		call := irNewCall(pos, targetSym, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])})
+		if len(retTypes) == 0 {
+			fn.Body = []irNode{call, irNewReturn(pos, nil)}
+		} else {
+			fn.Body = []irNode{irNewReturn(pos, []irNode{call})}
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.async.timer_reset":
+		pInfo, err := s.object(paramObjID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_timer_reset$p%d", paramObjID), []*irType{pInfo.ptrType, irTypeFloat64()}, []*irType{irTypeBool()}, pos)
+		fn.Body = []irNode{
+			irNewReturn(pos, []irNode{irNewCall(pos, s.asyncTimerReset, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"]), fn.Dcl[1]})}),
+		}
+		s.collFuncs[key] = fn
+		s.collOrder = append(s.collOrder, fn)
+		return fn, nil
+
+	case "tynel.async.runtime_stats":
+		rInfo, err := s.object(resultTypeID)
+		if err != nil {
+			return nil, err
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_rt_stats$r%d", resultTypeID), nil, []*irType{rInfo.ptrType}, pos)
+		vTasks := irNewLocal(fn, pos, irNewLocalSym("_tasks"), irTypeFloat64())
+		vCpus := irNewLocal(fn, pos, irNewLocalSym("_cpus"), irTypeFloat64())
+		vGc := irNewLocal(fn, pos, irNewLocalSym("_gc"), irTypeFloat64())
+		vAlloc := irNewLocal(fn, pos, irNewLocalSym("_alloc"), irTypeFloat64())
+		vObjs := irNewLocal(fn, pos, irNewLocalSym("_objs"), irTypeFloat64())
+		res := irNewLocal(fn, pos, irNewLocalSym("_res"), rInfo.ptrType)
+		fn.Body = []irNode{
+			irNewAssignMulti(pos, []irNode{vTasks, vCpus, vGc, vAlloc, vObjs}, irNewCall(pos, s.asyncRuntimeStatsRaw, nil)),
+			irNewAssign(pos, res, irNewAlloc(pos, rInfo.structType)),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["activeTasks"]), vTasks),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["cpuCount"]), vCpus),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["gcCount"]), vGc),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["heapAllocBytes"]), vAlloc),
+			irNewAssign(pos, irNewSelector(pos, res, rInfo.fields["heapObjects"]), vObjs),
+			irNewReturn(pos, []irNode{res}),
 		}
 		s.collFuncs[key] = fn
 		s.collOrder = append(s.collOrder, fn)

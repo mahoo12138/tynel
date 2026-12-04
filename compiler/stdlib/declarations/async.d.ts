@@ -24,6 +24,24 @@ export interface TaskGroup {
   readonly _signal: Promise<void>;
 }
 
+export interface Timer {
+  readonly _timerBrand: string;
+  readonly _id: number;
+}
+
+export interface Ticker {
+  readonly _tickerBrand: string;
+  readonly _id: number;
+}
+
+export interface RuntimeStats {
+  readonly activeTasks: number;
+  readonly cpuCount: number;
+  readonly gcCount: number;
+  readonly heapAllocBytes: number;
+  readonly heapObjects: number;
+}
+
 export declare function sleep(ms: number): Promise<void>;
 export declare function sleepCancellable(ms: number, token: CancellationToken): Promise<void>;
 export declare function yieldNow(): Promise<void>;
@@ -51,3 +69,12 @@ export declare function taskGroupToken(group: TaskGroup): CancellationToken;
 export declare function taskGroupCancel(group: TaskGroup, reason: string): void;
 export declare function taskGroupSpawn(group: TaskGroup, fn: (token: CancellationToken) => Promise<void>): void;
 export declare function taskGroupWait(group: TaskGroup): Promise<void>;
+export declare function timerNew(ms: number): Timer;
+export declare function timerWait(timer: Timer): Promise<boolean>;
+export declare function timerReset(timer: Timer, ms: number): boolean;
+export declare function timerStop(timer: Timer): boolean;
+export declare function tickerNew(intervalMs: number): Ticker;
+export declare function tickerNext(ticker: Ticker): Promise<boolean>;
+export declare function tickerStop(ticker: Ticker): void;
+export declare function runtimeStats(): RuntimeStats;
+export declare function runtimeGc(): void;

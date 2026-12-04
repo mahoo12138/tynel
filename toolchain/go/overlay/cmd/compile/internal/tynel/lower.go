@@ -1144,7 +1144,8 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 							}
 						}
 					}
-				case "tynel.async.map_concurrent", "tynel.async.task_group_new":
+				case "tynel.async.map_concurrent", "tynel.async.task_group_new",
+					"tynel.async.timer_new", "tynel.async.ticker_new", "tynel.async.runtime_stats":
 				default:
 					if len(e.Args) > 0 {
 						argType, err := b.exprType(&e.Args[0], sc)

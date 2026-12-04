@@ -106,6 +106,14 @@ const (
 	supportAsyncTaskGroupNew                = "tynelAsyncTaskGroupNew"
 	supportAsyncTaskGroupSpawn              = "tynelAsyncTaskGroupSpawn"
 	supportAsyncTaskGroupWait               = "tynelAsyncTaskGroupWait"
+	supportAsyncTimerNew                    = "tynelAsyncTimerNew"
+	supportAsyncTimerWait                   = "tynelAsyncTimerWait"
+	supportAsyncTimerReset                  = "tynelAsyncTimerReset"
+	supportAsyncTimerStop                   = "tynelAsyncTimerStop"
+	supportAsyncTickerNew                   = "tynelAsyncTickerNew"
+	supportAsyncTickerNext                  = "tynelAsyncTickerNext"
+	supportAsyncTickerStop                  = "tynelAsyncTickerStop"
+	supportAsyncRuntimeStatsRaw             = "tynelAsyncRuntimeStatsRaw"
 
 	supportChannelRecvItemType     = "tynelChannelRecvItem"
 	supportSyncChannelNew          = "tynelSyncChannelNew"
@@ -265,6 +273,14 @@ type supportSymbols struct {
 	asyncTaskGroupNew            *irName
 	asyncTaskGroupSpawn          *irName
 	asyncTaskGroupWait           *irName
+	asyncTimerNew                *irName
+	asyncTimerWait               *irName
+	asyncTimerReset              *irName
+	asyncTimerStop               *irName
+	asyncTickerNew               *irName
+	asyncTickerNext              *irName
+	asyncTickerStop              *irName
+	asyncRuntimeStatsRaw         *irName
 	channelRecvItemType          *irType
 	syncChannelNew               *irName
 	syncChannelSend              *irName
@@ -550,6 +566,14 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportAsyncTaskGroupNew, &s.asyncTaskGroupNew},
 		{supportAsyncTaskGroupSpawn, &s.asyncTaskGroupSpawn},
 		{supportAsyncTaskGroupWait, &s.asyncTaskGroupWait},
+		{supportAsyncTimerNew, &s.asyncTimerNew},
+		{supportAsyncTimerWait, &s.asyncTimerWait},
+		{supportAsyncTimerReset, &s.asyncTimerReset},
+		{supportAsyncTimerStop, &s.asyncTimerStop},
+		{supportAsyncTickerNew, &s.asyncTickerNew},
+		{supportAsyncTickerNext, &s.asyncTickerNext},
+		{supportAsyncTickerStop, &s.asyncTickerStop},
+		{supportAsyncRuntimeStatsRaw, &s.asyncRuntimeStatsRaw},
 		{supportSyncChannelNew, &s.syncChannelNew},
 		{supportSyncChannelSend, &s.syncChannelSend},
 		{supportSyncChannelTrySend, &s.syncChannelTrySend},
