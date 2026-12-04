@@ -70,7 +70,7 @@
 | 解构绑定与参数解构（含对象/数组/元组 `...rest`） | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | 对象、数组、元组解构及 `...rest` 剩余解构已在 `a2ead89` 落地 |
 | `class` 基础、继承、多态、抽象类、`super`、`instanceof` | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | 支持 `constructor`、参数属性、实例/静态成员、`private`/`protected`/`readonly`、`implements`、`extends` 单继承、`abstract`、`override` 与 `Error` 子类化；未绑定方法逃逸按 `cap.unbound-method` 拒绝 |
 | 泛型类、泛型方法、泛型基类继承、`get`/`set` 访问器 | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | 已在 `3ce2728` 与 `934e328` 落地（单态化与访问器降低），含 `tests/source/generics_protocol_test.go` 与 `phase3b_accessors_generic_base_test.go` |
-| ECMAScript 私有字段 `#field` | `parsed` | `拒绝` | `拒绝` | `拒绝` | `planned` | 当前在前端适配器显式拦截，规划于 Stage 18 `S18.1` |
+| ECMAScript 私有字段 `#field`、私有方法与私有访问器 | `parsed` | `SEMA` | `已验证` | `GoFork+C99` | `supported` | Stage 18 `S18.1` 落地：按声明类 ID 词法隔离编码（`$priv$<id>$<name>`），支持实例/静态私有字段、`readonly #id`、`#method()`、`get #x`/`set #x`、同类他实例访问及子类同名 `#field` 隔离；外部越权访问在默认模式与 `TYNEL_CHECKER=sema` 均拒绝（`sema.private-access`） |
 | `declare` / `.d.ts` 环境声明（用户源码侧） | `parsed` | `拒绝` | `拒绝` | `拒绝` | `planned` | 内置标准库 `.d.ts` 由编译器受控加载；用户侧 `.d.ts` 与 `declare` 按 `cap.unsupported-declaration` 拒绝，规划于 Stage 18 `S18.2` |
 | TypeScript `namespace` 与模块增强 | `parsed` | `未定义` | `未实现` | `拒绝` | `planned` | 规划于 Stage 18 `S18.3` |
 | 装饰器（Decorators） | `parsed` | `未定义` | `未实现` | `拒绝` | `deferred` | 规划于 Stage 18 `S18.7`（需先锁定版本基线与初始化顺序 RFC） |

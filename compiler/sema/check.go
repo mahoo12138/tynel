@@ -100,6 +100,8 @@ type checker struct {
 	callNodes         map[int]*frontend.Node
 	callCalleeByStart map[int]int
 	arrowParams       []map[string]bool
+	currentClass      int
+	inConstructor     bool
 	findings          []Finding
 }
 
@@ -824,14 +826,20 @@ func (c *checker) paramAt(decl *frontend.Declaration, index int) *frontend.Decla
 func (c *checker) checkDeclarations() {
 	for i := range c.facts.Declarations {
 		d := &c.facts.Declarations[i]
+		prevClass := c.currentClass
+		if d.Owner != 0 {
+			c.currentClass = d.Owner
+		} else {
+			c.currentClass = 0
+		}
 		if d.Type != nil && !c.facts.ContainsTypeParameter(d.Type) {
 			if _, err := c.eval.Evaluate(d.Type); err != nil {
 				c.report(d.Start, evalErrorCode(err), "声明 %q 的类型求值失败：%v", d.Name, err)
 			}
 		}
-		if (d.Kind == frontend.DeclConst || d.Kind == frontend.DeclModuleLet || d.Kind == frontend.DeclVar) && d.Body != nil {
+		if (d.Kind == frontend.DeclConst || d.Kind == frontend.DeclModuleLet || d.Kind == frontend.DeclVar || d.Kind == frontend.DeclField || d.Kind == frontend.DeclStaticField) && d.Body != nil {
 			c.checkNode(d.Body, nil, false, nil)
-			if d.Type != nil {
+			if d.Type != nil && !c.facts.ContainsTypeParameter(d.Type) {
 				if initType := c.effectiveType(d.Body, nil); initType != nil {
 					if !c.eval.AssignableTo(initType, d.Type) {
 						c.report(d.Start, "sema.type-mismatch", "不能将类型 %s 赋值给 %q（类型 %s）",
@@ -842,6 +850,12 @@ func (c *checker) checkDeclarations() {
 		}
 		if (d.Kind == frontend.DeclFunction || d.Kind == frontend.DeclMethod) && d.TypePredicate != nil {
 			c.checkTypePredicate(d)
+		}
+		if d.Kind == frontend.DeclConstructor && d.Body != nil {
+			prevCtor := c.inConstructor
+			c.inConstructor = true
+			c.checkNode(d.Body, &frontend.Type{Kind: frontend.KindVoid}, false, nil)
+			c.inConstructor = prevCtor
 		}
 		if (d.Kind == frontend.DeclFunction || d.Kind == frontend.DeclMethod) && d.Body != nil {
 			expectedRet := d.Result
@@ -860,6 +874,7 @@ func (c *checker) checkDeclarations() {
 				}
 			}
 		}
+		c.currentClass = prevClass
 	}
 }
 
@@ -1914,6 +1929,15 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		return
 	case "PropertyAccessExpression":
 		if len(n.Children) >= 1 && n.Name != "" {
+			c.checkPrivateAccess(n.Start, n.Name)
+			if n.Children[0].Kind == "Identifier" && n.Children[0].Target > 0 {
+				if cls, ok := c.classesByID[n.Children[0].Target]; ok {
+					if !c.hasClassStaticMember(cls.ID, n.Name) {
+						c.report(n.Start, "sema.unknown-property", "类 %q 上不存在静态成员 %q", cls.Name, n.Name)
+					}
+					return
+				}
+			}
 			if baseType := c.effectiveType(&n.Children[0], env); baseType != nil {
 				base, err := c.eval.Evaluate(baseType)
 				if err == nil && base != nil {
@@ -2057,6 +2081,9 @@ func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName s
 
 func (c *checker) checkPropertyWritable(start int, propAccess *frontend.Node, env map[int]*frontend.Type) {
 	if propAccess == nil || len(propAccess.Children) < 1 || propAccess.Name == "" {
+		return
+	}
+	if c.inConstructor && propAccess.Children[0].Kind == "ThisKeyword" {
 		return
 	}
 	baseType := c.effectiveType(&propAccess.Children[0], env)

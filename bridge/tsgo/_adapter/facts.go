@@ -247,6 +247,7 @@ func (s *Session) Facts() ([]byte, error) {
 		stdlibByFile:   s.stdlibByFile,
 		ids:            make(map[*ast.Symbol]int),
 		declByNode:     make(map[*ast.Node]int),
+		classIDByNode:  make(map[*ast.Node]int),
 		declNameNodes:  make(map[*ast.Node]bool),
 		typeTableByPtr: make(map[*checker.Type]int),
 		payload: factsPayload{
@@ -271,10 +272,73 @@ type factBuilder struct {
 	stdlibByFile   map[string]string
 	ids            map[*ast.Symbol]int
 	declByNode     map[*ast.Node]int
+	classIDByNode  map[*ast.Node]int
 	declNameNodes  map[*ast.Node]bool
 	nextID         int
 	typeTableByPtr map[*checker.Type]int
 	payload        factsPayload
+}
+
+// privateMemberName 将类内 ES 私有成员 #name 编码为按声明类 ID 词法隔离的规范名。
+func privateMemberName(ownerClassID int, raw string) string {
+	if idx := strings.LastIndexByte(raw, '#'); idx >= 0 {
+		raw = raw[idx+1:]
+	}
+	return fmt.Sprintf("$priv$%d$%s", ownerClassID, raw)
+}
+
+func (b *factBuilder) classIDOfNode(clsNode *ast.Node) int {
+	if clsNode == nil {
+		return 0
+	}
+	if id := b.classIDByNode[clsNode]; id != 0 {
+		return id
+	}
+	if name := clsNode.Name(); name != nil {
+		if sym := b.checker.GetSymbolAtLocation(name); sym != nil {
+			id := b.declare(sym)
+			b.classIDByNode[clsNode] = id
+			return id
+		}
+	}
+	if sym := b.checker.GetSymbolAtLocation(clsNode); sym != nil {
+		id := b.declare(sym)
+		b.classIDByNode[clsNode] = id
+		return id
+	}
+	return 0
+}
+
+// privateOwnerClassID 若符号对应 ES 类私有成员（#field/#method/get #x/set #x），
+// 返回其声明类 ID 与原始私有标识符文本。
+func (b *factBuilder) privateOwnerClassID(sym *ast.Symbol) (int, string, bool) {
+	if sym == nil {
+		return 0, "", false
+	}
+	checkDecl := func(d *ast.Node) (int, string, bool) {
+		if d == nil {
+			return 0, "", false
+		}
+		name := d.Name()
+		if name == nil || name.Kind != ast.KindPrivateIdentifier {
+			return 0, "", false
+		}
+		for p := d.Parent; p != nil; p = p.Parent {
+			if ast.IsClassLike(p) {
+				return b.classIDOfNode(p), name.Text(), true
+			}
+		}
+		return 0, name.Text(), true
+	}
+	if id, raw, ok := checkDecl(sym.ValueDeclaration); ok {
+		return id, raw, true
+	}
+	for _, d := range sym.Declarations {
+		if id, raw, ok := checkDecl(d); ok {
+			return id, raw, true
+		}
+	}
+	return 0, "", false
 }
 
 func (b *factBuilder) allocTypeID() int {
@@ -787,6 +851,7 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 			classID = b.nextID
 		}
 	}
+	b.classIDByNode[node] = classID
 
 	var instType factType
 	if sym != nil {
@@ -840,7 +905,7 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 			case ast.IsPropertyDeclaration(m):
 				prop := m.AsPropertyDeclaration()
 				pNameNode := prop.Name()
-				if pNameNode == nil || pNameNode.Kind == ast.KindPrivateIdentifier || pNameNode.Kind == ast.KindComputedPropertyName {
+				if pNameNode == nil || pNameNode.Kind == ast.KindComputedPropertyName {
 					kind := "ComputedPropertyName"
 					if pNameNode != nil {
 						kind = kindName(pNameNode.Kind)
@@ -852,7 +917,12 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 					})
 					continue
 				}
-				pName := propertyName(pNameNode)
+				pName := ""
+				if pNameNode.Kind == ast.KindPrivateIdentifier {
+					pName = privateMemberName(classID, pNameNode.Text())
+				} else {
+					pName = propertyName(pNameNode)
+				}
 				if pName == "" {
 					classBody.Children = append(classBody.Children, factNode{
 						Kind:   "ComputedPropertyName",
@@ -940,7 +1010,7 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 				meth := m.AsMethodDeclaration()
 				mNameNode := meth.Name()
 				isSymIter := isSymbolIteratorName(mNameNode)
-				if mNameNode == nil || mNameNode.Kind == ast.KindPrivateIdentifier || (mNameNode.Kind == ast.KindComputedPropertyName && !isSymIter) {
+				if mNameNode == nil || (mNameNode.Kind == ast.KindComputedPropertyName && !isSymIter) {
 					kind := "ComputedPropertyName"
 					if mNameNode != nil {
 						kind = kindName(mNameNode.Kind)
@@ -956,6 +1026,8 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 				mName := ""
 				if isSymIter {
 					mName = "[Symbol.iterator]"
+				} else if mNameNode.Kind == ast.KindPrivateIdentifier {
+					mName = privateMemberName(classID, mNameNode.Text())
 				} else {
 					mName = propertyName(mNameNode)
 				}
@@ -1046,7 +1118,7 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 				items = append(items, pending{index: methIdx, node: m, isFunc: true})
 			case ast.IsGetAccessorDeclaration(m), ast.IsSetAccessorDeclaration(m):
 				mNameNode := m.Name()
-				if mNameNode == nil || mNameNode.Kind == ast.KindPrivateIdentifier || mNameNode.Kind == ast.KindComputedPropertyName {
+				if mNameNode == nil || mNameNode.Kind == ast.KindComputedPropertyName {
 					kind := "ComputedPropertyName"
 					if mNameNode != nil {
 						kind = kindName(mNameNode.Kind)
@@ -1058,7 +1130,12 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 					})
 					continue
 				}
-				aName := propertyName(mNameNode)
+				aName := ""
+				if mNameNode.Kind == ast.KindPrivateIdentifier {
+					aName = privateMemberName(classID, mNameNode.Text())
+				} else {
+					aName = propertyName(mNameNode)
+				}
 				if aName == "" {
 					classBody.Children = append(classBody.Children, factNode{
 						Kind:   "ComputedPropertyName",
@@ -1809,6 +1886,11 @@ func (b *factBuilder) target(sym *ast.Symbol) (module, name string) {
 			return b.normalizeModule(file.FileName()), "default"
 		}
 		if declName := decl.Name(); declName != nil {
+			if declName.Kind == ast.KindPrivateIdentifier {
+				if ownerID, raw, ok := b.privateOwnerClassID(sym); ok && ownerID > 0 {
+					return b.normalizeModule(file.FileName()), privateMemberName(ownerID, raw)
+				}
+			}
 			return b.normalizeModule(file.FileName()), declName.Text()
 		}
 	}
@@ -2511,12 +2593,16 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 		}
 	}
 	for _, prop := range b.checker.GetPropertiesOfType(t) {
+		propName := prop.Name
+		if ownerID, raw, isPriv := b.parent.privateOwnerClassID(prop); isPriv && ownerID > 0 {
+			propName = privateMemberName(ownerID, raw)
+		}
 		if prop.Flags&ast.SymbolFlagsMethod != 0 {
 			if depth <= 2 && !isBundledSymbol(prop) && len(out.Methods) < maxFactTypeProperties {
 				mType := b.build(b.checker.GetTypeOfSymbol(prop), depth+1)
 				if mType.Kind == "function" {
 					out.Methods = append(out.Methods, factProperty{
-						Name:     prop.Name,
+						Name:     propName,
 						Optional: prop.Flags&ast.SymbolFlagsOptional != 0,
 						Type:     mType,
 					})
@@ -2544,7 +2630,7 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 			}
 		}
 		out.Properties = append(out.Properties, factProperty{
-			Name:     prop.Name,
+			Name:     propName,
 			Optional: prop.Flags&ast.SymbolFlagsOptional != 0,
 			Readonly: readonlyProp,
 			Type:     propType,
@@ -2983,7 +3069,19 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		// 让 console.log 看起来有两个子节点。
 		access := node.AsPropertyAccessExpression()
 		if name := access.Name(); name != nil {
-			out.Name = name.Text()
+			if name.Kind == ast.KindPrivateIdentifier {
+				if sym := b.checker.GetSymbolAtLocation(name); sym != nil {
+					if ownerID, raw, ok := b.privateOwnerClassID(sym); ok && ownerID > 0 {
+						out.Name = privateMemberName(ownerID, raw)
+					} else {
+						out.Name = name.Text()
+					}
+				} else {
+					out.Name = name.Text()
+				}
+			} else {
+				out.Name = name.Text()
+			}
 		}
 		if access.Expression != nil {
 			if child := b.bodyNode(access.Expression); child != nil {

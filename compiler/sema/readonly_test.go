@@ -139,3 +139,63 @@ func TestSEMA002ReadonlyUtilityAndWriteChecks(t *testing.T) {
 		}
 	})
 }
+
+func TestSEMAPrivateFieldLexicalAccessAndConstructorReadonly(t *testing.T) {
+	numT := frontend.Type{Kind: frontend.KindNumber}
+	boxType := frontend.Type{
+		Kind: frontend.KindObject,
+		Name: "Box",
+		Properties: []frontend.Property{
+			{Name: "$priv$1$id", Readonly: true, Type: numT},
+			{Name: "$priv$1$count", Type: numT},
+		},
+	}
+
+	facts := &frontend.Facts{
+		File: "priv_sema.ts",
+		Declarations: []frontend.Declaration{
+			{ID: 1, Kind: frontend.DeclClass, Name: "Box", Type: &boxType},
+			{ID: 2, Kind: frontend.DeclStaticField, Owner: 1, Static: true, Name: "$priv$1$total", Type: &numT},
+			{
+				ID:     3,
+				Kind:   frontend.DeclConstructor,
+				Owner:  1,
+				Name:   "constructor",
+				Result: &boxType,
+				Body: &frontend.Node{
+					Kind: "Block",
+					Children: []frontend.Node{
+						{
+							Kind: "BinaryExpression",
+							Op:   "=",
+							Children: []frontend.Node{
+								{Kind: "PropertyAccessExpression", Name: "$priv$1$id", Children: []frontend.Node{{Kind: "ThisKeyword", Type: &boxType}}},
+								{Kind: "NumericLiteral", Name: "1", Type: &numT},
+							},
+						},
+						{
+							Kind: "BinaryExpression",
+							Op:   "+=",
+							Children: []frontend.Node{
+								{Kind: "PropertyAccessExpression", Name: "$priv$1$total", Children: []frontend.Node{{Kind: "Identifier", Name: "Box", Target: 1, Type: &boxType}}},
+								{Kind: "NumericLiteral", Name: "1", Type: &numT},
+							},
+						},
+					},
+				},
+			},
+			{ID: 4, Kind: frontend.DeclConst, Name: "b", Type: &boxType},
+		},
+		Module: &frontend.Node{
+			Kind: "Block",
+			Children: []frontend.Node{
+				{Kind: "PropertyAccessExpression", Name: "$priv$1$count", Children: []frontend.Node{{Kind: "Identifier", Name: "b", Target: 4, Type: &boxType}}},
+			},
+		},
+	}
+
+	findings := Check(nil, facts)
+	if len(findings) != 1 || findings[0].Code != "sema.private-access" {
+		t.Fatalf("expected exactly 1 sema.private-access for external #count access, got: %+v", findings)
+	}
+}
