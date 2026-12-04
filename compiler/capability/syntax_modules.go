@@ -70,7 +70,7 @@ func (c *checker) destructuringDecl(n *frontend.Node) {
 	c.bindingPattern(pat, init.Type, "解构")
 }
 
-// bindingPattern 递归检查对象解构与定长元组解构模式。
+// bindingPattern 递归检查对象解构、定长元组解构与动态数组解构模式（含剩余元素/属性）。
 func (c *checker) bindingPattern(pat *frontend.Node, srcType *frontend.Type, what string) {
 	if pat == nil || srcType == nil {
 		return
@@ -86,6 +86,7 @@ func (c *checker) bindingPattern(pat *frontend.Node, srcType *frontend.Type, wha
 			c.report(pat.Start, "cap.bad-type", "%s对象类型的%s", what, reason)
 			return
 		}
+		excluded := make(map[string]bool, len(pat.Children))
 		for i := range pat.Children {
 			elem := &pat.Children[i]
 			if elem.Kind != "BindingElement" {
@@ -93,13 +94,44 @@ func (c *checker) bindingPattern(pat *frontend.Node, srcType *frontend.Type, wha
 				continue
 			}
 			if elem.Op == "..." {
-				c.report(elem.Start, "cap.unsupported-syntax", "对象解构中的剩余属性 (...rest) 不在本阶段子集内")
+				if i != len(pat.Children)-1 {
+					c.report(elem.Start, "cap.unsupported-syntax", "对象解构中的剩余属性 (...rest) 必须位于最后")
+					continue
+				}
+				if elem.Decl == 0 {
+					c.report(elem.Start, "cap.unsupported-syntax", "对象剩余属性 (...rest) 缺少局部声明")
+					continue
+				}
+				decl, ok := c.facts.Declaration(elem.Decl)
+				if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) || decl.Type == nil {
+					c.report(elem.Start, "cap.unknown-name", "对象剩余属性 (...rest) 没有有效的局部声明或类型摘要")
+					continue
+				}
+				restType := c.facts.ResolveType(decl.Type)
+				if restType.Kind != frontend.KindObject {
+					c.report(elem.Start, "cap.bad-type", "对象剩余属性 (...rest) 的类型是 %s，需要对象类型", describeType(restType))
+					continue
+				}
+				if reason := c.objectProblem(restType, 0); reason != "" {
+					c.report(elem.Start, "cap.bad-type", "对象剩余属性 (...rest) 的%s", reason)
+					continue
+				}
+				for j := range restType.Properties {
+					rp := &restType.Properties[j]
+					if excluded[rp.Name] {
+						continue
+					}
+					if propertyNamed(resolved, rp.Name) == nil {
+						c.report(elem.Start, "cap.unknown-field", "类型 %s 没有剩余属性 %q", describeType(resolved), rp.Name)
+					}
+				}
 				continue
 			}
 			if elem.Name == "" {
 				c.report(elem.Start, "cap.unsupported-syntax", "对象解构不支持计算属性名")
 				continue
 			}
+			excluded[elem.Name] = true
 			prop := propertyNamed(resolved, elem.Name)
 			if prop == nil {
 				c.report(elem.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(resolved), elem.Name)
@@ -109,11 +141,34 @@ func (c *checker) bindingPattern(pat *frontend.Node, srcType *frontend.Type, wha
 		}
 	case "ArrayBindingPattern":
 		if resolved.Kind == frontend.KindArray {
-			c.report(pat.Start, "cap.unsupported-syntax", "动态数组 T[] 解构不在本阶段子集内；只支持定长元组解构")
+			if reason := c.arrayProblem(resolved, 0); reason != "" {
+				c.report(pat.Start, "cap.bad-type", "%s数组类型的%s", what, reason)
+				return
+			}
+			elemType := c.facts.ResolveType(resolved.Element)
+			for i := range pat.Children {
+				elem := &pat.Children[i]
+				if elem.Kind == "OmittedExpression" {
+					continue
+				}
+				if elem.Kind != "BindingElement" {
+					c.report(elem.Start, "cap.unsupported-syntax", "数组解构包含不支持的子节点 %s", elem.Kind)
+					continue
+				}
+				if elem.Op == "..." {
+					if i != len(pat.Children)-1 {
+						c.report(elem.Start, "cap.unsupported-syntax", "数组解构中的剩余元素 (...rest) 必须位于最后")
+						continue
+					}
+					c.bindingElement(elem, resolved, what+"剩余元素")
+					continue
+				}
+				c.bindingElement(elem, elemType, fmt.Sprintf("%s第 %d 个元素", what, i+1))
+			}
 			return
 		}
 		if resolved.Kind != frontend.KindTuple {
-			c.report(pat.Start, "cap.bad-type", "%s目标类型是 %s，需要定长元组类型", what, describeType(resolved))
+			c.report(pat.Start, "cap.bad-type", "%s目标类型是 %s，需要定长元组或数组类型", what, describeType(resolved))
 			return
 		}
 		if reason := c.tupleProblem(resolved, 0); reason != "" {
@@ -133,7 +188,32 @@ func (c *checker) bindingPattern(pat *frontend.Node, srcType *frontend.Type, wha
 				continue
 			}
 			if elem.Op == "..." {
-				c.report(elem.Start, "cap.unsupported-syntax", "元组解构中的剩余元素 (...rest) 不在本阶段子集内")
+				if i != len(pat.Children)-1 {
+					c.report(elem.Start, "cap.unsupported-syntax", "元组解构中的剩余元素 (...rest) 必须位于最后")
+					continue
+				}
+				if elem.Decl == 0 {
+					c.report(elem.Start, "cap.unsupported-syntax", "元组剩余元素 (...rest) 缺少局部声明")
+					continue
+				}
+				decl, ok := c.facts.Declaration(elem.Decl)
+				if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) || decl.Type == nil {
+					c.report(elem.Start, "cap.unknown-name", "元组剩余元素 (...rest) 没有有效的局部声明或类型摘要")
+					continue
+				}
+				restType := c.facts.ResolveType(decl.Type)
+				switch restType.Kind {
+				case frontend.KindTuple:
+					if reason := c.tupleProblem(restType, 0); reason != "" {
+						c.report(elem.Start, "cap.bad-type", "元组剩余元素 (...rest) 的%s", reason)
+					}
+				case frontend.KindArray:
+					if reason := c.arrayProblem(restType, 0); reason != "" {
+						c.report(elem.Start, "cap.bad-type", "元组剩余元素 (...rest) 的%s", reason)
+					}
+				default:
+					c.report(elem.Start, "cap.bad-type", "元组剩余元素 (...rest) 的类型是 %s，需要元组或数组类型", describeType(restType))
+				}
 				continue
 			}
 			if idx >= len(resolved.Elements) {

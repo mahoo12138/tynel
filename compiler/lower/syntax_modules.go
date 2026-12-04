@@ -117,7 +117,7 @@ func (l *lowerer) lowerDestructuringDecl(declNode *frontend.Node, sc *scope) ([]
 	return append(pre, bindStmts...), nil
 }
 
-// lowerBindingPattern 递归降低对象/元组解构模式，按源码顺序生成绑定语句。
+// lowerBindingPattern 递归降低对象/元组/动态数组解构模式（含剩余属性与剩余元素），按源码顺序生成绑定语句。
 func (l *lowerer) lowerBindingPattern(pat *frontend.Node, src *nir.Expr, srcID int, sc *scope) ([]nir.Stmt, error) {
 	var out []nir.Stmt
 	switch pat.Kind {
@@ -128,7 +128,60 @@ func (l *lowerer) lowerBindingPattern(pat *frontend.Node, src *nir.Expr, srcID i
 		}
 		for i := range pat.Children {
 			elem := &pat.Children[i]
-			if elem.Kind != "BindingElement" || elem.Op == "..." || elem.Name == "" {
+			if elem.Kind != "BindingElement" {
+				return nil, l.fail(elem.Start, "lower.unsupported-statement", "不支持的对象解构元素")
+			}
+			if elem.Op == "..." {
+				decl, ok := l.facts.Declaration(elem.Decl)
+				if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) || decl.Type == nil {
+					return nil, l.fail(elem.Start, "lower.bad-declaration", "对象剩余属性 (...rest) 缺少声明或类型")
+				}
+				wantID, err := l.valueTypeID(decl.Type)
+				if err != nil {
+					return nil, l.fail(elem.Start, "lower.bad-type", "对象剩余属性 %q：%v", decl.Name, err)
+				}
+				restDef := l.types.objectDef(wantID)
+				if restDef == nil {
+					return nil, l.fail(elem.Start, "lower.bad-type", "对象剩余属性 %q 不是静态对象类型", decl.Name)
+				}
+				pos := l.pos(elem.Start)
+				fields := make([]nir.ObjectField, 0, len(restDef.Properties))
+				for j := range restDef.Properties {
+					rp := &restDef.Properties[j]
+					var sp *nir.TypeProperty
+					for k := range def.Properties {
+						if def.Properties[k].Name == rp.Name {
+							sp = &def.Properties[k]
+							break
+						}
+					}
+					if sp == nil {
+						return nil, l.fail(elem.Start, "lower.unknown-field", "类型 %s 没有剩余属性 %q", l.typeLabel(srcID), rp.Name)
+					}
+					fieldExpr := &nir.Expr{Op: nir.OpField, Name: sp.Name, Operand: src, Pos: pos}
+					convExpr, convPre, err := l.convertExprToType(fieldExpr, sp.Type, rp.Type, elem.Start, sc, nil)
+					if err != nil {
+						return nil, err
+					}
+					out = append(out, convPre...)
+					if convExpr.Op != nir.OpLocal {
+						tmp := l.tempName()
+						out = append(out, l.emitTemp(sc, tmp, convExpr, pos, rp.Type))
+						convExpr = localExpr(tmp, pos)
+					}
+					fields = append(fields, nir.ObjectField{Name: rp.Name, Value: *convExpr})
+				}
+				objName := l.tempName()
+				l.addTempBinding(sc, objName, wantID, pos)
+				out = append(out, nir.Stmt{Op: nir.OpObject, Name: objName, Type: wantID, Fields: fields, Pos: pos})
+				stmts, err := l.lowerBindingElement(elem, localExpr(objName, pos), wantID, sc)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, stmts...)
+				continue
+			}
+			if elem.Name == "" {
 				return nil, l.fail(elem.Start, "lower.unsupported-statement", "不支持的对象解构元素")
 			}
 			var prop *nir.TypeProperty
@@ -150,9 +203,214 @@ func (l *lowerer) lowerBindingPattern(pat *frontend.Node, src *nir.Expr, srcID i
 		}
 		return out, nil
 	case "ArrayBindingPattern":
+		if arrDef := l.types.arrayDef(srcID); arrDef != nil {
+			elemID := arrDef.Element
+			idx := 0
+			for i := range pat.Children {
+				elem := &pat.Children[i]
+				if elem.Kind == "OmittedExpression" {
+					idx++
+					continue
+				}
+				if elem.Kind != "BindingElement" {
+					return nil, l.fail(elem.Start, "lower.unsupported-statement", "不支持的数组解构元素")
+				}
+				pos := l.pos(elem.Start)
+				if elem.Op == "..." {
+					// 通过 OpWhile + array_append 将 src[idx:] 拷贝为新切片，天然安全处理 idx >= len(src) 的空切片情形。
+					emptyName := l.tempName()
+					l.addTempBinding(sc, emptyName, srcID, pos)
+					out = append(out, nir.Stmt{Op: nir.OpArray, Name: emptyName, Type: srcID, Pos: pos})
+					mutAcc := l.tempName()
+					out = append(out, l.emitLet(sc, mutAcc, localExpr(emptyName, pos), pos, "", nir.DebugLocalTemporary, srcID, true))
+					idxName := l.tempName()
+					out = append(out, l.emitLet(sc, idxName, numberExpr(float64(idx), pos), pos, "", nir.DebugLocalTemporary, nir.TypeNumber, true))
+
+					loopID := l.nextLoop + 1
+					l.nextLoop = loopID
+					loopSc := l.childScope(sc, nir.DebugScopeLoop, elem)
+					rawElem := l.tempName()
+					l.addTempBinding(loopSc, rawElem, elemID, pos)
+					loopBody := []nir.Stmt{
+						{
+							Op:    nir.OpIndex,
+							Name:  rawElem,
+							Type:  elemID,
+							Value: src,
+							Index: localExpr(idxName, pos),
+							Pos:   pos,
+						},
+						{
+							Op:   nir.OpSet,
+							Name: mutAcc,
+							Value: &nir.Expr{
+								Op:       nir.OpNative,
+								Function: "tynel.collections.array_append",
+								Args:     []nir.Expr{*localExpr(mutAcc, pos), *localExpr(rawElem, pos)},
+								TypeArgs: []int{elemID},
+								Type:     srcID,
+								Pos:      pos,
+							},
+							Pos: pos,
+						},
+						{
+							Op:   nir.OpSet,
+							Name: idxName,
+							Value: &nir.Expr{
+								Op:       nir.OpBinary,
+								Operator: "+",
+								Left:     localExpr(idxName, pos),
+								Right:    numberExpr(1, pos),
+								Pos:      pos,
+							},
+							Pos: pos,
+						},
+					}
+					cond := &nir.Expr{
+						Op:       nir.OpCompare,
+						Operator: "<",
+						Left:     localExpr(idxName, pos),
+						Right:    &nir.Expr{Op: nir.OpLen, Operand: src, Pos: pos},
+						Pos:      pos,
+					}
+					out = append(out, nir.Stmt{Op: nir.OpWhile, Cond: cond, Body: loopBody, ID: loopID, Pos: pos})
+					stmts, err := l.lowerBindingElement(elem, localExpr(mutAcc, pos), srcID, sc)
+					if err != nil {
+						return nil, err
+					}
+					out = append(out, stmts...)
+					continue
+				}
+				var initNode *frontend.Node
+				for j := range elem.Children {
+					ch := &elem.Children[j]
+					if ch.Kind != "ObjectBindingPattern" && ch.Kind != "ArrayBindingPattern" {
+						initNode = ch
+					}
+				}
+				inBounds := &nir.Expr{
+					Op:       nir.OpCompare,
+					Operator: "<",
+					Left:     numberExpr(float64(idx), pos),
+					Right:    &nir.Expr{Op: nir.OpLen, Operand: src, Pos: pos},
+					Pos:      pos,
+				}
+				if initNode != nil {
+					elemIsUndefUnion := false
+					if uDef := l.types.unionDef(elemID); uDef != nil {
+						if _, nullish, ok := nullishMembers(uDef); ok && nullish == nir.TypeUndefined {
+							elemIsUndefUnion = true
+						}
+					}
+					if elemIsUndefUnion {
+						thenSc := l.childScope(sc, nir.DebugScopePrelude, elem)
+						rawName := l.tempName()
+						l.addTempBinding(thenSc, rawName, elemID, pos)
+						idxExpr := numberExpr(float64(idx), pos)
+						elseSc := l.childScope(sc, nir.DebugScopePrelude, elem)
+						uName := l.tempName()
+						l.addTempBinding(elseSc, uName, elemID, pos)
+						selName := l.tempName()
+						l.addTempBinding(sc, selName, elemID, pos)
+						out = append(out, nir.Stmt{
+							Op:   nir.OpSelect,
+							Name: selName,
+							Cond: inBounds,
+							Then: []nir.Stmt{{
+								Op:    nir.OpIndex,
+								Name:  rawName,
+								Type:  elemID,
+								Value: src,
+								Index: idxExpr,
+								Pos:   pos,
+							}},
+							ThenValue: localExpr(rawName, pos),
+							Else: []nir.Stmt{{
+								Op:    nir.OpWrap,
+								Name:  uName,
+								Type:  elemID,
+								Value: &nir.Expr{Op: nir.OpUndefined, Pos: pos},
+								Pos:   pos,
+							}},
+							ElseValue: localExpr(uName, pos),
+							Type:      elemID,
+							Pos:       pos,
+						})
+						stmts, err := l.lowerBindingElement(elem, localExpr(selName, pos), elemID, sc)
+						if err != nil {
+							return nil, err
+						}
+						out = append(out, stmts...)
+					} else {
+						thenSc := l.childScope(sc, nir.DebugScopePrelude, elem)
+						rawName := l.tempName()
+						l.addTempBinding(thenSc, rawName, elemID, pos)
+						idxExpr := numberExpr(float64(idx), pos)
+						elseSc := l.childScope(sc, nir.DebugScopePrelude, initNode)
+						defVal, defPre, err := l.valueAs(initNode, elemID, "数组解构默认值", elseSc, 1)
+						if err != nil {
+							return nil, err
+						}
+						selName := l.tempName()
+						l.addTempBinding(sc, selName, elemID, pos)
+						out = append(out, nir.Stmt{
+							Op:   nir.OpSelect,
+							Name: selName,
+							Cond: inBounds,
+							Then: []nir.Stmt{{
+								Op:    nir.OpIndex,
+								Name:  rawName,
+								Type:  elemID,
+								Value: src,
+								Index: idxExpr,
+								Pos:   pos,
+							}},
+							ThenValue: localExpr(rawName, pos),
+							Else:      defPre,
+							ElseValue: defVal,
+							Type:      elemID,
+							Pos:       pos,
+						})
+						elemNoInit := *elem
+						elemNoInit.Children = nil
+						for j := range elem.Children {
+							if elem.Children[j].Kind == "ObjectBindingPattern" || elem.Children[j].Kind == "ArrayBindingPattern" {
+								elemNoInit.Children = append(elemNoInit.Children, elem.Children[j])
+							}
+						}
+						stmts, err := l.lowerBindingElement(&elemNoInit, localExpr(selName, pos), elemID, sc)
+						if err != nil {
+							return nil, err
+						}
+						out = append(out, stmts...)
+					}
+					idx++
+					continue
+				}
+				tmp := l.tempName()
+				l.addTempBinding(sc, tmp, elemID, pos)
+				idxExpr := nir.Number(float64(idx))
+				idxExpr.Pos = pos
+				out = append(out, nir.Stmt{
+					Op:    nir.OpIndex,
+					Name:  tmp,
+					Type:  elemID,
+					Value: src,
+					Index: &idxExpr,
+					Pos:   pos,
+				})
+				stmts, err := l.lowerBindingElement(elem, localExpr(tmp, pos), elemID, sc)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, stmts...)
+				idx++
+			}
+			return out, nil
+		}
 		def := l.types.tupleDef(srcID)
 		if def == nil {
-			return nil, l.fail(pat.Start, "lower.bad-type", "元组解构目标不是定长元组类型")
+			return nil, l.fail(pat.Start, "lower.bad-type", "元组解构目标不是定长元组或数组类型")
 		}
 		idx := 0
 		for i := range pat.Children {
@@ -161,26 +419,118 @@ func (l *lowerer) lowerBindingPattern(pat *frontend.Node, src *nir.Expr, srcID i
 				idx++
 				continue
 			}
-			if elem.Kind != "BindingElement" || elem.Op == "..." {
+			if elem.Kind != "BindingElement" {
 				return nil, l.fail(elem.Start, "lower.unsupported-statement", "不支持的元组解构元素")
+			}
+			pos := l.pos(elem.Start)
+			if elem.Op == "..." {
+				decl, ok := l.facts.Declaration(elem.Decl)
+				if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) || decl.Type == nil {
+					return nil, l.fail(elem.Start, "lower.bad-declaration", "元组剩余元素 (...rest) 缺少声明或类型")
+				}
+				wantID, err := l.valueTypeID(decl.Type)
+				if err != nil {
+					return nil, l.fail(elem.Start, "lower.bad-type", "元组剩余元素 %q：%v", decl.Name, err)
+				}
+				if restTup := l.types.tupleDef(wantID); restTup != nil {
+					items := make([]nir.Expr, 0, len(restTup.Elements))
+					for j, wantElemID := range restTup.Elements {
+						srcSlot := idx + j
+						if srcSlot >= len(def.Elements) {
+							return nil, l.fail(elem.Start, "lower.index-bounds", "元组剩余解构索引 %d 越界", srcSlot)
+						}
+						srcElemID := def.Elements[srcSlot]
+						rawName := l.tempName()
+						l.addTempBinding(sc, rawName, srcElemID, pos)
+						idxExpr := nir.Number(float64(srcSlot))
+						idxExpr.Pos = pos
+						out = append(out, nir.Stmt{
+							Op:    nir.OpIndex,
+							Name:  rawName,
+							Type:  srcElemID,
+							Value: src,
+							Index: &idxExpr,
+							Pos:   pos,
+						})
+						convExpr, convPre, err := l.convertExprToType(localExpr(rawName, pos), srcElemID, wantElemID, elem.Start, sc, nil)
+						if err != nil {
+							return nil, err
+						}
+						out = append(out, convPre...)
+						if convExpr.Op != nir.OpLocal {
+							tmp := l.tempName()
+							out = append(out, l.emitTemp(sc, tmp, convExpr, pos, wantElemID))
+							convExpr = localExpr(tmp, pos)
+						}
+						items = append(items, *convExpr)
+					}
+					tupName := l.tempName()
+					l.addTempBinding(sc, tupName, wantID, pos)
+					out = append(out, nir.Stmt{Op: nir.OpTuple, Name: tupName, Type: wantID, Items: items, Pos: pos})
+					stmts, err := l.lowerBindingElement(elem, localExpr(tupName, pos), wantID, sc)
+					if err != nil {
+						return nil, err
+					}
+					out = append(out, stmts...)
+					continue
+				}
+				if restArr := l.types.arrayDef(wantID); restArr != nil {
+					items := make([]nir.Expr, 0, len(def.Elements)-idx)
+					for srcSlot := idx; srcSlot < len(def.Elements); srcSlot++ {
+						srcElemID := def.Elements[srcSlot]
+						rawName := l.tempName()
+						l.addTempBinding(sc, rawName, srcElemID, pos)
+						idxExpr := nir.Number(float64(srcSlot))
+						idxExpr.Pos = pos
+						out = append(out, nir.Stmt{
+							Op:    nir.OpIndex,
+							Name:  rawName,
+							Type:  srcElemID,
+							Value: src,
+							Index: &idxExpr,
+							Pos:   pos,
+						})
+						convExpr, convPre, err := l.convertExprToType(localExpr(rawName, pos), srcElemID, restArr.Element, elem.Start, sc, nil)
+						if err != nil {
+							return nil, err
+						}
+						out = append(out, convPre...)
+						if convExpr.Op != nir.OpLocal {
+							tmp := l.tempName()
+							out = append(out, l.emitTemp(sc, tmp, convExpr, pos, restArr.Element))
+							convExpr = localExpr(tmp, pos)
+						}
+						items = append(items, *convExpr)
+					}
+					arrName := l.tempName()
+					l.addTempBinding(sc, arrName, wantID, pos)
+					out = append(out, nir.Stmt{Op: nir.OpArray, Name: arrName, Type: wantID, Items: items, Pos: pos})
+					stmts, err := l.lowerBindingElement(elem, localExpr(arrName, pos), wantID, sc)
+					if err != nil {
+						return nil, err
+					}
+					out = append(out, stmts...)
+					continue
+				}
+				return nil, l.fail(elem.Start, "lower.bad-type", "元组剩余元素 %q 不是元组或数组类型", decl.Name)
 			}
 			if idx >= len(def.Elements) {
 				return nil, l.fail(elem.Start, "lower.index-bounds", "元组解构索引 %d 越界", idx)
 			}
 			elemID := def.Elements[idx]
 			tmp := l.tempName()
-			l.addTempBinding(sc, tmp, elemID, l.pos(elem.Start))
+			l.addTempBinding(sc, tmp, elemID, pos)
 			idxExpr := nir.Number(float64(idx))
-			idxExpr.Pos = l.pos(elem.Start)
+			idxExpr.Pos = pos
 			out = append(out, nir.Stmt{
 				Op:    nir.OpIndex,
 				Name:  tmp,
 				Type:  elemID,
 				Value: src,
 				Index: &idxExpr,
-				Pos:   l.pos(elem.Start),
+				Pos:   pos,
 			})
-			stmts, err := l.lowerBindingElement(elem, localExpr(tmp, l.pos(elem.Start)), elemID, sc)
+			stmts, err := l.lowerBindingElement(elem, localExpr(tmp, pos), elemID, sc)
 			if err != nil {
 				return nil, err
 			}

@@ -843,7 +843,8 @@ func (c *checker) checkTypePredicate(d *frontend.Declaration) {
 	if tp == nil {
 		return
 	}
-	if tp.Kind == "identifier" {
+	switch tp.Kind {
+	case "identifier":
 		if d.Result != nil && c.eval.Resolve(d.Result).Kind != frontend.KindBoolean {
 			c.report(d.Start, "sema.type-mismatch", "类型守卫 %q 的返回类型应为 boolean", d.Name)
 		}
@@ -851,6 +852,21 @@ func (c *checker) checkTypePredicate(d *frontend.Declaration) {
 			if paramDecl, ok := c.decls[d.Parameters[tp.ParameterIndex]]; ok && paramDecl.Type != nil {
 				if !c.eval.AssignableTo(tp.Type, paramDecl.Type) {
 					c.report(d.Start, "sema.invalid-type-predicate", "类型守卫 %q 的谓词目标类型 %s 必须可赋值给参数 %q 的类型 %s",
+						d.Name, tp.Type.String(), paramDecl.Name, paramDecl.Type.String())
+				}
+			}
+		}
+	case "asserts-identifier":
+		if d.Result != nil {
+			rk := c.eval.Resolve(d.Result).Kind
+			if rk != frontend.KindVoid && rk != frontend.KindNever {
+				c.report(d.Start, "sema.type-mismatch", "断言函数 %q 的返回类型应为 void", d.Name)
+			}
+		}
+		if tp.ParameterIndex >= 0 && tp.ParameterIndex < len(d.Parameters) && tp.Type != nil {
+			if paramDecl, ok := c.decls[d.Parameters[tp.ParameterIndex]]; ok && paramDecl.Type != nil {
+				if !c.eval.AssignableTo(tp.Type, paramDecl.Type) {
+					c.report(d.Start, "sema.invalid-type-predicate", "断言函数 %q 的谓词目标类型 %s 必须可赋值给参数 %q 的类型 %s",
 						d.Name, tp.Type.String(), paramDecl.Name, paramDecl.Type.String())
 				}
 			}
@@ -1760,9 +1776,13 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		// 结合静态效果分析（覆盖普通函数与类方法调用）：仅当被调函数/方法为类型守卫或静态纯函数时保留缩窄；
 		// 否则保守失效可变对象实参与方法接收者对象的既有缩窄。
 		preserveNarrowing := false
+		var assertsDecl *frontend.Declaration
 		if calleeID := c.resolveCallDeclID(n, env); calleeID > 0 {
 			if callee, ok := c.decls[calleeID]; ok && callee.TypePredicate != nil {
 				preserveNarrowing = true
+				if callee.TypePredicate.Kind == "asserts-identifier" {
+					assertsDecl = callee
+				}
 			} else if eff, ok := c.effects[calleeID]; ok && eff.IsPure() {
 				preserveNarrowing = true
 			}
@@ -1781,6 +1801,22 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 					if c.hasMultipleObjectBranches(c.declaredTypeOf(arg.Target)) {
 						c.invalidateFlow(env, arg.Target)
 					}
+				}
+			}
+		}
+		if assertsDecl != nil && assertsDecl.TypePredicate != nil {
+			tp := assertsDecl.TypePredicate
+			argIdx := 1 + tp.ParameterIndex
+			if argIdx < len(n.Children) {
+				arg := &n.Children[argIdx]
+				if tp.Type != nil {
+					if arg.Kind == "Identifier" && arg.Target > 0 {
+						cur := c.currentDeclType(arg.Target, env)
+						env[arg.Target] = c.eval.Narrow(cur, tp.Type)
+					}
+				} else {
+					thenEnv, _ := c.extractNarrowings(arg, env)
+					c.copyEnvInto(env, thenEnv)
 				}
 			}
 		}
