@@ -1,6 +1,10 @@
 # 操作支持表
 
-这张表描述当前已实现的支持范围，现已覆盖 Stage 0–6B 以及 **Stage 7（`S7.0`–`S7.7`，2026-12-02）** 的全部语言与工具链能力：NIR schema `5`、语言级 `try`/`catch`/`finally`/`throw` 与内置 `Error`（含 `.ts` 源码栈回溯与未捕获异常退出码 `8`）、`class` 构造/字段/方法/访问控制/`implements`/`extends` 单继承/`abstract`/`super`/`instanceof`、数组/对象/调用点展开（`spread`）、静态字符串键 `in` 缩窄、确定性数字/字符串 `enum`、同文件函数与方法重载、`export default` / 默认与混合导入、`export * from` 桶文件再导出、工具链全量适配（`fmt`/`doc`/`lsp`/`debug`/`profile`/`test`），以及 `tynel-stdlib/1` **12 个内置模块 / 196 项 Native ABI 绑定**零破坏兼容。详见 [Stage 7 综合验收报告](../validation/stage-7-errors-and-syntax.md)、[TypeScript 兼容性矩阵](../language/compatibility.md)与 [Stage 7 实施计划](../plans/stage-7.md)。
+> 修订日期：2026-12-04（Stage 16 基线对齐，代码审计基线 `490f5f7`）
+
+本表为面向日常开发的速查摘要，完整四维能力状态（Grammar / Type Semantics / Runtime Semantics / Backend）及 Stage 17–20 剩余缺口以 **[TypeScript 兼容性与运行时能力矩阵](../language/compatibility.md)** 为单一真相源。
+
+当前已落地核心基线：NIR Schema 6（`tynel-nir/6`）、独立语义检查器 `compiler/sema`（`TYNEL_CHECKER=sema`）、Go Fork 生产后端 + C99 差分后端、`tynel-stdlib/1` **16 个内置 `@tynel/*` 模块 / 249 项 Native ABI 绑定**、Stage 8–15 全套并发/网络/工具链/自举能力，以及 Stage 15 后新增的条件/映射/模板字面量/递归类型、泛型类与方法、可变参数元组、对象/数组/元组 `...rest` 解构、断言函数、类 `get`/`set` 访问器、泛型基类继承、静态 `[Symbol.iterator]()` 协议与同步生成器（`function*`/`yield`/`yield*`）。详见 [Stage 16 综合审计报告](../validation/stage-16-language-baseline.md) 与 [v1 版本冻结规范](release-v1-freeze.md)。
 
 ## 值
 

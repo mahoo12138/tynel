@@ -1,8 +1,8 @@
 # Tynel 长期发展路线图
 
-> 文档版本：0.7
-> 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 收口后暂缓自举，插入阶段 7–10 语言完备化与架构独立主线，见 [ADR 0007](docs/decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)；2026-12-02 完成阶段 7–10 收口；2026-12-03 修订：停止按语法特性推进，转入阶段 11–15 五个工程成熟阶段与六类编译器质量验证体系，自举顺延至阶段 15，见 [ADR 0008](docs/decisions/0008-engineering-maturity-stages-and-quality-system.md)）
-> 当前基线：Stage 11–15 五个工程成熟阶段已全部验收收口（见 [Stage 15 综合验收报告](docs/validation/stage-15-production-release-and-bootstrap.md) 与 [v1 版本冻结规范](docs/reference/release-v1-freeze.md)）
+> 文档版本：0.8（2026-12-04 修订：纳入 Stage 16–20 Language Evolution 规划，定位为 TypeScript 语法超集 + Go Runtime 底座与 Tynel Runtime 扩展）
+> 规划日期：2026-11-11（2026-12-01 修订：Stage 6B 后插入阶段 7–10；2026-12-03 修订：引入阶段 11–15 工程成熟阶段，见 [ADR 0008](docs/decisions/0008-engineering-maturity-stages-and-quality-system.md)；2026-12-04 修订：在 Stage 15 收口基线之上展开阶段 16–20 语言与运行时演进主线）
+> 当前基线：Stage 16（Language Baseline）已完成（代码审计基线 `490f5f7`，见 [Stage 16 综合审计报告](docs/validation/stage-16-language-baseline.md) 与 [v1 版本冻结规范](docs/reference/release-v1-freeze.md)）；下一阶段聚焦 Stage 17–19 剩余缺口
 > 文档性质：长期技术路线与阶段验收框架，不是对发布日期的承诺
 
 ---
@@ -523,6 +523,20 @@ Runtime ABI 应同步规划：
 - **15D（可重复 Bootstrap）**：新环境从源码、锁定依赖与已知种子编译器完成连续构建一致性校验。
 
 自举不等于「所有工具都必须由 Tynel 写」。语言编译器核心自举后，是否继续用 Tynel 重写链接器、汇编器、操作系统接口或 Runtime，应由长期维护成本和实际需求决定。
+
+### 阶段 16–20：Tynel Language Evolution（TypeScript 语法超集 + Go Runtime 能力扩展）
+
+在 Stage 15 正式发布与编译器核心自举收口后，Tynel 围绕两条主线纵深演进：**语言层（TypeScript Syntax Superset）**与**运行时层（Go Runtime Foundation + Tynel Runtime Extensions）**。明确不引入 Rust 式借用检查、自研 GC 替换、通用 C 原始指针、JS 动态原型/`Proxy`/`eval`、Go 语言语法（`go`/`chan`/`defer`）、Node.js/npm 全量兼容或新宏系统。
+
+| 阶段 | 名称 | 核心目标 | 优先级 | 当前状态 |
+| --- | --- | --- | --- | --- |
+| Stage 16 | Language Baseline | 以源码、测试与工具链导出重建四维兼容性矩阵与 Go Runtime 能力基线（[计划](docs/plans/stage-16.md) / [审计报告](docs/validation/stage-16-language-baseline.md)） | P0 | 已完成（2026-12-04） |
+| Stage 17 | TypeScript Type System Completion | 在独立 SEMA 下收口 `unknown`、`satisfies`、类型实例化缓存与计算预算、泛型上下文推导（条件/映射/模板字面量/递归类型与可变参数元组已提前落地） | P1 | 待推进（剩余缺口） |
+| Stage 18 | TypeScript Language Completion | 补齐私有字段 `#field`、用户侧 `.d.ts`/`declare`、`namespace`、`AsyncIterable`/`for await...of`/`async function*`、`using`/`await using`（接入 `ResourceScope`）、`for...in` 与装饰器评估（泛型类/访问器/`...rest` 解构/断言函数/同步生成器已提前落地） | P1 | 待推进（剩余缺口） |
+| Stage 19 | Go Runtime Capability Expansion | 以 Go Runtime 为底座系统化暴露 Tynel 公共并发 API：`Task`/`TaskGroup`、`Channel<T>`、`Select`、`@tynel/sync`（`Mutex`/`RWMutex`/`WaitGroup`/`Once`/`Semaphore`/`Cond`）、`Atomic` 与 happens-before 内存模型、`Timer`/`Ticker` 与运行时观测 | P1 | 待推进 |
+| Stage 20 | Language & Runtime Integration | 跨特性组合 Conformance、SEMA/NIR/Runtime 契约终审、Go Fork vs C99 差分与多平台验证、全工具链（Formatter/LSP/Docgen/Test/Debug/Profile）适配与下一版 Language Specification 冻结 | P1 | 待推进 |
+
+跨阶段工程约束：任一特性须同时具备 Parser、Facts、SEMA、NIR/Verify、Runtime/ABI、Go Fork、C99 差分或显式拒绝、受影响工具链适配及正/负/边界/组合测试，方可标记 `supported`；跨子系统特性统一遵循 `RFC → ADR（必要时）→ Facts/SEMA → NIR → Runtime/ABI → Backend → Tooling → Conformance/Differential Tests`。
 
 ---
 

@@ -1,19 +1,17 @@
 # Tynel 语言宪章
 
-> 文档版本：0.1  
-> 状态：Stage 0 首版，语言宪章与兼容性政策  
-> 适用基线：Tynel Language Preview 0（`mvp/06-compiler-mvp`，2026-11-09）  
+> 文档版本：1.0（Stage 16 基线对齐）  
+> 状态：Stage 16 修订，涵盖语言定位、四维兼容性政策与 Stage 16–20 演进治理  
+> 适用基线：Tynel v0.1.0（Stage 15 收口提交 `7c303eaf`，Stage 16 代码审计基线 `490f5f7`，2026-12-04）  
 > 长期路线：[ROADMAP.md](ROADMAP.md)
 
 ## 1. 目的
 
-本文规定 Tynel 作为一门语言长期要做什么、不做什么，以及语法、类型和运行时兼容性怎样分别判断。它回答方向问题，不替代逐项语言行为规范；具体语义以[兼容性矩阵](docs/language/compatibility.md)、[语义索引](docs/language/semantics/README.md)、参考文档和测试为准。
-
-本文是 Stage 0 的交付物之一。它把 MVP 之后的语言工作从「按实现方便逐项追加」切换到「先确定语义与兼容边界，再实现和验收」。
+本文规定 Tynel 作为一门语言长期要做什么、不做什么，以及语法、类型、运行时和后端/平台兼容性怎样分别判断。它回答方向问题，不替代逐项语言行为规范；具体语义以[兼容性矩阵](docs/language/compatibility.md)、[语义索引](docs/language/semantics/README.md)、[v1 版本冻结规范](docs/reference/release-v1-freeze.md)、参考文档和测试为准。
 
 ## 2. 语言定位
 
-Tynel 是一门以 TypeScript 语法为长期语言入口、拥有独立语言规范与运行时契约、面向原生编译，并最终实现编译器核心自举的编程语言。
+Tynel 的长期定位是：**TypeScript 语法超集（TypeScript Syntax Superset），基于 Go Runtime 构建并扩展 Tynel Runtime 能力，拥有独立语言规范与自有语义引擎，面向原生编译并支持编译器核心自举。**
 
 长期链路是：
 
@@ -110,14 +108,16 @@ Tynel 可以长期维护自己的 Go Toolchain Fork，修改编译器、运行�
 
 ### 5.1 版本基线
 
-当前基线由锁文件固定：
+当前基线由锁文件与 [v1 版本冻结规范](docs/reference/release-v1-freeze.md) 固定：
 
 | 项目 | 基线 |
 | --- | --- |
-| TypeScript 语法前端 | `microsoft/typescript-go` 标签 `typescript/v7.0.2`，提交 `2bd066d8…` |
-| Go 工具链 | `go1.27.3` |
-| 原生目标 | `darwin/arm64` |
-| 语言里程碑 | Tynel Language Preview 0 |
+| TypeScript 语法前端 | `microsoft/typescript-go` 标签 `typescript/v7.0.2`，提交 `2bd066d87f5b` |
+| Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，零 `src/runtime` 补丁） |
+| 中间表示与 ABI | NIR Schema 6（`tynel-nir/6`）、`tynel-runtime-abi/1` & `2`、`tynel-native-abi/1`（249 项绑定） |
+| 标准库 | `tynel-stdlib/1`（16 个 `@tynel/*` 模块） |
+| 原生目标 | Tier 1 实机验证：`darwin/arm64`；Tier 2 交叉编译：`linux/arm64`、`linux/amd64`、`windows/amd64` |
+| 语言里程碑 | v0.1.0 / Stage 16 Language Baseline（代码基线 `490f5f7`） |
 
 `typescript/v7.0.2` 是语法与诊断的参考版本，不等于 Tynel 承诺 TypeScript 7.0 的全部类型规则或 JavaScript 运行时行为。升级前端基线时，必须先运行语法与诊断回归、更新兼容性矩阵，再决定是否跟随。
 
@@ -202,20 +202,15 @@ Tynel 可以长期维护自己的 Go Toolchain Fork，修改编译器、运行�
 4. 运行受影响回归并保存验证记录；
 5. 确认旧完成标签和实验历史没有被改写。
 
-## 8. 当前基线：Tynel Language Preview 0
+## 8. 当前基线：v0.1.0 / Stage 16 Language Baseline
 
-MVP 对应标签 `mvp/06-compiler-mvp`，验收日期 2026-11-09。它提供：
+截至 2026-12-04（Stage 15 收口 `7c303eaf`、Stage 16 审计基线 `490f5f7`），Tynel 已从历史 `mvp/06-compiler-mvp` 演进为完整的原生编译器工程骨架：
 
-- `number`、`boolean`、`void` 三种值类型；
-- 顶层具名函数、递归、参数和返回值；
-- `const`、带初值的 `let`、局部简单赋值；
-- `if` / `else`、`while`、`break` / `continue`、提前返回；
-- 数值比较、同类严格相等、布尔短路和三元式；
-- 显式相对 `.ts` 模块、命名导入导出、类型别名和 `import type`；
-- `version`、`check`、`build`、`run` 命令，构建身份、事务、发行目录和独立运行验证；
-- 唯一已验证目标 `darwin/arm64`。
+- **独立语义层**：`compiler/sema`（支持 `TYNEL_CHECKER=sema` 独立检查），覆盖结构子类型、递归类型、判别联合、交叉类型、`keyof`、索引访问、条件类型/`infer`、映射类型与 Key Remapping、模板字面量类型、可变参数元组、泛型函数/接口/别名/类/方法及控制流缩窄；
+- **核心语言能力**：字符串与模板插值、静态对象/数组/元组、解构与 `...rest`/展开、闭包、`class`（继承、抽象类、访问器、泛型基类、`instanceof`）、`enum`、重载、`try`/`catch`/`finally`/`throw` 与 `Error`、`async`/`await` 与 `Promise<T>`、静态 `[Symbol.iterator]()` 与同步生成器 `function*`/`yield`/`yield*`；
+- **标准库与双后端**：16 个 `@tynel/*` 内置模块（249 项 Native ABI 绑定）、Go Fork 生产后端与 C99 差分后端、完整开发工具链（`init`/`pkg`/`fmt`/`check`/`test`/`doc`/`lsp`/`build`/`run`/`debug`/`profile`）及编译器核心自举闭环。
 
-它明确不提供字符串、对象、数组、泛型、类、闭包、异常、异步、npm 解析或任意 Go 包导入。这些限制是 Preview 0 的范围，不自动成为 Tynel 的长期边界。
+逐项能力与 Stage 17–20 剩余缺口以[兼容性矩阵](docs/language/compatibility.md)与 [Stage 16 综合审计报告](docs/validation/stage-16-language-baseline.md)为准。
 
 ## 9. 不承诺的事项
 
