@@ -167,6 +167,7 @@ type factNode struct {
 	TypeOnly   bool       `json:"typeOnly,omitempty"`
 	ImportKind string     `json:"importKind,omitempty"`
 	Type       *factType  `json:"type,omitempty"`
+	TargetType *factType  `json:"targetType,omitempty"`
 	Children   []factNode `json:"children,omitempty"`
 }
 
@@ -1423,6 +1424,8 @@ func (b *factBuilder) declareAlias(node *ast.Node) {
 			alias.Kind = "union"
 		case typeNode.Kind == ast.KindAnyKeyword:
 			alias.Kind = "any"
+		case typeNode.Kind == ast.KindUnknownKeyword:
+			alias.Kind = "unknown"
 		default:
 			typ := b.typeOf(b.checker.GetTypeAtLocation(typeNode))
 			alias.Kind = b.underlyingKind(typ)
@@ -2055,8 +2058,10 @@ func (b *factTypeBuilder) buildInner(t *checker.Type, depth int) factType {
 		return factType{Kind: "string"}
 	case flags&checker.TypeFlagsVoid != 0:
 		return factType{Kind: "void"}
-	case flags&checker.TypeFlagsAnyOrUnknown != 0:
+	case flags&checker.TypeFlagsAny != 0:
 		return factType{Kind: "any"}
+	case flags&checker.TypeFlagsUnknown != 0:
+		return factType{Kind: "unknown"}
 	case flags&checker.TypeFlagsNull != 0:
 		return factType{Kind: "null"}
 	case flags&checker.TypeFlagsUndefined != 0:
@@ -2138,8 +2143,10 @@ func (b *factBuilder) typeFromNode(node *ast.Node, typeParams map[string]bool, d
 		return factType{Kind: "boolean"}
 	case ast.KindVoidKeyword:
 		return factType{Kind: "void"}
-	case ast.KindAnyKeyword, ast.KindUnknownKeyword:
+	case ast.KindAnyKeyword:
 		return factType{Kind: "any"}
+	case ast.KindUnknownKeyword:
+		return factType{Kind: "unknown"}
 	case ast.KindNullKeyword:
 		return factType{Kind: "null"}
 	case ast.KindUndefinedKeyword:
@@ -2888,6 +2895,21 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 	case ast.IsParenthesizedExpression(node):
 		// 括号不改变求值顺序，也不该在骨架里占一层；直接返回里面的表达式。
 		return b.bodyNode(node.AsParenthesizedExpression().Expression)
+	case node.Kind == ast.KindSatisfiesExpression:
+		se := node.AsSatisfiesExpression()
+		if se.Expression != nil {
+			if child := b.bodyNode(se.Expression); child != nil {
+				out.Children = append(out.Children, *child)
+			}
+		}
+		if se.Type != nil {
+			target := b.typeOf(b.checker.GetTypeAtLocation(se.Type))
+			if target.Kind == "other" && isTypeLevelTypeNode(se.Type) {
+				target = b.typeFromNode(se.Type, nil, 0)
+			}
+			out.TargetType = &target
+		}
+		return out
 	case ast.IsArrowFunction(node), ast.IsFunctionExpression(node):
 		if ast.HasSyntacticModifier(node, ast.ModifierFlagsAsync) {
 			out.Op = "async"

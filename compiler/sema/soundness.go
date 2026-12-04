@@ -88,7 +88,7 @@ func (c *checker) checkExprCallable(start int, calleeType *frontend.Type) {
 	switch r.Kind {
 	case frontend.KindNumber, frontend.KindString, frontend.KindBoolean,
 		frontend.KindNull, frontend.KindUndefined, frontend.KindVoid,
-		frontend.KindArray, frontend.KindTuple:
+		frontend.KindArray, frontend.KindTuple, frontend.KindUnknown:
 		c.report(start, "sema.not-callable", "类型 %s 不可调用", r.String())
 	}
 }
@@ -164,7 +164,7 @@ func (c *checker) checkElementAccess(start int, base, index *frontend.Type) {
 		return
 	}
 	switch rb.Kind {
-	case frontend.KindNull, frontend.KindUndefined, frontend.KindVoid, frontend.KindNumber, frontend.KindBoolean:
+	case frontend.KindNull, frontend.KindUndefined, frontend.KindVoid, frontend.KindNumber, frontend.KindBoolean, frontend.KindUnknown:
 		c.report(start, "sema.invalid-index", "类型 %s 不支持索引访问", rb.String())
 	case frontend.KindArray, frontend.KindTuple:
 		if !c.isSkippableOperand(index) && !c.eval.AssignableTo(index, &frontend.Type{Kind: frontend.KindNumber}) {

@@ -64,6 +64,7 @@ type Node struct {
 	// namespace 或 side-effect。能力检查据此拒绝不在子集内的导入形状。
 	ImportKind string `json:"importKind,omitempty"`
 	Type       *Type  `json:"type,omitempty"`
+	TargetType *Type  `json:"targetType,omitempty"`
 	Children   []Node `json:"children,omitempty"`
 }
 
@@ -384,6 +385,7 @@ func remapNodeTypeRefs(n *Node, offset int) *Node {
 	}
 	out := *n
 	out.Type = RemapTypePtrRefs(n.Type, offset)
+	out.TargetType = RemapTypePtrRefs(n.TargetType, offset)
 	if len(n.Children) > 0 {
 		out.Children = make([]Node, len(n.Children))
 		for i := range n.Children {

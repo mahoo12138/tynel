@@ -163,9 +163,9 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 			}
 		case frontend.KindConditional, frontend.KindInfer, frontend.KindMapped,
 			frontend.KindKeyOf, frontend.KindIndexedAccess, frontend.KindTemplateLiteral,
-			frontend.KindNonPrimitive, frontend.KindNever, frontend.KindNull,
+			frontend.KindNonPrimitive, frontend.KindUnknown, frontend.KindNever, frontend.KindNull,
 			frontend.KindUndefined, frontend.KindVoid:
-			// 类型级计算别名只活在类型空间，不分配运行时值；具体实例化在值声明处接受严格校验。
+			// 类型级计算别名及安全顶层类型 unknown 只活在类型空间，不分配运行时值；具体实例化在值声明处接受严格校验。
 		case frontend.KindNamed:
 			if len(alias.TypeParams) == 0 {
 				description := string(alias.Kind)
@@ -175,7 +175,7 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 				c.report(alias.Start, "cap.bad-type", "类型别名 %q 最终是 %s，本阶段只支持标量与对象类型", alias.Name, description)
 			}
 		case frontend.KindAny:
-			c.report(alias.Start, "cap.any", "类型别名 %q 是 any 或 unknown", alias.Name)
+			c.report(alias.Start, "cap.any", "类型别名 %q 是 any；Tynel 严格禁止 any 类型逃逸", alias.Name)
 		default:
 			description := string(alias.Kind)
 			if alias.Type != nil {
@@ -462,7 +462,11 @@ func (c *checker) declaredType(t *frontend.Type, offset int, format, name string
 		return
 	}
 	if t.Kind == frontend.KindAny {
-		c.report(offset, "cap.any", format+"是 any 或 unknown；本阶段只支持标量、对象、数组、元组和 void", name)
+		c.report(offset, "cap.any", format+"是 any；Tynel 严格禁止 any 类型逃逸", name)
+		return
+	}
+	if t.Kind == frontend.KindUnknown {
+		c.report(offset, "cap.unknown-runtime", format+"是无界运行时 unknown；NIR Schema 6 仅在类型空间与 satisfies 约束中支持 unknown，值位置请使用具体联合类型或泛型参数", name)
 		return
 	}
 	resolved := c.facts.ResolveType(t)
@@ -881,8 +885,18 @@ func (c *checker) node(n *frontend.Node) {
 			}
 		}
 		c.objectField(n)
-	case "AsExpression", "TypeAssertionExpression", "NonNullExpression", "SatisfiesExpression":
+	case "AsExpression", "TypeAssertionExpression", "NonNullExpression":
 		c.report(n.Start, "cap.type-escape", "类型断言 %s 绕过了类型检查，本阶段不支持", n.Kind)
+	case "SatisfiesExpression":
+		if len(n.Children) != 1 {
+			c.report(n.Start, "cap.unsupported-syntax", "satisfies 表达式有 %d 个子节点", len(n.Children))
+			return
+		}
+		if n.TargetType != nil && typeContainsAny(n.TargetType, 0) {
+			c.report(n.Start, "cap.any", "satisfies 目标类型包含 any；请改用 unknown 或具体类型")
+			return
+		}
+		c.valueNode(&n.Children[0], "satisfies 表达式")
 	case "ObjectLiteralExpression":
 		c.objectLiteral(n)
 	case "ArrayLiteralExpression":
@@ -987,8 +1001,9 @@ func (c *checker) typedValue(n *frontend.Node, want *frontend.Type, what string)
 	// 字面量的自身形状只包含写出来的字段；目标对象带可选属性时，省略字段
 	// 是合法的，不能按「相同形状」拒绝。按目标形状检查后，字面量仍按自己的
 	// 类型做普通检查。
-	if n.Kind == "ObjectLiteralExpression" || n.Kind == "ArrayLiteralExpression" {
-		c.checkSameShape(n, want, what)
+	inner := unwrapSatisfies(n)
+	if inner.Kind == "ObjectLiteralExpression" || inner.Kind == "ArrayLiteralExpression" {
+		c.checkSameShape(inner, want, what)
 		c.node(n)
 		return
 	}
@@ -2110,7 +2125,62 @@ func (c *checker) builtinConsole(base *frontend.Node) bool {
 // checkSameShape 拒绝形状不同但 TypeScript 允许的结构性放宽。对象和数组
 // 字面量按目标形状检查：目标带可选属性时允许省略字段，已给字段逐个核对；
 // 非字面量值仍要求相同形状。
+func unwrapSatisfies(n *frontend.Node) *frontend.Node {
+	for n != nil && n.Kind == "SatisfiesExpression" && len(n.Children) == 1 {
+		n = &n.Children[0]
+	}
+	return n
+}
+
+func typeContainsAny(t *frontend.Type, depth int) bool {
+	if t == nil || depth > 32 {
+		return false
+	}
+	if t.Kind == frontend.KindAny {
+		return true
+	}
+	if typeContainsAny(t.Element, depth+1) || typeContainsAny(t.Key, depth+1) ||
+		typeContainsAny(t.Result, depth+1) || typeContainsAny(t.Constraint, depth+1) ||
+		typeContainsAny(t.CheckType, depth+1) || typeContainsAny(t.ExtendsType, depth+1) ||
+		typeContainsAny(t.TrueType, depth+1) || typeContainsAny(t.FalseType, depth+1) ||
+		typeContainsAny(t.NameType, depth+1) {
+		return true
+	}
+	for i := range t.Elements {
+		if typeContainsAny(&t.Elements[i], depth+1) {
+			return true
+		}
+	}
+	for i := range t.Members {
+		if typeContainsAny(&t.Members[i], depth+1) {
+			return true
+		}
+	}
+	for i := range t.TypeArgs {
+		if typeContainsAny(&t.TypeArgs[i], depth+1) {
+			return true
+		}
+	}
+	for i := range t.Properties {
+		if typeContainsAny(&t.Properties[i].Type, depth+1) {
+			return true
+		}
+	}
+	for i := range t.Params {
+		if typeContainsAny(&t.Params[i].Type, depth+1) {
+			return true
+		}
+	}
+	for i := range t.TemplateTypes {
+		if typeContainsAny(&t.TemplateTypes[i], depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *checker) checkSameShape(value *frontend.Node, want *frontend.Type, what string) {
+	value = unwrapSatisfies(value)
 	if value == nil || value.Type == nil || want == nil {
 		return
 	}
@@ -2661,7 +2731,9 @@ func (c *checker) checkValue(t *frontend.Type, st *typeCheckState) string {
 		}
 		return "是未绑定的类型参数"
 	case frontend.KindAny:
-		return "是 any 或 unknown 类型"
+		return "是 any 类型"
+	case frontend.KindUnknown:
+		return "是无界运行时 unknown 类型"
 	}
 	return "类型 " + string(resolved.Kind) + " 不在本阶段子集内"
 }

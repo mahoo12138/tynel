@@ -18,6 +18,7 @@ const (
 	KindString        Kind = "string"
 	KindVoid          Kind = "void"
 	KindAny           Kind = "any"
+	KindUnknown       Kind = "unknown"
 	KindObject        Kind = "object"
 	KindArray         Kind = "array"
 	KindList          Kind = "list"
@@ -55,7 +56,7 @@ const (
 // valid 报告类别是否在允许集合内。校验按枚举比较，不做字符串规整。
 func (k Kind) valid() bool {
 	switch k {
-	case KindNumber, KindBoolean, KindString, KindVoid, KindAny,
+	case KindNumber, KindBoolean, KindString, KindVoid, KindAny, KindUnknown,
 		KindObject, KindArray, KindList, KindMap, KindSet, KindStringBuilder, KindBytes, KindError, KindPromise, KindGenerator, KindTuple, KindFunction, KindNamed, KindRef,
 		KindUnion, KindIntersection, KindNull, KindUndefined, KindNever,
 		KindBigInt, KindSymbol, KindTypeParameter, KindInterface,

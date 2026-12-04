@@ -2002,6 +2002,11 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 			return &nir.Expr{Op: nir.OpParam, Name: l.thisName, Pos: l.pos(n.Start)}, nil, nil
 		}
 		return localExpr(l.thisName, l.pos(n.Start)), nil, nil
+	case "SatisfiesExpression":
+		if len(n.Children) != 1 {
+			return nil, nil, l.fail(n.Start, "lower.bad-arity", "satisfies 表达式有 %d 个子节点", len(n.Children))
+		}
+		return l.expr(&n.Children[0], sc, depth+1)
 	case "Identifier":
 		return l.identifier(n, sc, depth)
 	case "NumericLiteral":
@@ -4528,6 +4533,9 @@ func (l *lowerer) valueTypeID(t *frontend.Type) (int, error) {
 // 「先 typedValue 再 expr」的组合，因为联合成员到联合需要一个显式的 wrap
 // 语句，不能只做类型核对。
 func (l *lowerer) valueAs(n *frontend.Node, want int, what string, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
+	for n != nil && n.Kind == "SatisfiesExpression" && len(n.Children) == 1 {
+		n = &n.Children[0]
+	}
 	if n == nil || n.Type == nil {
 		return nil, nil, l.fail(nodeStart(n), "lower.bad-type", "%s 缺少类型摘要", what)
 	}

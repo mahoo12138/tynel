@@ -330,7 +330,7 @@ func (f *Facts) Validate() error {
 					elem := f.ResolveType(restType.Element)
 					for j := i; j < len(call.Arguments); j++ {
 						got := f.ResolveType(&call.Arguments[j]).Kind
-						if got != elem.Kind && !f.memberOfUnion(&call.Arguments[j], elem) {
+						if elem.Kind != KindUnknown && elem.Kind != KindAny && got != elem.Kind && !f.memberOfUnion(&call.Arguments[j], elem) {
 							return diagnostic.New(diagnostic.Internal, "facts.arg-type", "调用 %q 的第 %d 个实参是 %s，剩余参数元素是 %s", callee.Name, j+1, got, elem.Kind)
 						}
 					}
@@ -343,6 +343,10 @@ func (f *Facts) Validate() error {
 			got := f.ResolveType(&call.Arguments[i]).Kind
 			want := f.ResolveType(param.Type)
 			if got != want.Kind {
+				// 顶层类型 unknown / any 在事实层接受任意实参，具体合法性交由 SEMA 与能力检查裁决。
+				if want.Kind == KindUnknown || want.Kind == KindAny {
+					continue
+				}
 				// 带默认值或 ? 的位置允许显式传 undefined。适配层把 undefined
 				// 记成独立类别；KindOther 是旧适配层和手写事实的粗粒度写法，
 				// 两者都在可省略位置上放行。
@@ -366,7 +370,7 @@ func (f *Facts) Validate() error {
 		}
 		callRes := f.ResolveType(&call.Result)
 		calleeRes := f.ResolveType(callee.Result)
-		if callRes.Kind != calleeRes.Kind && !f.memberOfUnion(&call.Result, calleeRes) && !(callRes.Kind == KindObject && calleeRes.Kind == KindError) {
+		if calleeRes.Kind != KindUnknown && calleeRes.Kind != KindAny && callRes.Kind != calleeRes.Kind && !f.memberOfUnion(&call.Result, calleeRes) && !(callRes.Kind == KindObject && calleeRes.Kind == KindError) {
 			return diagnostic.New(diagnostic.Internal, "facts.result-type", "调用 %q 的返回类型摘要与函数声明不一致", callee.Name)
 		}
 	}
@@ -452,7 +456,7 @@ func (f *Facts) validateIndirectCall(call Call, callee *Declaration) error {
 			if (got == KindUndefined || got == KindOther) && (p.Optional || p.HasDefault) {
 				continue
 			}
-			if got == want.Kind || (got == KindObject && want.Kind == KindError) || f.memberOfUnion(&call.Arguments[i], want) {
+			if want.Kind == KindUnknown || want.Kind == KindAny || got == want.Kind || (got == KindObject && want.Kind == KindError) || f.memberOfUnion(&call.Arguments[i], want) {
 				continue
 			}
 			return diagnostic.New(diagnostic.Internal, "facts.arg-type", "间接调用 %q 的第 %d 个实参是 %s，形参是 %s", callee.Name, i+1, got, want.Kind)
@@ -464,7 +468,8 @@ func (f *Facts) validateIndirectCall(call Call, callee *Declaration) error {
 	if f.ContainsTypeParameter(fn.Result) {
 		return nil
 	}
-	if f.ResolveType(&call.Result).Kind != f.ResolveType(fn.Result).Kind {
+	fnResKind := f.ResolveType(fn.Result).Kind
+	if fnResKind != KindUnknown && fnResKind != KindAny && f.ResolveType(&call.Result).Kind != fnResKind {
 		return diagnostic.New(diagnostic.Internal, "facts.result-type", "间接调用 %q 的返回类型摘要与函数类型不一致", callee.Name)
 	}
 	return nil
@@ -513,6 +518,12 @@ func (f *Facts) validateNode(n *Node, depth int, nodes *int, typeTableIDs map[in
 	if n.Type != nil {
 		nodes := 0
 		if err := f.validateType(n.Type, n.Kind, 0, &nodes, typeTableIDs); err != nil {
+			return err
+		}
+	}
+	if n.TargetType != nil {
+		nodes := 0
+		if err := f.validateType(n.TargetType, n.Kind+".targetType", 0, &nodes, typeTableIDs); err != nil {
 			return err
 		}
 	}

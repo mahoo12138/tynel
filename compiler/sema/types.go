@@ -246,9 +246,7 @@ func (e *Evaluator) extractLiteralKeys(t *frontend.Type, depth int) ([]string, b
 }
 
 func (e *Evaluator) evalIntersection(members []frontend.Type, depth int) (*frontend.Type, error) {
-	mergedProps := make(map[string]frontend.Property)
-	var propOrder []string
-
+	var nonUnknown []*frontend.Type
 	for i := range members {
 		m, err := e.evaluate(&members[i], depth)
 		if err != nil {
@@ -260,6 +258,22 @@ func (e *Evaluator) evalIntersection(members []frontend.Type, depth int) (*front
 		if m.Kind == frontend.KindNever {
 			return &frontend.Type{Kind: frontend.KindNever}, nil
 		}
+		if m.Kind == frontend.KindUnknown {
+			// unknown 是交叉类型的单位元：unknown & T = T。
+			continue
+		}
+		nonUnknown = append(nonUnknown, m)
+	}
+	if len(nonUnknown) == 0 {
+		return &frontend.Type{Kind: frontend.KindUnknown}, nil
+	}
+	if len(nonUnknown) == 1 {
+		cp := *nonUnknown[0]
+		return &cp, nil
+	}
+	mergedProps := make(map[string]frontend.Property)
+	var propOrder []string
+	for _, m := range nonUnknown {
 		if m.Kind != frontend.KindObject {
 			return nil, fmt.Errorf("交叉类型成员 %s 不是对象类型，无法合并", m.String())
 		}
@@ -308,6 +322,10 @@ func (e *Evaluator) evalUnion(members []frontend.Type, depth int) (*frontend.Typ
 		}
 		if m == nil || m.Kind == frontend.KindNever {
 			continue
+		}
+		if m.Kind == frontend.KindUnknown {
+			// unknown 是联合类型的吸收元：unknown | T = unknown。
+			return &frontend.Type{Kind: frontend.KindUnknown}, nil
 		}
 		if m.Kind == frontend.KindUnion {
 			flat = append(flat, m.Members...)
@@ -523,6 +541,12 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 	if us.Kind == frontend.KindAny || ud.Kind == frontend.KindAny {
 		return true
 	}
+	if ud.Kind == frontend.KindUnknown {
+		return true
+	}
+	if us.Kind == frontend.KindUnknown {
+		return false
+	}
 	if us == ud && len(dstSubst) == 0 {
 		return true
 	}
@@ -720,10 +744,10 @@ func (e *Evaluator) Narrow(base, target *frontend.Type) *frontend.Type {
 	if ub.Kind == frontend.KindNever || ut.Kind == frontend.KindNever {
 		return &frontend.Type{Kind: frontend.KindNever}
 	}
-	if ub.Kind == frontend.KindAny {
+	if ub.Kind == frontend.KindAny || ub.Kind == frontend.KindUnknown {
 		return ut
 	}
-	if ut.Kind == frontend.KindAny {
+	if ut.Kind == frontend.KindAny || ut.Kind == frontend.KindUnknown {
 		return ub
 	}
 	if ub.Kind == frontend.KindUnion {
@@ -768,6 +792,9 @@ func (e *Evaluator) Exclude(base, excluded *frontend.Type) *frontend.Type {
 	}
 	ub := e.Resolve(base)
 	ue := e.Resolve(excluded)
+	if ue.Kind == frontend.KindUnknown {
+		return &frontend.Type{Kind: frontend.KindNever}
+	}
 	if ub.Kind != frontend.KindUnion {
 		if e.AssignableTo(ub, ue) {
 			return &frontend.Type{Kind: frontend.KindNever}

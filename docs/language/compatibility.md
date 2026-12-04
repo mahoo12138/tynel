@@ -91,7 +91,8 @@
 | `async function*` 与 `for await...of`（Async Iterator） | `parsed` | `拒绝` | `拒绝` | `拒绝` | `planned` | 显式按 `cap.unsupported-syntax` 拒绝，规划于 Stage 18 `S18.5` |
 | `using` / `await using`（Explicit Resource Management） | `parsed` | `拒绝` | `拒绝` | `拒绝` | `planned` | 底层 `tynelrt.ResourceScope` 已就绪，语言层语法绑定规划于 Stage 18 `S18.6` |
 | `for...in` | `parsed` | `拒绝` | `拒绝` | `拒绝` | `planned` | 显式按 `cap.unsupported-syntax` 拒绝，规划于 Stage 18 `S18.7` |
-| `as` / `<T>x` / `x!` / `satisfies` | `parsed` | `拒绝` | `拒绝` | `拒绝` | `rejected` | 当前统一按 `cap.type-escape` 拒绝；`satisfies` 规划于 Stage 17 `S17.1` 开放，不安全断言继续受控治理 |
+| `satisfies` 约束检查表达式 | `parsed` | `SEMA` | `编译期擦除` | `GoFork+C99` | `supported` | Stage 17 `S17.1` 落地：SEMA 独立校验约束且保留原表达式精确类型，NIR 零开销擦除；`satisfies any` 仍按 `cap.any` 拒绝 |
+| `as` / `<T>x` / `x!` | `parsed` | `拒绝` | `拒绝` | `拒绝` | `rejected` | 继续按 `cap.type-escape` 严格拒绝，保持零不安全类型逃逸红线 |
 | `eval` / 动态 `Function` / `with` | `parsed` | `拒绝` | `拒绝` | `拒绝` | `not-targeted` | `cap.forbidden-global` / `cap.unsupported-syntax`，永久不纳入目标 |
 | JSX / TSX | `parsed` | `未定义` | `未实现` | `拒绝` | `deferred` | 非 Stage 18 默认阻塞项，需独立需求与 RFC |
 
@@ -131,8 +132,8 @@
 | 模板字面量类型与内置字符串变换（`Uppercase`/`Lowercase`/`Capitalize`/`Uncapitalize`） | `parsed` | `SEMA` | `编译期擦除` | `supported` | 已在 `ed6c2b0` 落地（`evalTemplateLiteral` / `evalStringIntrinsic`），含笛卡尔积展开上限 `128` |
 | 标准工具类型（`Partial`/`Required`/`Readonly`/`Pick`/`Omit`/`Record`/`Exclude`/`Extract`/`NonNullable`/`ReturnType`/`Parameters`/`Awaited`） | `parsed` | `SEMA` | `编译期擦除` | `supported` | 全部由 SEMA 编译期求值，见 `compiler/sema/type_level_test.go` |
 | 控制流缩窄（`if`/`switch`/`while`/`do...while`/`try`/`catch`/`finally`）、用户类型守卫 `x is T`、断言函数 `asserts x` / `asserts x is T` | `parsed` | `SEMA` | `编译期擦除` | `supported` | 含 `cfg_soundness_test.go`（赋值/循环/闭包/方法调用后的缩窄失效与可达性分析） |
-| `unknown`（安全顶层类型） | `parsed` | `拒绝` | `拒绝` | `planned` | 当前在 `bridge/tsgo/_adapter/facts.go:2141` 与 `any` 合并映射为 `KindAny` 并按 `cap.any` 拒绝；需在 Stage 17 `S17.1` 拆分为独立 `KindUnknown` 并实现安全缩窄 |
-| `satisfies` 运算符 | `parsed` | `拒绝` | `拒绝` | `planned` | 当前按 `cap.type-escape` 拒绝，规划于 Stage 17 `S17.1`（纯编译期约束校验，不改变运行时类型） |
+| `unknown`（安全顶层类型） | `parsed` | `SEMA` | `编译期擦除` / `受控边界` | `supported`（类型空间） | Stage 17 `S17.1` 落地：与 `any` 彻底分离为 `KindUnknown`，SEMA 完整实现顶层代数、安全缩窄（`typeof`/`instanceof`/nullish/谓词）与未缩窄操作拒绝；无界运行时值槽位受 NIR Schema 6 静态布局约束按 `cap.unknown-runtime` 显式拒绝 |
+| `satisfies` 运算符 | `parsed` | `SEMA` | `编译期擦除` | `supported` | Stage 17 `S17.1` 落地：纯编译期约束校验，保留原表达式精确类型，零运行时开销（Go Fork 与 C99 一致） |
 | `any`、`as`、`<T>x`、非空断言 `x!` | `parsed` | `拒绝` | `拒绝` | `rejected` | `cap.any` / `cap.type-escape`；保持零 `any` 与零不安全逃逸红线 |
 | 高级泛型上下文推导（泛型回调/重载/多约束联合合并） | `parsed` | `SEMA+Facts` | `编译期擦除` | `planned` | 基础调用点推断已支持；复杂上下文推导与边界统一规划于 Stage 17 `S17.5` |
 

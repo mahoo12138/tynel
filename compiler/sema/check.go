@@ -1070,6 +1070,11 @@ func (c *checker) effectiveType(n *frontend.Node, env map[int]*frontend.Type) *f
 	if n == nil {
 		return nil
 	}
+	if n.Kind == "SatisfiesExpression" && len(n.Children) == 1 {
+		if inner := c.effectiveType(&n.Children[0], env); inner != nil {
+			return inner
+		}
+	}
 	if n.Kind == "Identifier" && n.Target > 0 {
 		if t, ok := env[n.Target]; ok && t != nil {
 			return t
@@ -1114,6 +1119,13 @@ func (c *checker) extractNarrowings(cond *frontend.Node, env map[int]*frontend.T
 			if targetID, matched, excluded, ok := c.matchInCheck(lhs, rhs, env); ok {
 				thenEnv[targetID] = matched
 				elseEnv[targetID] = excluded
+				return thenEnv, elseEnv
+			}
+		case "instanceof":
+			if targetID, targetType, ok := c.matchInstanceofCheck(lhs, rhs); ok {
+				cur := c.currentDeclType(targetID, env)
+				thenEnv[targetID] = c.eval.Narrow(cur, targetType)
+				elseEnv[targetID] = c.eval.Exclude(cur, targetType)
 				return thenEnv, elseEnv
 			}
 		case "===", "!==":
@@ -1246,6 +1258,22 @@ func (c *checker) matchNullishCheck(lhs, rhs *frontend.Node) (int, *frontend.Typ
 		return id, t, true
 	}
 	return check(rhs, lhs)
+}
+
+func (c *checker) matchInstanceofCheck(lhs, rhs *frontend.Node) (int, *frontend.Type, bool) {
+	if lhs == nil || rhs == nil || lhs.Kind != "Identifier" || lhs.Target <= 0 || rhs.Kind != "Identifier" {
+		return 0, nil, false
+	}
+	if rhs.Target > 0 {
+		if cls, ok := c.classesByID[rhs.Target]; ok && cls.Type != nil {
+			return lhs.Target, cls.Type, true
+		}
+	}
+	switch rhs.Name {
+	case "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError":
+		return lhs.Target, &frontend.Type{Kind: frontend.KindError}, true
+	}
+	return 0, nil, false
 }
 
 func (c *checker) matchInCheck(lhs, rhs *frontend.Node, env map[int]*frontend.Type) (int, *frontend.Type, *frontend.Type, bool) {
@@ -1792,6 +1820,23 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 			return
 		}
+	case "SatisfiesExpression":
+		if len(n.Children) == 1 {
+			c.checkNode(&n.Children[0], expectedRet, isAsync, state)
+			if n.TargetType != nil {
+				target, err := c.eval.Evaluate(n.TargetType)
+				if err != nil {
+					c.report(n.Start, "sema.intersection-conflict", "satisfies 目标类型求值失败：%v", err)
+				} else if target != nil {
+					if exprType := c.effectiveType(&n.Children[0], env); exprType != nil {
+						if !c.eval.AssignableTo(exprType, target) {
+							c.report(n.Start, "sema.type-mismatch", "表达式类型 %s 不满足 satisfies 目标类型 %s", exprType.String(), target.String())
+						}
+					}
+				}
+			}
+		}
+		return
 	case "AwaitExpression":
 		if !isAsync {
 			c.report(n.Start, "sema.invalid-await", "await 表达式只能在 async 函数内部使用")
@@ -1973,6 +2018,8 @@ func (c *checker) hasClassMethod(className, methodName string) bool {
 
 func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName string) {
 	switch base.Kind {
+	case frontend.KindUnknown:
+		c.report(start, "sema.unknown-property", "类型为 unknown 的值必须先经类型缩窄，不能直接访问属性 %q", propName)
 	case frontend.KindNull, frontend.KindUndefined, frontend.KindVoid:
 		c.report(start, "sema.unknown-property", "不能在 %s 上访问属性 %q", base.String(), propName)
 	case frontend.KindBoolean:
