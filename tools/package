@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # 组装一个可搬移的 Tynel 发行目录。
 #
 #   ./tools/package                 # 输出到 out/release/tynel-<commit>-<goos>-<goarch>

@@ -814,7 +814,7 @@ func TestDumpStdlibCommand(t *testing.T) {
 	if code := run([]string{"version"}, &stdout, &stderr); code != diagnostic.ExitOK {
 		t.Fatalf("version 退出 %d，期望 0；stderr=%s", code, stderr.String())
 	}
-	for _, token := range []string{"tynel-stdlib/1", "16 个模块", abi.VersionString(), natives.VersionString()} {
+	for _, token := range []string{"tynel-stdlib/1", "17 个模块", abi.VersionString(), natives.VersionString()} {
 		if !strings.Contains(stdout.String(), token) {
 			t.Fatalf("version 输出缺少 %q：\n%s", token, stdout.String())
 		}

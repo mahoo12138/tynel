@@ -8,7 +8,7 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/natives"
 )
 
-// TestS143StdlibStabilityAndZeroGoLeakage 审计 tynel-stdlib/1 全部 16 个内置模块的
+// TestS143StdlibStabilityAndZeroGoLeakage 审计 tynel-stdlib/1 全部 17 个内置模块的
 // 版本标识、确定性摘要、Native ABI 绑定完整性，并确保所有公共 .d.ts 声明零 Go 内部类型泄漏。
 func TestS143StdlibStabilityAndZeroGoLeakage(t *testing.T) {
 	if got := VersionString(); got != "tynel-stdlib/1" {

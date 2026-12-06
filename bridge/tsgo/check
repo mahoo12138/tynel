@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # TypeScript 前端适配的受控测试驱动。
 #
 #   ./bridge/tsgo/check
@@ -28,12 +28,12 @@ export GOMODCACHE="$WORK/gomodcache"
 # 而默认缓存还能和其他 Go 构建共用。
 
 failures=0
-pass() { print -- "  PASS  $1" }
-fail() { print -- "  FAIL  $1"; failures=$((failures + 1)) }
+pass() { printf '%s\n' "  PASS  $1"; }
+fail() { printf '%s\n' "  FAIL  $1"; failures=$((failures + 1)); }
 
 if [[ ! -d "$TREE" ]]; then
-  print -u2 -- "找不到前端源码：$TREE"
-  print -u2 -- "先运行 ./tools/toolchain/prep --frontend-only"
+  printf '%s\n' "找不到前端源码：$TREE" >&2
+  printf '%s\n' "先运行 ./tools/toolchain/prep --frontend-only" >&2
   exit 1
 fi
 
@@ -56,10 +56,11 @@ if [[ -z "${GO:-}" || ! -x "$GO" ]]; then
   GO=$(command -v go || true)
 fi
 if [[ -z "${GO:-}" || ! -x "$GO" ]]; then
-  print -u2 -- "找不到可用的 go；先运行 ./tools/toolchain/prep"
+  printf '%s\n' "找不到可用的 go；先运行 ./tools/toolchain/prep" >&2
   exit 1
 fi
-print -- "使用 $("$GO" version)"
+printf '%s
+' "使用 $("$GO" version)"
 # 子进程（例如 tools/toolchain/prep）直接调用 go。把隔离工具链放进 PATH，
 # 不要求宿主机另装 Go。
 export PATH="$(dirname "$GO"):$PATH"
@@ -90,7 +91,8 @@ BIN="$WORK/bin/consumer"
 mkdir -p "$WORK/bin"
 if ! (cd "$CONSUMER" && "$GO" build -o "$BIN" .); then
   fail "无法构建外部宿主"
-  print -- "失败 $failures 项"
+  printf '%s
+' "失败 $failures 项"
   exit 1
 fi
 
@@ -104,12 +106,15 @@ fi
 
 # 4. 类型错误：退出 1，带 2322，并且中文注释之后的行列仍然正确
 out=$("$BIN" "$ROOT/bridge/tsgo/testdata/bad.ts" 2>&1); code=$?
-if [[ $code -eq 1 ]] && print -- "$out" | grep -q '"code": 2322'; then
+if [[ $code -eq 1 ]] && printf '%s
+' "$out" | grep -q '"code": 2322'; then
   pass "类型错误以 2322 报告（退出 1）"
 else
   fail "类型错误应退出 1 并含错误码 2322，实际退出 $code：$out"
 fi
-if print -- "$out" | grep -q '"line": 2' && print -- "$out" | grep -q '"column": 7'; then
+if printf '%s
+' "$out" | grep -q '"line": 2' && printf '%s
+' "$out" | grep -q '"column": 7'; then
   pass "中文注释之后的位置仍是 2:7"
 else
   fail "中文注释之后的位置应为 2:7，实际：$out"
@@ -117,7 +122,8 @@ fi
 
 # 5. 截断源码：语法错误，不是崩溃
 out=$("$BIN" "$ROOT/bridge/tsgo/testdata/truncated.ts" 2>&1); code=$?
-if [[ $code -eq 1 ]] && print -- "$out" | grep -q '"severity": "error"'; then
+if [[ $code -eq 1 ]] && printf '%s
+' "$out" | grep -q '"severity": "error"'; then
   pass "截断源码报语法错误（退出 1）"
 else
   fail "截断源码应退出 1 并带 error 级诊断，实际退出 $code：$out"
@@ -125,7 +131,8 @@ fi
 
 # 6. 缺文件：环境缺失退出 4，与源码错误分开
 out=$("$BIN" "$ROOT/bridge/tsgo/testdata/does-not-exist.ts" 2>&1); code=$?
-if [[ $code -eq 4 ]] && print -- "$out" | grep -q "环境缺失"; then
+if [[ $code -eq 4 ]] && printf '%s
+' "$out" | grep -q "环境缺失"; then
   pass "缺文件按环境缺失退出 4"
 else
   fail "缺文件应退出 4，实际退出 $code：$out"
@@ -151,7 +158,8 @@ import "github.com/microsoft/typescript-go/internal/compiler"
 func main() { _ = compiler.Program{} }
 EOF
 out=$(cd "$probe" && GOFLAGS=-mod=mod "$GO" build ./... 2>&1); code=$?
-if [[ $code -ne 0 ]] && print -- "$out" | grep -q "use of internal package"; then
+if [[ $code -ne 0 ]] && printf '%s
+' "$out" | grep -q "use of internal package"; then
   pass "外部导入 internal 包被拒绝"
 else
   fail "外部导入 internal 包本应失败，实际退出 $code：$out"
@@ -162,9 +170,11 @@ rm -rf "$probe"
 probe=$(mktemp -d)
 mkdir -p "$probe/tools/toolchain" "$probe/.work/frontend/typescript-go"
 cp "$ROOT/tools/toolchain/go.lock.json" "$probe/tools/toolchain/"
-print -- "module github.com/someone/other" > "$probe/.work/frontend/typescript-go/go.mod"
+printf '%s
+' "module github.com/someone/other" > "$probe/.work/frontend/typescript-go/go.mod"
 out=$("$ROOT/tools/toolchain/prep" --project "$probe" --verify-only 2>&1); code=$?
-if [[ $code -eq 8 ]] && print -- "$out" | grep -q "源码身份不符"; then
+if [[ $code -eq 8 ]] && printf '%s
+' "$out" | grep -q "源码身份不符"; then
   pass "源码身份不符按退出 8 拒绝"
 else
   fail "源码身份不符应退出 8，实际退出 $code：$out"
@@ -178,7 +188,8 @@ cp "$ROOT/tools/toolchain/go.lock.json" "$probe/tools/toolchain/"
 cp "$TREE/go.mod" "$TREE/LICENSE" "$probe/.work/frontend/typescript-go/"
 cp "$TREE/internal/compiler/program.go" "$probe/.work/frontend/typescript-go/internal/compiler/"
 out=$("$ROOT/tools/toolchain/prep" --project "$probe" --verify-only 2>&1); code=$?
-if [[ $code -eq 8 ]] && print -- "$out" | grep -q "lib.es5.d.ts"; then
+if [[ $code -eq 8 ]] && printf '%s
+' "$out" | grep -q "lib.es5.d.ts"; then
   pass "声明库缺失按退出 8 拒绝"
 else
   fail "声明库缺失应退出 8，实际退出 $code：$out"
@@ -193,7 +204,8 @@ cp "$TREE/go.mod" "$TREE/LICENSE" "$probe/.work/frontend/typescript-go/"
 cp "$TREE/internal/compiler/program.go" "$probe/.work/frontend/typescript-go/internal/compiler/"
 cp "$TREE/internal/bundled/libs/lib.es5.d.ts" "$probe/.work/frontend/typescript-go/internal/bundled/libs/"
 out=$("$ROOT/tools/toolchain/prep" --project "$probe" --verify-only 2>&1); code=$?
-if [[ $code -eq 8 ]] && print -- "$out" | grep -q "声明库不完整"; then
+if [[ $code -eq 8 ]] && printf '%s
+' "$out" | grep -q "声明库不完整"; then
   pass "声明库不完整按退出 8 拒绝"
 else
   fail "声明库不完整应退出 8，实际退出 $code：$out"
@@ -265,7 +277,8 @@ for pair in "any.ts:cap.any" "assert.ts:cap.type-escape" "object.ts:cap.bad-cons
   file=${pair%%:*}
   want=${pair##*:}
   out=$("$BIN" -capability "$CAP/$file" 2>&1); code=$?
-  if [[ $code -eq 3 ]] && print -- "$out" | grep -q "\"$want\""; then
+  if [[ $code -eq 3 ]] && printf '%s
+' "$out" | grep -q "\"$want\""; then
     pass "$file 按退出 3 拒绝（$want）"
   else
     fail "$file 应报 $want 并退出 3，实际退出 $code：$out"
@@ -273,7 +286,8 @@ for pair in "any.ts:cap.any" "assert.ts:cap.type-escape" "object.ts:cap.bad-cons
 done
 
 out=$("$BIN" -capability "$ROOT/bridge/tsgo/testdata/bad.ts" 2>&1); code=$?
-if [[ $code -eq 1 ]] && print -- "$out" | grep -q '"code": 2322'; then
+if [[ $code -eq 1 ]] && printf '%s
+' "$out" | grep -q '"code": 2322'; then
   pass "源码错误先于能力检查（退出 1）"
 else
   fail "源码错误应退出 1，实际退出 $code：$out"
@@ -284,7 +298,8 @@ for pair in "return-value.ts:2322" "arg-count.ts:2554"; do
   file=${pair%%:*}
   want=${pair##*:}
   out=$("$BIN" -capability "$CAP/$file" 2>&1); code=$?
-  if [[ $code -eq 1 ]] && print -- "$out" | grep -q "\"code\": $want"; then
+  if [[ $code -eq 1 ]] && printf '%s
+' "$out" | grep -q "\"code\": $want"; then
     pass "$file 由源码检查拒绝（$want，退出 1）"
   else
     fail "$file 应退出 1 并报 $want，实际退出 $code：$out"
@@ -305,7 +320,8 @@ if [[ ! -x "$TYNEL" ]]; then
 else
   tmp=$(mktemp -d)
   lower_case() {
-    local file=$1 want=$2 name=${1:t:r}
+    local file=$1 want=$2 base=${1##*/}
+    local name=${base%.*}
     local nirfile="$tmp/$name.nir.json" exe="$tmp/$name"
     if ! "$BIN" -nir "$file" >"$nirfile" 2>"$tmp/err"; then
       fail "$name 无法降低：$(<$tmp/err)"
@@ -316,7 +332,8 @@ else
       return
     fi
     local got=$("$exe")
-    print -- "$got" > "$tmp/$name.out"
+    printf '%s
+' "$got" > "$tmp/$name.out"
     if [[ "$got" == "$want" ]]; then
       pass "$name 运行输出符合预期"
     else
@@ -410,21 +427,24 @@ if [[ ! -x "$CLI" ]]; then
 else
   cli_tmp=$(mktemp -d)
   out=$("$CLI" check "$ROOT/bridge/tsgo/testdata/add.ts" 2>&1); code=$?
-  if [[ $code -eq 0 ]] && print -- "$out" | grep -q '^ok:'; then
+  if [[ $code -eq 0 ]] && printf '%s
+' "$out" | grep -q '^ok:'; then
     pass "check 通过并报告 NIR 已验证"
   else
     fail "check 应退出 0 并打印 ok，实际退出 $code：$out"
   fi
 
   out=$("$CLI" check "$ROOT/bridge/tsgo/testdata/bad.ts" 2>&1); code=$?
-  if [[ $code -eq 1 ]] && print -- "$out" | grep -q 'TS2322'; then
+  if [[ $code -eq 1 ]] && printf '%s
+' "$out" | grep -q 'TS2322'; then
     pass "check 把源码错误映射为退出 1"
   else
     fail "源码错误应退出 1，实际 $code：$out"
   fi
 
   out=$("$CLI" check "$ROOT/bridge/tsgo/testdata/capability/void-value.ts" 2>&1); code=$?
-  if [[ $code -eq 3 ]] && print -- "$out" | grep -q 'cap.void-value'; then
+  if [[ $code -eq 3 ]] && printf '%s
+' "$out" | grep -q 'cap.void-value'; then
     pass "check 把能力限制映射为退出 3"
   else
     fail "能力限制应退出 3，实际 $code：$out"
@@ -465,14 +485,16 @@ GRAPHJSON
   fi
 
   out=$("$CLI" check --root "$ROOT/compiler/graph/testdata/alias" union.ts 2>&1); code=$?
-  if [[ $code -eq 0 ]] && print -- "$out" | grep -q '^ok:'; then
+  if [[ $code -eq 0 ]] && printf '%s
+' "$out" | grep -q '^ok:'; then
     pass "多成员联合类型别名通过检查并生成已验证 NIR"
   else
     fail "多成员联合类型别名应退出 0，实际 $code：$out"
   fi
 
   out=$("$CLI" check --root "$ROOT/compiler/graph/testdata/alias" value.ts 2>&1); code=$?
-  if [[ $code -eq 1 ]] && print -- "$out" | grep -q 'TS2693'; then
+  if [[ $code -eq 1 ]] && printf '%s
+' "$out" | grep -q 'TS2693'; then
     pass "类型别名当值使用被 TypeScript 拒绝"
   else
     fail "类型别名当值应退出 1 并含 TS2693，实际 $code：$out"
@@ -494,7 +516,8 @@ MODULESJSON
   fi
 
   out=$("$CLI" dump modules --root "$ROOT/compiler/graph/testdata/modules" missing.ts 2>&1); code=$?
-  if [[ $code -eq 1 ]] && print -- "$out" | grep -q 'module.missing-export'; then
+  if [[ $code -eq 1 ]] && printf '%s
+' "$out" | grep -q 'module.missing-export'; then
     pass "缺失导出按源码错误拒绝"
   else
     fail "缺失导出应退出 1，实际 $code：$out"
@@ -640,7 +663,8 @@ INITSIDE
   printf '#!/bin/sh\necho STALE\n' > "$ROOT/.work/run/app"
   chmod +x "$ROOT/.work/run/app"
   out=$("$CLI" run "$ROOT/bridge/tsgo/testdata/bad.ts" 2>&1); code=$?
-  if [[ $code -eq 1 ]] && ! print -- "$out" | grep -q STALE; then
+  if [[ $code -eq 1 ]] && ! printf '%s
+' "$out" | grep -q STALE; then
     pass "run 在构建失败后不执行已有产物"
   else
     fail "run 不应执行旧产物，实际退出 $code：$out"
@@ -678,10 +702,13 @@ INITSIDE
   rm -rf "$cli_tmp"
 fi
 
-print -- ""
+printf '%s
+' ""
 if [[ $failures -eq 0 ]]; then
-  print -- "全部通过"
+  printf '%s
+' "全部通过"
   exit 0
 fi
-print -- "失败 $failures 项"
+printf '%s
+' "失败 $failures 项"
 exit 1

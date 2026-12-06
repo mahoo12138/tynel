@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # 多目标交叉编译与双后端解耦验证脚本。
 #
 #   ./tools/verify-targets

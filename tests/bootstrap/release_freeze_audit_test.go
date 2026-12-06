@@ -13,8 +13,9 @@ import (
 	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
 
-// TestS151ReleaseV1VersionFreezeAndCLIContract 核对 Stage 15 正式发布基线的
-// 七维版本契约与 ./bin/tynel version 输出完全一致，防止发布前发生静默漂移。
+// TestS151ReleaseV1VersionFreezeAndCLIContract 核对正式发布基线的七维版本契约与
+// ./bin/tynel version 输出完全一致，防止发布前发生静默漂移。
+// 注：Stage 19/20 在保持 tynel-stdlib/1 兼容性主版本不变的前提下增量扩展了第 17 个模块（@tynel/sync）。
 func TestS151ReleaseV1VersionFreezeAndCLIContract(t *testing.T) {
 	if nir.SchemaVersion != 6 {
 		t.Fatalf("nir.SchemaVersion = %d, want 6", nir.SchemaVersion)
@@ -31,8 +32,8 @@ func TestS151ReleaseV1VersionFreezeAndCLIContract(t *testing.T) {
 	if got := stdlib.VersionString(); got != "tynel-stdlib/1" {
 		t.Fatalf("stdlib.VersionString() = %q, want tynel-stdlib/1", got)
 	}
-	if got := len(stdlib.Modules()); got != 16 {
-		t.Fatalf("len(stdlib.Modules()) = %d, want 16", got)
+	if got := len(stdlib.Modules()); got != 17 {
+		t.Fatalf("len(stdlib.Modules()) = %d, want 17", got)
 	}
 	if toolchain.ToolchainVersion != "tynel-toolchain/1" {
 		t.Fatalf("toolchain.ToolchainVersion = %q, want tynel-toolchain/1", toolchain.ToolchainVersion)
@@ -53,7 +54,7 @@ func TestS151ReleaseV1VersionFreezeAndCLIContract(t *testing.T) {
 	for _, want := range []string{
 		"tynel-toolchain/1",
 		"tynel-stdlib/1",
-		"16 个模块",
+		"17 个模块",
 		"tynel-runtime-abi/1",
 		"tynel-native-abi/1",
 		"typescript-go",

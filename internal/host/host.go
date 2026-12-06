@@ -35,6 +35,7 @@ const (
 	TreeDir     = ".work/frontend/typescript-go"
 	BinaryPath  = ".work/frontend/bin/consumer"
 	StampPath   = ".work/frontend/bin/consumer.stamp.json"
+	LockPath    = ".work/frontend/bin/consumer.build.lock"
 )
 
 // Host 是一个已经就绪的前端宿主。
@@ -77,25 +78,50 @@ func Ensure(root string, runner toolchain.Runner, progress io.Writer) (*Host, er
 		return nil, err
 	}
 	binary := filepath.Join(root, filepath.FromSlash(BinaryPath))
-	if ok, err := stampMatches(binary, filepath.Join(root, filepath.FromSlash(StampPath)), sources); err == nil && ok {
+	stampPath := filepath.Join(root, filepath.FromSlash(StampPath))
+	if ok, err := stampMatches(binary, stampPath, sources); err == nil && ok {
+		return &Host{Path: binary}, nil
+	}
+
+	unlock, err := acquireBuildLock(filepath.Join(root, filepath.FromSlash(LockPath)))
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
+	// 拿锁后二次核对戳记：并发构建方可能已经完成重建与原子替换。
+	sources, err = hashSources(root)
+	if err != nil {
+		return nil, err
+	}
+	if ok, err := stampMatches(binary, stampPath, sources); err == nil && ok {
 		return &Host{Path: binary}, nil
 	}
 
 	if progress != nil {
 		fmt.Fprintf(progress, "前端宿主需要重建（源码有变化或尚未构建）\n")
 	}
-	if err := build(root, binary, runner); err != nil {
+	if err := os.MkdirAll(filepath.Dir(binary), 0o755); err != nil {
+		return nil, diagnostic.New(diagnostic.Environment, "host.build-failed", "无法创建前端宿主目录 %s", filepath.Dir(binary)).WithDetail(err.Error())
+	}
+	tmpBinary := filepath.Join(filepath.Dir(binary), fmt.Sprintf(".consumer.tmp-%d-%d", os.Getpid(), time.Now().UnixNano()))
+	defer func() { _ = os.Remove(tmpBinary) }()
+
+	if err := build(root, tmpBinary, runner); err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(binary)
+	info, err := os.Stat(tmpBinary)
 	if err != nil || info.IsDir() {
 		return nil, diagnostic.New(diagnostic.Internal, "host.no-binary", "构建报告成功但没有产出 %s", BinaryPath)
 	}
-	sum, err := hashFile(binary)
+	sum, err := hashFile(tmpBinary)
 	if err != nil {
 		return nil, diagnostic.New(diagnostic.Environment, "host.binary-unreadable", "无法读取前端宿主").WithDetail(err.Error())
 	}
-	if err := writeStamp(filepath.Join(root, filepath.FromSlash(StampPath)), &stamp{
+	if err := os.Rename(tmpBinary, binary); err != nil {
+		return nil, diagnostic.New(diagnostic.Environment, "host.replace-failed", "无法原子替换前端宿主 %s", BinaryPath).WithDetail(err.Error())
+	}
+	if err := writeStamp(stampPath, &stamp{
 		SchemaVersion: 1,
 		BinarySHA256:  sum,
 		BuiltAt:       time.Now().Format(time.RFC3339),
@@ -571,11 +597,28 @@ func writeStamp(path string, st *stamp) error {
 		return diagnostic.New(diagnostic.Internal, "host.stamp-failed", "无法序列化宿主戳记").WithDetail(err.Error())
 	}
 	data = append(data, '\n')
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return diagnostic.New(diagnostic.Environment, "host.stamp-failed", "无法创建目录 %s", filepath.Dir(path)).WithDetail(err.Error())
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return diagnostic.New(diagnostic.Environment, "host.stamp-failed", "无法创建目录 %s", dir).WithDetail(err.Error())
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return diagnostic.New(diagnostic.Environment, "host.stamp-failed", "无法写入宿主戳记").WithDetail(err.Error())
+	tmpFile, err := os.CreateTemp(dir, ".consumer.stamp.tmp-*")
+	if err != nil {
+		return diagnostic.New(diagnostic.Environment, "host.stamp-failed", "无法创建临时宿主戳记").WithDetail(err.Error())
+	}
+	tmpPath := tmpFile.Name()
+	defer func() { _ = os.Remove(tmpPath) }()
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		return diagnostic.New(diagnostic.Environment, "host.stamp-failed", "无法写入临时宿主戳记").WithDetail(err.Error())
+	}
+	if err := tmpFile.Close(); err != nil {
+		return diagnostic.New(diagnostic.Environment, "host.stamp-failed", "无法关闭临时宿主戳记").WithDetail(err.Error())
+	}
+	if err := os.Chmod(tmpPath, 0o644); err != nil {
+		return diagnostic.New(diagnostic.Environment, "host.stamp-failed", "无法设置宿主戳记权限").WithDetail(err.Error())
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return diagnostic.New(diagnostic.Environment, "host.stamp-failed", "无法原子替换宿主戳记").WithDetail(err.Error())
 	}
 	return nil
 }

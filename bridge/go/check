@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # 受控测试驱动：验证 bridge 的正常路径和错误路径。
 #
 # 需要先运行 ./bridge/go/build 生成修改版编译器。
@@ -12,14 +12,14 @@ OUT="$ROOT/.work/bridge/out"
 FAILED=0
 
 if [[ ! -x "$COMPILE" || ! -x "$TOOLEXEC" ]]; then
-  print -u2 -- "找不到修改版编译器或编译型工具包装；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）"
+  printf '%s\n' "找不到修改版编译器或编译型工具包装；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）" >&2
   exit 1
 fi
 mkdir -p "$OUT"
 
-pass() { print -- "PASS $1" }
+pass() { printf '%s\n' "PASS $1"; }
 fail() {
-  print -u2 -- "FAIL $1"
+  printf '%s\n' "FAIL $1" >&2
   FAILED=1
 }
 

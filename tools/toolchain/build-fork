@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Tynel Go 基础设施 Fork 构筑与补丁校验入口。
 #
 #   ./tools/toolchain/build-fork                  # 校验补丁集并以 overlay 模式构筑 .work/bridge/compile

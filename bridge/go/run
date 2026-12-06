@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # 用修改版编译器把一份 NIR 编成原生程序，并运行它。
 #
 # 用法：./bridge/go/run <file.nir.json> [输出路径]
@@ -9,7 +9,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 if (( $# < 1 )); then
-  print -u2 -- "用法：./bridge/go/run <file.nir.json> [输出路径]"
+  printf '%s\n' "用法：./bridge/go/run <file.nir.json> [输出路径]" >&2
   exit 2
 fi
 
@@ -20,19 +20,27 @@ GO=$("$ROOT/tools/toolchain/build-fork" --go-bin)
 COMPILE="$ROOT/.work/bridge/compile"
 TOOLEXEC="$ROOT/.work/bridge/toolexec"
 if [[ ! -x "$COMPILE" || ! -x "$TOOLEXEC" ]]; then
-  print -u2 -- "找不到修改版编译器或编译型工具包装；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）"
+  printf '%s\n' "找不到修改版编译器或编译型工具包装；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）" >&2
   exit 1
 fi
 if [[ ! -f "$NIR" ]]; then
-  print -u2 -- "找不到 NIR 文件：$NIR"
+  printf '%s\n' "找不到 NIR 文件：$NIR" >&2
   exit 1
 fi
 
 mkdir -p "$(dirname "$OUT")"
 
+sha256_prefix() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -c1-8
+  else
+    shasum -a 256 "$1" | cut -c1-8
+  fi
+}
+
 # Go 的构建缓存既不含 NIR 内容，也不含被 toolexec 替换掉的编译器身份。
 # 把两者的哈希都放进 build tag，换输入或换 bridge 都不会命中旧对象。
-TAG="tynel_$(shasum -a 256 "$NIR" | cut -c1-8)_$(shasum -a 256 "$COMPILE" | cut -c1-8)"
+TAG="tynel_$(sha256_prefix "$NIR")_$(sha256_prefix "$COMPILE")"
 
 cd "$ROOT"
 TYNEL_NIR="$NIR" TYNEL_COMPILE="$COMPILE" TYNEL_TOOL_ROOT="$ROOT" "$GO" build \
@@ -41,5 +49,5 @@ TYNEL_NIR="$NIR" TYNEL_COMPILE="$COMPILE" TYNEL_TOOL_ROOT="$ROOT" "$GO" build \
   -o "$OUT" \
   "$ROOT/bridge/go/support"
 
-print -- "已生成 $OUT" >&2
+printf '%s\n' "已生成 $OUT" >&2
 exec "$OUT"

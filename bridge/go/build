@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # 构建修改版 Go 编译器：转交 Go 编写的 Fork 构筑入口 ./tools/toolchain/build-fork。
 #
 # 保留本路径作为开发与回归脚本的兼容入口，所有补丁校验、overlay 映射与戳记生成

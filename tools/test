@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # 运行全部 Go 测试。使用 01.01 准备的隔离 Go，避免宿主版本漂移。
 set -euo pipefail
 
@@ -6,17 +6,17 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 GO=$("$ROOT/tools/toolchain/build-fork" --go-bin)
 
 if [[ ! -x "$ROOT/.work/bridge/compile" || ! -x "$ROOT/.work/bridge/toolexec" ]]; then
-  print -u2 -- "找不到修改版编译器或编译型工具包装；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）"
+  printf '%s\n' "找不到修改版编译器或编译型工具包装；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）" >&2
   exit 1
 fi
 
 if [[ ! -d "$ROOT/.work/frontend/typescript-go" ]]; then
-  print -u2 -- "找不到前端源码；先运行 ./tools/toolchain/prep --frontend-only（tests/source 需要它）"
+  printf '%s\n' "找不到前端源码；先运行 ./tools/toolchain/prep --frontend-only（tests/source 需要它）" >&2
   exit 1
 fi
 
 cd "$ROOT"
-print -- "使用 $("$GO" version)"
+printf '%s\n' "使用 $("$GO" version)"
 
 "$ROOT/tools/toolchain/build-fork" --test-fork
 
@@ -27,17 +27,17 @@ set +e
 OUTPUT=$("$GO" test -p 1 -count=1 "${PACKAGES[@]}" 2>&1)
 STATUS=$?
 set -e
-print -r -- "$OUTPUT"
+printf '%s\n' "$OUTPUT"
 
 if (( STATUS != 0 )); then
-  print -u2 -- "测试失败：退出状态 $STATUS"
+  printf '%s\n' "测试失败：退出状态 $STATUS" >&2
   exit $STATUS
 fi
 
 # 只统计真正跑过用例的包；没有包报告 ok 说明测试没执行，不能算通过。
-PASSED=$(print -r -- "$OUTPUT" | grep -c '^ok' || true)
-print -- "测试通过：$PASSED 个包"
+PASSED=$(printf '%s\n' "$OUTPUT" | grep -c '^ok' || true)
+printf '%s\n' "测试通过：$PASSED 个包"
 if (( PASSED == 0 )); then
-  print -u2 -- "没有任何包报告通过，按失败处理"
+  printf '%s\n' "没有任何包报告通过，按失败处理" >&2
   exit 1
 fi

@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Tynel 工具链准备入口。
 #
 #   ./tools/toolchain/prep            按锁文件准备 Go SDK 与源码

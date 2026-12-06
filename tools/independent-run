@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # 在只含 exe 的载荷目录和限制性 macOS 沙箱中验收 06.06。
 # 需要在未嵌套 Seatbelt 沙箱的 macOS 终端运行；受阻时退出 3，不降级为普通运行。
 set -euo pipefail

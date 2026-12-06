@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # 在独立的 Git worktree 中从锁文件重建工具和示例。
 #
 #   ./tools/clean-build                    # 输出到 out/clean/06-05（overlay 模式）
@@ -20,7 +20,7 @@ BOOTSTRAP=0
 while (( $# )); do
   case "$1" in
     --out)
-      [[ $# -ge 2 ]] || { print -u2 -- "--out 需要一个目录"; exit 2; }
+      [[ $# -ge 2 ]] || { printf '%s\n' "--out 需要一个目录" >&2; exit 2; }
       OUT=$2
       shift 2
       ;;
@@ -41,12 +41,12 @@ while (( $# )); do
       shift
       ;;
     -h|--help)
-      print -u2 -- "用法：./tools/clean-build [--bootstrap] [--out DIR] [--tests] [--check-remote]"
+      printf '%s\n' "用法：./tools/clean-build [--bootstrap] [--out DIR] [--tests] [--check-remote]" >&2
       exit 0
       ;;
     *)
-      print -u2 -- "未知参数：$1"
-      print -u2 -- "用法：./tools/clean-build [--bootstrap] [--out DIR] [--tests] [--check-remote]"
+      printf '%s\n' "未知参数：$1" >&2
+      printf '%s\n' "用法：./tools/clean-build [--bootstrap] [--out DIR] [--tests] [--check-remote]" >&2
       exit 2
       ;;
   esac
@@ -55,17 +55,17 @@ done
 if [[ -z "$OUT" ]]; then
   OUT="$ROOT/out/clean/06-05"
 fi
-OUT=${OUT:A}
+OUT=$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$OUT")
 if [[ -e "$OUT" ]]; then
-  print -u2 -- "输出目录已存在：$OUT"
-  print -u2 -- "为了不把旧结果当成本次干净构建，请移走它或换一个 --out。"
+  printf '%s\n' "输出目录已存在：$OUT" >&2
+  printf '%s\n' "为了不把旧结果当成本次干净构建，请移走它或换一个 --out。" >&2
   exit 1
 fi
 
 # 干净树由 HEAD 建立。未提交的跟踪文件不会进入 worktree；如果允许它们存在，
 # 脚本会悄悄验证另一个版本，失去“这次源码”的意义。
 if ! git -C "$ROOT" diff --quiet || ! git -C "$ROOT" diff --cached --quiet; then
-  print -u2 -- "工作区有未提交的跟踪文件；先提交或移走这些改动再运行干净构建。"
+  printf '%s\n' "工作区有未提交的跟踪文件；先提交或移走这些改动再运行干净构建。" >&2
   git -C "$ROOT" status --short
   exit 1
 fi
@@ -74,15 +74,17 @@ SHORT=$(git -C "$ROOT" rev-parse --short HEAD)
 mkdir -p "$OUT"
 TREE="$OUT/source"
 
-print -- "干净构建提交：$COMMIT"
-print -- "新 worktree：$TREE"
+printf '%s
+' "干净构建提交：$COMMIT"
+printf '%s
+' "新 worktree：$TREE"
 git -C "$ROOT" worktree add --detach "$TREE" "$COMMIT"
 
 # 这些目录只可能来自开发目录或旧归档。它们不该出现在新 worktree 里；如果
 # 出现，后续命令可能读到旧工具，因此直接停止而不是“继续试试”。
 for rel in .work .tynel .upstream dist bin out; do
   if [[ -e "$TREE/$rel" ]]; then
-    print -u2 -- "干净树中出现不应复用的路径：$TREE/$rel"
+    printf '%s\n' "干净树中出现不应复用的路径：$TREE/$rel" >&2
     exit 1
   fi
 done
@@ -101,7 +103,8 @@ unset GOFLAGS
 LOG="$OUT/steps.log"
 mkdir -p "$OUT/outputs"
 step() {
-  print -r -- "=== $1 ===" | tee -a "$LOG"
+  printf '%s
+' "=== $1 ===" | tee -a "$LOG"
 }
 
 step "prep"
@@ -139,11 +142,11 @@ build_example() {
   local got
   got=$("$output")
   if [[ "$got" != "$want" ]]; then
-    print -u2 -- "示例 $name 输出不符：实际 $(printf %q "$got")，期望 $(printf %q "$want")"
+    printf '%s\n' "示例 $name 输出不符：实际 $(printf %q "$got")，期望 $(printf %q "$want")" >&2
     return 1
   fi
   if [[ ! -f "$output.build.json" ]]; then
-    print -u2 -- "示例 $name 缺少构建记录：$output.build.json"
+    printf '%s\n' "示例 $name 缺少构建记录：$output.build.json" >&2
     return 1
   fi
   python3 - "$output.build.json" "$TREE" <<'PY'
@@ -156,7 +159,8 @@ for field in ("go", "compiler", "link", "asm", "toolexec"):
     if not path.startswith(root):
         raise SystemExit("构建记录中的 %s 不在 clean tree：%s" % (field, path))
 PY
-  print -- "PASS 示例 $name：$got"
+  printf '%s
+' "PASS 示例 $name：$got"
 }
 build_example add "42" "$TREE/examples/add.ts"
 build_example choices $'-1\n0\n1\n1\nfalse\n3\ntrue' "$TREE/examples/choices.ts"
@@ -168,7 +172,7 @@ step "package"
 case "$(uname -m)" in
   arm64|aarch64) ARCH=arm64 ;;
   x86_64) ARCH=amd64 ;;
-  *) print -u2 -- "未知架构：$(uname -m)"; exit 1 ;;
+  *) printf '%s\n' "未知架构：$(uname -m)" >&2; exit 1 ;;
 esac
 PACKAGE="$TREE/out/release/tynel-$SHORT-darwin-$ARCH"
 "$TREE/tools/package" --out "$PACKAGE"
@@ -182,7 +186,7 @@ SPACE_OUT="$OUT/outputs/space-add"
 (cd "$SPACED" && ./bin/tynel build examples/add.ts -o "$SPACE_OUT")
 SPACE_GOT=$("$SPACE_OUT")
 if [[ "$SPACE_GOT" != "42" ]]; then
-  print -u2 -- "搬移后的编译器输出为 $(printf %q "$SPACE_GOT")，期望 42"
+  printf '%s\n' "搬移后的编译器输出为 $(printf %q "$SPACE_GOT")，期望 42" >&2
   exit 1
 fi
 python3 - "$SPACE_OUT.build.json" "$SPACED" <<'PY'
@@ -195,7 +199,8 @@ for field in ("go", "compiler", "link", "asm", "toolexec"):
     if not path.startswith(root):
         raise SystemExit("搬移记录中的 %s 不在搬移目录：%s" % (field, path))
 PY
-print -- "PASS 搬移后的编译器：$SPACE_GOT"
+printf '%s
+' "PASS 搬移后的编译器：$SPACE_GOT"
 
 SPACE_STDLIB_OUT="$OUT/outputs/space-stdlib"
 (cd "$SPACED" && ./bin/tynel build --root examples/stdlib main.ts -o "$SPACE_STDLIB_OUT")
@@ -204,7 +209,7 @@ mkdir -p "$SPACE_STDLIB_WORK"
 SPACE_STDLIB_GOT=$("$SPACE_STDLIB_OUT" "$SPACE_STDLIB_WORK")
 WANT_STDLIB=$'math=ok\ntext=ok\npath=report.md:/tynel/report.md\ntime=2026-11-20T01:00:02.000Z\nclock=ok\nfs=ok'
 if [[ "$SPACE_STDLIB_GOT" != "$WANT_STDLIB" ]]; then
-  print -u2 -- "搬移后的标准库示例输出为 $(printf %q "$SPACE_STDLIB_GOT")，期望 $(printf %q "$WANT_STDLIB")"
+  printf '%s\n' "搬移后的标准库示例输出为 $(printf %q "$SPACE_STDLIB_GOT")，期望 $(printf %q "$WANT_STDLIB")" >&2
   exit 1
 fi
 rmdir "$SPACE_STDLIB_WORK"
@@ -236,7 +241,8 @@ if record["identity"]["toolchain"]["patchSetSha256"] != rel["toolchain"]["patchS
 if record["identity"]["toolchain"]["runtimeSha256"] != rel["toolchain"]["runtimeSha256"]:
     raise SystemExit("搬移标准库构建记录的 runtimeSha256 与 release.json 不一致")
 PY
-print -- "PASS 搬移后的标准库示例：6 行全部通过"
+printf '%s
+' "PASS 搬移后的标准库示例：6 行全部通过"
 
 step "report"
 python3 - "$OUT" "$TREE" "$COMMIT" "$PACKAGE" "$SPACED" "$SHORT" <<'PY'
@@ -338,8 +344,13 @@ print("发行目录：%s" % package)
 print("搬移目录：%s" % spaced)
 PY
 
-print -- "干净构建完成：$OUT"
-print -- "构建报告：$OUT/report.json"
-print -- "示例输出：$OUT/outputs"
-print -- "发行目录：$PACKAGE"
-print -- "搬移目录：$SPACED"
+printf '%s
+' "干净构建完成：$OUT"
+printf '%s
+' "构建报告：$OUT/report.json"
+printf '%s
+' "示例输出：$OUT/outputs"
+printf '%s
+' "发行目录：$PACKAGE"
+printf '%s
+' "搬移目录：$SPACED"

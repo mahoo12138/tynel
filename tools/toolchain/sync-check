@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # 上游 Go 同步干跑与补丁冲突检查入口。
 #
 #   ./tools/toolchain/sync-check                          # 校验锁文件、清单并对锁定 go1.27.3-src 严格 -F 0 干跑

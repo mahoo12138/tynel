@@ -13,7 +13,7 @@
 | NIR Contract | `SchemaVersion = 6`（`tynel-nir/6`） | 不兼容变更必须递增 `SchemaVersion`；严格拒绝未知字段与旧版静默降级 | `compiler/nir`、`internal/backend/nircheck` |
 | Runtime ABI | `tynel-runtime-abi/1`（Go Fork）与 `tynel-runtime-abi/2`（独立 C99 布局） | 退出码 `0..8` 固定；v2 严格扩展 v1 且零 Go 内部类型泄漏 | `compiler/abi`、`tests/native/platform_maturity_test.go` |
 | Native ABI | `tynel-native-abi/1` | 原生绑定以稳定 `NativeID` 与类型模式签名寻址，与宿主实现解耦 | `compiler/natives` |
-| Standard Library | `tynel-stdlib/1`（16 个 `@tynel/*` 模块） | 仅允许向后兼容增补导出；公共 `.d.ts` 零 Go 内部类型泄漏 | `compiler/stdlib/governance_audit_test.go` |
+| Standard Library | `tynel-stdlib/1`（17 个 `@tynel/*` 模块；Stage 19/20 兼容增补 `@tynel/sync`） | 仅允许向后兼容增补导出；公共 `.d.ts` 零 Go 内部类型泄漏 | `compiler/stdlib/governance_audit_test.go` |
 | Toolchain | `tynel-toolchain/1`（Go `go1.27.3` Fork，零 `src/runtime` 补丁） | 工具链补丁集与运行时摘要纳入构建身份与密封发行校验 | `internal/toolchain`、`internal/release` |
 | Release Manifest | `release.json` `schemaVersion = 3` | 覆盖全部必需文件 SHA-256/权限、标准库摘要与工具链身份 | `internal/release/supply_chain_audit_test.go` |
 

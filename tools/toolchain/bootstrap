@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # 从锁定上游 Go 源码树（go1.27.3-src）与仓库内补丁集经 make.bash 完整自举 Tynel Go 工具链。
 #
 #   ./tools/toolchain/bootstrap                           # 使用锁定隔离 SDK 作为 GOROOT_BOOTSTRAP 全源码自举

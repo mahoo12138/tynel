@@ -1,14 +1,14 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # 构建 bin/tynel。版本提交用 -ldflags 注入，构建使用 01.01 准备的隔离 Go。
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 GO=$("$ROOT/tools/toolchain/build-fork" --go-bin)
 
-VERSION=${TYNEL_VERSION:-$(git -C "$ROOT" describe --tags --exact-match 2>/dev/null || print -- dev)}
-COMMIT=${TYNEL_COMMIT:-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || print -- none)}
+VERSION=${TYNEL_VERSION:-$(git -C "$ROOT" describe --tags --exact-match 2>/dev/null || printf '%s\n' dev)}
+COMMIT=${TYNEL_COMMIT:-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || printf '%s\n' none)}
 
 mkdir -p "$ROOT/bin"
 cd "$ROOT"
 "$GO" build -trimpath -ldflags "-X main.version=$VERSION -X main.commit=$COMMIT" -o "$ROOT/bin/tynel" ./cmd/tynel
-print -- "已生成 $ROOT/bin/tynel（version $VERSION, commit $COMMIT）"
+printf '%s\n' "已生成 $ROOT/bin/tynel（version $VERSION, commit $COMMIT）"
