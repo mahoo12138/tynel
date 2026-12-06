@@ -836,6 +836,35 @@ func TimerStop(id float64) bool {
 	return wasActive
 }
 
+// TimerDestroy 幂等停止并销毁定时器，同时从全局 timerTable 移除句柄以便 GC 回收。
+func TimerDestroy(id float64) {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		return
+	}
+	syncMu.Lock()
+	t := timerTable[hid]
+	delete(timerTable, hid)
+	syncMu.Unlock()
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.gen++
+	t.active = false
+	t.stopped = true
+	if t.timer != nil {
+		t.timer.Stop()
+		t.timer = nil
+	}
+	wake := t.waiters
+	t.waiters = nil
+	t.mu.Unlock()
+	for _, p := range wake {
+		tynelrt.PromiseResolve(p, false)
+	}
+}
+
 // TickerNew 创建一个周期触发器（intervalMs 必须为有限正数）并返回句柄 ID。
 func TickerNew(intervalMs float64) float64 {
 	if math.IsNaN(intervalMs) || math.IsInf(intervalMs, 0) || intervalMs <= 0 || intervalMs > maxSleepMs {
@@ -894,6 +923,34 @@ func TickerStop(id float64) {
 	tk.gen++
 	if tk.timer != nil {
 		tk.timer.Stop()
+	}
+	wake := tk.waiters
+	tk.waiters = nil
+	tk.mu.Unlock()
+	for _, p := range wake {
+		tynelrt.PromiseResolve(p, false)
+	}
+}
+
+// TickerDestroy 幂等停止并销毁周期触发器，同时从全局 tickerTable 移除句柄以便 GC 回收。
+func TickerDestroy(id float64) {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		return
+	}
+	syncMu.Lock()
+	tk := tickerTable[hid]
+	delete(tickerTable, hid)
+	syncMu.Unlock()
+	if tk == nil {
+		return
+	}
+	tk.mu.Lock()
+	tk.stopped = true
+	tk.gen++
+	if tk.timer != nil {
+		tk.timer.Stop()
+		tk.timer = nil
 	}
 	wake := tk.waiters
 	tk.waiters = nil

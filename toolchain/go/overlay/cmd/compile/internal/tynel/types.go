@@ -104,15 +104,18 @@ const (
 	supportAsyncTaskSpawnRaw                = "tynelAsyncTaskSpawnRaw"
 	supportAsyncTaskIsDone                  = "tynelAsyncTaskIsDone"
 	supportAsyncTaskGroupNew                = "tynelAsyncTaskGroupNew"
+	supportAsyncTaskGroupCancel             = "tynelAsyncTaskGroupCancel"
 	supportAsyncTaskGroupSpawn              = "tynelAsyncTaskGroupSpawn"
 	supportAsyncTaskGroupWait               = "tynelAsyncTaskGroupWait"
 	supportAsyncTimerNew                    = "tynelAsyncTimerNew"
 	supportAsyncTimerWait                   = "tynelAsyncTimerWait"
 	supportAsyncTimerReset                  = "tynelAsyncTimerReset"
 	supportAsyncTimerStop                   = "tynelAsyncTimerStop"
+	supportAsyncTimerDestroy                = "tynelAsyncTimerDestroy"
 	supportAsyncTickerNew                   = "tynelAsyncTickerNew"
 	supportAsyncTickerNext                  = "tynelAsyncTickerNext"
 	supportAsyncTickerStop                  = "tynelAsyncTickerStop"
+	supportAsyncTickerDestroy               = "tynelAsyncTickerDestroy"
 	supportAsyncRuntimeStatsRaw             = "tynelAsyncRuntimeStatsRaw"
 
 	supportChannelRecvItemType     = "tynelChannelRecvItem"
@@ -125,6 +128,7 @@ const (
 	supportSyncChannelRecvValue    = "tynelSyncChannelRecvValue"
 	supportSyncChannelTryRecv      = "tynelSyncChannelTryRecv"
 	supportSyncChannelClose        = "tynelSyncChannelClose"
+	supportSyncChannelDestroy      = "tynelSyncChannelDestroy"
 	supportSyncChannelIsClosed     = "tynelSyncChannelIsClosed"
 	supportSyncChannelLen          = "tynelSyncChannelLen"
 	supportSyncChannelCap          = "tynelSyncChannelCap"
@@ -137,6 +141,7 @@ const (
 	supportSyncMutexLock           = "tynelSyncMutexLock"
 	supportSyncMutexTryLock        = "tynelSyncMutexTryLock"
 	supportSyncMutexUnlock         = "tynelSyncMutexUnlock"
+	supportSyncMutexDestroy        = "tynelSyncMutexDestroy"
 	supportSyncRWMutexNew          = "tynelSyncRWMutexNew"
 	supportSyncRWMutexRLock        = "tynelSyncRWMutexRLock"
 	supportSyncRWMutexTryRLock     = "tynelSyncRWMutexTryRLock"
@@ -144,33 +149,40 @@ const (
 	supportSyncRWMutexLock         = "tynelSyncRWMutexLock"
 	supportSyncRWMutexTryLock      = "tynelSyncRWMutexTryLock"
 	supportSyncRWMutexUnlock       = "tynelSyncRWMutexUnlock"
+	supportSyncRWMutexDestroy      = "tynelSyncRWMutexDestroy"
 	supportSyncWaitGroupNew        = "tynelSyncWaitGroupNew"
 	supportSyncWaitGroupAdd        = "tynelSyncWaitGroupAdd"
 	supportSyncWaitGroupDone       = "tynelSyncWaitGroupDone"
 	supportSyncWaitGroupWait       = "tynelSyncWaitGroupWait"
+	supportSyncWaitGroupDestroy    = "tynelSyncWaitGroupDestroy"
 	supportSyncOnceNew             = "tynelSyncOnceNew"
 	supportSyncOnceDo              = "tynelSyncOnceDo"
 	supportSyncOnceIsDone          = "tynelSyncOnceIsDone"
+	supportSyncOnceDestroy         = "tynelSyncOnceDestroy"
 	supportSyncSemaphoreNew        = "tynelSyncSemaphoreNew"
 	supportSyncSemaphoreAcquire    = "tynelSyncSemaphoreAcquire"
 	supportSyncSemaphoreTryAcquire = "tynelSyncSemaphoreTryAcquire"
 	supportSyncSemaphoreRelease    = "tynelSyncSemaphoreRelease"
 	supportSyncSemaphoreAvailable  = "tynelSyncSemaphoreAvailable"
+	supportSyncSemaphoreDestroy    = "tynelSyncSemaphoreDestroy"
 	supportSyncCondNew             = "tynelSyncCondNew"
 	supportSyncCondWait            = "tynelSyncCondWait"
 	supportSyncCondSignal          = "tynelSyncCondSignal"
 	supportSyncCondBroadcast       = "tynelSyncCondBroadcast"
+	supportSyncCondDestroy         = "tynelSyncCondDestroy"
 	supportSyncAtomicIntNew        = "tynelSyncAtomicIntNew"
 	supportSyncAtomicIntLoad       = "tynelSyncAtomicIntLoad"
 	supportSyncAtomicIntStore      = "tynelSyncAtomicIntStore"
 	supportSyncAtomicIntAdd        = "tynelSyncAtomicIntAdd"
 	supportSyncAtomicIntSwap       = "tynelSyncAtomicIntSwap"
 	supportSyncAtomicIntCAS        = "tynelSyncAtomicIntCAS"
+	supportSyncAtomicIntDestroy    = "tynelSyncAtomicIntDestroy"
 	supportSyncAtomicBoolNew       = "tynelSyncAtomicBoolNew"
 	supportSyncAtomicBoolLoad      = "tynelSyncAtomicBoolLoad"
 	supportSyncAtomicBoolStore     = "tynelSyncAtomicBoolStore"
 	supportSyncAtomicBoolSwap      = "tynelSyncAtomicBoolSwap"
 	supportSyncAtomicBoolCAS       = "tynelSyncAtomicBoolCAS"
+	supportSyncAtomicBoolDestroy   = "tynelSyncAtomicBoolDestroy"
 )
 
 // supportSymbols 是固定支持文件里的类型和函数。签名与打印目标都从这里取，
@@ -271,15 +283,18 @@ type supportSymbols struct {
 	asyncTaskSpawnRaw            *irName
 	asyncTaskIsDone              *irName
 	asyncTaskGroupNew            *irName
+	asyncTaskGroupCancel         *irName
 	asyncTaskGroupSpawn          *irName
 	asyncTaskGroupWait           *irName
 	asyncTimerNew                *irName
 	asyncTimerWait               *irName
 	asyncTimerReset              *irName
 	asyncTimerStop               *irName
+	asyncTimerDestroy            *irName
 	asyncTickerNew               *irName
 	asyncTickerNext              *irName
 	asyncTickerStop              *irName
+	asyncTickerDestroy           *irName
 	asyncRuntimeStatsRaw         *irName
 	channelRecvItemType          *irType
 	syncChannelNew               *irName
@@ -291,6 +306,7 @@ type supportSymbols struct {
 	syncChannelRecvValue         *irName
 	syncChannelTryRecv           *irName
 	syncChannelClose             *irName
+	syncChannelDestroy           *irName
 	syncChannelIsClosed          *irName
 	syncChannelLen               *irName
 	syncChannelCap               *irName
@@ -303,6 +319,7 @@ type supportSymbols struct {
 	syncMutexLock                *irName
 	syncMutexTryLock             *irName
 	syncMutexUnlock              *irName
+	syncMutexDestroy             *irName
 	syncRWMutexNew               *irName
 	syncRWMutexRLock             *irName
 	syncRWMutexTryRLock          *irName
@@ -310,33 +327,40 @@ type supportSymbols struct {
 	syncRWMutexLock              *irName
 	syncRWMutexTryLock           *irName
 	syncRWMutexUnlock            *irName
+	syncRWMutexDestroy           *irName
 	syncWaitGroupNew             *irName
 	syncWaitGroupAdd             *irName
 	syncWaitGroupDone            *irName
 	syncWaitGroupWait            *irName
+	syncWaitGroupDestroy         *irName
 	syncOnceNew                  *irName
 	syncOnceDo                   *irName
 	syncOnceIsDone               *irName
+	syncOnceDestroy              *irName
 	syncSemaphoreNew             *irName
 	syncSemaphoreAcquire         *irName
 	syncSemaphoreTryAcquire      *irName
 	syncSemaphoreRelease         *irName
 	syncSemaphoreAvailable       *irName
+	syncSemaphoreDestroy         *irName
 	syncCondNew                  *irName
 	syncCondWait                 *irName
 	syncCondSignal               *irName
 	syncCondBroadcast            *irName
+	syncCondDestroy              *irName
 	syncAtomicIntNew             *irName
 	syncAtomicIntLoad            *irName
 	syncAtomicIntStore           *irName
 	syncAtomicIntAdd             *irName
 	syncAtomicIntSwap            *irName
 	syncAtomicIntCAS             *irName
+	syncAtomicIntDestroy         *irName
 	syncAtomicBoolNew            *irName
 	syncAtomicBoolLoad           *irName
 	syncAtomicBoolStore          *irName
 	syncAtomicBoolSwap           *irName
 	syncAtomicBoolCAS            *irName
+	syncAtomicBoolDestroy        *irName
 	defs           map[int]typeDef
 	objects        map[int]*objectInfo
 	byPointer      map[*irType]*objectInfo
@@ -564,15 +588,18 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportAsyncTaskSpawnRaw, &s.asyncTaskSpawnRaw},
 		{supportAsyncTaskIsDone, &s.asyncTaskIsDone},
 		{supportAsyncTaskGroupNew, &s.asyncTaskGroupNew},
+		{supportAsyncTaskGroupCancel, &s.asyncTaskGroupCancel},
 		{supportAsyncTaskGroupSpawn, &s.asyncTaskGroupSpawn},
 		{supportAsyncTaskGroupWait, &s.asyncTaskGroupWait},
 		{supportAsyncTimerNew, &s.asyncTimerNew},
 		{supportAsyncTimerWait, &s.asyncTimerWait},
 		{supportAsyncTimerReset, &s.asyncTimerReset},
 		{supportAsyncTimerStop, &s.asyncTimerStop},
+		{supportAsyncTimerDestroy, &s.asyncTimerDestroy},
 		{supportAsyncTickerNew, &s.asyncTickerNew},
 		{supportAsyncTickerNext, &s.asyncTickerNext},
 		{supportAsyncTickerStop, &s.asyncTickerStop},
+		{supportAsyncTickerDestroy, &s.asyncTickerDestroy},
 		{supportAsyncRuntimeStatsRaw, &s.asyncRuntimeStatsRaw},
 		{supportSyncChannelNew, &s.syncChannelNew},
 		{supportSyncChannelSend, &s.syncChannelSend},
@@ -583,6 +610,7 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportSyncChannelRecvValue, &s.syncChannelRecvValue},
 		{supportSyncChannelTryRecv, &s.syncChannelTryRecv},
 		{supportSyncChannelClose, &s.syncChannelClose},
+		{supportSyncChannelDestroy, &s.syncChannelDestroy},
 		{supportSyncChannelIsClosed, &s.syncChannelIsClosed},
 		{supportSyncChannelLen, &s.syncChannelLen},
 		{supportSyncChannelCap, &s.syncChannelCap},
@@ -595,6 +623,7 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportSyncMutexLock, &s.syncMutexLock},
 		{supportSyncMutexTryLock, &s.syncMutexTryLock},
 		{supportSyncMutexUnlock, &s.syncMutexUnlock},
+		{supportSyncMutexDestroy, &s.syncMutexDestroy},
 		{supportSyncRWMutexNew, &s.syncRWMutexNew},
 		{supportSyncRWMutexRLock, &s.syncRWMutexRLock},
 		{supportSyncRWMutexTryRLock, &s.syncRWMutexTryRLock},
@@ -602,33 +631,40 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportSyncRWMutexLock, &s.syncRWMutexLock},
 		{supportSyncRWMutexTryLock, &s.syncRWMutexTryLock},
 		{supportSyncRWMutexUnlock, &s.syncRWMutexUnlock},
+		{supportSyncRWMutexDestroy, &s.syncRWMutexDestroy},
 		{supportSyncWaitGroupNew, &s.syncWaitGroupNew},
 		{supportSyncWaitGroupAdd, &s.syncWaitGroupAdd},
 		{supportSyncWaitGroupDone, &s.syncWaitGroupDone},
 		{supportSyncWaitGroupWait, &s.syncWaitGroupWait},
+		{supportSyncWaitGroupDestroy, &s.syncWaitGroupDestroy},
 		{supportSyncOnceNew, &s.syncOnceNew},
 		{supportSyncOnceDo, &s.syncOnceDo},
 		{supportSyncOnceIsDone, &s.syncOnceIsDone},
+		{supportSyncOnceDestroy, &s.syncOnceDestroy},
 		{supportSyncSemaphoreNew, &s.syncSemaphoreNew},
 		{supportSyncSemaphoreAcquire, &s.syncSemaphoreAcquire},
 		{supportSyncSemaphoreTryAcquire, &s.syncSemaphoreTryAcquire},
 		{supportSyncSemaphoreRelease, &s.syncSemaphoreRelease},
 		{supportSyncSemaphoreAvailable, &s.syncSemaphoreAvailable},
+		{supportSyncSemaphoreDestroy, &s.syncSemaphoreDestroy},
 		{supportSyncCondNew, &s.syncCondNew},
 		{supportSyncCondWait, &s.syncCondWait},
 		{supportSyncCondSignal, &s.syncCondSignal},
 		{supportSyncCondBroadcast, &s.syncCondBroadcast},
+		{supportSyncCondDestroy, &s.syncCondDestroy},
 		{supportSyncAtomicIntNew, &s.syncAtomicIntNew},
 		{supportSyncAtomicIntLoad, &s.syncAtomicIntLoad},
 		{supportSyncAtomicIntStore, &s.syncAtomicIntStore},
 		{supportSyncAtomicIntAdd, &s.syncAtomicIntAdd},
 		{supportSyncAtomicIntSwap, &s.syncAtomicIntSwap},
 		{supportSyncAtomicIntCAS, &s.syncAtomicIntCAS},
+		{supportSyncAtomicIntDestroy, &s.syncAtomicIntDestroy},
 		{supportSyncAtomicBoolNew, &s.syncAtomicBoolNew},
 		{supportSyncAtomicBoolLoad, &s.syncAtomicBoolLoad},
 		{supportSyncAtomicBoolStore, &s.syncAtomicBoolStore},
 		{supportSyncAtomicBoolSwap, &s.syncAtomicBoolSwap},
 		{supportSyncAtomicBoolCAS, &s.syncAtomicBoolCAS},
+		{supportSyncAtomicBoolDestroy, &s.syncAtomicBoolDestroy},
 	} {
 		if *item.dst, err = lookup(item.name); err != nil {
 			return nil, err

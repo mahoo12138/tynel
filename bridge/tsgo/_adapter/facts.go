@@ -2911,6 +2911,9 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 	if coll, ok := b.stdlibCollectionType(t, depth); ok {
 		return coll
 	}
+	if handle, ok := b.stdlibOpaqueHandleType(t, depth); ok {
+		return handle
+	}
 
 	out := factType{Kind: "object"}
 	if name := b.symbolName(t); name != "" {
@@ -3254,6 +3257,107 @@ func (b *factTypeBuilder) stdlibCollectionType(t *checker.Type, depth int) (fact
 		key := b.build(args[0], depth+1)
 		val := b.build(args[1], depth+1)
 		return factType{Kind: "map", Key: &key, Element: &val}, true
+	}
+	return factType{}, false
+}
+
+// stdlibOpaqueHandleType 将 @tynel/sync 与 @tynel/async 中使用 unexported unique symbol
+// 品牌的不透明句柄接口映射为规范内部 NIR 对象布局，从而在保持 NIR Schema 6 冻结的前提下：
+// 1. 公共 .d.ts 不暴露 _id 与普通字符串品牌，彻底阻止用户态结构伪造；
+// 2. Channel<T> 通过 _phantom: (value: T) => T 在 tsgo 与 compiler/sema 中均保持泛型不变性。
+func (b *factTypeBuilder) stdlibOpaqueHandleType(t *checker.Type, depth int) (factType, bool) {
+	if len(b.stdlibByFile) == 0 {
+		return factType{}, false
+	}
+	sym := t.Symbol()
+	if sym == nil {
+		return factType{}, false
+	}
+	modSpec := ""
+	for _, decl := range sym.Declarations {
+		if file := ast.GetSourceFileOfNode(decl); file != nil {
+			if spec := b.stdlibByFile[file.FileName()]; spec == "@tynel/sync" || spec == "@tynel/async" {
+				modSpec = spec
+				break
+			}
+		}
+	}
+	if modSpec == "" {
+		return factType{}, false
+	}
+	makeIDHandle := func(name, brandField string) factType {
+		return factType{
+			Kind: "object",
+			Name: name,
+			Properties: []factProperty{
+				{Name: brandField, Readonly: true, Type: factType{Kind: "string"}},
+				{Name: "_id", Readonly: true, Type: factType{Kind: "number"}},
+			},
+		}
+	}
+	switch modSpec {
+	case "@tynel/sync":
+		switch sym.Name {
+		case "Channel":
+			if t.ObjectFlags()&checker.ObjectFlagsReference == 0 {
+				return factType{}, false
+			}
+			args := b.checker.GetTypeArguments(t)
+			if len(args) != 1 {
+				return factType{}, false
+			}
+			elem := b.build(args[0], depth+1)
+			elemCopy := elem
+			return factType{
+				Kind:     "object",
+				Name:     "Channel",
+				TypeArgs: []factType{elem},
+				Properties: []factProperty{
+					{Name: "_channelBrand", Readonly: true, Type: factType{Kind: "string"}},
+					{Name: "_id", Readonly: true, Type: factType{Kind: "number"}},
+					{Name: "_phantom", Readonly: true, Type: factType{
+						Kind:   "function",
+						Params: []factField{{Name: "value", Type: elem}},
+						Result: &elemCopy,
+					}},
+				},
+			}, true
+		case "SelectCase":
+			return makeIDHandle("SelectCase", "_caseBrand"), true
+		case "Mutex":
+			return makeIDHandle("Mutex", "_mutexBrand"), true
+		case "RWMutex":
+			return makeIDHandle("RWMutex", "_rwMutexBrand"), true
+		case "WaitGroup":
+			return makeIDHandle("WaitGroup", "_waitGroupBrand"), true
+		case "Once":
+			return makeIDHandle("Once", "_onceBrand"), true
+		case "Semaphore":
+			return makeIDHandle("Semaphore", "_semaphoreBrand"), true
+		case "Cond":
+			return makeIDHandle("Cond", "_condBrand"), true
+		case "AtomicInt":
+			return makeIDHandle("AtomicInt", "_atomicIntBrand"), true
+		case "AtomicBool":
+			return makeIDHandle("AtomicBool", "_atomicBoolBrand"), true
+		}
+	case "@tynel/async":
+		switch sym.Name {
+		case "TaskGroup":
+			return factType{
+				Kind: "object",
+				Name: "TaskGroup",
+				Properties: []factProperty{
+					{Name: "_groupBrand", Readonly: true, Type: factType{Kind: "string"}},
+					{Name: "_id", Readonly: true, Type: factType{Kind: "number"}},
+					{Name: "_signal", Readonly: true, Type: factType{Kind: "promise", Element: &factType{Kind: "void"}}},
+				},
+			}, true
+		case "Timer":
+			return makeIDHandle("Timer", "_timerBrand"), true
+		case "Ticker":
+			return makeIDHandle("Ticker", "_tickerBrand"), true
+		}
 	}
 	return factType{}, false
 }

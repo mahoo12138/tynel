@@ -463,7 +463,8 @@ func applyStringIntrinsic(op, s string) string {
 }
 
 // evalConditional 求值条件类型 `CheckType extends ExtendsType ? TrueType : FalseType`。
-// 支持联合分布求值、infer 模式匹配与递归条件类型。
+// 按 TypeScript 规范，仅当 CheckType 为裸类型参数并在泛型别名实例化时才执行联合分布（由
+// evalGenericAlias 负责）；直接对具体联合类型或 never 求值时不进行分布。
 func (e *Evaluator) evalConditional(t *frontend.Type, depth int) (*frontend.Type, error) {
 	if depth > maxEvalDepth {
 		return nil, &EvalBudgetError{
@@ -475,42 +476,6 @@ func (e *Evaluator) evalConditional(t *frontend.Type, depth int) (*frontend.Type
 	check, err := e.evaluate(t.CheckType, depth+1)
 	if err != nil || check == nil {
 		return check, err
-	}
-	if check.Kind == frontend.KindNever {
-		return &frontend.Type{Kind: frontend.KindNever}, nil
-	}
-	// 联合分布：当被检查类型是联合或坍缩的字面量联合时，逐成员分布求值。
-	if check.Kind == frontend.KindUnion {
-		results := make([]frontend.Type, 0, len(check.Members))
-		for i := range check.Members {
-			part, err := e.evalSingleConditional(&check.Members[i], t.ExtendsType, t.TrueType, t.FalseType, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			if part != nil {
-				results = append(results, *part)
-			}
-		}
-		return e.evalUnion(results, depth+1)
-	}
-	if (check.Kind == frontend.KindString || check.Kind == frontend.KindNumber) && len(check.LiteralValues) > 0 {
-		results := make([]frontend.Type, 0, len(check.LiteralValues))
-		for _, v := range check.LiteralValues {
-			var lit frontend.Type
-			if check.Kind == frontend.KindString {
-				lit = frontend.StringLiteral(v)
-			} else {
-				lit = frontend.NumberLiteral(v)
-			}
-			part, err := e.evalSingleConditional(&lit, t.ExtendsType, t.TrueType, t.FalseType, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			if part != nil {
-				results = append(results, *part)
-			}
-		}
-		return e.evalUnion(results, depth+1)
 	}
 	return e.evalSingleConditional(check, t.ExtendsType, t.TrueType, t.FalseType, depth+1)
 }

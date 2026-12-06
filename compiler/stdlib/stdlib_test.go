@@ -212,6 +212,39 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 			baseName = strings.TrimSpace(s[:open])
 			argStr = s[open+1 : len(s)-1]
 		}
+		// @tynel/sync 与 @tynel/async 的不透明句柄在 .d.ts 中使用 unexported unique symbol 品牌，
+		// 在 Native ABI 内部映射为规范句柄布局。
+		if baseName == "Channel" && argStr != "" {
+			elem, err := resolveTS(argStr, typeParams, ifaceSubst, false)
+			if err != nil {
+				return natives.TypePattern{}, err
+			}
+			elemCopy := elem
+			return natives.TypePattern{
+				Kind: natives.PatternObject,
+				Fields: []natives.PatternField{
+					{Name: "_channelBrand", Type: natives.TypePattern{Kind: natives.PatternBuiltin, Builtin: natives.TypeString}},
+					{Name: "_id", Type: natives.TypePattern{Kind: natives.PatternBuiltin, Builtin: natives.TypeNumber}},
+					{Name: "_phantom", Type: natives.TypePattern{Kind: natives.PatternFunc, Params: []natives.TypePattern{elem}, Result: &elemCopy}},
+				},
+			}, nil
+		}
+		if opaqueSpec, ok := map[string]string{
+			"SelectCase": "object{_caseBrand:string,_id:number}",
+			"Mutex":      "object{_id:number,_mutexBrand:string}",
+			"RWMutex":    "object{_id:number,_rwMutexBrand:string}",
+			"WaitGroup":  "object{_id:number,_waitGroupBrand:string}",
+			"Once":       "object{_id:number,_onceBrand:string}",
+			"Semaphore":  "object{_id:number,_semaphoreBrand:string}",
+			"Cond":       "object{_condBrand:string,_id:number}",
+			"AtomicInt":  "object{_atomicIntBrand:string,_id:number}",
+			"AtomicBool": "object{_atomicBoolBrand:string,_id:number}",
+			"TaskGroup":  "object{_groupBrand:string,_id:number,_signal:promise<void>}",
+			"Timer":      "object{_id:number,_timerBrand:string}",
+			"Ticker":     "object{_id:number,_tickerBrand:string}",
+		}[baseName]; ok && argStr == "" {
+			return natives.ParsePattern(opaqueSpec, typeParams, false)
+		}
 		if def, ok := ifaces[baseName]; ok && baseName != "List" && baseName != "Map" && baseName != "Set" && baseName != "StringBuilder" && baseName != "Bytes" {
 			var nextSubst map[string]natives.TypePattern
 			if len(def.typeParams) > 0 {
@@ -347,11 +380,11 @@ func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/bytes", 18)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/crypto", 3)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/json", 17)
-	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/async", 44)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/async", 46)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/encoding", 16)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/regex", 13)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/net", 25)
-	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/sync", 63)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/sync", 72)
 }
 
 func TestSnapshotMatchesFixture(t *testing.T) {

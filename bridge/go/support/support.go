@@ -150,6 +150,9 @@ func tynelAsyncTaskIsDone(p *tynelPromise) bool {
 func tynelAsyncTaskGroupNew(limit float64, parentSig *tynelPromise) (float64, *tynelPromise) {
 	return rtasync.TaskGroupNew(limit, parentSig)
 }
+func tynelAsyncTaskGroupCancel(id float64, reason tynelString) {
+	rtasync.TaskGroupCancel(id, reason)
+}
 func tynelAsyncTaskGroupSpawn(id float64, invoke func(*tynelPromise) *tynelPromise) {
 	rtasync.TaskGroupSpawn(id, invoke)
 }
@@ -160,9 +163,11 @@ func tynelAsyncTimerNew(ms float64) float64          { return rtasync.TimerNew(m
 func tynelAsyncTimerWait(id float64) *tynelPromise   { return rtasync.TimerWait(id) }
 func tynelAsyncTimerReset(id, ms float64) bool       { return rtasync.TimerReset(id, ms) }
 func tynelAsyncTimerStop(id float64) bool            { return rtasync.TimerStop(id) }
+func tynelAsyncTimerDestroy(id float64)              { rtasync.TimerDestroy(id) }
 func tynelAsyncTickerNew(intervalMs float64) float64 { return rtasync.TickerNew(intervalMs) }
 func tynelAsyncTickerNext(id float64) *tynelPromise  { return rtasync.TickerNext(id) }
 func tynelAsyncTickerStop(id float64)                { rtasync.TickerStop(id) }
+func tynelAsyncTickerDestroy(id float64)             { rtasync.TickerDestroy(id) }
 func tynelAsyncRuntimeStatsRaw() (float64, float64, float64, float64, float64) {
 	return rtasync.RuntimeStatsRaw()
 }
@@ -180,6 +185,7 @@ func tynelSyncChannelRecvClosed(item tynelChannelRecvItem) bool {
 func tynelSyncChannelRecvValue(item tynelChannelRecvItem) any { return item.Value }
 func tynelSyncChannelTryRecv(id float64) (any, bool, bool)    { return rtasync.ChannelTryRecv(id) }
 func tynelSyncChannelClose(id float64)                        { rtasync.ChannelClose(id) }
+func tynelSyncChannelDestroy(id float64)                      { rtasync.ChannelDestroy(id) }
 func tynelSyncChannelIsClosed(id float64) bool                { return rtasync.ChannelIsClosed(id) }
 func tynelSyncChannelLen(id float64) float64                  { return rtasync.ChannelLen(id) }
 func tynelSyncChannelCap(id float64) float64                  { return rtasync.ChannelCap(id) }
@@ -198,6 +204,7 @@ func tynelSyncMutexNew() float64                          { return rtasync.Mutex
 func tynelSyncMutexLock(id float64) *tynelPromise         { return rtasync.MutexLock(id) }
 func tynelSyncMutexTryLock(id float64) bool               { return rtasync.MutexTryLock(id) }
 func tynelSyncMutexUnlock(id float64)                     { rtasync.MutexUnlock(id) }
+func tynelSyncMutexDestroy(id float64)                    { rtasync.MutexDestroy(id) }
 func tynelSyncRWMutexNew() float64                        { return rtasync.RWMutexNew() }
 func tynelSyncRWMutexRLock(id float64) *tynelPromise      { return rtasync.RWMutexRLock(id) }
 func tynelSyncRWMutexTryRLock(id float64) bool            { return rtasync.RWMutexTryRLock(id) }
@@ -205,13 +212,16 @@ func tynelSyncRWMutexRUnlock(id float64)                  { rtasync.RWMutexRUnlo
 func tynelSyncRWMutexLock(id float64) *tynelPromise       { return rtasync.RWMutexLock(id) }
 func tynelSyncRWMutexTryLock(id float64) bool             { return rtasync.RWMutexTryLock(id) }
 func tynelSyncRWMutexUnlock(id float64)                   { rtasync.RWMutexUnlock(id) }
+func tynelSyncRWMutexDestroy(id float64)                  { rtasync.RWMutexDestroy(id) }
 func tynelSyncWaitGroupNew() float64                      { return rtasync.WaitGroupNew() }
 func tynelSyncWaitGroupAdd(id, delta float64)             { rtasync.WaitGroupAdd(id, delta) }
 func tynelSyncWaitGroupDone(id float64)                   { rtasync.WaitGroupDone(id) }
 func tynelSyncWaitGroupWait(id float64) *tynelPromise     { return rtasync.WaitGroupWait(id) }
+func tynelSyncWaitGroupDestroy(id float64)                { rtasync.WaitGroupDestroy(id) }
 func tynelSyncOnceNew() float64                           { return rtasync.OnceNew() }
 func tynelSyncOnceDo(id float64, fn func())               { rtasync.OnceDo(id, fn) }
 func tynelSyncOnceIsDone(id float64) bool                 { return rtasync.OnceIsDone(id) }
+func tynelSyncOnceDestroy(id float64)                     { rtasync.OnceDestroy(id) }
 func tynelSyncSemaphoreNew(permits float64) float64       { return rtasync.SemaphoreNew(permits) }
 func tynelSyncSemaphoreAcquire(id, n float64) *tynelPromise {
 	return rtasync.SemaphoreAcquire(id, n)
@@ -219,10 +229,12 @@ func tynelSyncSemaphoreAcquire(id, n float64) *tynelPromise {
 func tynelSyncSemaphoreTryAcquire(id, n float64) bool { return rtasync.SemaphoreTryAcquire(id, n) }
 func tynelSyncSemaphoreRelease(id, n float64)         { rtasync.SemaphoreRelease(id, n) }
 func tynelSyncSemaphoreAvailable(id float64) float64  { return rtasync.SemaphoreAvailable(id) }
+func tynelSyncSemaphoreDestroy(id float64)            { rtasync.SemaphoreDestroy(id) }
 func tynelSyncCondNew(mutexID float64) float64        { return rtasync.CondNew(mutexID) }
 func tynelSyncCondWait(id float64) *tynelPromise      { return rtasync.CondWait(id) }
 func tynelSyncCondSignal(id float64)                  { rtasync.CondSignal(id) }
 func tynelSyncCondBroadcast(id float64)               { rtasync.CondBroadcast(id) }
+func tynelSyncCondDestroy(id float64)                 { rtasync.CondDestroy(id) }
 func tynelSyncAtomicIntNew(initial float64) float64   { return rtasync.AtomicIntNew(initial) }
 func tynelSyncAtomicIntLoad(id float64) float64       { return rtasync.AtomicIntLoad(id) }
 func tynelSyncAtomicIntStore(id, value float64)       { rtasync.AtomicIntStore(id, value) }
@@ -233,6 +245,7 @@ func tynelSyncAtomicIntSwap(id, newVal float64) float64 {
 func tynelSyncAtomicIntCAS(id, oldVal, newVal float64) bool {
 	return rtasync.AtomicIntCompareAndSwap(id, oldVal, newVal)
 }
+func tynelSyncAtomicIntDestroy(id float64)            { rtasync.AtomicIntDestroy(id) }
 func tynelSyncAtomicBoolNew(initial bool) float64     { return rtasync.AtomicBoolNew(initial) }
 func tynelSyncAtomicBoolLoad(id float64) bool         { return rtasync.AtomicBoolLoad(id) }
 func tynelSyncAtomicBoolStore(id float64, value bool) { rtasync.AtomicBoolStore(id, value) }
@@ -242,6 +255,7 @@ func tynelSyncAtomicBoolSwap(id float64, newVal bool) bool {
 func tynelSyncAtomicBoolCAS(id float64, oldVal, newVal bool) bool {
 	return rtasync.AtomicBoolCompareAndSwap(id, oldVal, newVal)
 }
+func tynelSyncAtomicBoolDestroy(id float64)           { rtasync.AtomicBoolDestroy(id) }
 
 // Native ABI v1: @tynel/math（runtime/math）。
 func tynelMathAbs(x float64) float64         { return rtmath.Abs(x) }

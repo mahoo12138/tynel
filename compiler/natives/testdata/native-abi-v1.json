@@ -489,6 +489,21 @@
       "doc": "立即启动关联父取消令牌的独立异步任务并返回 Task<T> 句柄"
     },
     {
+      "id": "tynel.async.ticker_destroy",
+      "paramSpecs": [
+        "object{_id:number,_tickerBrand:string}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等停止并销毁 Ticker 句柄以释放运行时注册表引用"
+    },
+    {
       "id": "tynel.async.ticker_new",
       "paramSpecs": [
         "number"
@@ -532,6 +547,21 @@
         "windows/amd64"
       ],
       "doc": "幂等停止 Ticker 并唤醒等待者，保证零泄漏"
+    },
+    {
+      "id": "tynel.async.timer_destroy",
+      "paramSpecs": [
+        "object{_id:number,_timerBrand:string}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等停止并销毁 Timer 句柄以释放运行时注册表引用"
     },
     {
       "id": "tynel.async.timer_new",
@@ -3381,6 +3411,21 @@
       "doc": "顺序一致地比较并交换 AtomicBool，成功返回 true"
     },
     {
+      "id": "tynel.sync.atomic_bool_destroy",
+      "paramSpecs": [
+        "object{_atomicBoolBrand:string,_id:number}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等销毁 AtomicBool 句柄以释放运行时注册表引用"
+    },
+    {
       "id": "tynel.sync.atomic_bool_load",
       "paramSpecs": [
         "object{_atomicBoolBrand:string,_id:number}"
@@ -3476,6 +3521,21 @@
       "doc": "顺序一致地比较并交换 AtomicInt，成功返回 true"
     },
     {
+      "id": "tynel.sync.atomic_int_destroy",
+      "paramSpecs": [
+        "object{_atomicIntBrand:string,_id:number}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等销毁 AtomicInt 句柄以释放运行时注册表引用"
+    },
+    {
       "id": "tynel.sync.atomic_int_load",
       "paramSpecs": [
         "object{_atomicIntBrand:string,_id:number}"
@@ -3543,7 +3603,7 @@
         "T"
       ],
       "paramSpecs": [
-        "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+        "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}"
       ],
       "resultSpec": "number",
       "effect": "read",
@@ -3561,7 +3621,7 @@
         "T"
       ],
       "paramSpecs": [
-        "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+        "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}"
       ],
       "resultSpec": "void",
       "effect": "mutate",
@@ -3574,12 +3634,30 @@
       "doc": "幂等关闭 Channel<T>，唤醒阻塞接收者并拒绝阻塞发送者"
     },
     {
+      "id": "tynel.sync.channel_destroy",
+      "typeParams": [
+        "T"
+      ],
+      "paramSpecs": [
+        "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等关闭并销毁 Channel<T> 句柄，清空缓冲并释放运行时注册表引用"
+    },
+    {
       "id": "tynel.sync.channel_is_closed",
       "typeParams": [
         "T"
       ],
       "paramSpecs": [
-        "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+        "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}"
       ],
       "resultSpec": "bool",
       "effect": "read",
@@ -3597,7 +3675,7 @@
         "T"
       ],
       "paramSpecs": [
-        "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+        "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}"
       ],
       "resultSpec": "number",
       "effect": "read",
@@ -3617,7 +3695,7 @@
       "paramSpecs": [
         "number"
       ],
-      "resultSpec": "object{_channelBrand:string,_id:number,_phantom:array<T>}",
+      "resultSpec": "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}",
       "effect": "alloc",
       "targets": [
         "darwin/arm64",
@@ -3633,7 +3711,7 @@
         "T"
       ],
       "paramSpecs": [
-        "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+        "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}"
       ],
       "resultSpec": "promise<object{closed:bool,ok:bool,value:optional<T>}>",
       "effect": "mutate",
@@ -3651,7 +3729,7 @@
         "T"
       ],
       "paramSpecs": [
-        "object{_channelBrand:string,_id:number,_phantom:array<T>}",
+        "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}",
         "T"
       ],
       "resultSpec": "promise<void>",
@@ -3670,7 +3748,7 @@
         "T"
       ],
       "paramSpecs": [
-        "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+        "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}"
       ],
       "resultSpec": "object{closed:bool,ok:bool,value:optional<T>}",
       "effect": "mutate",
@@ -3688,7 +3766,7 @@
         "T"
       ],
       "paramSpecs": [
-        "object{_channelBrand:string,_id:number,_phantom:array<T>}",
+        "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}",
         "T"
       ],
       "resultSpec": "bool",
@@ -3715,6 +3793,21 @@
         "windows/amd64"
       ],
       "doc": "唤醒等待在 Cond 上的全部任务并使其按序重新获取关联 Mutex"
+    },
+    {
+      "id": "tynel.sync.cond_destroy",
+      "paramSpecs": [
+        "object{_condBrand:string,_id:number}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等销毁 Cond 句柄并拒绝等待者"
     },
     {
       "id": "tynel.sync.cond_new",
@@ -3760,6 +3853,21 @@
         "windows/amd64"
       ],
       "doc": "原子释放关联 Mutex 并等待 Cond 通知，唤醒且重新持锁后落定"
+    },
+    {
+      "id": "tynel.sync.mutex_destroy",
+      "paramSpecs": [
+        "object{_id:number,_mutexBrand:string}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等销毁 Mutex 句柄并拒绝等待者"
     },
     {
       "id": "tynel.sync.mutex_lock",
@@ -3820,6 +3928,21 @@
       "doc": "释放互斥锁并唤醒队首等待者（未锁定时抛出 Error）"
     },
     {
+      "id": "tynel.sync.once_destroy",
+      "paramSpecs": [
+        "object{_id:number,_onceBrand:string}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等销毁 Once 句柄以释放运行时注册表引用"
+    },
+    {
       "id": "tynel.sync.once_do",
       "paramSpecs": [
         "object{_id:number,_onceBrand:string}",
@@ -3862,6 +3985,21 @@
         "windows/amd64"
       ],
       "doc": "创建新的单次执行控制对象 Once"
+    },
+    {
+      "id": "tynel.sync.rw_mutex_destroy",
+      "paramSpecs": [
+        "object{_id:number,_rwMutexBrand:string}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等销毁 RWMutex 句柄并拒绝等待者"
     },
     {
       "id": "tynel.sync.rw_mutex_lock",
@@ -3972,7 +4110,7 @@
         "T"
       ],
       "paramSpecs": [
-        "object{_channelBrand:string,_id:number,_phantom:array<T>}",
+        "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}",
         "fn(object{closed:bool,ok:bool,value:optional<T>})=>void"
       ],
       "resultSpec": "object{_caseBrand:string,_id:number}",
@@ -3991,7 +4129,7 @@
         "T"
       ],
       "paramSpecs": [
-        "object{_channelBrand:string,_id:number,_phantom:array<T>}",
+        "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}",
         "T",
         "fn()=>void"
       ],
@@ -4083,6 +4221,21 @@
       "doc": "返回 Semaphore 当前可用许可数"
     },
     {
+      "id": "tynel.sync.semaphore_destroy",
+      "paramSpecs": [
+        "object{_id:number,_semaphoreBrand:string}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等销毁 Semaphore 句柄并拒绝等待者"
+    },
+    {
       "id": "tynel.sync.semaphore_new",
       "paramSpecs": [
         "number"
@@ -4144,6 +4297,21 @@
         "windows/amd64"
       ],
       "doc": "按整数增量调整 WaitGroup 计数（为负抛出 RangeError，归零唤醒等待者）"
+    },
+    {
+      "id": "tynel.sync.wait_group_destroy",
+      "paramSpecs": [
+        "object{_id:number,_waitGroupBrand:string}"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "幂等销毁 WaitGroup 句柄并拒绝等待者"
     },
     {
       "id": "tynel.sync.wait_group_done",

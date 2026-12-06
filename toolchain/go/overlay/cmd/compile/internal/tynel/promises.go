@@ -240,9 +240,11 @@ var asyncWrappedNatives = []string{
 	"tynel.async.task_is_done",
 	"tynel.async.task_spawn",
 	"tynel.async.task_spawn_with_token",
+	"tynel.async.ticker_destroy",
 	"tynel.async.ticker_new",
 	"tynel.async.ticker_next",
 	"tynel.async.ticker_stop",
+	"tynel.async.timer_destroy",
 	"tynel.async.timer_new",
 	"tynel.async.timer_reset",
 	"tynel.async.timer_stop",
@@ -730,7 +732,7 @@ func (s *supportSymbols) asyncNativeHelper(target *irPkg, nativeID string, typeA
 		}
 		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_async_tg_cancel$p%d", paramObjID), []*irType{pInfo.ptrType, s.stringType}, nil, pos)
 		fn.Body = []irNode{
-			irNewCall(pos, s.asyncCancelSourceCancel, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_signal"]), fn.Dcl[1]}),
+			irNewCall(pos, s.asyncTaskGroupCancel, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"]), fn.Dcl[1]}),
 			irNewReturn(pos, nil),
 		}
 		s.collFuncs[key] = fn
@@ -810,7 +812,7 @@ func (s *supportSymbols) asyncNativeHelper(target *irPkg, nativeID string, typeA
 		s.collOrder = append(s.collOrder, fn)
 		return fn, nil
 
-	case "tynel.async.timer_wait", "tynel.async.timer_stop", "tynel.async.ticker_next", "tynel.async.ticker_stop":
+	case "tynel.async.timer_wait", "tynel.async.timer_stop", "tynel.async.timer_destroy", "tynel.async.ticker_next", "tynel.async.ticker_stop", "tynel.async.ticker_destroy":
 		pInfo, err := s.object(paramObjID)
 		if err != nil {
 			return nil, err
@@ -823,10 +825,14 @@ func (s *supportSymbols) asyncNativeHelper(target *irPkg, nativeID string, typeA
 			targetSym, retTypes, namePrefix = s.asyncTimerWait, []*irType{s.promisePtrType}, "_tynel_async_timer_wait"
 		case "tynel.async.timer_stop":
 			targetSym, retTypes, namePrefix = s.asyncTimerStop, []*irType{irTypeBool()}, "_tynel_async_timer_stop"
+		case "tynel.async.timer_destroy":
+			targetSym, namePrefix = s.asyncTimerDestroy, "_tynel_async_timer_destroy"
 		case "tynel.async.ticker_next":
 			targetSym, retTypes, namePrefix = s.asyncTickerNext, []*irType{s.promisePtrType}, "_tynel_async_ticker_next"
 		case "tynel.async.ticker_stop":
 			targetSym, namePrefix = s.asyncTickerStop, "_tynel_async_ticker_stop"
+		case "tynel.async.ticker_destroy":
+			targetSym, namePrefix = s.asyncTickerDestroy, "_tynel_async_ticker_destroy"
 		}
 		fn := newBridgeHelperFunc(fmt.Sprintf("%s$p%d", namePrefix, paramObjID), []*irType{pInfo.ptrType}, retTypes, pos)
 		call := irNewCall(pos, targetSym, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])})
@@ -884,18 +890,21 @@ func (s *supportSymbols) asyncNativeHelper(target *irPkg, nativeID string, typeA
 // syncWrappedNatives 列出由 syncNativeHelper 生成静态 Go IR 包装器的 52 项 @tynel/sync 绑定。
 var syncWrappedNatives = []string{
 	"tynel.sync.atomic_bool_cas",
+	"tynel.sync.atomic_bool_destroy",
 	"tynel.sync.atomic_bool_load",
 	"tynel.sync.atomic_bool_new",
 	"tynel.sync.atomic_bool_store",
 	"tynel.sync.atomic_bool_swap",
 	"tynel.sync.atomic_int_add",
 	"tynel.sync.atomic_int_cas",
+	"tynel.sync.atomic_int_destroy",
 	"tynel.sync.atomic_int_load",
 	"tynel.sync.atomic_int_new",
 	"tynel.sync.atomic_int_store",
 	"tynel.sync.atomic_int_swap",
 	"tynel.sync.channel_cap",
 	"tynel.sync.channel_close",
+	"tynel.sync.channel_destroy",
 	"tynel.sync.channel_is_closed",
 	"tynel.sync.channel_len",
 	"tynel.sync.channel_new",
@@ -904,16 +913,20 @@ var syncWrappedNatives = []string{
 	"tynel.sync.channel_try_recv",
 	"tynel.sync.channel_try_send",
 	"tynel.sync.cond_broadcast",
+	"tynel.sync.cond_destroy",
 	"tynel.sync.cond_new",
 	"tynel.sync.cond_signal",
 	"tynel.sync.cond_wait",
+	"tynel.sync.mutex_destroy",
 	"tynel.sync.mutex_lock",
 	"tynel.sync.mutex_new",
 	"tynel.sync.mutex_try_lock",
 	"tynel.sync.mutex_unlock",
+	"tynel.sync.once_destroy",
 	"tynel.sync.once_do",
 	"tynel.sync.once_is_done",
 	"tynel.sync.once_new",
+	"tynel.sync.rw_mutex_destroy",
 	"tynel.sync.rw_mutex_lock",
 	"tynel.sync.rw_mutex_new",
 	"tynel.sync.rw_mutex_r_lock",
@@ -928,10 +941,12 @@ var syncWrappedNatives = []string{
 	"tynel.sync.select_wait",
 	"tynel.sync.semaphore_acquire",
 	"tynel.sync.semaphore_available",
+	"tynel.sync.semaphore_destroy",
 	"tynel.sync.semaphore_new",
 	"tynel.sync.semaphore_release",
 	"tynel.sync.semaphore_try_acquire",
 	"tynel.sync.wait_group_add",
+	"tynel.sync.wait_group_destroy",
 	"tynel.sync.wait_group_done",
 	"tynel.sync.wait_group_new",
 	"tynel.sync.wait_group_wait",
@@ -1147,14 +1162,18 @@ func (s *supportSymbols) syncNativeHelper(target *irPkg, nativeID string, typeAr
 		s.collOrder = append(s.collOrder, fn)
 		return fn, nil
 
-	case "tynel.sync.channel_close":
+	case "tynel.sync.channel_close", "tynel.sync.channel_destroy":
 		pInfo, err := s.object(paramObjID)
 		if err != nil {
 			return nil, err
 		}
-		fn := newBridgeHelperFunc(fmt.Sprintf("_tynel_sync_ch_close$p%d", paramObjID), []*irType{pInfo.ptrType}, nil, pos)
+		targetSym, namePrefix := s.syncChannelClose, "_tynel_sync_ch_close"
+		if nativeID == "tynel.sync.channel_destroy" {
+			targetSym, namePrefix = s.syncChannelDestroy, "_tynel_sync_ch_destroy"
+		}
+		fn := newBridgeHelperFunc(fmt.Sprintf("%s$p%d", namePrefix, paramObjID), []*irType{pInfo.ptrType}, nil, pos)
 		fn.Body = []irNode{
-			irNewCall(pos, s.syncChannelClose, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])}),
+			irNewCall(pos, targetSym, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])}),
 			irNewReturn(pos, nil),
 		}
 		s.collFuncs[key] = fn
@@ -1461,6 +1480,8 @@ func (s *supportSymbols) syncNativeHelper(target *irPkg, nativeID string, typeAr
 	case "tynel.sync.mutex_lock", "tynel.sync.rw_mutex_r_lock", "tynel.sync.rw_mutex_lock", "tynel.sync.wait_group_wait", "tynel.sync.cond_wait",
 		"tynel.sync.mutex_try_lock", "tynel.sync.rw_mutex_try_r_lock", "tynel.sync.rw_mutex_try_lock", "tynel.sync.once_is_done",
 		"tynel.sync.mutex_unlock", "tynel.sync.rw_mutex_r_unlock", "tynel.sync.rw_mutex_unlock", "tynel.sync.wait_group_done", "tynel.sync.cond_signal", "tynel.sync.cond_broadcast",
+		"tynel.sync.mutex_destroy", "tynel.sync.rw_mutex_destroy", "tynel.sync.wait_group_destroy", "tynel.sync.once_destroy", "tynel.sync.semaphore_destroy", "tynel.sync.cond_destroy",
+		"tynel.sync.atomic_int_destroy", "tynel.sync.atomic_bool_destroy",
 		"tynel.sync.semaphore_available":
 		pInfo, err := s.object(paramObjID)
 		if err != nil {
@@ -1502,6 +1523,22 @@ func (s *supportSymbols) syncNativeHelper(target *irPkg, nativeID string, typeAr
 			targetSym, namePrefix = s.syncCondSignal, "_tynel_sync_cond_signal"
 		case "tynel.sync.cond_broadcast":
 			targetSym, namePrefix = s.syncCondBroadcast, "_tynel_sync_cond_broadcast"
+		case "tynel.sync.mutex_destroy":
+			targetSym, namePrefix = s.syncMutexDestroy, "_tynel_sync_mutex_destroy"
+		case "tynel.sync.rw_mutex_destroy":
+			targetSym, namePrefix = s.syncRWMutexDestroy, "_tynel_sync_rw_destroy"
+		case "tynel.sync.wait_group_destroy":
+			targetSym, namePrefix = s.syncWaitGroupDestroy, "_tynel_sync_wg_destroy"
+		case "tynel.sync.once_destroy":
+			targetSym, namePrefix = s.syncOnceDestroy, "_tynel_sync_once_destroy"
+		case "tynel.sync.semaphore_destroy":
+			targetSym, namePrefix = s.syncSemaphoreDestroy, "_tynel_sync_sem_destroy"
+		case "tynel.sync.cond_destroy":
+			targetSym, namePrefix = s.syncCondDestroy, "_tynel_sync_cond_destroy"
+		case "tynel.sync.atomic_int_destroy":
+			targetSym, namePrefix = s.syncAtomicIntDestroy, "_tynel_sync_ai_destroy"
+		case "tynel.sync.atomic_bool_destroy":
+			targetSym, namePrefix = s.syncAtomicBoolDestroy, "_tynel_sync_ab_destroy"
 		}
 		fn := newBridgeHelperFunc(fmt.Sprintf("%s$p%d", namePrefix, paramObjID), []*irType{pInfo.ptrType}, retTypes, pos)
 		call := irNewCall(pos, targetSym, []irNode{irNewSelector(pos, fn.Dcl[0], pInfo.fields["_id"])})

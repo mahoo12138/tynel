@@ -5,13 +5,13 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "f4f8cbf6605b1c633ee6de5f61d22b848ff9c04d5adccfb280753e107c2aaf43",
-  "digest": "443c642b6a744ad7cf80dc7a970318b4342a3d4d8a1e35f715aecff84cc687ba",
+  "nativeDigest": "89aa7a199ee31ac80b9ba9cf0e48afbf3b10a82be89eb4df0759e1350b042bf8",
+  "digest": "e7d8ddda93bd3e6c0a814b35e4b27bfc8dfba38415574bc8d64346b80b5acc77",
   "modules": [
     {
       "specifier": "@tynel/async",
       "virtualPath": "/__tynel__/stdlib/async.d.ts",
-      "sha256": "ece6402e5ac68878106989b5a151db5ed7df4fbc59803753c52ce9648a51b71b",
+      "sha256": "a7239e8b58ed5dbfb334ef514ac4a337ef2ac70b4d8a4e3b110db50912750b20",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -222,6 +222,12 @@
           "nativeId": "tynel.async.task_spawn_with_token"
         },
         {
+          "name": "tickerDestroy",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.ticker_destroy"
+        },
+        {
           "name": "tickerNew",
           "kind": "native",
           "typeKind": "function",
@@ -238,6 +244,12 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.async.ticker_stop"
+        },
+        {
+          "name": "timerDestroy",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.async.timer_destroy"
         },
         {
           "name": "timerNew",
@@ -1697,7 +1709,7 @@
     {
       "specifier": "@tynel/sync",
       "virtualPath": "/__tynel__/stdlib/sync.d.ts",
-      "sha256": "29efe3be13c50a083e8c783c408731709ca9d21e667d70347d04969e1ec5dc84",
+      "sha256": "f0832885cbf299383c444e7c1153c0b5d776281034b49f95e1ddd5ffc48ad784",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -1767,6 +1779,12 @@
           "nativeId": "tynel.sync.atomic_bool_cas"
         },
         {
+          "name": "atomicBoolDestroy",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_bool_destroy"
+        },
+        {
           "name": "atomicBoolLoad",
           "kind": "native",
           "typeKind": "function",
@@ -1803,6 +1821,12 @@
           "nativeId": "tynel.sync.atomic_int_cas"
         },
         {
+          "name": "atomicIntDestroy",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.atomic_int_destroy"
+        },
+        {
           "name": "atomicIntLoad",
           "kind": "native",
           "typeKind": "function",
@@ -1837,6 +1861,12 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.sync.channel_close"
+        },
+        {
+          "name": "channelDestroy",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.channel_destroy"
         },
         {
           "name": "channelIsClosed",
@@ -1887,6 +1917,12 @@
           "nativeId": "tynel.sync.cond_broadcast"
         },
         {
+          "name": "condDestroy",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.cond_destroy"
+        },
+        {
           "name": "condNew",
           "kind": "native",
           "typeKind": "function",
@@ -1903,6 +1939,12 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.sync.cond_wait"
+        },
+        {
+          "name": "mutexDestroy",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.mutex_destroy"
         },
         {
           "name": "mutexLock",
@@ -1929,6 +1971,12 @@
           "nativeId": "tynel.sync.mutex_unlock"
         },
         {
+          "name": "onceDestroy",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.once_destroy"
+        },
+        {
           "name": "onceDo",
           "kind": "native",
           "typeKind": "function",
@@ -1945,6 +1993,12 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.sync.once_new"
+        },
+        {
+          "name": "rwMutexDestroy",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.rw_mutex_destroy"
         },
         {
           "name": "rwMutexLock",
@@ -2031,6 +2085,12 @@
           "nativeId": "tynel.sync.semaphore_available"
         },
         {
+          "name": "semaphoreDestroy",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.semaphore_destroy"
+        },
+        {
           "name": "semaphoreNew",
           "kind": "native",
           "typeKind": "function",
@@ -2053,6 +2113,12 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.sync.wait_group_add"
+        },
+        {
+          "name": "waitGroupDestroy",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.sync.wait_group_destroy"
         },
         {
           "name": "waitGroupDone",

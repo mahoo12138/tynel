@@ -302,7 +302,7 @@ func buildRegistry() map[string]Binding {
 		timerSpec        = "object{_id:number,_timerBrand:string}"
 		tickerSpec       = "object{_id:number,_tickerBrand:string}"
 		runtimeStatsSpec = "object{activeTasks:number,cpuCount:number,gcCount:number,heapAllocBytes:number,heapObjects:number}"
-		channelSpec      = "object{_channelBrand:string,_id:number,_phantom:array<T>}"
+		channelSpec      = "object{_channelBrand:string,_id:number,_phantom:fn(T)=>T}"
 		channelRecvSpec  = "object{closed:bool,ok:bool,value:optional<T>}"
 		selectCaseSpec   = "object{_caseBrand:string,_id:number}"
 		mutexSpec        = "object{_id:number,_mutexBrand:string}"
@@ -528,9 +528,11 @@ func buildRegistry() map[string]Binding {
 		{"tynel.async.with_timeout", []string{"T"}, []string{"promise<T>", "number"}, "promise<T>", EffectClock, "为 Promise<T> 附加毫秒超时上限，超时以 Error(timeout) 拒绝"},
 		{"tynel.async.runtime_gc", nil, []string{}, "void", EffectMutate, "触发一次受控垃圾回收周期"},
 		{"tynel.async.runtime_stats", nil, []string{}, runtimeStatsSpec, EffectRead, "返回当前运行时的活跃任务数、逻辑 CPU 数、GC 次数与堆内存统计"},
+		{"tynel.async.ticker_destroy", nil, []string{tickerSpec}, "void", EffectMutate, "幂等停止并销毁 Ticker 句柄以释放运行时注册表引用"},
 		{"tynel.async.ticker_new", nil, []string{"number"}, tickerSpec, EffectClock, "创建以正毫秒周期触发的异步周期触发器 Ticker"},
 		{"tynel.async.ticker_next", nil, []string{tickerSpec}, "promise<bool>", EffectClock, "异步等待下一次 Ticker 周期触发（返回 true）或停止信号（返回 false）"},
 		{"tynel.async.ticker_stop", nil, []string{tickerSpec}, "void", EffectMutate, "幂等停止 Ticker 并唤醒等待者，保证零泄漏"},
+		{"tynel.async.timer_destroy", nil, []string{timerSpec}, "void", EffectMutate, "幂等停止并销毁 Timer 句柄以释放运行时注册表引用"},
 		{"tynel.async.timer_new", nil, []string{"number"}, timerSpec, EffectClock, "创建可停止、可重置的一次性异步定时器 Timer"},
 		{"tynel.async.timer_reset", nil, []string{timerSpec, "number"}, "bool", EffectClock, "将 Timer 重置为指定毫秒数，返回重置前是否处于活动状态"},
 		{"tynel.async.timer_stop", nil, []string{timerSpec}, "bool", EffectMutate, "停止 Timer 并唤醒等待者返回 false，返回停止前是否处于活动状态"},
@@ -585,18 +587,21 @@ func buildRegistry() map[string]Binding {
 
 		// @tynel/sync Channel<T>, Select, Synchronization & Atomic Primitives (52)
 		{"tynel.sync.atomic_bool_cas", nil, []string{atomicBoolSpec, "bool", "bool"}, "bool", EffectMutate, "顺序一致地比较并交换 AtomicBool，成功返回 true"},
+		{"tynel.sync.atomic_bool_destroy", nil, []string{atomicBoolSpec}, "void", EffectMutate, "幂等销毁 AtomicBool 句柄以释放运行时注册表引用"},
 		{"tynel.sync.atomic_bool_load", nil, []string{atomicBoolSpec}, "bool", EffectRead, "顺序一致地读取 AtomicBool 当前值"},
 		{"tynel.sync.atomic_bool_new", nil, []string{"bool"}, atomicBoolSpec, EffectAlloc, "创建顺序一致的布尔原子变量 AtomicBool"},
 		{"tynel.sync.atomic_bool_store", nil, []string{atomicBoolSpec, "bool"}, "void", EffectMutate, "顺序一致地写入 AtomicBool 新值"},
 		{"tynel.sync.atomic_bool_swap", nil, []string{atomicBoolSpec, "bool"}, "bool", EffectMutate, "顺序一致地替换 AtomicBool 并返回旧值"},
 		{"tynel.sync.atomic_int_add", nil, []string{atomicIntSpec, "number"}, "number", EffectMutate, "顺序一致地无锁原子增减安全整数并返回新值（越界抛 RangeError）"},
 		{"tynel.sync.atomic_int_cas", nil, []string{atomicIntSpec, "number", "number"}, "bool", EffectMutate, "顺序一致地比较并交换 AtomicInt，成功返回 true"},
+		{"tynel.sync.atomic_int_destroy", nil, []string{atomicIntSpec}, "void", EffectMutate, "幂等销毁 AtomicInt 句柄以释放运行时注册表引用"},
 		{"tynel.sync.atomic_int_load", nil, []string{atomicIntSpec}, "number", EffectRead, "顺序一致地读取 AtomicInt 当前安全整数值"},
 		{"tynel.sync.atomic_int_new", nil, []string{"number"}, atomicIntSpec, EffectAlloc, "创建顺序一致的安全整数原子变量 AtomicInt（非安全整数抛 RangeError）"},
 		{"tynel.sync.atomic_int_store", nil, []string{atomicIntSpec, "number"}, "void", EffectMutate, "顺序一致地写入 AtomicInt 新值（非安全整数抛 RangeError）"},
 		{"tynel.sync.atomic_int_swap", nil, []string{atomicIntSpec, "number"}, "number", EffectMutate, "顺序一致地替换 AtomicInt 并返回旧值"},
 		{"tynel.sync.channel_cap", []string{"T"}, []string{channelSpec}, "number", EffectRead, "返回 Channel<T> 的缓冲区容量（无缓冲通道为 0）"},
 		{"tynel.sync.channel_close", []string{"T"}, []string{channelSpec}, "void", EffectMutate, "幂等关闭 Channel<T>，唤醒阻塞接收者并拒绝阻塞发送者"},
+		{"tynel.sync.channel_destroy", []string{"T"}, []string{channelSpec}, "void", EffectMutate, "幂等关闭并销毁 Channel<T> 句柄，清空缓冲并释放运行时注册表引用"},
 		{"tynel.sync.channel_is_closed", []string{"T"}, []string{channelSpec}, "bool", EffectRead, "非阻塞查询 Channel<T> 是否已关闭"},
 		{"tynel.sync.channel_len", []string{"T"}, []string{channelSpec}, "number", EffectRead, "返回 Channel<T> 当前缓冲区内的元素个数"},
 		{"tynel.sync.channel_new", []string{"T"}, []string{"number"}, channelSpec, EffectAlloc, "创建容量为 capacity（0 为无缓冲）的泛型通道 Channel<T>"},
@@ -605,16 +610,20 @@ func buildRegistry() map[string]Binding {
 		{"tynel.sync.channel_try_recv", []string{"T"}, []string{channelSpec}, channelRecvSpec, EffectMutate, "非阻塞尝试从 Channel<T> 接收一个元素，返回 ChannelRecv<T>"},
 		{"tynel.sync.channel_try_send", []string{"T"}, []string{channelSpec, "T"}, "bool", EffectMutate, "非阻塞尝试向 Channel<T> 发送元素，满或无接收者返回 false，关闭时抛 Error"},
 		{"tynel.sync.cond_broadcast", nil, []string{condSpec}, "void", EffectMutate, "唤醒等待在 Cond 上的全部任务并使其按序重新获取关联 Mutex"},
+		{"tynel.sync.cond_destroy", nil, []string{condSpec}, "void", EffectMutate, "幂等销毁 Cond 句柄并拒绝等待者"},
 		{"tynel.sync.cond_new", nil, []string{mutexSpec}, condSpec, EffectAlloc, "创建绑定到指定 Mutex 的条件变量 Cond"},
 		{"tynel.sync.cond_signal", nil, []string{condSpec}, "void", EffectMutate, "唤醒等待在 Cond 上的队首任务并使其重新获取关联 Mutex"},
 		{"tynel.sync.cond_wait", nil, []string{condSpec}, "promise<void>", EffectMutate, "原子释放关联 Mutex 并等待 Cond 通知，唤醒且重新持锁后落定"},
+		{"tynel.sync.mutex_destroy", nil, []string{mutexSpec}, "void", EffectMutate, "幂等销毁 Mutex 句柄并拒绝等待者"},
 		{"tynel.sync.mutex_lock", nil, []string{mutexSpec}, "promise<void>", EffectMutate, "异步按 FIFO 获取互斥锁 Mutex"},
 		{"tynel.sync.mutex_new", nil, []string{}, mutexSpec, EffectAlloc, "创建未锁定的异步互斥锁 Mutex"},
 		{"tynel.sync.mutex_try_lock", nil, []string{mutexSpec}, "bool", EffectMutate, "非阻塞尝试获取互斥锁 Mutex"},
 		{"tynel.sync.mutex_unlock", nil, []string{mutexSpec}, "void", EffectMutate, "释放互斥锁并唤醒队首等待者（未锁定时抛出 Error）"},
+		{"tynel.sync.once_destroy", nil, []string{onceSpec}, "void", EffectMutate, "幂等销毁 Once 句柄以释放运行时注册表引用"},
 		{"tynel.sync.once_do", nil, []string{onceSpec, "fn()=>void"}, "void", EffectMutate, "保证回调在 Once 生命周期内最多执行一次"},
 		{"tynel.sync.once_is_done", nil, []string{onceSpec}, "bool", EffectRead, "查询 Once 是否已完成首次执行"},
 		{"tynel.sync.once_new", nil, []string{}, onceSpec, EffectAlloc, "创建新的单次执行控制对象 Once"},
+		{"tynel.sync.rw_mutex_destroy", nil, []string{rwMutexSpec}, "void", EffectMutate, "幂等销毁 RWMutex 句柄并拒绝等待者"},
 		{"tynel.sync.rw_mutex_lock", nil, []string{rwMutexSpec}, "promise<void>", EffectMutate, "异步获取 RWMutex 独占写锁"},
 		{"tynel.sync.rw_mutex_new", nil, []string{}, rwMutexSpec, EffectAlloc, "创建新的写者优先读写锁 RWMutex"},
 		{"tynel.sync.rw_mutex_r_lock", nil, []string{rwMutexSpec}, "promise<void>", EffectMutate, "异步获取 RWMutex 共享读锁"},
@@ -629,10 +638,12 @@ func buildRegistry() map[string]Binding {
 		{"tynel.sync.select_wait", nil, []string{"array<" + selectCaseSpec + ">"}, "promise<number>", EffectMutate, "异步多路选择：公平等待任一分支就绪，执行其回调并落定为分支下标"},
 		{"tynel.sync.semaphore_acquire", nil, []string{semaphoreSpec, "number"}, "promise<void>", EffectMutate, "异步按 FIFO 获取 n 个信号量许可"},
 		{"tynel.sync.semaphore_available", nil, []string{semaphoreSpec}, "number", EffectRead, "返回 Semaphore 当前可用许可数"},
+		{"tynel.sync.semaphore_destroy", nil, []string{semaphoreSpec}, "void", EffectMutate, "幂等销毁 Semaphore 句柄并拒绝等待者"},
 		{"tynel.sync.semaphore_new", nil, []string{"number"}, semaphoreSpec, EffectAlloc, "创建容量上限为 permits 的加权计数信号量 Semaphore"},
 		{"tynel.sync.semaphore_release", nil, []string{semaphoreSpec, "number"}, "void", EffectMutate, "归还 n 个信号量许可并唤醒队首可满足等待者（超限抛出 RangeError）"},
 		{"tynel.sync.semaphore_try_acquire", nil, []string{semaphoreSpec, "number"}, "bool", EffectMutate, "非阻塞尝试获取 n 个信号量许可"},
 		{"tynel.sync.wait_group_add", nil, []string{waitGroupSpec, "number"}, "void", EffectMutate, "按整数增量调整 WaitGroup 计数（为负抛出 RangeError，归零唤醒等待者）"},
+		{"tynel.sync.wait_group_destroy", nil, []string{waitGroupSpec}, "void", EffectMutate, "幂等销毁 WaitGroup 句柄并拒绝等待者"},
 		{"tynel.sync.wait_group_done", nil, []string{waitGroupSpec}, "void", EffectMutate, "将 WaitGroup 计数减 1"},
 		{"tynel.sync.wait_group_new", nil, []string{}, waitGroupSpec, EffectAlloc, "创建计数为 0 的异步 WaitGroup"},
 		{"tynel.sync.wait_group_wait", nil, []string{waitGroupSpec}, "promise<void>", EffectMutate, "异步等待 WaitGroup 计数归零"},

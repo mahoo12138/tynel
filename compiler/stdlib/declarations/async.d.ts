@@ -1,3 +1,7 @@
+declare const _tynelTaskGroupBrand: unique symbol;
+declare const _tynelTimerBrand: unique symbol;
+declare const _tynelTickerBrand: unique symbol;
+
 export interface CancellationSource {
   readonly _cancelSourceBrand: string;
   readonly _signal: Promise<void>;
@@ -19,19 +23,15 @@ export interface Task<T> {
 }
 
 export interface TaskGroup {
-  readonly _groupBrand: string;
-  readonly _id: number;
-  readonly _signal: Promise<void>;
+  readonly [_tynelTaskGroupBrand]: "task-group";
 }
 
 export interface Timer {
-  readonly _timerBrand: string;
-  readonly _id: number;
+  readonly [_tynelTimerBrand]: "timer";
 }
 
 export interface Ticker {
-  readonly _tickerBrand: string;
-  readonly _id: number;
+  readonly [_tynelTickerBrand]: "ticker";
 }
 
 export interface RuntimeStats {
@@ -73,8 +73,10 @@ export declare function timerNew(ms: number): Timer;
 export declare function timerWait(timer: Timer): Promise<boolean>;
 export declare function timerReset(timer: Timer, ms: number): boolean;
 export declare function timerStop(timer: Timer): boolean;
+export declare function timerDestroy(timer: Timer): void;
 export declare function tickerNew(intervalMs: number): Ticker;
 export declare function tickerNext(ticker: Ticker): Promise<boolean>;
 export declare function tickerStop(ticker: Ticker): void;
+export declare function tickerDestroy(ticker: Ticker): void;
 export declare function runtimeStats(): RuntimeStats;
 export declare function runtimeGc(): void;

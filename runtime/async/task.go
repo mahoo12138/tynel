@@ -84,6 +84,15 @@ func linkCancelSignal(parentSig, childSig *tynelrt.Promise) chan struct{} {
 	return stop
 }
 
+type taskGroupState uint8
+
+const (
+	taskGroupOpen taskGroupState = iota
+	taskGroupCancelled
+	taskGroupWaiting
+	taskGroupCompleted
+)
+
 type taskGroup struct {
 	id       uint64
 	sig      *tynelrt.Promise
@@ -91,9 +100,9 @@ type taskGroup struct {
 	stopLink chan struct{}
 
 	mu       sync.Mutex
-	closed   bool
-	waited   bool
+	state    taskGroupState
 	firstErr *tynelrt.Error
+	waitOut  *tynelrt.Promise
 	wg       sync.WaitGroup
 }
 
@@ -119,11 +128,16 @@ func TaskGroupNew(limit float64, parentSig *tynelrt.Promise) (float64, *tynelrt.
 	}
 	stopLink := linkCancelSignal(parentSig, sig)
 	id := groupNextID.Add(1)
+	initState := taskGroupOpen
+	if CancelTokenIsCancelled(sig) {
+		initState = taskGroupCancelled
+	}
 	g := &taskGroup{
 		id:       id,
 		sig:      sig,
 		sem:      sem,
 		stopLink: stopLink,
+		state:    initState,
 	}
 	groupMu.Lock()
 	groupTable[id] = g
@@ -141,32 +155,57 @@ func lookupTaskGroup(id float64) *taskGroup {
 	return g
 }
 
+// TaskGroupCancel 线性化将任务组转入 Cancelled 状态并触发共享取消信号。
+func TaskGroupCancel(id float64, reason tynelrt.String) {
+	g := lookupTaskGroup(id)
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	if g.state == taskGroupOpen {
+		g.state = taskGroupCancelled
+	}
+	sig := g.sig
+	g.mu.Unlock()
+	CancelSourceCancel(sig, reason)
+}
+
 // TaskGroupSpawn 在结构化任务组内派发子任务。任一子任务失败后立即触发 fail-fast
-// 取消同组取消令牌，并记录首个失败错误；若任务组已关闭则抛出 Error。
+// 取消同组取消令牌，并记录首个失败错误；若任务组已进入等待/完成则抛出 Error，
+// 若已取消则拒绝启动新子任务。
 func TaskGroupSpawn(id float64, invoke func(*tynelrt.Promise) *tynelrt.Promise) {
 	g := lookupTaskGroup(id)
 	if g == nil {
 		tynelrt.ErrorThrow(tynelrt.ErrorNew(tynelrt.StringFromUTF8("taskGroupSpawn: group already closed")))
 	}
 	g.mu.Lock()
-	if g.closed {
+	if g.state == taskGroupWaiting || g.state == taskGroupCompleted {
 		g.mu.Unlock()
 		tynelrt.ErrorThrow(tynelrt.ErrorNew(tynelrt.StringFromUTF8("taskGroupSpawn: group already closed")))
+	}
+	if g.state == taskGroupCancelled || CancelTokenIsCancelled(g.sig) {
+		g.state = taskGroupCancelled
+		g.mu.Unlock()
+		return
 	}
 	g.wg.Add(1)
 	g.mu.Unlock()
 
 	go func() {
 		defer g.wg.Done()
+		if CancelTokenIsCancelled(g.sig) {
+			return
+		}
 		if g.sem != nil {
-			if CancelTokenIsCancelled(g.sig) {
-				return
-			}
 			select {
 			case <-g.sig.Done():
 				return
 			case g.sem <- struct{}{}:
 				defer func() { <-g.sem }()
+			}
+			// 取消与信号量同时就绪时，select 可能随机选中信号量分支，此处二次确认取消状态。
+			if CancelTokenIsCancelled(g.sig) {
+				return
 			}
 		}
 		var p *tynelrt.Promise
@@ -200,43 +239,45 @@ func (g *taskGroup) recordError(err *tynelrt.Error) {
 	if g.firstErr == nil {
 		g.firstErr = err
 	}
+	if g.state == taskGroupOpen {
+		g.state = taskGroupCancelled
+	}
 	g.mu.Unlock()
 	tynelrt.PromiseReject(g.sig, err)
 }
 
-// TaskGroupWait 关闭任务组以拒绝新派发，等待全部在途子任务干净收尾后释放句柄，
-// 若期间有子任务失败则以首个错误拒绝。
+// TaskGroupWait 关闭任务组以拒绝新派发，所有并发调用共享同一个完成 Promise，
+// 待全部在途子任务干净收尾后释放句柄并以首个错误（若有）拒绝。
 func TaskGroupWait(id float64) *tynelrt.Promise {
 	g := lookupTaskGroup(id)
 	if g == nil {
 		return tynelrt.PromiseResolved(nil)
 	}
 	g.mu.Lock()
-	if g.waited {
-		firstErr := g.firstErr
+	if g.waitOut != nil {
+		out := g.waitOut
 		g.mu.Unlock()
-		if firstErr != nil {
-			return tynelrt.PromiseRejected(firstErr)
-		}
-		return tynelrt.PromiseResolved(nil)
+		return out
 	}
-	g.closed = true
-	g.waited = true
+	g.state = taskGroupWaiting
+	out := tynelrt.PromiseNew()
+	g.waitOut = out
 	g.mu.Unlock()
 
-	out := tynelrt.PromiseNew()
 	go func() {
 		g.wg.Wait()
 		if g.stopLink != nil {
 			close(g.stopLink)
 		}
+		g.mu.Lock()
+		g.state = taskGroupCompleted
+		firstErr := g.firstErr
+		g.mu.Unlock()
+
 		groupMu.Lock()
 		delete(groupTable, g.id)
 		groupMu.Unlock()
 
-		g.mu.Lock()
-		firstErr := g.firstErr
-		g.mu.Unlock()
 		if firstErr != nil {
 			tynelrt.PromiseReject(out, firstErr)
 			return
@@ -565,6 +606,37 @@ func ChannelCap(id float64) float64 {
 	n := c.cap
 	chanMu.Unlock()
 	return float64(n)
+}
+
+// ChannelDestroy 幂等关闭并销毁通道：清空残留缓冲引用、唤醒所有等待者并从全局 chanTable 移除句柄。
+func ChannelDestroy(id float64) {
+	chanMu.Lock()
+	c := lookupChannelLocked(id)
+	if c == nil {
+		chanMu.Unlock()
+		return
+	}
+	delete(chanTable, c.id)
+	c.closed = true
+	for i := range c.buf {
+		c.buf[i] = nil
+	}
+	c.buf = nil
+	c.head = 0
+	c.count = 0
+	for _, rw := range c.recvq {
+		if rw.claim() {
+			rw.done <- chanWakeup{caseIdx: rw.caseIdx, ok: false, closed: true}
+		}
+	}
+	for _, sw := range c.sendq {
+		if sw.claim() {
+			sw.done <- chanWakeup{caseIdx: sw.caseIdx, sendClosed: true}
+		}
+	}
+	c.recvq = nil
+	c.sendq = nil
+	chanMu.Unlock()
 }
 
 const maxSyncPermits = 1 << 30
@@ -1389,4 +1461,157 @@ func AtomicBoolSwap(id float64, newVal bool) bool {
 // AtomicBoolCompareAndSwap 顺序一致地比较并交换 AtomicBool，成功返回 true。
 func AtomicBoolCompareAndSwap(id float64, oldVal, newVal bool) bool {
 	return lookupAtomicBool(id, "atomicBoolCompareAndSwap").CompareAndSwap(oldVal, newVal)
+}
+
+func rejectPromises(list []*tynelrt.Promise, err *tynelrt.Error) {
+	for _, p := range list {
+		tynelrt.PromiseReject(p, err)
+	}
+}
+
+func destroyedHandleErr(op, kind string) *tynelrt.Error {
+	return tynelrt.ErrorNew(tynelrt.StringFromUTF8(op + ": " + kind + " handle destroyed"))
+}
+
+// MutexDestroy 幂等销毁互斥锁句柄并拒绝队列中的等待者。
+func MutexDestroy(id float64) {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		return
+	}
+	syncMu.Lock()
+	m := mutexTable[hid]
+	delete(mutexTable, hid)
+	var waiters []*tynelrt.Promise
+	if m != nil {
+		waiters = m.waiters
+		m.waiters = nil
+		m.locked = false
+	}
+	syncMu.Unlock()
+	if len(waiters) > 0 {
+		rejectPromises(waiters, destroyedHandleErr("mutexDestroy", "Mutex"))
+	}
+}
+
+// RWMutexDestroy 幂等销毁读写锁句柄并拒绝队列中的读写等待者。
+func RWMutexDestroy(id float64) {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		return
+	}
+	syncMu.Lock()
+	rw := rwTable[hid]
+	delete(rwTable, hid)
+	var rwaiters, wwaiters []*tynelrt.Promise
+	if rw != nil {
+		rwaiters = rw.rwaiters
+		wwaiters = rw.wwaiters
+		rw.rwaiters = nil
+		rw.wwaiters = nil
+		rw.readers = 0
+		rw.writer = false
+	}
+	syncMu.Unlock()
+	if len(rwaiters) > 0 || len(wwaiters) > 0 {
+		err := destroyedHandleErr("rwMutexDestroy", "RWMutex")
+		rejectPromises(rwaiters, err)
+		rejectPromises(wwaiters, err)
+	}
+}
+
+// WaitGroupDestroy 幂等销毁 WaitGroup 句柄并拒绝等待者。
+func WaitGroupDestroy(id float64) {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		return
+	}
+	syncMu.Lock()
+	wg := wgTable[hid]
+	delete(wgTable, hid)
+	var waiters []*tynelrt.Promise
+	if wg != nil {
+		waiters = wg.waiters
+		wg.waiters = nil
+	}
+	syncMu.Unlock()
+	if len(waiters) > 0 {
+		rejectPromises(waiters, destroyedHandleErr("waitGroupDestroy", "WaitGroup"))
+	}
+}
+
+// OnceDestroy 幂等销毁 Once 句柄。
+func OnceDestroy(id float64) {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		return
+	}
+	syncMu.Lock()
+	delete(onceTable, hid)
+	syncMu.Unlock()
+}
+
+// SemaphoreDestroy 幂等销毁信号量句柄并拒绝队列中的等待者。
+func SemaphoreDestroy(id float64) {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		return
+	}
+	syncMu.Lock()
+	s := semTable[hid]
+	delete(semTable, hid)
+	var waiters []semWaiter
+	if s != nil {
+		waiters = s.waiters
+		s.waiters = nil
+	}
+	syncMu.Unlock()
+	if len(waiters) > 0 {
+		err := destroyedHandleErr("semaphoreDestroy", "Semaphore")
+		for _, w := range waiters {
+			tynelrt.PromiseReject(w.p, err)
+		}
+	}
+}
+
+// CondDestroy 幂等销毁条件变量句柄并拒绝等待者。
+func CondDestroy(id float64) {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		return
+	}
+	syncMu.Lock()
+	c := condTable[hid]
+	delete(condTable, hid)
+	var waiters []*tynelrt.Promise
+	if c != nil {
+		waiters = c.waiters
+		c.waiters = nil
+	}
+	syncMu.Unlock()
+	if len(waiters) > 0 {
+		rejectPromises(waiters, destroyedHandleErr("condDestroy", "Cond"))
+	}
+}
+
+// AtomicIntDestroy 幂等销毁 AtomicInt 句柄。
+func AtomicIntDestroy(id float64) {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		return
+	}
+	syncMu.Lock()
+	delete(atomicIntTable, hid)
+	syncMu.Unlock()
+}
+
+// AtomicBoolDestroy 幂等销毁 AtomicBool 句柄。
+func AtomicBoolDestroy(id float64) {
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
+		return
+	}
+	syncMu.Lock()
+	delete(atomicBoolTable, hid)
+	syncMu.Unlock()
 }
