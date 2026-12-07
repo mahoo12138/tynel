@@ -223,7 +223,7 @@ failWithFinally();
 			goRec, err := build.Run(build.Options{
 				Root:        root,
 				InputData:   nirBytes,
-				Output:      filepath.Join(outDir, tc.name+"_gofork"),
+				Output:      toolchain.HostBinaryRelPath(filepath.Join(outDir, tc.name+"_gofork")),
 				BackendName: "gofork",
 			}, toolchain.Exec{})
 			if err != nil {
@@ -232,7 +232,7 @@ failWithFinally();
 			cRec, err := build.Run(build.Options{
 				Root:        root,
 				InputData:   nirBytes,
-				Output:      filepath.Join(outDir, tc.name+"_c99"),
+				Output:      toolchain.HostBinaryRelPath(filepath.Join(outDir, tc.name+"_c99")),
 				BackendName: "c99",
 			}, toolchain.Exec{})
 			if err != nil {

@@ -162,7 +162,7 @@ console.log(!ok);
 			if err != nil {
 				t.Fatal(err)
 			}
-			stage0OutBin := filepath.Join(workDir, tc.name+"_stage0")
+			stage0OutBin := filepath.Join(workDir, toolchain.HostBinaryRelPath(tc.name+"_stage0"))
 			ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, stage0Bin, "build", relSrc, "-o", stage0OutBin)
@@ -220,7 +220,7 @@ console.log(!ok);
 				rec, err := build.Run(build.Options{
 					Root:        root,
 					InputData:   []byte(nir1),
-					Output:      filepath.Join(workDir, tc.name+"_stage1_"+backendName),
+					Output:      filepath.Join(workDir, toolchain.HostBinaryRelPath(tc.name+"_stage1_"+backendName)),
 					BackendName: backendName,
 				}, toolchain.Exec{})
 				if err != nil {

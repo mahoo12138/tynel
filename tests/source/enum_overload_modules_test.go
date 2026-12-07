@@ -454,7 +454,7 @@ func TestS76NegativeRejects(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(proj, "barrel.ts"), []byte("export * from \"./a.ts\";\nexport * from \"./b.ts\";\n"), 0o600)
 		_ = os.WriteFile(filepath.Join(proj, "main.ts"), []byte("import { DUP } from \"./barrel.ts\";\nconsole.log(DUP);\n"), 0o600)
 
-		tynel := filepath.Join(root, "bin", "tynel")
+		tynel := tynelBin(root)
 		cmd := exec.Command(tynel, "check", "--root", proj, "main.ts")
 		out, err := cmd.CombinedOutput()
 		if err == nil {

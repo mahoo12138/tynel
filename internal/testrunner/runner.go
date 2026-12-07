@@ -125,7 +125,7 @@ func EnsureSuiteBinary(ctx context.Context, in SuiteBuildInput, runner toolchain
 	keyRaw, _ := json.Marshal(keyDoc)
 	cacheKey := sha256Bytes(keyRaw)
 
-	suiteBin := filepath.Join(in.Root, filepath.FromSlash(CacheDir), cacheKey, "suite")
+	suiteBin := filepath.Join(in.Root, filepath.FromSlash(CacheDir), cacheKey, toolchain.HostBinaryRelPath("suite"))
 	if isValidCachedSuite(suiteBin, prepared.Toolchain.CompilerSHA256, prepared.Toolchain.RuntimeSHA256) {
 		return suiteBin, true, nil
 	}

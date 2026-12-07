@@ -77,7 +77,7 @@ func Ensure(root string, runner toolchain.Runner, progress io.Writer) (*Host, er
 	if err != nil {
 		return nil, err
 	}
-	binary := filepath.Join(root, filepath.FromSlash(BinaryPath))
+	binary := filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(BinaryPath)))
 	stampPath := filepath.Join(root, filepath.FromSlash(StampPath))
 	if ok, err := stampMatches(binary, stampPath, sources); err == nil && ok {
 		return &Host{Path: binary}, nil
@@ -104,7 +104,7 @@ func Ensure(root string, runner toolchain.Runner, progress io.Writer) (*Host, er
 	if err := os.MkdirAll(filepath.Dir(binary), 0o755); err != nil {
 		return nil, diagnostic.New(diagnostic.Environment, "host.build-failed", "无法创建前端宿主目录 %s", filepath.Dir(binary)).WithDetail(err.Error())
 	}
-	tmpBinary := filepath.Join(filepath.Dir(binary), fmt.Sprintf(".consumer.tmp-%d-%d", os.Getpid(), time.Now().UnixNano()))
+	tmpBinary := filepath.Join(filepath.Dir(binary), toolchain.HostBinaryRelPath(fmt.Sprintf(".consumer.tmp-%d-%d", os.Getpid(), time.Now().UnixNano())))
 	defer func() { _ = os.Remove(tmpBinary) }()
 
 	if err := build(root, tmpBinary, runner); err != nil {
@@ -352,7 +352,7 @@ func build(root, binary string, runner toolchain.Runner) error {
 	if err != nil {
 		return err
 	}
-	goTool := filepath.Join(sdkDir, "bin", "go")
+	goTool := filepath.Join(sdkDir, "bin", toolchain.HostBinaryRelPath("go"))
 	proxy := os.Getenv("TYNEL_GOPROXY")
 	if proxy == "" {
 		proxy = "https://goproxy.cn"
@@ -528,7 +528,7 @@ func sealedHost(root string) (*Host, error) {
 	if err := release.VerifyOnce(root); err != nil {
 		return nil, err
 	}
-	binary := filepath.Join(root, filepath.FromSlash(BinaryPath))
+	binary := filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(BinaryPath)))
 	info, err := os.Stat(binary)
 	if err != nil || info.IsDir() {
 		return nil, diagnostic.New(diagnostic.Environment, "release.host-missing",

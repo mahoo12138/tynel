@@ -168,7 +168,7 @@ console.log(route);
 	record, err := build.Run(build.Options{
 		Root:      root,
 		InputData: data,
-		Output:    exePath,
+		Output:    toolchain.HostBinaryRelPath(exePath),
 	}, toolchain.Exec{})
 	if err != nil {
 		t.Fatalf("原生编译失败：%v", err)

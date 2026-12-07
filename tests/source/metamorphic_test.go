@@ -159,7 +159,7 @@ console.log(evalAll(-5, 12, false, false));
 		rec, err := build.Run(build.Options{
 			Root:        root,
 			InputData:   nirBytes,
-			Output:      filepath.Join(outDir, label+"_"+backendName),
+			Output:      toolchain.HostBinaryRelPath(filepath.Join(outDir, label+"_"+backendName)),
 			BackendName: backendName,
 		}, toolchain.Exec{})
 		if err != nil {

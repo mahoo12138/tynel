@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Mahoo12138/tynel/compiler/nir"
+	"github.com/Mahoo12138/tynel/internal/toolchain"
 	rtjson "github.com/Mahoo12138/tynel/runtime/json"
 	"github.com/Mahoo12138/tynel/runtime/tynelrt"
 )
@@ -36,7 +37,7 @@ func repoRoot(t *testing.T) string {
 
 func ensureTynelBin(t *testing.T, root string) string {
 	t.Helper()
-	bin := filepath.Join(root, "bin", "tynel")
+	bin := filepath.Join(root, "bin", toolchain.HostBinaryRelPath("tynel"))
 	if _, err := os.Stat(bin); err != nil {
 		t.Fatalf("缺少 %s，请先执行 go build -o ./bin/tynel ./cmd/tynel：%v", bin, err)
 	}
@@ -45,7 +46,7 @@ func ensureTynelBin(t *testing.T, root string) string {
 
 func buildNativeTouchstone(t *testing.T, root, bin, srcRel, outName string) string {
 	t.Helper()
-	outPath := filepath.Join(t.TempDir(), outName)
+	outPath := filepath.Join(t.TempDir(), toolchain.HostBinaryRelPath(outName))
 	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "build", srcRel, "-o", outPath)

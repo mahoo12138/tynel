@@ -1028,7 +1028,7 @@ func TestForkPackages(opts ForkTestOptions) ([]string, error) {
 		if strings.HasPrefix(pkg, "cmd/") {
 			moduleDir = filepath.Join(sdkDir, "src", "cmd")
 		}
-		testBin := filepath.Join(tmpDir, fmt.Sprintf("pkg-%d.test", i))
+		testBin := filepath.Join(tmpDir, HostBinaryRelPath(fmt.Sprintf("pkg-%d.test", i)))
 		buildArgs := []string{
 			"-C", moduleDir,
 			"test",

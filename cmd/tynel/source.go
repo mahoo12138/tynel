@@ -807,7 +807,7 @@ func (a *app) run(args []string) error {
 		}
 		extraEnv = append(extraEnv, "TYNEL_PROFILE_OUT="+absOut)
 	}
-	output := filepath.Join(a.root, ".work", "run", "app")
+	output := filepath.Join(a.root, ".work", "run", toolchain.HostBinaryRelPath("app"))
 	record, err := build.Run(build.Options{
 		Root:        a.root,
 		ProjectRoot: projectRoot,

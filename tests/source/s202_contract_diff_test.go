@@ -111,7 +111,7 @@ run();
 	goRec, err := build.Run(build.Options{
 		Root:        root,
 		InputData:   nirBytes,
-		Output:      filepath.Join(outDir, "s202_gofork"),
+		Output:      toolchain.HostBinaryRelPath(filepath.Join(outDir, "s202_gofork")),
 		BackendName: "gofork",
 	}, toolchain.Exec{})
 	if err != nil {
@@ -120,7 +120,7 @@ run();
 	cRec, err := build.Run(build.Options{
 		Root:        root,
 		InputData:   nirBytes,
-		Output:      filepath.Join(outDir, "s202_c99"),
+		Output:      toolchain.HostBinaryRelPath(filepath.Join(outDir, "s202_c99")),
 		BackendName: "c99",
 	}, toolchain.Exec{})
 	if err != nil {
@@ -206,7 +206,7 @@ export {};
 			_, err = build.Run(build.Options{
 				Root:        root,
 				InputData:   nirBytes,
-				Output:      filepath.Join(outDir, tc.name+"_c99"),
+				Output:      toolchain.HostBinaryRelPath(filepath.Join(outDir, tc.name+"_c99")),
 				BackendName: "c99",
 			}, toolchain.Exec{})
 			if err == nil {

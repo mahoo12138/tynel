@@ -10,7 +10,7 @@ import (
 
 func runTynelCmd(t *testing.T, root, dir string, envExtra []string, args ...string) (string, error) {
 	t.Helper()
-	tynel := filepath.Join(root, "bin", "tynel")
+	tynel := tynelBin(root)
 	cmd := exec.Command(tynel, args...)
 	cmd.Dir = root
 	if len(envExtra) > 0 {

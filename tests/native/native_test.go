@@ -47,12 +47,13 @@ func sdkGo(t *testing.T, root string) string {
 	if !ok {
 		t.Fatal("准备报告里没有 SDK 记录")
 	}
-	return filepath.Join(sdk.Dir, "bin", "go")
+	return filepath.Join(sdk.Dir, "bin", toolchain.HostBinaryRelPath("go"))
 }
 
 // buildAndRun 编译一份 NIR 并运行，返回标准输出。
 func buildAndRun(t *testing.T, root, fixture, output string) string {
 	t.Helper()
+	output = toolchain.HostBinaryRelPath(output)
 	if _, err := build.Run(build.Options{Root: root, Input: fixture, Output: output}, toolchain.Exec{}); err != nil {
 		t.Fatalf("构建 %s 失败：%v", fixture, err)
 	}
@@ -99,7 +100,7 @@ func TestFixtureOutputs(t *testing.T) {
 // 不是 Go panic，也不是 JavaScript 的 undefined。退出状态单独使用 6。
 func TestArrayBoundsExitsWithDataError(t *testing.T) {
 	root := repoRoot(t)
-	output := filepath.Join(t.TempDir(), "array-bounds")
+	output := filepath.Join(t.TempDir(), toolchain.HostBinaryRelPath("array-bounds"))
 	if _, err := build.Run(build.Options{
 		Root:   root,
 		Input:  filepath.Join(root, "tests", "native", "fixtures", "array-bounds.nir.json"),
@@ -126,7 +127,7 @@ func TestArrayBoundsExitsWithDataError(t *testing.T) {
 // 程序可能永远不退出；没有超时的测试会挂住整个包，而不是给出一条失败。
 func TestLoopTerminates(t *testing.T) {
 	root := repoRoot(t)
-	output := filepath.Join(t.TempDir(), "sum")
+	output := filepath.Join(t.TempDir(), toolchain.HostBinaryRelPath("sum"))
 	if _, err := build.Run(build.Options{
 		Root:   root,
 		Input:  filepath.Join(root, "tests", "native", "fixtures", "sum.nir.json"),
@@ -153,7 +154,7 @@ func TestLoopTerminates(t *testing.T) {
 // TestRecursionTerminates 用独立进程和超时运行递归阶乘，确认调用层正常返回。
 func TestRecursionTerminates(t *testing.T) {
 	root := repoRoot(t)
-	output := filepath.Join(t.TempDir(), "fact")
+	output := filepath.Join(t.TempDir(), toolchain.HostBinaryRelPath("fact"))
 	if _, err := build.Run(build.Options{
 		Root:   root,
 		Input:  filepath.Join(root, "tests", "native", "fixtures", "recursion.nir.json"),
@@ -204,7 +205,7 @@ func TestUnboundedRecursionBuildsWithoutRunning(t *testing.T) {
 // 仍在有限时间内结束。
 func TestCombinationTerminates(t *testing.T) {
 	root := repoRoot(t)
-	output := filepath.Join(t.TempDir(), "combination")
+	output := filepath.Join(t.TempDir(), toolchain.HostBinaryRelPath("combination"))
 	if _, err := build.Run(build.Options{
 		Root:   root,
 		Input:  filepath.Join(root, "tests", "native", "fixtures", "combination.nir.json"),
@@ -275,7 +276,7 @@ func TestPrintedNumbersReadBack(t *testing.T) {
 
 func TestAddDisassemblyShowsRealArithmetic(t *testing.T) {
 	root := repoRoot(t)
-	output := filepath.Join(t.TempDir(), "add")
+	output := filepath.Join(t.TempDir(), toolchain.HostBinaryRelPath("add"))
 	buildAndRun(t, root, filepath.Join(root, "examples", "ir", "add.nir.json"), output)
 
 	goTool := sdkGo(t, root)
@@ -317,13 +318,14 @@ func TestSupportFileIsNotRewritten(t *testing.T) {
 func TestReplayFromSnapshotMatchesOutput(t *testing.T) {
 	root := repoRoot(t)
 	outDir := t.TempDir()
-	first := buildAndRun(t, root, filepath.Join(root, "examples", "ir", "add.nir.json"), filepath.Join(outDir, "first"))
+	firstOut := filepath.Join(outDir, toolchain.HostBinaryRelPath("first"))
+	first := buildAndRun(t, root, filepath.Join(root, "examples", "ir", "add.nir.json"), firstOut)
 	if first != "42\n" {
 		t.Fatalf("首次构建输出 %q", first)
 	}
 
 	// 用记录里的快照再构建一次：回放不依赖用户手里的原文件。
-	report := filepath.Join(outDir, "first.build.json")
+	report := firstOut + ".build.json"
 	data, err := os.ReadFile(report)
 	if err != nil {
 		t.Fatalf("读取构建记录失败：%v", err)
@@ -417,8 +419,8 @@ func TestSourcePosMappingAndDeterminism(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out1 := filepath.Join(tmp, "out1")
-	out2 := filepath.Join(tmp, "out2")
+	out1 := filepath.Join(tmp, toolchain.HostBinaryRelPath("out1"))
+	out2 := filepath.Join(tmp, toolchain.HostBinaryRelPath("out2"))
 	if got := buildAndRun(t, root, nirPath, out1); got != "42\n" {
 		t.Fatalf("out1 输出 %q，期望 42", got)
 	}
@@ -486,7 +488,7 @@ func TestRuntimeBoundaries(t *testing.T) {
 		if err := os.WriteFile(nirPath, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		bin := filepath.Join(tmp, name)
+		bin := filepath.Join(tmp, toolchain.HostBinaryRelPath(name))
 		if _, err := build.Run(build.Options{Root: root, Input: nirPath, Output: bin}, toolchain.Exec{}); err != nil {
 			t.Fatalf("构建 %s 失败：%v", name, err)
 		}
@@ -767,7 +769,7 @@ func TestSetIndexBoundsExitsWithDataError(t *testing.T) {
 			if err := os.WriteFile(nirPath, []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			bin := filepath.Join(tmp, "setidx-"+c.name)
+			bin := filepath.Join(tmp, toolchain.HostBinaryRelPath("setidx-"+c.name))
 			if _, err := build.Run(build.Options{Root: root, Input: nirPath, Output: bin}, toolchain.Exec{}); err != nil {
 				t.Fatalf("构建失败：%v", err)
 			}

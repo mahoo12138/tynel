@@ -10,7 +10,7 @@ import (
 
 func TestS187ForInAndDecorators(t *testing.T) {
 	root := repoRoot(t)
-	tynel := filepath.Join(root, "bin", "tynel")
+	tynel := tynelBin(root)
 	testdataDir := filepath.Join(root, "tests", "source", "testdata")
 
 	t.Run("for-in-gofork-and-sema", func(t *testing.T) {

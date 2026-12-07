@@ -38,7 +38,7 @@ func buildInlineSource(t *testing.T, root string, h *host.Host, name, src string
 	_, err = build.Run(build.Options{
 		Root:      root,
 		InputData: data,
-		Output:    outPath,
+		Output:    toolchain.HostBinaryRelPath(outPath),
 		Source:    &build.Source{Path: name + ".ts", SHA256: res.SourceSHA256, Bytes: res.SourceBytes},
 	}, toolchain.Exec{})
 	if err != nil {
@@ -442,7 +442,7 @@ run();
 
 func buildMultiModuleCLI(t *testing.T, root, projectDir, entryRel, outName string) string {
 	t.Helper()
-	cli := filepath.Join(root, "bin", "tynel")
+	cli := tynelBin(root)
 	outPath := filepath.Join(t.TempDir(), outName)
 	cmd := exec.Command(cli, "build", "--root", projectDir, entryRel, "-o", outPath)
 	out, err := cmd.CombinedOutput()

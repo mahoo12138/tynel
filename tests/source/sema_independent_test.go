@@ -49,7 +49,7 @@ console.log(distSq(pt));
 			rec, err := build.Run(build.Options{
 				Root:      root,
 				InputData: data,
-				Output:    filepath.Join(outDir, "ok_"+mode),
+				Output:    toolchain.HostBinaryRelPath(filepath.Join(outDir, "ok_"+mode)),
 			}, toolchain.Exec{})
 			if err != nil {
 				t.Fatalf("原生编译失败：%v", err)
@@ -338,7 +338,7 @@ console.log(f([1]));
 	}
 
 	// 3. 验证通过 CLI 子进程 `TYNEL_CHECKER=sema bin/tynel check` 同样生效
-	cli := filepath.Join(root, "bin", "tynel")
+	cli := tynelBin(root)
 	cmd := exec.Command(cli, "check", "--root", dir, "ok.ts")
 	cmd.Env = append(os.Environ(), "TYNEL_CHECKER=sema")
 	var outBuf, errBuf bytes.Buffer
@@ -418,7 +418,7 @@ console.log(alwaysOne());
 	rec, err := build.Run(build.Options{
 		Root:      root,
 		InputData: data,
-		Output:    filepath.Join(outDir, "full_features"),
+		Output:    toolchain.HostBinaryRelPath(filepath.Join(outDir, "full_features")),
 	}, toolchain.Exec{})
 	if err != nil {
 		t.Fatalf("原生编译失败：%v", err)

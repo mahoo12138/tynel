@@ -14,7 +14,7 @@ import (
 // async function*、for await...of、for...in）与 @tynel/sync / @tynel/async 新 API 的全量适配。
 func TestS203ToolingStage17To19Adaptation(t *testing.T) {
 	root := repoRoot(t)
-	tynel := filepath.Join(root, "bin", "tynel")
+	tynel := tynelBin(root)
 
 	t.Run("fmt-stage17-19-idempotent", func(t *testing.T) {
 		dir := t.TempDir()

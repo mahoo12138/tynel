@@ -10,7 +10,7 @@ import (
 
 func TestS186ExplicitResourceManagement(t *testing.T) {
 	root := repoRoot(t)
-	tynel := filepath.Join(root, "bin", "tynel")
+	tynel := tynelBin(root)
 	testdataDir := filepath.Join(root, "tests", "source", "testdata")
 
 	t.Run("sync-using-lifo", func(t *testing.T) {

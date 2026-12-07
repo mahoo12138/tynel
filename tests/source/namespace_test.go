@@ -112,7 +112,7 @@ run();
 	if err := os.WriteFile(filepath.Join(proj, "single.ts"), []byte(src), 0o600); err != nil {
 		t.Fatalf("写入 single.ts 失败：%v", err)
 	}
-	tynel := filepath.Join(root, "bin", "tynel")
+	tynel := tynelBin(root)
 	cmd := exec.Command(tynel, "check", "--root", proj, "single.ts")
 	cmd.Env = append(os.Environ(), "TYNEL_CHECKER=sema")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -211,7 +211,7 @@ run();
 		t.Fatalf("输出不符：\ngot:\n%s\nwant:\n%s", stdout, want)
 	}
 
-	tynel := filepath.Join(root, "bin", "tynel")
+	tynel := tynelBin(root)
 	cmd := exec.Command(tynel, "check", "--root", proj, "main.ts")
 	cmd.Env = append(os.Environ(), "TYNEL_CHECKER=sema")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -259,7 +259,7 @@ func TestS183NamespaceNegativeRejects(t *testing.T) {
 			"import { x } from \"./base.ts\";\ndeclare module \"./base.ts\" { export function injected(): number; }\nconsole.log(x);\n",
 		), 0o600)
 
-		tynel := filepath.Join(root, "bin", "tynel")
+		tynel := tynelBin(root)
 		cmd := exec.Command(tynel, "check", "--root", proj, "main.ts")
 		out, err := cmd.CombinedOutput()
 		if err == nil {

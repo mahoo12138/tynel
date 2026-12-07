@@ -151,7 +151,7 @@ func buildCase(t *testing.T, root string, h *host.Host, spec caseSpec, outDir st
 	record, err := build.Run(build.Options{
 		Root:      root,
 		InputData: data,
-		Output:    filepath.Join(outDir, spec.Name),
+		Output:    toolchain.HostBinaryRelPath(filepath.Join(outDir, spec.Name)),
 		Source:    &build.Source{Path: spec.File, SHA256: result.SourceSHA256, Bytes: result.SourceBytes},
 	}, toolchain.Exec{})
 	if err != nil {
@@ -716,7 +716,7 @@ func TestIdentityChain(t *testing.T) {
 		t.Errorf("记录里的产物哈希与文件不符：%s != %s", record.Output.SHA256, want)
 	}
 
-	replay := filepath.Join(outDir, "replay")
+	replay := filepath.Join(outDir, toolchain.HostBinaryRelPath("replay"))
 	if _, err := build.Run(build.Options{Root: root, Input: record.Tools.Snapshot, Output: replay}, toolchain.Exec{}); err != nil {
 		t.Fatalf("用快照回放失败：%v", err)
 	}
@@ -1275,4 +1275,8 @@ func normalizeSpelling(out string) string {
 	out = strings.ReplaceAll(out, "-Inf", "-Infinity")
 	out = strings.ReplaceAll(out, "+Inf", "Infinity")
 	return out
+}
+
+func tynelBin(root string) string {
+	return filepath.Join(root, "bin", toolchain.HostBinaryRelPath("tynel"))
 }

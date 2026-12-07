@@ -135,9 +135,18 @@ func FeatureMatrix() *backend.FeatureMatrix {
 }
 
 // Capabilities 返回 C99 后端的能力描述（区分理论支持目标、本机可用目标与 NIR 特性矩阵）。
+func lookupHostCC() (string, error) {
+	for _, name := range []string{"cc", "gcc", "clang"} {
+		if p, err := exec.LookPath(name); err == nil {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("exec: cc/gcc/clang not found in PATH")
+}
+
 func Capabilities() backend.Capabilities {
 	var avail []string
-	if ccPath, err := exec.LookPath("cc"); err == nil {
+	if ccPath, err := lookupHostCC(); err == nil {
 		avail = detectAvailableTargets(ccPath)
 	}
 	return backend.Capabilities{
@@ -240,11 +249,11 @@ func resolveTargetCompiler(target, hostCC string, available []string) (string, [
 	return "", nil, backend.ValidateTarget(BackendName, target, available)
 }
 
-// Prepare 查找并校验本机 C99 编译器（cc）并探测当前工具链实际可用目标。
+// Prepare 查找并校验本机 C99 编译器（cc/gcc/clang）并探测当前工具链实际可用目标。
 func (b *Backend) Prepare(_ string) (*backend.Prepared, error) {
-	ccPath, err := exec.LookPath("cc")
+	ccPath, err := lookupHostCC()
 	if err != nil {
-		return nil, diagnostic.New(diagnostic.Environment, "c99.no-cc", "找不到本机 C99 编译器 cc").WithDetail(err.Error())
+		return nil, diagnostic.New(diagnostic.Environment, "c99.no-cc", "找不到本机 C99 编译器 cc/gcc/clang").WithDetail(err.Error())
 	}
 	ccSHA, err := hashFile(ccPath)
 	if err != nil {

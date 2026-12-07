@@ -235,7 +235,7 @@ await runAll();
 	record, err := build.Run(build.Options{
 		Root:      root,
 		InputData: data,
-		Output:    exePath,
+		Output:    toolchain.HostBinaryRelPath(exePath),
 	}, toolchain.Exec{})
 	if err != nil {
 		t.Fatalf("原生编译失败：%v", err)
@@ -301,7 +301,7 @@ bad([1, 2]);
 		if err := os.WriteFile(filepath.Join(proj, "bad_for_await.ts"), []byte(src), 0o600); err != nil {
 			t.Fatalf("写入源码失败：%v", err)
 		}
-		tynel := filepath.Join(root, "bin", "tynel")
+		tynel := tynelBin(root)
 		cmd := exec.Command(tynel, "check", "--root", proj, "bad_for_await.ts")
 		cmd.Env = append(os.Environ(), "TYNEL_CHECKER=sema")
 		out, err := cmd.CombinedOutput()
