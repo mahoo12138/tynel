@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
 
 // TestS222bExponentiationOperators 验证 S22.2b 幂运算符（**）与幂复合赋值（**=）：
@@ -142,7 +144,7 @@ run();
 		}
 
 		// 3. C99 后端构建前显式拒绝 OpNative
-		binC99 := filepath.Join(proj, "app-c99")
+		binC99 := filepath.Join(proj, toolchain.HostBinaryRelPath("app-c99"))
 		cmdC99 := exec.Command(tynel, "build", "--root", proj, "-o", binC99, "main.ts")
 		cmdC99.Env = append(os.Environ(), "TYNEL_BACKEND=c99")
 		outC99, err := cmdC99.CombinedOutput()

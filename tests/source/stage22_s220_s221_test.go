@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Mahoo12138/tynel/internal/toolchain"
 )
 
 func runTynelDualBackendAndSema(t *testing.T, tynel, proj, entry, want string) {
@@ -21,7 +23,7 @@ func runTynelDualBackendAndSema(t *testing.T, tynel, proj, entry, want string) {
 	}
 
 	// 2. C99 backend differential check
-	c99Bin := filepath.Join(t.TempDir(), "app_c99")
+	c99Bin := filepath.Join(t.TempDir(), toolchain.HostBinaryRelPath("app_c99"))
 	bldC99 := exec.Command(tynel, "build", "--root", proj, "-o", c99Bin, entry)
 	bldC99.Env = append(os.Environ(), "TYNEL_BACKEND=c99")
 	if outBld, err := bldC99.CombinedOutput(); err != nil {
