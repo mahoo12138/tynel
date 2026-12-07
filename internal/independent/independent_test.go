@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -84,7 +85,7 @@ func TestCopyRegularPreservesBytesAndMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o755 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
 		t.Fatalf("目标权限为 %o，期望 755", info.Mode().Perm())
 	}
 	if err := copyRegular(source, target, 0o755); err == nil {

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -44,7 +45,7 @@ func prepareArtifacts(artifactsDir, payloadDir string, programs []Program) ([]Ar
 		if !info.Mode().IsRegular() {
 			return artifacts, fmt.Errorf("产物 %s 不是普通文件", source)
 		}
-		if info.Mode().Perm()&0o111 == 0 {
+		if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
 			return artifacts, fmt.Errorf("产物 %s 没有执行权限", source)
 		}
 		sourceSum, err := hashFile(source)

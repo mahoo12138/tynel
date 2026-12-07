@@ -3,6 +3,7 @@ package toolchain
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -69,7 +70,13 @@ func TestReportLookups(t *testing.T) {
 }
 
 func TestExecRunKeepsNonZeroExitAsData(t *testing.T) {
-	out, err := Exec{}.Run("/bin/sh", "-c", "echo boom >&2; exit 7")
+	var out Output
+	var err error
+	if runtime.GOOS == "windows" {
+		out, err = Exec{}.Run("cmd", "/c", "echo boom 1>&2 & exit /b 7")
+	} else {
+		out, err = Exec{}.Run("/bin/sh", "-c", "echo boom >&2; exit 7")
+	}
 	if err != nil {
 		t.Fatalf("非零退出不应作为调用失败：%v", err)
 	}

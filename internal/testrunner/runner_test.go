@@ -3,6 +3,7 @@ package testrunner
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/Mahoo12138/tynel/compiler/frontend"
@@ -89,6 +90,10 @@ func TestRunCaseClassifiesUncaughtException(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "fake-suite.sh")
 	body := "#!/bin/sh\necho 'Uncaught RangeError: bad index' >&2\necho '    at testBoom (boom.test.ts:4)' >&2\nexit 8\n"
+	if runtime.GOOS == "windows" {
+		script = filepath.Join(dir, "fake-suite.cmd")
+		body = "@echo off\r\necho Uncaught RangeError: bad index 1>&2\r\necho     at testBoom (boom.test.ts:4) 1>&2\r\nexit /b 8\r\n"
+	}
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}

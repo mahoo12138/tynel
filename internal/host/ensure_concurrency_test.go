@@ -131,7 +131,7 @@ func TestEnsureConcurrentBuildsOnce(t *testing.T) {
 		t.Fatalf("并发冷启动应仅构建 1 次，实际构建 %d 次", got)
 	}
 
-	wantPath := filepath.Join(root, filepath.FromSlash(BinaryPath))
+	wantPath := filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(BinaryPath)))
 	count := 0
 	for p := range paths {
 		count++

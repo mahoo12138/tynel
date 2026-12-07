@@ -108,15 +108,20 @@ type Session struct {
 	id           string
 	program      *compiler.Program
 	file         *ast.SourceFile
-	stdlibByFile map[string]string // 虚拟 .d.ts 绝对路径 → 标准库说明符（如 @tynel/math）
-	userFiles    map[string]bool   // 调用方显式载入的用户与包 .ts 文件绝对路径
-	paths        map[string]string // 归一化后的工作区包说明符映射
-	syntaxOnly   bool              // 为 true 时跳过 tsgo 语义检查
+	stdlibByFile     map[string]string // 虚拟 .d.ts 规范路径 → 标准库说明符（如 @tynel/math）
+	userFiles        map[string]bool   // 调用方显式载入的用户与包 .ts 文件规范路径
+	paths            map[string]string // 归一化后的工作区包说明符映射
+	syntaxOnly       bool              // 为 true 时跳过 tsgo 语义检查
+	useCaseSensitive bool              // POSIX 路径大小写敏感，Windows 盘符路径大小写不敏感
+}
+
+func (s *Session) canonicalPath(p string) string {
+	return tspath.GetCanonicalFileName(normalizeVFSPath(p), s.useCaseSensitive)
 }
 
 // normalizeModulePath 将内置标准库虚拟路径归一化为其规范说明符，避免内部路径外泄。
 func (s *Session) normalizeModulePath(resolved string) string {
-	if spec, ok := s.stdlibByFile[resolved]; ok {
+	if spec, ok := s.stdlibByFile[s.canonicalPath(resolved)]; ok {
 		return spec
 	}
 	return resolved
@@ -139,6 +144,7 @@ func Open(opts Options) (*Session, error) {
 		return nil, fmt.Errorf("tyneladapter: FileName 必须是绝对路径：%q", opts.FileName)
 	}
 	rootPrefix := tspath.EnsureTrailingDirectorySeparator(name[:tspath.GetRootLength(name)])
+	useCaseSensitive := strings.HasPrefix(rootPrefix, "/")
 
 	inputs := opts.Files
 	if len(inputs) == 0 {
@@ -164,7 +170,7 @@ func Open(opts Options) (*Session, error) {
 		}
 		files[depName] = string(input.Source)
 		names = append(names, depName)
-		userFiles[depName] = true
+		userFiles[tspath.GetCanonicalFileName(depName, useCaseSensitive)] = true
 		if depName == name {
 			entryFound = true
 		}
@@ -200,7 +206,7 @@ func Open(opts Options) (*Session, error) {
 				return nil, fmt.Errorf("tyneladapter: 源文件 %s 与标准库路径冲突", vname)
 			}
 			files[vname] = string(lib.Source)
-			stdlibByFile[vname] = lib.Specifier
+			stdlibByFile[tspath.GetCanonicalFileName(vname, useCaseSensitive)] = lib.Specifier
 			stdlibSpecs[lib.Specifier] = true
 			paths.Set(lib.Specifier, []string{vname})
 		}
@@ -228,7 +234,7 @@ func Open(opts Options) (*Session, error) {
 		options.Paths = paths
 		options.PathsBasePath = rootPrefix
 	}
-	fs := bundled.WrapFS(vfstest.FromMap(files, true))
+	fs := bundled.WrapFS(vfstest.FromMap(files, useCaseSensitive))
 	program := compiler.NewProgram(compiler.ProgramOptions{
 		Config: &tsoptions.ParsedCommandLine{
 			ParsedConfig: &core.ParsedOptions{
@@ -249,13 +255,14 @@ func Open(opts Options) (*Session, error) {
 		return nil, fmt.Errorf("tyneladapter: 程序没有载入 %s", name)
 	}
 	return &Session{
-		id:           newSessionID(),
-		program:      program,
-		file:         file,
-		stdlibByFile: stdlibByFile,
-		userFiles:    userFiles,
-		paths:        normPaths,
-		syntaxOnly:   opts.SyntaxOnly,
+		id:               newSessionID(),
+		program:          program,
+		file:             file,
+		stdlibByFile:     stdlibByFile,
+		userFiles:        userFiles,
+		paths:            normPaths,
+		syntaxOnly:       opts.SyntaxOnly,
+		useCaseSensitive: useCaseSensitive,
 	}, nil
 }
 

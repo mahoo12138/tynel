@@ -111,7 +111,7 @@ func TestResolveRejects(t *testing.T) {
 		{"缺文件", func() (File, error) { return root.ResolveEntry("src/缺失.ts") }, "project.missing"},
 		{"非 ts", func() (File, error) { return root.ResolveEntry("src/同名.txt") }, "project.non-ts"},
 		{"目录遍历", func() (File, error) { return root.ResolveEntry("../outside.ts") }, "project.outside-root"},
-		{"绝对路径越界", func() (File, error) { return root.ResolveEntry("/tmp/outside.ts") }, "project.outside-root"},
+		{"绝对路径越界", func() (File, error) { return root.ResolveEntry(filepath.Join(t.TempDir(), "outside.ts")) }, "project.outside-root"},
 		{"裸模块", func() (File, error) { return root.ResolveImport(entry, "工具.ts") }, "project.bare-module"},
 		{"绝对导入", func() (File, error) { return root.ResolveImport(entry, "/tmp/工具.ts") }, "project.absolute-path"},
 		{"错误大小写", func() (File, error) { return root.ResolveEntry("SRC/同名.ts") }, "project.case-conflict"},

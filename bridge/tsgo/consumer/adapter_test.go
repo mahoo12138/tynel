@@ -296,4 +296,9 @@ const v: number = abs(-42);
 	if len(diags) != 0 {
 		t.Fatalf("合法程序不应有诊断：%+v", diags)
 	}
+
+	hover, err := session.Hover(`D:\a\tynel\tynel\examples\add.ts`, tyneladapter.LSPPosition{Line: 1, Character: 6})
+	if err != nil || hover == nil || !strings.Contains(hover.Contents, "number") {
+		t.Fatalf("Windows 盘符路径 Hover 失败：hover=%+v err=%v", hover, err)
+	}
 }

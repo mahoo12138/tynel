@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -84,9 +85,11 @@ func TestFormatFilesNormalizationDiagnosticsAndAtomicWrite(t *testing.T) {
 	if err != nil || string(got) != "new\n" {
 		t.Fatalf("WriteAtomic 内容异常：%q err=%v", got, err)
 	}
-	info, err := os.Stat(tmpFile)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("WriteAtomic 未保留权限位：%v", info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(tmpFile)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("WriteAtomic 未保留权限位：%v", info.Mode().Perm())
+		}
 	}
 }
 

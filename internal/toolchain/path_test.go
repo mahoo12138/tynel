@@ -28,7 +28,7 @@ func TestResolvePathAcceptsRelativeAndInternalAbsolute(t *testing.T) {
 
 func TestResolvePathRejectsOutsideRoot(t *testing.T) {
 	root := t.TempDir()
-	outside := filepath.Join(string(filepath.Separator), "Users", "someone", ".work", "toolchain")
+	outside := filepath.Join(t.TempDir(), "outside", ".work", "toolchain")
 	_, err := ResolvePath(root, outside)
 	if err == nil {
 		t.Fatal("根外绝对路径应被拒绝")

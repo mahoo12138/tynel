@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -206,6 +207,9 @@ func TestVerifyRejectsChangedFile(t *testing.T) {
 }
 
 func TestVerifyRejectsModeChange(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows 不支持 POSIX 执行权限位变更")
+	}
 	root, _ := buildFixture(t)
 	if err := os.Chmod(filepath.Join(root, "bin", "tynel"), 0o644); err != nil {
 		t.Fatal(err)

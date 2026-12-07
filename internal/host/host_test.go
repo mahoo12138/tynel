@@ -68,7 +68,7 @@ func newRoot(t *testing.T) string {
 // stampBinary 写一份与当前源码匹配的戳记，模拟「宿主已构建且不过期」。
 func stampBinary(t *testing.T, root string) string {
 	t.Helper()
-	binary := filepath.Join(root, filepath.FromSlash(BinaryPath))
+	binary := filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(BinaryPath)))
 	if err := os.MkdirAll(filepath.Dir(binary), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestEnsureReusesFreshBinary(t *testing.T) {
 	if runner.calls != 0 {
 		t.Errorf("戳记匹配时不应重建，实际调用 %d 次", runner.calls)
 	}
-	if !strings.HasSuffix(h.Path, "consumer") {
+	if !strings.HasSuffix(h.Path, toolchain.HostBinaryRelPath("consumer")) {
 		t.Errorf("宿主路径不对：%q", h.Path)
 	}
 }
@@ -191,7 +191,7 @@ func sealedRoot(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	binary := filepath.Join(root, filepath.FromSlash(BinaryPath))
+	binary := filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(BinaryPath)))
 	if err := os.WriteFile(binary, []byte("fake host"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestEnsureSealedUsesPrebuiltHostWithoutSources(t *testing.T) {
 	if runner.calls != 0 {
 		t.Errorf("密封目录不应重建宿主，实际调用 %d 次", runner.calls)
 	}
-	if !strings.HasSuffix(h.Path, "consumer") {
+	if !strings.HasSuffix(h.Path, toolchain.HostBinaryRelPath("consumer")) {
 		t.Errorf("宿主路径不对：%q", h.Path)
 	}
 }

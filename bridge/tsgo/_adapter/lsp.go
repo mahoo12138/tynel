@@ -111,7 +111,7 @@ func (s *Session) newLanguageService(activeFile string) (*ls.LanguageService, *a
 		return lm
 	})
 	svc := ls.NewLanguageService(
-		tspath.Path(tspath.NormalizeSlashes(s.program.GetCurrentDirectory())),
+		tspath.ToPath(s.program.GetCurrentDirectory(), "", s.useCaseSensitive),
 		s.program,
 		h,
 		activeFile,
@@ -119,7 +119,7 @@ func (s *Session) newLanguageService(activeFile string) (*ls.LanguageService, *a
 	return svc, h
 }
 
-func (h *adapterLSHost) UseCaseSensitiveFileNames() bool { return true }
+func (h *adapterLSHost) UseCaseSensitiveFileNames() bool { return h.session.useCaseSensitive }
 func (h *adapterLSHost) Converters() *lsconv.Converters { return h.converters }
 func (h *adapterLSHost) AutoImportRegistry() *autoimport.Registry { return nil }
 func (h *adapterLSHost) GetECMALineInfo(string) *sourcemap.ECMALineInfo { return nil }
@@ -548,7 +548,7 @@ func (s *Session) Rename(fileName string, pos LSPPosition, newName string) (*LSP
 	changes := make(map[string][]LSPTextEdit, len(*resp.WorkspaceEdit.Changes))
 	for uri, edits := range *resp.WorkspaceEdit.Changes {
 		targetFile := tspath.NormalizeSlashes(uri.FileName())
-		if s.isProtectedFile(targetFile) || !s.userFiles[targetFile] {
+		if s.isProtectedFile(targetFile) || !s.userFiles[s.canonicalPath(targetFile)] {
 			return nil, "不能重命名或修改内置标准库与外部声明文件", nil
 		}
 		outEdits := make([]LSPTextEdit, 0, len(edits))
@@ -613,7 +613,7 @@ func (s *Session) checkProtectedSymbol(sf *ast.SourceFile, offset int) string {
 }
 
 func (s *Session) isProtectedFile(normName string) bool {
-	if _, isStdlib := s.stdlibByFile[normName]; isStdlib {
+	if _, isStdlib := s.stdlibByFile[s.canonicalPath(normName)]; isStdlib {
 		return true
 	}
 	if bundled.IsBundled(normName) || tspath.IsDeclarationFileName(normName) {
@@ -624,7 +624,7 @@ func (s *Session) isProtectedFile(normName string) bool {
 
 func (s *Session) filterLocation(loc lsproto.Location) (LSPLocation, bool) {
 	targetFile := tspath.NormalizeSlashes(loc.Uri.FileName())
-	if s.isProtectedFile(targetFile) || !s.userFiles[targetFile] {
+	if s.isProtectedFile(targetFile) || !s.userFiles[s.canonicalPath(targetFile)] {
 		return LSPLocation{}, false
 	}
 	return LSPLocation{
