@@ -438,7 +438,7 @@ func TestTimerTickerAndRuntimeStats(t *testing.T) {
 	// 3. RuntimeStatsRaw & RuntimeGC
 	RuntimeGC()
 	tasks, cpus, gcCount, heapBytes, heapObjs := RuntimeStatsRaw()
-	if tasks < 1 || cpus < 1 || gcCount < 1 || heapBytes <= 0 || heapObjs <= 0 {
+	if tasks < 0 || cpus < 1 || gcCount < 1 || heapBytes <= 0 || heapObjs <= 0 {
 		t.Fatalf("RuntimeStatsRaw 数值异常：tasks=%v cpus=%v gc=%v bytes=%v objs=%v", tasks, cpus, gcCount, heapBytes, heapObjs)
 	}
 }

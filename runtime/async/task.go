@@ -8,6 +8,9 @@ import (
 	"github.com/Mahoo12138/tynel/runtime/tynelrt"
 )
 
+// activeTaskCount 精确追踪当前处于活跃执行期的 Tynel Task（含 taskSpawn 与 taskGroupSpawn 子任务）。
+var activeTaskCount atomic.Int64
+
 // TaskSpawnRaw 启动一个独立的受控异步任务，返回 (resultPromise, cancelSignal)。
 // 若 parentSig 非空，则父取消信号会单向传播至子任务取消令牌；子任务结束后
 // 自动停止监听父信号，保证零协程泄漏。
@@ -16,8 +19,10 @@ func TaskSpawnRaw(parentSig *tynelrt.Promise, invoke func(*tynelrt.Promise) *tyn
 	out := tynelrt.PromiseNew()
 
 	stopLink := linkCancelSignal(parentSig, sig)
+	activeTaskCount.Add(1)
 
 	go func() {
+		defer activeTaskCount.Add(-1)
 		if stopLink != nil {
 			defer close(stopLink)
 		}
@@ -106,10 +111,61 @@ type taskGroup struct {
 	wg       sync.WaitGroup
 }
 
+const handleShardCount = 64
+
+type handleShard[T any] struct {
+	mu sync.RWMutex
+	m  map[uint64]T
+	_  [64]byte // 缓存行填充，避免相邻分片伪共享
+}
+
+type shardedTable[T any] struct {
+	shards [handleShardCount]handleShard[T]
+}
+
+func (t *shardedTable[T]) get(id uint64) (T, bool) {
+	s := &t.shards[id&(handleShardCount-1)]
+	s.mu.RLock()
+	v, ok := s.m[id]
+	s.mu.RUnlock()
+	return v, ok
+}
+
+func (t *shardedTable[T]) set(id uint64, v T) {
+	s := &t.shards[id&(handleShardCount-1)]
+	s.mu.Lock()
+	if s.m == nil {
+		s.m = make(map[uint64]T)
+	}
+	s.m[id] = v
+	s.mu.Unlock()
+}
+
+func (t *shardedTable[T]) deleteAndGet(id uint64) (T, bool) {
+	s := &t.shards[id&(handleShardCount-1)]
+	s.mu.Lock()
+	v, ok := s.m[id]
+	if ok {
+		delete(s.m, id)
+	}
+	s.mu.Unlock()
+	return v, ok
+}
+
+func (t *shardedTable[T]) len() int {
+	total := 0
+	for i := range t.shards {
+		s := &t.shards[i]
+		s.mu.RLock()
+		total += len(s.m)
+		s.mu.RUnlock()
+	}
+	return total
+}
+
 var (
 	groupNextID atomic.Uint64
-	groupMu     sync.Mutex
-	groupTable  = make(map[uint64]*taskGroup)
+	groupTable  shardedTable[*taskGroup]
 )
 
 // TaskGroupNew 创建一个结构化并发任务组，返回 (groupID, sharedCancelSignal)。
@@ -139,9 +195,7 @@ func TaskGroupNew(limit float64, parentSig *tynelrt.Promise) (float64, *tynelrt.
 		stopLink: stopLink,
 		state:    initState,
 	}
-	groupMu.Lock()
-	groupTable[id] = g
-	groupMu.Unlock()
+	groupTable.set(id, g)
 	return float64(id), sig
 }
 
@@ -149,9 +203,7 @@ func lookupTaskGroup(id float64) *taskGroup {
 	if math.IsNaN(id) || math.IsInf(id, 0) || id < 1 || id != math.Trunc(id) {
 		return nil
 	}
-	groupMu.Lock()
-	g := groupTable[uint64(id)]
-	groupMu.Unlock()
+	g, _ := groupTable.get(uint64(id))
 	return g
 }
 
@@ -190,8 +242,10 @@ func TaskGroupSpawn(id float64, invoke func(*tynelrt.Promise) *tynelrt.Promise) 
 	}
 	g.wg.Add(1)
 	g.mu.Unlock()
+	activeTaskCount.Add(1)
 
 	go func() {
+		defer activeTaskCount.Add(-1)
 		defer g.wg.Done()
 		if CancelTokenIsCancelled(g.sig) {
 			return
@@ -274,9 +328,7 @@ func TaskGroupWait(id float64) *tynelrt.Promise {
 		firstErr := g.firstErr
 		g.mu.Unlock()
 
-		groupMu.Lock()
-		delete(groupTable, g.id)
-		groupMu.Unlock()
+		groupTable.deleteAndGet(g.id)
 
 		if firstErr != nil {
 			tynelrt.PromiseReject(out, firstErr)
@@ -317,6 +369,7 @@ func (w *chanWaiter) claim() bool {
 }
 
 type channel struct {
+	mu     sync.Mutex
 	id     uint64
 	cap    int
 	buf    []any
@@ -329,8 +382,7 @@ type channel struct {
 
 var (
 	chanNextID atomic.Uint64
-	chanMu     sync.Mutex
-	chanTable  = make(map[uint64]*channel)
+	chanTable  shardedTable[*channel]
 )
 
 func closedSendErr() *tynelrt.Error {
@@ -344,11 +396,12 @@ func invalidChannelErr(op string) *tynelrt.Error {
 	)
 }
 
-func lookupChannelLocked(id float64) *channel {
+func lookupChannel(id float64) *channel {
 	if math.IsNaN(id) || math.IsInf(id, 0) || id < 1 || id != math.Trunc(id) {
 		return nil
 	}
-	return chanTable[uint64(id)]
+	c, _ := chanTable.get(uint64(id))
+	return c
 }
 
 func (c *channel) popRecvWaiterLocked() *chanWaiter {
@@ -445,27 +498,24 @@ func ChannelNew(capacity float64) float64 {
 	if capInt > 0 {
 		c.buf = make([]any, capInt)
 	}
-	chanMu.Lock()
-	chanTable[id] = c
-	chanMu.Unlock()
+	chanTable.set(id, c)
 	return float64(id)
 }
 
 // ChannelSend 异步向通道发送一个值。
 func ChannelSend(id float64, val any) *tynelrt.Promise {
-	chanMu.Lock()
-	c := lookupChannelLocked(id)
+	c := lookupChannel(id)
 	if c == nil {
-		chanMu.Unlock()
 		return tynelrt.PromiseRejected(invalidChannelErr("channelSend"))
 	}
+	c.mu.Lock()
 	sent, closed := c.trySendLocked(val)
 	if closed {
-		chanMu.Unlock()
+		c.mu.Unlock()
 		return tynelrt.PromiseRejected(closedSendErr())
 	}
 	if sent {
-		chanMu.Unlock()
+		c.mu.Unlock()
 		return tynelrt.PromiseResolved(nil)
 	}
 	w := &chanWaiter{
@@ -474,7 +524,7 @@ func ChannelSend(id float64, val any) *tynelrt.Promise {
 		done:   make(chan chanWakeup, 1),
 	}
 	c.sendq = append(c.sendq, w)
-	chanMu.Unlock()
+	c.mu.Unlock()
 
 	out := tynelrt.PromiseNew()
 	go func() {
@@ -490,14 +540,13 @@ func ChannelSend(id float64, val any) *tynelrt.Promise {
 
 // ChannelTrySend 非阻塞尝试向通道发送一个值。
 func ChannelTrySend(id float64, val any) bool {
-	chanMu.Lock()
-	c := lookupChannelLocked(id)
+	c := lookupChannel(id)
 	if c == nil {
-		chanMu.Unlock()
 		tynelrt.ErrorThrow(invalidChannelErr("channelTrySend"))
 	}
+	c.mu.Lock()
 	sent, closed := c.trySendLocked(val)
-	chanMu.Unlock()
+	c.mu.Unlock()
 	if closed {
 		tynelrt.ErrorThrow(closedSendErr())
 	}
@@ -506,15 +555,14 @@ func ChannelTrySend(id float64, val any) bool {
 
 // ChannelRecvRaw 异步从通道接收下一个元素，Promise 落定为 ChannelRecvItem。
 func ChannelRecvRaw(id float64) *tynelrt.Promise {
-	chanMu.Lock()
-	c := lookupChannelLocked(id)
+	c := lookupChannel(id)
 	if c == nil {
-		chanMu.Unlock()
 		return tynelrt.PromiseRejected(invalidChannelErr("channelRecv"))
 	}
+	c.mu.Lock()
 	val, ok, closed := c.tryRecvLocked()
 	if ok || closed {
-		chanMu.Unlock()
+		c.mu.Unlock()
 		return tynelrt.PromiseResolved(ChannelRecvItem{Ok: ok, Closed: closed, Value: val})
 	}
 	w := &chanWaiter{
@@ -522,7 +570,7 @@ func ChannelRecvRaw(id float64) *tynelrt.Promise {
 		done:   make(chan chanWakeup, 1),
 	}
 	c.recvq = append(c.recvq, w)
-	chanMu.Unlock()
+	c.mu.Unlock()
 
 	out := tynelrt.PromiseNew()
 	go func() {
@@ -534,23 +582,25 @@ func ChannelRecvRaw(id float64) *tynelrt.Promise {
 
 // ChannelTryRecv 非阻塞尝试从通道接收一个元素，返回 (value, ok, closed)。
 func ChannelTryRecv(id float64) (any, bool, bool) {
-	chanMu.Lock()
-	c := lookupChannelLocked(id)
+	c := lookupChannel(id)
 	if c == nil {
-		chanMu.Unlock()
 		tynelrt.ErrorThrow(invalidChannelErr("channelTryRecv"))
 	}
+	c.mu.Lock()
 	val, ok, closed := c.tryRecvLocked()
-	chanMu.Unlock()
+	c.mu.Unlock()
 	return val, ok, closed
 }
 
 // ChannelClose 幂等关闭通道，并唤醒全部等待中的发送/接收者。
 func ChannelClose(id float64) {
-	chanMu.Lock()
-	c := lookupChannelLocked(id)
-	if c == nil || c.closed {
-		chanMu.Unlock()
+	c := lookupChannel(id)
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
 		return
 	}
 	c.closed = true
@@ -566,57 +616,53 @@ func ChannelClose(id float64) {
 	}
 	c.recvq = nil
 	c.sendq = nil
-	chanMu.Unlock()
+	c.mu.Unlock()
 }
 
 // ChannelIsClosed 非阻塞查询通道是否已关闭。
 func ChannelIsClosed(id float64) bool {
-	chanMu.Lock()
-	c := lookupChannelLocked(id)
+	c := lookupChannel(id)
 	if c == nil {
-		chanMu.Unlock()
 		return true
 	}
+	c.mu.Lock()
 	closed := c.closed
-	chanMu.Unlock()
+	c.mu.Unlock()
 	return closed
 }
 
 // ChannelLen 返回通道当前缓冲区中的元素个数。
 func ChannelLen(id float64) float64 {
-	chanMu.Lock()
-	c := lookupChannelLocked(id)
+	c := lookupChannel(id)
 	if c == nil {
-		chanMu.Unlock()
 		return 0
 	}
+	c.mu.Lock()
 	n := c.count
-	chanMu.Unlock()
+	c.mu.Unlock()
 	return float64(n)
 }
 
 // ChannelCap 返回通道的缓冲区容量。
 func ChannelCap(id float64) float64 {
-	chanMu.Lock()
-	c := lookupChannelLocked(id)
+	c := lookupChannel(id)
 	if c == nil {
-		chanMu.Unlock()
 		return 0
 	}
-	n := c.cap
-	chanMu.Unlock()
-	return float64(n)
+	return float64(c.cap)
 }
 
 // ChannelDestroy 幂等关闭并销毁通道：清空残留缓冲引用、唤醒所有等待者并从全局 chanTable 移除句柄。
 func ChannelDestroy(id float64) {
-	chanMu.Lock()
-	c := lookupChannelLocked(id)
-	if c == nil {
-		chanMu.Unlock()
+	hid, ok := parseSyncHandleID(id)
+	if !ok {
 		return
 	}
-	delete(chanTable, c.id)
+	c, ok := chanTable.deleteAndGet(hid)
+	if !ok || c == nil {
+		return
+	}
+	c.mu.Lock()
 	c.closed = true
 	for i := range c.buf {
 		c.buf[i] = nil
@@ -636,21 +682,20 @@ func ChannelDestroy(id float64) {
 	}
 	c.recvq = nil
 	c.sendq = nil
-	chanMu.Unlock()
+	c.mu.Unlock()
 }
 
 const maxSyncPermits = 1 << 30
 
 var (
 	syncNextID atomic.Uint64
-	syncMu     sync.Mutex
 
-	mutexTable = make(map[uint64]*mutexState)
-	rwTable    = make(map[uint64]*rwMutexState)
-	wgTable    = make(map[uint64]*waitGroupState)
-	onceTable  = make(map[uint64]*onceState)
-	semTable   = make(map[uint64]*semaphoreState)
-	condTable  = make(map[uint64]*condState)
+	mutexTable shardedTable[*mutexState]
+	rwTable    shardedTable[*rwMutexState]
+	wgTable    shardedTable[*waitGroupState]
+	onceTable  shardedTable[*onceState]
+	semTable   shardedTable[*semaphoreState]
+	condTable  shardedTable[*condState]
 )
 
 func parseSyncHandleID(id float64) (uint64, bool) {
@@ -674,8 +719,10 @@ func resolvePromises(list []*tynelrt.Promise) {
 }
 
 type mutexState struct {
-	locked  bool
-	waiters []*tynelrt.Promise
+	mu        sync.Mutex
+	locked    bool
+	destroyed bool
+	waiters   []*tynelrt.Promise
 }
 
 func (m *mutexState) unlockLocked() *tynelrt.Promise {
@@ -692,9 +739,7 @@ func (m *mutexState) unlockLocked() *tynelrt.Promise {
 // MutexNew 创建一个未锁定的异步互斥锁并返回句柄 ID。
 func MutexNew() float64 {
 	id := syncNextID.Add(1)
-	syncMu.Lock()
-	mutexTable[id] = &mutexState{}
-	syncMu.Unlock()
+	mutexTable.set(id, &mutexState{})
 	return float64(id)
 }
 
@@ -704,20 +749,23 @@ func MutexLock(id float64) *tynelrt.Promise {
 	if !ok {
 		return tynelrt.PromiseRejected(invalidSyncHandleErr("mutexLock", "Mutex"))
 	}
-	syncMu.Lock()
-	m := mutexTable[hid]
-	if m == nil {
-		syncMu.Unlock()
+	m, ok := mutexTable.get(hid)
+	if !ok || m == nil {
+		return tynelrt.PromiseRejected(invalidSyncHandleErr("mutexLock", "Mutex"))
+	}
+	m.mu.Lock()
+	if m.destroyed {
+		m.mu.Unlock()
 		return tynelrt.PromiseRejected(invalidSyncHandleErr("mutexLock", "Mutex"))
 	}
 	if !m.locked {
 		m.locked = true
-		syncMu.Unlock()
+		m.mu.Unlock()
 		return tynelrt.PromiseResolved(nil)
 	}
 	p := tynelrt.PromiseNew()
 	m.waiters = append(m.waiters, p)
-	syncMu.Unlock()
+	m.mu.Unlock()
 	return p
 }
 
@@ -727,18 +775,21 @@ func MutexTryLock(id float64) bool {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("mutexTryLock", "Mutex"))
 	}
-	syncMu.Lock()
-	m := mutexTable[hid]
-	if m == nil {
-		syncMu.Unlock()
+	m, ok := mutexTable.get(hid)
+	if !ok || m == nil {
+		tynelrt.ErrorThrow(invalidSyncHandleErr("mutexTryLock", "Mutex"))
+	}
+	m.mu.Lock()
+	if m.destroyed {
+		m.mu.Unlock()
 		tynelrt.ErrorThrow(invalidSyncHandleErr("mutexTryLock", "Mutex"))
 	}
 	if !m.locked {
 		m.locked = true
-		syncMu.Unlock()
+		m.mu.Unlock()
 		return true
 	}
-	syncMu.Unlock()
+	m.mu.Unlock()
 	return false
 }
 
@@ -748,24 +799,28 @@ func MutexUnlock(id float64) {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("mutexUnlock", "Mutex"))
 	}
-	syncMu.Lock()
-	m := mutexTable[hid]
-	if m == nil {
-		syncMu.Unlock()
+	m, ok := mutexTable.get(hid)
+	if !ok || m == nil {
+		tynelrt.ErrorThrow(invalidSyncHandleErr("mutexUnlock", "Mutex"))
+	}
+	m.mu.Lock()
+	if m.destroyed {
+		m.mu.Unlock()
 		tynelrt.ErrorThrow(invalidSyncHandleErr("mutexUnlock", "Mutex"))
 	}
 	if !m.locked {
-		syncMu.Unlock()
+		m.mu.Unlock()
 		tynelrt.ErrorThrow(tynelrt.ErrorNew(tynelrt.StringFromUTF8("mutexUnlock: unlock of unlocked mutex")))
 	}
 	next := m.unlockLocked()
-	syncMu.Unlock()
+	m.mu.Unlock()
 	if next != nil {
 		tynelrt.PromiseResolve(next, nil)
 	}
 }
 
 type rwMutexState struct {
+	mu       sync.Mutex
 	readers  int
 	writer   bool
 	rwaiters []*tynelrt.Promise
@@ -775,9 +830,7 @@ type rwMutexState struct {
 // RWMutexNew 创建一个新的读写锁并返回句柄 ID。
 func RWMutexNew() float64 {
 	id := syncNextID.Add(1)
-	syncMu.Lock()
-	rwTable[id] = &rwMutexState{}
-	syncMu.Unlock()
+	rwTable.set(id, &rwMutexState{})
 	return float64(id)
 }
 
@@ -787,20 +840,19 @@ func RWMutexRLock(id float64) *tynelrt.Promise {
 	if !ok {
 		return tynelrt.PromiseRejected(invalidSyncHandleErr("rwMutexRLock", "RWMutex"))
 	}
-	syncMu.Lock()
-	rw := rwTable[hid]
-	if rw == nil {
-		syncMu.Unlock()
+	rw, ok := rwTable.get(hid)
+	if !ok || rw == nil {
 		return tynelrt.PromiseRejected(invalidSyncHandleErr("rwMutexRLock", "RWMutex"))
 	}
+	rw.mu.Lock()
 	if !rw.writer && len(rw.wwaiters) == 0 {
 		rw.readers++
-		syncMu.Unlock()
+		rw.mu.Unlock()
 		return tynelrt.PromiseResolved(nil)
 	}
 	p := tynelrt.PromiseNew()
 	rw.rwaiters = append(rw.rwaiters, p)
-	syncMu.Unlock()
+	rw.mu.Unlock()
 	return p
 }
 
@@ -810,18 +862,17 @@ func RWMutexTryRLock(id float64) bool {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("rwMutexTryRLock", "RWMutex"))
 	}
-	syncMu.Lock()
-	rw := rwTable[hid]
-	if rw == nil {
-		syncMu.Unlock()
+	rw, ok := rwTable.get(hid)
+	if !ok || rw == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("rwMutexTryRLock", "RWMutex"))
 	}
+	rw.mu.Lock()
 	if !rw.writer && len(rw.wwaiters) == 0 {
 		rw.readers++
-		syncMu.Unlock()
+		rw.mu.Unlock()
 		return true
 	}
-	syncMu.Unlock()
+	rw.mu.Unlock()
 	return false
 }
 
@@ -831,14 +882,13 @@ func RWMutexRUnlock(id float64) {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("rwMutexRUnlock", "RWMutex"))
 	}
-	syncMu.Lock()
-	rw := rwTable[hid]
-	if rw == nil {
-		syncMu.Unlock()
+	rw, ok := rwTable.get(hid)
+	if !ok || rw == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("rwMutexRUnlock", "RWMutex"))
 	}
+	rw.mu.Lock()
 	if rw.readers <= 0 {
-		syncMu.Unlock()
+		rw.mu.Unlock()
 		tynelrt.ErrorThrow(tynelrt.ErrorNew(tynelrt.StringFromUTF8("rwMutexRUnlock: unlock of unlocked RWMutex")))
 	}
 	rw.readers--
@@ -849,7 +899,7 @@ func RWMutexRUnlock(id float64) {
 		rw.wwaiters = rw.wwaiters[1:]
 		rw.writer = true
 	}
-	syncMu.Unlock()
+	rw.mu.Unlock()
 	if wakeWriter != nil {
 		tynelrt.PromiseResolve(wakeWriter, nil)
 	}
@@ -861,20 +911,19 @@ func RWMutexLock(id float64) *tynelrt.Promise {
 	if !ok {
 		return tynelrt.PromiseRejected(invalidSyncHandleErr("rwMutexLock", "RWMutex"))
 	}
-	syncMu.Lock()
-	rw := rwTable[hid]
-	if rw == nil {
-		syncMu.Unlock()
+	rw, ok := rwTable.get(hid)
+	if !ok || rw == nil {
 		return tynelrt.PromiseRejected(invalidSyncHandleErr("rwMutexLock", "RWMutex"))
 	}
+	rw.mu.Lock()
 	if !rw.writer && rw.readers == 0 {
 		rw.writer = true
-		syncMu.Unlock()
+		rw.mu.Unlock()
 		return tynelrt.PromiseResolved(nil)
 	}
 	p := tynelrt.PromiseNew()
 	rw.wwaiters = append(rw.wwaiters, p)
-	syncMu.Unlock()
+	rw.mu.Unlock()
 	return p
 }
 
@@ -884,18 +933,17 @@ func RWMutexTryLock(id float64) bool {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("rwMutexTryLock", "RWMutex"))
 	}
-	syncMu.Lock()
-	rw := rwTable[hid]
-	if rw == nil {
-		syncMu.Unlock()
+	rw, ok := rwTable.get(hid)
+	if !ok || rw == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("rwMutexTryLock", "RWMutex"))
 	}
+	rw.mu.Lock()
 	if !rw.writer && rw.readers == 0 {
 		rw.writer = true
-		syncMu.Unlock()
+		rw.mu.Unlock()
 		return true
 	}
-	syncMu.Unlock()
+	rw.mu.Unlock()
 	return false
 }
 
@@ -905,14 +953,13 @@ func RWMutexUnlock(id float64) {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("rwMutexUnlock", "RWMutex"))
 	}
-	syncMu.Lock()
-	rw := rwTable[hid]
-	if rw == nil {
-		syncMu.Unlock()
+	rw, ok := rwTable.get(hid)
+	if !ok || rw == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("rwMutexUnlock", "RWMutex"))
 	}
+	rw.mu.Lock()
 	if !rw.writer {
-		syncMu.Unlock()
+		rw.mu.Unlock()
 		tynelrt.ErrorThrow(tynelrt.ErrorNew(tynelrt.StringFromUTF8("rwMutexUnlock: unlock of unlocked RWMutex")))
 	}
 	rw.writer = false
@@ -928,7 +975,7 @@ func RWMutexUnlock(id float64) {
 		rw.wwaiters = rw.wwaiters[1:]
 		rw.writer = true
 	}
-	syncMu.Unlock()
+	rw.mu.Unlock()
 	if len(wakeReaders) > 0 {
 		resolvePromises(wakeReaders)
 	} else if wakeWriter != nil {
@@ -937,6 +984,7 @@ func RWMutexUnlock(id float64) {
 }
 
 type waitGroupState struct {
+	mu      sync.Mutex
 	counter int64
 	waiters []*tynelrt.Promise
 }
@@ -944,9 +992,7 @@ type waitGroupState struct {
 // WaitGroupNew 创建一个计数为 0 的 WaitGroup 并返回句柄 ID。
 func WaitGroupNew() float64 {
 	id := syncNextID.Add(1)
-	syncMu.Lock()
-	wgTable[id] = &waitGroupState{}
-	syncMu.Unlock()
+	wgTable.set(id, &waitGroupState{})
 	return float64(id)
 }
 
@@ -962,15 +1008,14 @@ func WaitGroupAdd(id, delta float64) {
 			tynelrt.StringFromUTF8("waitGroupAdd: delta must be a finite integer"),
 		))
 	}
-	syncMu.Lock()
-	wg := wgTable[hid]
-	if wg == nil {
-		syncMu.Unlock()
+	wg, ok := wgTable.get(hid)
+	if !ok || wg == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("waitGroupAdd", "WaitGroup"))
 	}
+	wg.mu.Lock()
 	next := wg.counter + int64(delta)
 	if next < 0 {
-		syncMu.Unlock()
+		wg.mu.Unlock()
 		tynelrt.ErrorThrow(tynelrt.ErrorNewNamed(
 			tynelrt.StringFromUTF8("RangeError"),
 			tynelrt.StringFromUTF8("waitGroupAdd: negative WaitGroup counter"),
@@ -982,7 +1027,7 @@ func WaitGroupAdd(id, delta float64) {
 		wake = wg.waiters
 		wg.waiters = nil
 	}
-	syncMu.Unlock()
+	wg.mu.Unlock()
 	resolvePromises(wake)
 }
 
@@ -997,19 +1042,18 @@ func WaitGroupWait(id float64) *tynelrt.Promise {
 	if !ok {
 		return tynelrt.PromiseRejected(invalidSyncHandleErr("waitGroupWait", "WaitGroup"))
 	}
-	syncMu.Lock()
-	wg := wgTable[hid]
-	if wg == nil {
-		syncMu.Unlock()
+	wg, ok := wgTable.get(hid)
+	if !ok || wg == nil {
 		return tynelrt.PromiseRejected(invalidSyncHandleErr("waitGroupWait", "WaitGroup"))
 	}
+	wg.mu.Lock()
 	if wg.counter == 0 {
-		syncMu.Unlock()
+		wg.mu.Unlock()
 		return tynelrt.PromiseResolved(nil)
 	}
 	p := tynelrt.PromiseNew()
 	wg.waiters = append(wg.waiters, p)
-	syncMu.Unlock()
+	wg.mu.Unlock()
 	return p
 }
 
@@ -1021,9 +1065,7 @@ type onceState struct {
 // OnceNew 创建一个新的单次执行控制对象并返回句柄 ID。
 func OnceNew() float64 {
 	id := syncNextID.Add(1)
-	syncMu.Lock()
-	onceTable[id] = &onceState{}
-	syncMu.Unlock()
+	onceTable.set(id, &onceState{})
 	return float64(id)
 }
 
@@ -1033,10 +1075,8 @@ func OnceDo(id float64, fn func()) {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("onceDo", "Once"))
 	}
-	syncMu.Lock()
-	o := onceTable[hid]
-	syncMu.Unlock()
-	if o == nil {
+	o, ok := onceTable.get(hid)
+	if !ok || o == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("onceDo", "Once"))
 	}
 	if o.done.Load() {
@@ -1058,10 +1098,8 @@ func OnceIsDone(id float64) bool {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("onceIsDone", "Once"))
 	}
-	syncMu.Lock()
-	o := onceTable[hid]
-	syncMu.Unlock()
-	if o == nil {
+	o, ok := onceTable.get(hid)
+	if !ok || o == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("onceIsDone", "Once"))
 	}
 	return o.done.Load()
@@ -1073,6 +1111,7 @@ type semWaiter struct {
 }
 
 type semaphoreState struct {
+	mu      sync.Mutex
 	max     int64
 	avail   int64
 	waiters []semWaiter
@@ -1098,9 +1137,7 @@ func SemaphoreNew(permits float64) float64 {
 	}
 	capInt := int64(permits)
 	id := syncNextID.Add(1)
-	syncMu.Lock()
-	semTable[id] = &semaphoreState{max: capInt, avail: capInt}
-	syncMu.Unlock()
+	semTable.set(id, &semaphoreState{max: capInt, avail: capInt})
 	return float64(id)
 }
 
@@ -1114,14 +1151,13 @@ func SemaphoreAcquire(id, n float64) *tynelrt.Promise {
 	if err != nil {
 		return tynelrt.PromiseRejected(err)
 	}
-	syncMu.Lock()
-	s := semTable[hid]
-	if s == nil {
-		syncMu.Unlock()
+	s, ok := semTable.get(hid)
+	if !ok || s == nil {
 		return tynelrt.PromiseRejected(invalidSyncHandleErr("semaphoreAcquire", "Semaphore"))
 	}
+	s.mu.Lock()
 	if want > s.max {
-		syncMu.Unlock()
+		s.mu.Unlock()
 		return tynelrt.PromiseRejected(tynelrt.ErrorNewNamed(
 			tynelrt.StringFromUTF8("RangeError"),
 			tynelrt.StringFromUTF8("semaphoreAcquire: requested permits exceed capacity"),
@@ -1129,12 +1165,12 @@ func SemaphoreAcquire(id, n float64) *tynelrt.Promise {
 	}
 	if len(s.waiters) == 0 && s.avail >= want {
 		s.avail -= want
-		syncMu.Unlock()
+		s.mu.Unlock()
 		return tynelrt.PromiseResolved(nil)
 	}
 	p := tynelrt.PromiseNew()
 	s.waiters = append(s.waiters, semWaiter{n: want, p: p})
-	syncMu.Unlock()
+	s.mu.Unlock()
 	return p
 }
 
@@ -1148,18 +1184,17 @@ func SemaphoreTryAcquire(id, n float64) bool {
 	if err != nil {
 		tynelrt.ErrorThrow(err)
 	}
-	syncMu.Lock()
-	s := semTable[hid]
-	if s == nil {
-		syncMu.Unlock()
+	s, ok := semTable.get(hid)
+	if !ok || s == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("semaphoreTryAcquire", "Semaphore"))
 	}
+	s.mu.Lock()
 	if len(s.waiters) == 0 && s.avail >= want {
 		s.avail -= want
-		syncMu.Unlock()
+		s.mu.Unlock()
 		return true
 	}
-	syncMu.Unlock()
+	s.mu.Unlock()
 	return false
 }
 
@@ -1173,14 +1208,13 @@ func SemaphoreRelease(id, n float64) {
 	if err != nil {
 		tynelrt.ErrorThrow(err)
 	}
-	syncMu.Lock()
-	s := semTable[hid]
-	if s == nil {
-		syncMu.Unlock()
+	s, ok := semTable.get(hid)
+	if !ok || s == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("semaphoreRelease", "Semaphore"))
 	}
+	s.mu.Lock()
 	if s.avail+rel > s.max {
-		syncMu.Unlock()
+		s.mu.Unlock()
 		tynelrt.ErrorThrow(tynelrt.ErrorNewNamed(
 			tynelrt.StringFromUTF8("RangeError"),
 			tynelrt.StringFromUTF8("semaphoreRelease: release exceeds semaphore capacity"),
@@ -1195,7 +1229,7 @@ func SemaphoreRelease(id, n float64) {
 		s.avail -= w.n
 		wake = append(wake, w.p)
 	}
-	syncMu.Unlock()
+	s.mu.Unlock()
 	resolvePromises(wake)
 }
 
@@ -1205,19 +1239,18 @@ func SemaphoreAvailable(id float64) float64 {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("semaphoreAvailable", "Semaphore"))
 	}
-	syncMu.Lock()
-	s := semTable[hid]
-	if s == nil {
-		syncMu.Unlock()
+	s, ok := semTable.get(hid)
+	if !ok || s == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("semaphoreAvailable", "Semaphore"))
 	}
+	s.mu.Lock()
 	avail := s.avail
-	syncMu.Unlock()
+	s.mu.Unlock()
 	return float64(avail)
 }
 
 type condState struct {
-	mutexID uint64
+	m       *mutexState // Cond 复用关联 Mutex 的对象锁，确保 CondWait 与 Mutex 解锁原子且无嵌套死锁
 	waiters []*tynelrt.Promise
 }
 
@@ -1227,14 +1260,12 @@ func CondNew(mutexID float64) float64 {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("condNew", "Mutex"))
 	}
-	syncMu.Lock()
-	if mutexTable[mid] == nil {
-		syncMu.Unlock()
+	m, ok := mutexTable.get(mid)
+	if !ok || m == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("condNew", "Mutex"))
 	}
 	id := syncNextID.Add(1)
-	condTable[id] = &condState{mutexID: mid}
-	syncMu.Unlock()
+	condTable.set(id, &condState{m: m})
 	return float64(id)
 }
 
@@ -1244,21 +1275,20 @@ func CondWait(id float64) *tynelrt.Promise {
 	if !ok {
 		return tynelrt.PromiseRejected(invalidSyncHandleErr("condWait", "Cond"))
 	}
-	syncMu.Lock()
-	c := condTable[hid]
-	if c == nil {
-		syncMu.Unlock()
+	c, ok := condTable.get(hid)
+	if !ok || c == nil {
 		return tynelrt.PromiseRejected(invalidSyncHandleErr("condWait", "Cond"))
 	}
-	m := mutexTable[c.mutexID]
-	if m == nil || !m.locked {
-		syncMu.Unlock()
+	m := c.m
+	m.mu.Lock()
+	if m.destroyed || !m.locked {
+		m.mu.Unlock()
 		return tynelrt.PromiseRejected(tynelrt.ErrorNew(tynelrt.StringFromUTF8("condWait: associated mutex is not locked")))
 	}
 	p := tynelrt.PromiseNew()
 	c.waiters = append(c.waiters, p)
 	nextLockOwner := m.unlockLocked()
-	syncMu.Unlock()
+	m.mu.Unlock()
 	if nextLockOwner != nil {
 		tynelrt.PromiseResolve(nextLockOwner, nil)
 	}
@@ -1271,28 +1301,27 @@ func CondSignal(id float64) {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("condSignal", "Cond"))
 	}
-	syncMu.Lock()
-	c := condTable[hid]
-	if c == nil {
-		syncMu.Unlock()
+	c, ok := condTable.get(hid)
+	if !ok || c == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("condSignal", "Cond"))
 	}
+	m := c.m
+	m.mu.Lock()
 	if len(c.waiters) == 0 {
-		syncMu.Unlock()
+		m.mu.Unlock()
 		return
 	}
 	w := c.waiters[0]
 	c.waiters[0] = nil
 	c.waiters = c.waiters[1:]
-	m := mutexTable[c.mutexID]
 	var immediate *tynelrt.Promise
-	if m != nil && !m.locked {
+	if !m.destroyed && !m.locked {
 		m.locked = true
 		immediate = w
-	} else if m != nil {
+	} else if !m.destroyed {
 		m.waiters = append(m.waiters, w)
 	}
-	syncMu.Unlock()
+	m.mu.Unlock()
 	if immediate != nil {
 		tynelrt.PromiseResolve(immediate, nil)
 	}
@@ -1304,29 +1333,28 @@ func CondBroadcast(id float64) {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("condBroadcast", "Cond"))
 	}
-	syncMu.Lock()
-	c := condTable[hid]
-	if c == nil {
-		syncMu.Unlock()
+	c, ok := condTable.get(hid)
+	if !ok || c == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr("condBroadcast", "Cond"))
 	}
+	m := c.m
+	m.mu.Lock()
 	if len(c.waiters) == 0 {
-		syncMu.Unlock()
+		m.mu.Unlock()
 		return
 	}
 	all := c.waiters
 	c.waiters = nil
-	m := mutexTable[c.mutexID]
 	var immediate *tynelrt.Promise
 	for _, w := range all {
-		if m != nil && !m.locked {
+		if !m.destroyed && !m.locked {
 			m.locked = true
 			immediate = w
-		} else if m != nil {
+		} else if !m.destroyed {
 			m.waiters = append(m.waiters, w)
 		}
 	}
-	syncMu.Unlock()
+	m.mu.Unlock()
 	if immediate != nil {
 		tynelrt.PromiseResolve(immediate, nil)
 	}
@@ -1335,8 +1363,8 @@ func CondBroadcast(id float64) {
 const maxSafeAtomicInt = 9007199254740991 // 2^53 - 1
 
 var (
-	atomicIntTable  = make(map[uint64]*atomic.Int64)
-	atomicBoolTable = make(map[uint64]*atomic.Bool)
+	atomicIntTable  shardedTable[*atomic.Int64]
+	atomicBoolTable shardedTable[*atomic.Bool]
 )
 
 func validateSafeAtomicInt(v float64, op string) int64 {
@@ -1354,10 +1382,8 @@ func lookupAtomicInt(id float64, op string) *atomic.Int64 {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr(op, "AtomicInt"))
 	}
-	syncMu.Lock()
-	a := atomicIntTable[hid]
-	syncMu.Unlock()
-	if a == nil {
+	a, ok := atomicIntTable.get(hid)
+	if !ok || a == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr(op, "AtomicInt"))
 	}
 	return a
@@ -1368,10 +1394,8 @@ func lookupAtomicBool(id float64, op string) *atomic.Bool {
 	if !ok {
 		tynelrt.ErrorThrow(invalidSyncHandleErr(op, "AtomicBool"))
 	}
-	syncMu.Lock()
-	a := atomicBoolTable[hid]
-	syncMu.Unlock()
-	if a == nil {
+	a, ok := atomicBoolTable.get(hid)
+	if !ok || a == nil {
 		tynelrt.ErrorThrow(invalidSyncHandleErr(op, "AtomicBool"))
 	}
 	return a
@@ -1383,9 +1407,7 @@ func AtomicIntNew(initial float64) float64 {
 	id := syncNextID.Add(1)
 	a := &atomic.Int64{}
 	a.Store(initVal)
-	syncMu.Lock()
-	atomicIntTable[id] = a
-	syncMu.Unlock()
+	atomicIntTable.set(id, a)
 	return float64(id)
 }
 
@@ -1437,9 +1459,7 @@ func AtomicBoolNew(initial bool) float64 {
 	id := syncNextID.Add(1)
 	a := &atomic.Bool{}
 	a.Store(initial)
-	syncMu.Lock()
-	atomicBoolTable[id] = a
-	syncMu.Unlock()
+	atomicBoolTable.set(id, a)
 	return float64(id)
 }
 
@@ -1479,16 +1499,16 @@ func MutexDestroy(id float64) {
 	if !ok {
 		return
 	}
-	syncMu.Lock()
-	m := mutexTable[hid]
-	delete(mutexTable, hid)
-	var waiters []*tynelrt.Promise
-	if m != nil {
-		waiters = m.waiters
-		m.waiters = nil
-		m.locked = false
+	m, ok := mutexTable.deleteAndGet(hid)
+	if !ok || m == nil {
+		return
 	}
-	syncMu.Unlock()
+	m.mu.Lock()
+	waiters := m.waiters
+	m.waiters = nil
+	m.locked = false
+	m.destroyed = true
+	m.mu.Unlock()
 	if len(waiters) > 0 {
 		rejectPromises(waiters, destroyedHandleErr("mutexDestroy", "Mutex"))
 	}
@@ -1500,19 +1520,18 @@ func RWMutexDestroy(id float64) {
 	if !ok {
 		return
 	}
-	syncMu.Lock()
-	rw := rwTable[hid]
-	delete(rwTable, hid)
-	var rwaiters, wwaiters []*tynelrt.Promise
-	if rw != nil {
-		rwaiters = rw.rwaiters
-		wwaiters = rw.wwaiters
-		rw.rwaiters = nil
-		rw.wwaiters = nil
-		rw.readers = 0
-		rw.writer = false
+	rw, ok := rwTable.deleteAndGet(hid)
+	if !ok || rw == nil {
+		return
 	}
-	syncMu.Unlock()
+	rw.mu.Lock()
+	rwaiters := rw.rwaiters
+	wwaiters := rw.wwaiters
+	rw.rwaiters = nil
+	rw.wwaiters = nil
+	rw.readers = 0
+	rw.writer = false
+	rw.mu.Unlock()
 	if len(rwaiters) > 0 || len(wwaiters) > 0 {
 		err := destroyedHandleErr("rwMutexDestroy", "RWMutex")
 		rejectPromises(rwaiters, err)
@@ -1526,15 +1545,14 @@ func WaitGroupDestroy(id float64) {
 	if !ok {
 		return
 	}
-	syncMu.Lock()
-	wg := wgTable[hid]
-	delete(wgTable, hid)
-	var waiters []*tynelrt.Promise
-	if wg != nil {
-		waiters = wg.waiters
-		wg.waiters = nil
+	wg, ok := wgTable.deleteAndGet(hid)
+	if !ok || wg == nil {
+		return
 	}
-	syncMu.Unlock()
+	wg.mu.Lock()
+	waiters := wg.waiters
+	wg.waiters = nil
+	wg.mu.Unlock()
 	if len(waiters) > 0 {
 		rejectPromises(waiters, destroyedHandleErr("waitGroupDestroy", "WaitGroup"))
 	}
@@ -1546,9 +1564,7 @@ func OnceDestroy(id float64) {
 	if !ok {
 		return
 	}
-	syncMu.Lock()
-	delete(onceTable, hid)
-	syncMu.Unlock()
+	onceTable.deleteAndGet(hid)
 }
 
 // SemaphoreDestroy 幂等销毁信号量句柄并拒绝队列中的等待者。
@@ -1557,15 +1573,14 @@ func SemaphoreDestroy(id float64) {
 	if !ok {
 		return
 	}
-	syncMu.Lock()
-	s := semTable[hid]
-	delete(semTable, hid)
-	var waiters []semWaiter
-	if s != nil {
-		waiters = s.waiters
-		s.waiters = nil
+	s, ok := semTable.deleteAndGet(hid)
+	if !ok || s == nil {
+		return
 	}
-	syncMu.Unlock()
+	s.mu.Lock()
+	waiters := s.waiters
+	s.waiters = nil
+	s.mu.Unlock()
 	if len(waiters) > 0 {
 		err := destroyedHandleErr("semaphoreDestroy", "Semaphore")
 		for _, w := range waiters {
@@ -1580,15 +1595,15 @@ func CondDestroy(id float64) {
 	if !ok {
 		return
 	}
-	syncMu.Lock()
-	c := condTable[hid]
-	delete(condTable, hid)
-	var waiters []*tynelrt.Promise
-	if c != nil {
-		waiters = c.waiters
-		c.waiters = nil
+	c, ok := condTable.deleteAndGet(hid)
+	if !ok || c == nil {
+		return
 	}
-	syncMu.Unlock()
+	m := c.m
+	m.mu.Lock()
+	waiters := c.waiters
+	c.waiters = nil
+	m.mu.Unlock()
 	if len(waiters) > 0 {
 		rejectPromises(waiters, destroyedHandleErr("condDestroy", "Cond"))
 	}
@@ -1600,9 +1615,7 @@ func AtomicIntDestroy(id float64) {
 	if !ok {
 		return
 	}
-	syncMu.Lock()
-	delete(atomicIntTable, hid)
-	syncMu.Unlock()
+	atomicIntTable.deleteAndGet(hid)
 }
 
 // AtomicBoolDestroy 幂等销毁 AtomicBool 句柄。
@@ -1611,7 +1624,5 @@ func AtomicBoolDestroy(id float64) {
 	if !ok {
 		return
 	}
-	syncMu.Lock()
-	delete(atomicBoolTable, hid)
-	syncMu.Unlock()
+	atomicBoolTable.deleteAndGet(hid)
 }

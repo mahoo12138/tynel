@@ -397,6 +397,51 @@ func SelectCaseTimeoutRaw(ms float64, onTimeout func()) float64 {
 	})
 }
 
+// resolveAndLockSelectChannels 按 channel.id 严格升序加锁所有去重后的通道，保证多通道 select 绝不死锁。
+func resolveAndLockSelectChannels(cases []*selectCase, op string) ([]*channel, []*channel, *tynelrt.Error) {
+	caseChans := make([]*channel, len(cases))
+	unique := make([]*channel, 0, len(cases))
+	for i, sc := range cases {
+		if sc.kind != selectKindRecv && sc.kind != selectKindSend {
+			continue
+		}
+		c := lookupChannel(sc.chID)
+		if c == nil {
+			return nil, nil, invalidChannelErr(op)
+		}
+		caseChans[i] = c
+		dup := false
+		for _, u := range unique {
+			if u == c {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			unique = append(unique, c)
+		}
+	}
+	for i := 1; i < len(unique); i++ {
+		cur := unique[i]
+		j := i - 1
+		for j >= 0 && unique[j].id > cur.id {
+			unique[j+1] = unique[j]
+			j--
+		}
+		unique[j+1] = cur
+	}
+	for _, c := range unique {
+		c.mu.Lock()
+	}
+	return caseChans, unique, nil
+}
+
+func unlockSelectChannels(unique []*channel) {
+	for i := len(unique) - 1; i >= 0; i-- {
+		unique[i].mu.Unlock()
+	}
+}
+
 // SelectTry 非阻塞检查全部就绪分支，轮转起点选出一个立即执行其回调并返回下标；若无就绪分支返回 -1。
 func SelectTry(caseIDs []float64) float64 {
 	if len(caseIDs) == 0 {
@@ -406,41 +451,36 @@ func SelectTry(caseIDs []float64) float64 {
 	if err != nil {
 		tynelrt.ErrorThrow(err)
 	}
+	caseChans, locked, chErr := resolveAndLockSelectChannels(cases, "selectTry")
+	if chErr != nil {
+		tynelrt.ErrorThrow(chErr)
+	}
 	n := len(cases)
 	start := int(selectSeq.Add(1) % uint64(n))
 
-	chanMu.Lock()
 	for offset := 0; offset < n; offset++ {
 		i := (start + offset) % n
 		sc := cases[i]
 		switch sc.kind {
 		case selectKindRecv:
-			c := lookupChannelLocked(sc.chID)
-			if c == nil {
-				chanMu.Unlock()
-				tynelrt.ErrorThrow(invalidChannelErr("selectTry"))
-			}
+			c := caseChans[i]
 			val, ok, closed := c.tryRecvLocked()
 			if ok || closed {
-				chanMu.Unlock()
+				unlockSelectChannels(locked)
 				if sc.onRecv != nil {
 					sc.onRecv(val, ok, closed)
 				}
 				return float64(i)
 			}
 		case selectKindSend:
-			c := lookupChannelLocked(sc.chID)
-			if c == nil {
-				chanMu.Unlock()
-				tynelrt.ErrorThrow(invalidChannelErr("selectTry"))
-			}
+			c := caseChans[i]
 			sent, closed := c.trySendLocked(sc.sendVal)
 			if closed {
-				chanMu.Unlock()
+				unlockSelectChannels(locked)
 				tynelrt.ErrorThrow(closedSendErr())
 			}
 			if sent {
-				chanMu.Unlock()
+				unlockSelectChannels(locked)
 				if sc.onSent != nil {
 					sc.onSent()
 				}
@@ -448,7 +488,7 @@ func SelectTry(caseIDs []float64) float64 {
 			}
 		case selectKindTimeout:
 			if sc.timeout == 0 {
-				chanMu.Unlock()
+				unlockSelectChannels(locked)
 				if sc.onTimeout != nil {
 					sc.onTimeout()
 				}
@@ -456,7 +496,7 @@ func SelectTry(caseIDs []float64) float64 {
 			}
 		}
 	}
-	chanMu.Unlock()
+	unlockSelectChannels(locked)
 	return -1
 }
 
@@ -472,26 +512,25 @@ func SelectWait(caseIDs []float64) *tynelrt.Promise {
 	if err != nil {
 		return tynelrt.PromiseRejected(err)
 	}
+	caseChans, locked, chErr := resolveAndLockSelectChannels(cases, "selectWait")
+	if chErr != nil {
+		return tynelrt.PromiseRejected(chErr)
+	}
 	n := len(cases)
 	start := int(selectSeq.Add(1) % uint64(n))
 
 	shortestTimeoutIdx := -1
 	var shortestTimeout time.Duration
 
-	chanMu.Lock()
 	for offset := 0; offset < n; offset++ {
 		i := (start + offset) % n
 		sc := cases[i]
 		switch sc.kind {
 		case selectKindRecv:
-			c := lookupChannelLocked(sc.chID)
-			if c == nil {
-				chanMu.Unlock()
-				return tynelrt.PromiseRejected(invalidChannelErr("selectWait"))
-			}
+			c := caseChans[i]
 			val, ok, closed := c.tryRecvLocked()
 			if ok || closed {
-				chanMu.Unlock()
+				unlockSelectChannels(locked)
 				return runSelectCallback(i, func() {
 					if sc.onRecv != nil {
 						sc.onRecv(val, ok, closed)
@@ -499,18 +538,14 @@ func SelectWait(caseIDs []float64) *tynelrt.Promise {
 				})
 			}
 		case selectKindSend:
-			c := lookupChannelLocked(sc.chID)
-			if c == nil {
-				chanMu.Unlock()
-				return tynelrt.PromiseRejected(invalidChannelErr("selectWait"))
-			}
+			c := caseChans[i]
 			sent, closed := c.trySendLocked(sc.sendVal)
 			if closed {
-				chanMu.Unlock()
+				unlockSelectChannels(locked)
 				return tynelrt.PromiseRejected(closedSendErr())
 			}
 			if sent {
-				chanMu.Unlock()
+				unlockSelectChannels(locked)
 				return runSelectCallback(i, func() {
 					if sc.onSent != nil {
 						sc.onSent()
@@ -526,7 +561,7 @@ func SelectWait(caseIDs []float64) *tynelrt.Promise {
 	}
 
 	if shortestTimeoutIdx != -1 && shortestTimeout == 0 {
-		chanMu.Unlock()
+		unlockSelectChannels(locked)
 		sc := cases[shortestTimeoutIdx]
 		return runSelectCallback(shortestTimeoutIdx, func() {
 			if sc.onTimeout != nil {
@@ -537,20 +572,18 @@ func SelectWait(caseIDs []float64) *tynelrt.Promise {
 
 	claimed := &atomic.Bool{}
 	done := make(chan chanWakeup, 1)
-	var registered []*channel
 	for i, sc := range cases {
 		switch sc.kind {
 		case selectKindRecv:
-			c := lookupChannelLocked(sc.chID)
+			c := caseChans[i]
 			c.recvq = append(c.recvq, &chanWaiter{
 				isSend:  false,
 				claimed: claimed,
 				caseIdx: i,
 				done:    done,
 			})
-			registered = append(registered, c)
 		case selectKindSend:
-			c := lookupChannelLocked(sc.chID)
+			c := caseChans[i]
 			c.sendq = append(c.sendq, &chanWaiter{
 				isSend:  true,
 				val:     sc.sendVal,
@@ -558,21 +591,17 @@ func SelectWait(caseIDs []float64) *tynelrt.Promise {
 				caseIdx: i,
 				done:    done,
 			})
-			registered = append(registered, c)
 		}
 	}
-	chanMu.Unlock()
+	unlockSelectChannels(locked)
 
 	cleanup := func() {
-		if len(registered) == 0 {
-			return
-		}
-		chanMu.Lock()
-		for _, c := range registered {
+		for _, c := range locked {
+			c.mu.Lock()
 			c.recvq = pruneWaiters(c.recvq, claimed)
 			c.sendq = pruneWaiters(c.sendq, claimed)
+			c.mu.Unlock()
 		}
-		chanMu.Unlock()
 	}
 
 	out := tynelrt.PromiseNew()
@@ -720,8 +749,8 @@ func (tk *tickerState) onTick(gen uint64) {
 }
 
 var (
-	timerTable  = make(map[uint64]*timerState)
-	tickerTable = make(map[uint64]*tickerState)
+	timerTable  shardedTable[*timerState]
+	tickerTable shardedTable[*tickerState]
 )
 
 func lookupTimer(id float64, op string) (*timerState, *tynelrt.Error) {
@@ -729,10 +758,8 @@ func lookupTimer(id float64, op string) (*timerState, *tynelrt.Error) {
 	if !ok {
 		return nil, invalidSyncHandleErr(op, "Timer")
 	}
-	syncMu.Lock()
-	t := timerTable[hid]
-	syncMu.Unlock()
-	if t == nil {
+	t, ok := timerTable.get(hid)
+	if !ok || t == nil {
 		return nil, invalidSyncHandleErr(op, "Timer")
 	}
 	return t, nil
@@ -743,10 +770,8 @@ func lookupTicker(id float64, op string) (*tickerState, *tynelrt.Error) {
 	if !ok {
 		return nil, invalidSyncHandleErr(op, "Ticker")
 	}
-	syncMu.Lock()
-	tk := tickerTable[hid]
-	syncMu.Unlock()
-	if tk == nil {
+	tk, ok := tickerTable.get(hid)
+	if !ok || tk == nil {
 		return nil, invalidSyncHandleErr(op, "Ticker")
 	}
 	return tk, nil
@@ -761,9 +786,7 @@ func TimerNew(ms float64) float64 {
 	id := syncNextID.Add(1)
 	t := &timerState{active: true, gen: 1}
 	t.timer = time.AfterFunc(d, func() { t.onFire(1) })
-	syncMu.Lock()
-	timerTable[id] = t
-	syncMu.Unlock()
+	timerTable.set(id, t)
 	return float64(id)
 }
 
@@ -842,11 +865,8 @@ func TimerDestroy(id float64) {
 	if !ok {
 		return
 	}
-	syncMu.Lock()
-	t := timerTable[hid]
-	delete(timerTable, hid)
-	syncMu.Unlock()
-	if t == nil {
+	t, ok := timerTable.deleteAndGet(hid)
+	if !ok || t == nil {
 		return
 	}
 	t.mu.Lock()
@@ -880,9 +900,7 @@ func TickerNew(intervalMs float64) float64 {
 	id := syncNextID.Add(1)
 	tk := &tickerState{interval: d, gen: 1}
 	tk.timer = time.AfterFunc(d, func() { tk.onTick(1) })
-	syncMu.Lock()
-	tickerTable[id] = tk
-	syncMu.Unlock()
+	tickerTable.set(id, tk)
 	return float64(id)
 }
 
@@ -938,11 +956,8 @@ func TickerDestroy(id float64) {
 	if !ok {
 		return
 	}
-	syncMu.Lock()
-	tk := tickerTable[hid]
-	delete(tickerTable, hid)
-	syncMu.Unlock()
-	if tk == nil {
+	tk, ok := tickerTable.deleteAndGet(hid)
+	if !ok || tk == nil {
 		return
 	}
 	tk.mu.Lock()
@@ -960,11 +975,11 @@ func TickerDestroy(id float64) {
 	}
 }
 
-// RuntimeStatsRaw 返回当前运行时的并发任务数、逻辑 CPU 数、GC 次数、堆分配字节数与堆对象数。
+// RuntimeStatsRaw 返回当前运行时的活跃 Tynel Task 数、逻辑 CPU 数、GC 次数、堆分配字节数与堆对象数。
 func RuntimeStatsRaw() (float64, float64, float64, float64, float64) {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
-	return float64(runtime.NumGoroutine()),
+	return float64(activeTaskCount.Load()),
 		float64(runtime.NumCPU()),
 		float64(ms.NumGC),
 		float64(ms.HeapAlloc),

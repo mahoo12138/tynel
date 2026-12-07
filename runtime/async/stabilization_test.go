@@ -158,21 +158,17 @@ func TestDestroyedHandlesRejectSubsequentOps(t *testing.T) {
 func TestHandleLifecycleTenThousandReclaimStress(t *testing.T) {
 	const count = 10000
 
-	chanMu.Lock()
-	baseCh := len(chanTable)
-	chanMu.Unlock()
-	syncMu.Lock()
-	baseM := len(mutexTable)
-	baseRW := len(rwTable)
-	baseWG := len(wgTable)
-	baseOnce := len(onceTable)
-	baseSem := len(semTable)
-	baseCond := len(condTable)
-	baseAI := len(atomicIntTable)
-	baseAB := len(atomicBoolTable)
-	baseTm := len(timerTable)
-	baseTk := len(tickerTable)
-	syncMu.Unlock()
+	baseCh := chanTable.len()
+	baseM := mutexTable.len()
+	baseRW := rwTable.len()
+	baseWG := wgTable.len()
+	baseOnce := onceTable.len()
+	baseSem := semTable.len()
+	baseCond := condTable.len()
+	baseAI := atomicIntTable.len()
+	baseAB := atomicBoolTable.len()
+	baseTm := timerTable.len()
+	baseTk := tickerTable.len()
 
 	for i := 0; i < count; i++ {
 		ch := ChannelNew(1)
@@ -212,21 +208,17 @@ func TestHandleLifecycleTenThousandReclaimStress(t *testing.T) {
 	runtime.GC()
 	runtime.GC()
 
-	chanMu.Lock()
-	gotCh := len(chanTable)
-	chanMu.Unlock()
-	syncMu.Lock()
-	gotM := len(mutexTable)
-	gotRW := len(rwTable)
-	gotWG := len(wgTable)
-	gotOnce := len(onceTable)
-	gotSem := len(semTable)
-	gotCond := len(condTable)
-	gotAI := len(atomicIntTable)
-	gotAB := len(atomicBoolTable)
-	gotTm := len(timerTable)
-	gotTk := len(tickerTable)
-	syncMu.Unlock()
+	gotCh := chanTable.len()
+	gotM := mutexTable.len()
+	gotRW := rwTable.len()
+	gotWG := wgTable.len()
+	gotOnce := onceTable.len()
+	gotSem := semTable.len()
+	gotCond := condTable.len()
+	gotAI := atomicIntTable.len()
+	gotAB := atomicBoolTable.len()
+	gotTm := timerTable.len()
+	gotTk := tickerTable.len()
 
 	if gotCh != baseCh || gotM != baseM || gotRW != baseRW || gotWG != baseWG ||
 		gotOnce != baseOnce || gotSem != baseSem || gotCond != baseCond ||
@@ -235,5 +227,121 @@ func TestHandleLifecycleTenThousandReclaimStress(t *testing.T) {
 			gotCh, baseCh, gotM, baseM, gotRW, baseRW, gotWG, baseWG,
 			gotOnce, baseOnce, gotSem, baseSem, gotCond, baseCond,
 			gotAI, baseAI, gotAB, baseAB, gotTm, baseTm, gotTk, baseTk)
+	}
+}
+
+// TestRuntimeStatsActiveTasksLifecycle 验证 RuntimeStatsRaw().activeTasks 反映真实的
+// Tynel Task / TaskGroup 活跃任务生命周期，而非底层 Go goroutine 总数。
+func TestRuntimeStatsActiveTasksLifecycle(t *testing.T) {
+	base, _, _, _, _ := RuntimeStatsRaw()
+	if base != 0 {
+		t.Fatalf("空闲状态下 activeTasks=%v，期望 0", base)
+	}
+
+	// 1. 单个 TaskSpawnRaw
+	gate := make(chan struct{})
+	started := make(chan struct{})
+	p, _ := TaskSpawnRaw(nil, func(tok *tynelrt.Promise) *tynelrt.Promise {
+		return tynelrt.PromiseGo(func() any {
+			close(started)
+			<-gate
+			return nil
+		})
+	})
+	<-started
+	during, _, _, _, _ := RuntimeStatsRaw()
+	if during < 1 {
+		t.Fatalf("Task 运行中 activeTasks=%v，期望 >= 1", during)
+	}
+	close(gate)
+	tynelrt.PromiseAwait(p)
+	afterTask, _, _, _, _ := RuntimeStatsRaw()
+	if afterTask != 0 {
+		t.Fatalf("Task 完成后 activeTasks=%v，期望 0", afterTask)
+	}
+
+	// 2. TaskGroup 并发子任务
+	gid, _ := TaskGroupNew(0, nil)
+	gGate := make(chan struct{})
+	var readyCount atomic.Int32
+	allReady := make(chan struct{})
+	const n = 4
+	for i := 0; i < n; i++ {
+		TaskGroupSpawn(gid, func(tok *tynelrt.Promise) *tynelrt.Promise {
+			return tynelrt.PromiseGo(func() any {
+				if readyCount.Add(1) == n {
+					close(allReady)
+				}
+				<-gGate
+				return nil
+			})
+		})
+	}
+	<-allReady
+	duringGroup, _, _, _, _ := RuntimeStatsRaw()
+	if duringGroup != n {
+		t.Fatalf("TaskGroup 4 个子任务运行中 activeTasks=%v，期望 %d", duringGroup, n)
+	}
+	close(gGate)
+	tynelrt.PromiseAwait(TaskGroupWait(gid))
+	afterGroup, _, _, _, _ := RuntimeStatsRaw()
+	if afterGroup != 0 {
+		t.Fatalf("TaskGroup 完成后 activeTasks=%v，期望 0", afterGroup)
+	}
+}
+
+// BenchmarkIndependentChannels 测试多核并发下多个独立 Channel 的收发吞吐与锁竞争。
+func BenchmarkIndependentChannels(b *testing.B) {
+	b.RunParallel(func(pb *testing.PB) {
+		ch := ChannelNew(8)
+		defer ChannelDestroy(ch)
+		for pb.Next() {
+			if !ChannelTrySend(ch, float64(42)) {
+				b.Error("TrySend failed")
+			}
+			if _, ok, _ := ChannelTryRecv(ch); !ok {
+				b.Error("TryRecv failed")
+			}
+		}
+	})
+}
+
+// BenchmarkIndependentMutexes 测试多核并发下多个独立 Mutex 的加锁解锁吞吐与锁竞争。
+func BenchmarkIndependentMutexes(b *testing.B) {
+	b.RunParallel(func(pb *testing.PB) {
+		m := MutexNew()
+		defer MutexDestroy(m)
+		for pb.Next() {
+			if !MutexTryLock(m) {
+				b.Error("TryLock failed")
+			}
+			MutexUnlock(m)
+		}
+	})
+}
+
+// BenchmarkIndependentAtomicInts 测试多核并发下多个独立 AtomicInt 的原子增减与读取吞吐。
+func BenchmarkIndependentAtomicInts(b *testing.B) {
+	b.RunParallel(func(pb *testing.PB) {
+		ai := AtomicIntNew(0)
+		defer AtomicIntDestroy(ai)
+		for pb.Next() {
+			AtomicIntAdd(ai, 1)
+			_ = AtomicIntLoad(ai)
+		}
+	})
+}
+
+// BenchmarkTaskGroupHighConcurrency 测试高并发 TaskGroup 派发与等待吞吐。
+func BenchmarkTaskGroupHighConcurrency(b *testing.B) {
+	const batch = 32
+	for i := 0; i < b.N; i++ {
+		gid, _ := TaskGroupNew(8, nil)
+		for j := 0; j < batch; j++ {
+			TaskGroupSpawn(gid, func(tok *tynelrt.Promise) *tynelrt.Promise {
+				return tynelrt.PromiseResolved(nil)
+			})
+		}
+		tynelrt.PromiseAwait(TaskGroupWait(gid))
 	}
 }

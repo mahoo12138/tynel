@@ -59,11 +59,17 @@ async function run(): Promise<void> {
     writeStdoutLine("ticker-err:" + e.name);
   }
 
-  // 4. RuntimeStats & RuntimeGC
+  // 4. RuntimeStats & RuntimeGC（验证活跃 Task 计数在任务执行期间上升、结束后归零）
   runtimeGc();
+  const observedTask = taskSpawn<number>(async (_tok): Promise<number> => {
+    const inside: RuntimeStats = runtimeStats();
+    return inside.activeTasks;
+  });
+  const activeInside = await taskAwait<number>(observedTask);
   const st: RuntimeStats = runtimeStats();
   const okStats =
-    st.activeTasks >= 1 &&
+    activeInside >= 1 &&
+    st.activeTasks === 0 &&
     st.cpuCount >= 1 &&
     st.gcCount >= 1 &&
     st.heapAllocBytes > 0 &&
