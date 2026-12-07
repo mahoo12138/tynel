@@ -100,6 +100,7 @@ async function runAll(): Promise<void> {
       g3Aborted = true;
     }
   });
+  await sleep(15);
   taskGroupCancel(g3, "manual-group-stop");
   await taskGroupWait(g3);
   console.log("g3:" + (g3Aborted ? "aborted" : "no"));

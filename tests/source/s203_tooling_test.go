@@ -198,7 +198,7 @@ export function testStage18And19SyncSuite(): void {
 
   runtimeGc();
   const st = runtimeStats();
-  assertTrue(st.cpuCount >= 1 && st.activeTasks >= 1);
+  assertTrue(st.cpuCount >= 1 && st.activeTasks === 0);
 }
 `
 		if err := os.WriteFile(testPath, []byte(testSrc), 0o600); err != nil {

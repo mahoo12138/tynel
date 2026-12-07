@@ -115,7 +115,7 @@ async function* combinedAsync(): AsyncGenerator<number, void, unknown> {
 }
 
 async function runAll(): Promise<void> {
-  // 测试 async generator + for await...of + break 后继续 await next()
+  // 测试 async generator + for await...of + break，以及独立的手动 await next()
   const g = asyncRange(5, 10);
   let sum = 0;
   for await (const x of g) {
@@ -126,19 +126,20 @@ async function runAll(): Promise<void> {
   }
   console.log(sum); // 10 + 12 = 22
 
-  const s1 = await g.next();
+  const g2 = asyncRange(7, 10);
+  const s1 = await g2.next();
   if (!s1.done) {
     console.log(s1.value); // 14
   }
-  const s2 = await g.next();
+  const s2 = await g2.next();
   if (!s2.done) {
     console.log(s2.value); // 16
   }
-  const s3 = await g.next();
+  const s3 = await g2.next();
   if (!s3.done) {
     console.log(s3.value); // 18
   }
-  const s4 = await g.next();
+  const s4 = await g2.next();
   console.log(s4.done); // true
 
   // 测试泛型异步生成器

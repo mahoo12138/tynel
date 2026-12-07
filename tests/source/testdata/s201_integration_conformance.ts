@@ -161,10 +161,10 @@ async function run(): Promise<void> {
   const stoppedGuard = timerStop(guardTimer);
   const guardFired = await timerWait(guardTimer);
 
-  // 4. GC 触发与运行时统计健康校验
+  // 4. GC 触发与运行时统计健康校验（全部任务已收尾，activeTasks 应归零）
   runtimeGc();
   const st: RuntimeStats = runtimeStats();
-  const statsOk = st.activeTasks >= 1 && st.cpuCount >= 1 && st.gcCount >= 1;
+  const statsOk = st.activeTasks === 0 && st.cpuCount >= 1 && st.gcCount >= 1;
 
   writeStdoutLine(
     "pipe:" +
