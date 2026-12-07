@@ -141,6 +141,9 @@ func ReadDir(p tynelrt.String) (bool, []tynelrt.String, tynelrt.String, tynelrt.
 	if code.Len() > 0 {
 		return false, nil, code, errMsg
 	}
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		return false, nil, tynelrt.StringFromUTF8("ENOTDIR"), tynelrt.StringFromUTF8("不是目录: " + path)
+	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
 		return false, nil, tynelrt.StringFromUTF8(errorCode(err)), tynelrt.StringFromUTF8(err.Error())
