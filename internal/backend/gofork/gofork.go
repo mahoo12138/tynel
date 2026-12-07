@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/abi"
@@ -211,7 +212,7 @@ func (b *Backend) Prepare(root string) (*backend.Prepared, error) {
 	}
 
 	exeSuffix := ""
-	if goos == "windows" {
+	if goos == "windows" || runtime.GOOS == "windows" {
 		exeSuffix = ".exe"
 	}
 	goTool, err := resolveToolRoute(root, report, "go", filepath.Join(sdkDir, "bin", "go"+exeSuffix))

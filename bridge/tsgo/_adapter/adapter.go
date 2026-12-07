@@ -206,6 +206,7 @@ func Open(opts Options) (*Session, error) {
 				return nil, fmt.Errorf("tyneladapter: 源文件 %s 与标准库路径冲突", vname)
 			}
 			files[vname] = string(lib.Source)
+			stdlibByFile[vname] = lib.Specifier
 			stdlibByFile[tspath.GetCanonicalFileName(vname, useCaseSensitive)] = lib.Specifier
 			stdlibSpecs[lib.Specifier] = true
 			paths.Set(lib.Specifier, []string{vname})

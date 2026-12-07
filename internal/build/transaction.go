@@ -338,7 +338,7 @@ func stageBytes(dir, pattern string, data []byte, perm os.FileMode) (string, err
 }
 
 func syncFile(path string) error {
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return err
 	}

@@ -301,4 +301,12 @@ const v: number = abs(-42);
 	if err != nil || hover == nil || !strings.Contains(hover.Contents, "number") {
 		t.Fatalf("Windows 盘符路径 Hover 失败：hover=%+v err=%v", hover, err)
 	}
+
+	rawFacts, err := session.Facts()
+	if err != nil {
+		t.Fatalf("Windows 盘符路径提取 Facts 失败：%v", err)
+	}
+	if !strings.Contains(string(rawFacts), `"@tynel/math"`) || strings.Contains(string(rawFacts), "math.d.ts") {
+		t.Fatalf("Facts 未将 Windows 盘符下的标准库路径归一化为 @tynel/math：%s", string(rawFacts))
+	}
 }
