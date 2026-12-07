@@ -725,11 +725,16 @@ func BuildForkOverlay(opts ForkBuildOptions) (*ForkBuildResult, error) {
 	}
 
 	// 使用隔离 SDK 的 go，在受控环境中构建 cmd/compile 到临时文件。
+	// 宿主构建目标取自准备报告（对应当前 Runner/本机），不再硬编码 lock.Targets.Host。
+	hostTarget := report.Target
+	if strings.TrimSpace(hostTarget) == "" {
+		hostTarget = lock.Targets.Host
+	}
 	goBin, err := resolveInstallGoBin(root, sdkInst, sdkDir)
 	if err != nil {
 		return nil, err
 	}
-	env, err := controlledGoEnv(sdkDir, lock.Targets.Host)
+	env, err := controlledGoEnv(sdkDir, hostTarget)
 	if err != nil {
 		return nil, err
 	}
@@ -843,11 +848,11 @@ func BuildForkOverlay(opts ForkBuildOptions) (*ForkBuildResult, error) {
 	if err != nil {
 		return nil, forkDiag("fork.output-unreadable", "无法读取构筑生成的工具包装器").WithDetail(err.Error())
 	}
-	compilerPath := filepath.Join(root, filepath.FromSlash(ForkCompilerPath))
+	compilerPath := filepath.Join(root, filepath.FromSlash(HostBinaryRelPath(ForkCompilerPath)))
 	if err := os.Rename(tmpOut, compilerPath); err != nil {
 		return nil, forkDiag("fork.publish-failed", "无法发布编译器 %s", compilerPath).WithDetail(err.Error())
 	}
-	toolexecPath := filepath.Join(root, filepath.FromSlash(ForkToolexecPath))
+	toolexecPath := filepath.Join(root, filepath.FromSlash(HostBinaryRelPath(ForkToolexecPath)))
 	if err := os.Rename(tmpToolexec, toolexecPath); err != nil {
 		return nil, forkDiag("fork.publish-failed", "无法发布工具包装器 %s", toolexecPath).WithDetail(err.Error())
 	}
@@ -944,11 +949,15 @@ func TestForkPackages(opts ForkTestOptions) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	hostTarget := report.Target
+	if strings.TrimSpace(hostTarget) == "" {
+		hostTarget = lock.Targets.Host
+	}
 	goBin, err := ResolveGoBin(root)
 	if err != nil {
 		return nil, err
 	}
-	env, err := controlledGoEnv(sdkDir, lock.Targets.Host)
+	env, err := controlledGoEnv(sdkDir, hostTarget)
 	if err != nil {
 		return nil, err
 	}

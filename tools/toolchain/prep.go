@@ -11,6 +11,7 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -65,13 +66,40 @@ type artifact struct {
 }
 
 type lockGo struct {
-	Version       string   `json:"version"`
-	SourceTag     string   `json:"sourceTag"`
-	SourceCommit  string   `json:"sourceCommit"`
-	License       string   `json:"license"`
-	LicenseFile   string   `json:"licenseFile"`
-	SourceArchive artifact `json:"sourceArchive"`
-	SDKArchive    artifact `json:"sdkArchive"`
+	Version       string              `json:"version"`
+	SourceTag     string              `json:"sourceTag"`
+	SourceCommit  string              `json:"sourceCommit"`
+	License       string              `json:"license"`
+	LicenseFile   string              `json:"licenseFile"`
+	SourceArchive artifact            `json:"sourceArchive"`
+	SDKArchive    *artifact           `json:"sdkArchive,omitempty"`
+	SDKArchives   map[string]artifact `json:"sdkArchives,omitempty"`
+}
+
+func (l *lockFile) sdkArchiveFor(target string) (artifact, bool) {
+	if len(l.Go.SDKArchives) > 0 {
+		a, ok := l.Go.SDKArchives[target]
+		return a, ok
+	}
+	if l.Go.SDKArchive != nil && target == l.Targets.Host {
+		return *l.Go.SDKArchive, true
+	}
+	return artifact{}, false
+}
+
+func (l *lockFile) sdkPlatforms() []string {
+	if len(l.Go.SDKArchives) > 0 {
+		keys := make([]string, 0, len(l.Go.SDKArchives))
+		for k := range l.Go.SDKArchives {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		return keys
+	}
+	if l.Go.SDKArchive != nil && l.Targets.Host != "" {
+		return []string{l.Targets.Host}
+	}
+	return nil
 }
 
 type lockTargets struct {
@@ -256,8 +284,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if want := host.GOOS + "/" + host.GOARCH; lock.Targets.Host != want {
-		return failf(exitHost, "锁文件目标为 %s，本机是 %s；只能准备与本机匹配的 SDK。", lock.Targets.Host, want)
+	currentHost := host.GOOS + "/" + host.GOARCH
+	sdkArchive, hasSDK := lock.sdkArchiveFor(currentHost)
+	if !*frontendOnly && !hasSDK {
+		return failf(exitHost, "锁文件未登记当前宿主平台 %s 的 Go SDK（已登记：%s）。", currentHost, strings.Join(lock.sdkPlatforms(), ", "))
 	}
 
 	workDir := filepath.Join(root, workDirName)
@@ -308,12 +338,12 @@ func run() error {
 
 	installs := make([]install, 0, 2)
 	if !*frontendOnly {
-		targetSlug := strings.ReplaceAll(lock.Targets.Host, "/", "-")
-		sdk, err := prepareOne("sdk", lock.Go.SDKArchive, lock.Go.Version+"-sdk-"+targetSlug, lock, downloadDir, toolchainDir, manifestDir, *force, *quiet)
+		targetSlug := strings.ReplaceAll(currentHost, "/", "-")
+		sdk, err := prepareOne("sdk", sdkArchive, lock.Go.Version+"-sdk-"+targetSlug, currentHost, lock, downloadDir, toolchainDir, manifestDir, *force, *quiet)
 		if err != nil {
 			return err
 		}
-		src, err := prepareOne("src", lock.Go.SourceArchive, lock.Go.Version+"-src", lock, downloadDir, toolchainDir, manifestDir, *force, *quiet)
+		src, err := prepareOne("src", lock.Go.SourceArchive, lock.Go.Version+"-src", currentHost, lock, downloadDir, toolchainDir, manifestDir, *force, *quiet)
 		if err != nil {
 			return err
 		}
@@ -329,7 +359,7 @@ func run() error {
 		}
 	}
 
-	frontend, err := prepareFrontend(root, lock, downloadDir, frontendDir, manifestDir, *force, *verifyOnly, *quiet)
+	frontend, err := prepareFrontend(root, lock, currentHost, downloadDir, frontendDir, manifestDir, *force, *verifyOnly, *quiet)
 	if err != nil {
 		return err
 	}
@@ -349,7 +379,7 @@ func run() error {
 		SourceTag:     lock.Go.SourceTag,
 		SourceCommit:  lock.Go.SourceCommit,
 		License:       lock.Go.License,
-		Target:        lock.Targets.Host,
+		Target:        currentHost,
 		Host:          host,
 		Installs:      installs,
 		Frontend:      frontend,
@@ -449,9 +479,23 @@ func validateLock(lock *lockFile) error {
 	if lock.Go.License == "" || lock.Go.LicenseFile == "" {
 		return fmt.Errorf("缺少 go.license 或 go.licenseFile")
 	}
-	for name, a := range map[string]artifact{"sourceArchive": lock.Go.SourceArchive, "sdkArchive": lock.Go.SDKArchive} {
+	if err := validateArtifact(lock.Go.SourceArchive); err != nil {
+		return fmt.Errorf("sourceArchive：%v", err)
+	}
+	if len(lock.Go.SDKArchives) == 0 && lock.Go.SDKArchive == nil {
+		return fmt.Errorf("缺少 go.sdkArchives（或兼容字段 go.sdkArchive）")
+	}
+	if lock.Go.SDKArchive != nil {
+		if err := validateArtifact(*lock.Go.SDKArchive); err != nil {
+			return fmt.Errorf("sdkArchive：%v", err)
+		}
+	}
+	for plat, a := range lock.Go.SDKArchives {
+		if plat == "" || !strings.Contains(plat, "/") {
+			return fmt.Errorf("sdkArchives 平台键 %q 应为 GOOS/GOARCH 形式", plat)
+		}
 		if err := validateArtifact(a); err != nil {
-			return fmt.Errorf("%s：%v", name, err)
+			return fmt.Errorf("sdkArchives[%s]：%v", plat, err)
 		}
 	}
 	if lock.Targets.Host == "" || !strings.Contains(lock.Targets.Host, "/") {
@@ -631,12 +675,12 @@ func runCapture(bin string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func prepareOne(kind string, a artifact, name string, lock *lockFile, downloadDir, toolchainDir, manifestDir string, force, quiet bool) (*install, error) {
+func prepareOne(kind string, a artifact, name string, targetHost string, lock *lockFile, downloadDir, toolchainDir, manifestDir string, force, quiet bool) (*install, error) {
 	finalDir := filepath.Join(toolchainDir, name)
 	manifestPath := filepath.Join(manifestDir, name+".json")
 
 	if _, err := os.Stat(finalDir); err == nil {
-		inst, err := verifyExisting(finalDir, manifestPath, kind, name, a, lock)
+		inst, err := verifyExisting(finalDir, manifestPath, kind, name, targetHost, a, lock)
 		if err == nil {
 			if !quiet {
 				fmt.Printf("复用已准备的 %s：%s\n", kindLabel(kind), finalDir)
@@ -674,7 +718,7 @@ func prepareOne(kind string, a artifact, name string, lock *lockFile, downloadDi
 	if err := os.MkdirAll(staging, 0o755); err != nil {
 		return nil, failf(exitFS, "无法创建临时目录 %s：%v", staging, err)
 	}
-	if err := extractTarGz(archivePath, staging); err != nil {
+	if err := extractArchive(archivePath, staging); err != nil {
 		os.RemoveAll(staging)
 		return nil, failf(exitFS, "解压 %s 失败：%v", archivePath, err)
 	}
@@ -683,7 +727,7 @@ func prepareOne(kind string, a artifact, name string, lock *lockFile, downloadDi
 		os.RemoveAll(staging)
 		return nil, failf(exitVerify, "压缩包 %s 中没有顶层的 go/ 目录", archivePath)
 	}
-	tools, stamp, err := verifyTree(kind, root, lock)
+	tools, stamp, err := verifyTree(kind, root, targetHost, lock)
 	if err != nil {
 		os.RemoveAll(staging)
 		return nil, err
@@ -703,7 +747,7 @@ func prepareOne(kind string, a artifact, name string, lock *lockFile, downloadDi
 		Kind:          kind,
 		Version:       lock.Go.Version,
 		VersionStamp:  stamp,
-		Target:        lock.Targets.Host,
+		Target:        targetHost,
 		Archive:       a,
 		InstalledAt:   time.Now().Format(time.RFC3339),
 		Tools:         tools,
@@ -714,10 +758,10 @@ func prepareOne(kind string, a artifact, name string, lock *lockFile, downloadDi
 	if !quiet {
 		fmt.Printf("已准备 %s：%s\n", kindLabel(kind), finalDir)
 	}
-	return &install{Kind: kind, Name: name, Dir: finalDir, Version: lock.Go.Version, Stamp: stamp, Target: lock.Targets.Host, Archive: a, Tools: tools, Reused: false, Verified: true}, nil
+	return &install{Kind: kind, Name: name, Dir: finalDir, Version: lock.Go.Version, Stamp: stamp, Target: targetHost, Archive: a, Tools: tools, Reused: false, Verified: true}, nil
 }
 
-func verifyExisting(finalDir, manifestPath, kind, name string, a artifact, lock *lockFile) (*install, error) {
+func verifyExisting(finalDir, manifestPath, kind, name, targetHost string, a artifact, lock *lockFile) (*install, error) {
 	data, err := os.ReadFile(manifestPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -738,7 +782,7 @@ func verifyExisting(finalDir, manifestPath, kind, name string, a artifact, lock 
 	if mf.Archive.SHA256 != a.SHA256 || mf.Archive.Filename != a.Filename {
 		return nil, fmt.Errorf("已安装内容来自 %s（sha256 %s），与锁文件 %s 不同", mf.Archive.Filename, shortSHA(mf.Archive.SHA256), a.Filename)
 	}
-	tools, stamp, err := verifyTree(kind, finalDir, lock)
+	tools, stamp, err := verifyTree(kind, finalDir, targetHost, lock)
 	if err != nil {
 		return nil, err
 	}
@@ -747,11 +791,11 @@ func verifyExisting(finalDir, manifestPath, kind, name string, a artifact, lock 
 	if err := writeJSON(manifestPath, mf); err != nil {
 		return nil, err
 	}
-	return &install{Kind: kind, Name: name, Dir: finalDir, Version: lock.Go.Version, Stamp: stamp, Target: lock.Targets.Host, Archive: a, Tools: tools, Reused: true, Verified: true}, nil
+	return &install{Kind: kind, Name: name, Dir: finalDir, Version: lock.Go.Version, Stamp: stamp, Target: targetHost, Archive: a, Tools: tools, Reused: true, Verified: true}, nil
 }
 
 // verifyTree 检查解压结果是否真的是锁定的那份内容，而不只看目录是否存在。
-func verifyTree(kind, dir string, lock *lockFile) (map[string]string, string, error) {
+func verifyTree(kind, dir, targetHost string, lock *lockFile) (map[string]string, string, error) {
 	version, stamp, err := readVersionFile(filepath.Join(dir, "VERSION"))
 	if err != nil {
 		return nil, "", err
@@ -766,16 +810,20 @@ func verifyTree(kind, dir string, lock *lockFile) (map[string]string, string, er
 
 	switch kind {
 	case "sdk":
-		toolDir := filepath.Join(dir, "pkg", "tool", strings.ReplaceAll(lock.Targets.Host, "/", "_"))
+		exeSuffix := ""
+		if strings.HasPrefix(targetHost, "windows/") {
+			exeSuffix = ".exe"
+		}
+		toolDir := filepath.Join(dir, "pkg", "tool", strings.ReplaceAll(targetHost, "/", "_"))
 		tools := map[string]string{}
 		for _, name := range []string{"compile", "link", "asm"} {
-			p := filepath.Join(toolDir, name)
+			p := filepath.Join(toolDir, name+exeSuffix)
 			if info, err := os.Stat(p); err != nil || info.IsDir() {
 				return nil, "", failf(exitVerify, "SDK 缺少工具 %s", p)
 			}
 			tools[name] = p
 		}
-		goBin := filepath.Join(dir, "bin", "go")
+		goBin := filepath.Join(dir, "bin", "go"+exeSuffix)
 		if info, err := os.Stat(goBin); err != nil || info.IsDir() {
 			return nil, "", failf(exitVerify, "SDK 缺少 %s", goBin)
 		}
@@ -784,7 +832,7 @@ func verifyTree(kind, dir string, lock *lockFile) (map[string]string, string, er
 		if err != nil {
 			return nil, "", failf(exitVerify, "%s version 执行失败：%v", goBin, err)
 		}
-		want := fmt.Sprintf("go version %s %s", lock.Go.Version, lock.Targets.Host)
+		want := fmt.Sprintf("go version %s %s", lock.Go.Version, targetHost)
 		if out != want {
 			return nil, "", failf(exitVerify, "隔离 SDK 版本为 %q，期望 %q", out, want)
 		}
@@ -941,6 +989,63 @@ func verifyFile(path string, a artifact, size int64) error {
 	return nil
 }
 
+func extractArchive(archivePath, dst string) error {
+	if strings.HasSuffix(strings.ToLower(archivePath), ".zip") {
+		return extractZip(archivePath, dst)
+	}
+	return extractTarGz(archivePath, dst)
+}
+
+func extractZip(archivePath, dst string) error {
+	r, err := zip.OpenReader(archivePath)
+	if err != nil {
+		return fmt.Errorf("不是有效的 zip 文件：%w", err)
+	}
+	defer r.Close()
+	for _, f := range r.File {
+		name := filepath.Clean(filepath.FromSlash(f.Name))
+		if name == "." {
+			continue
+		}
+		if filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(os.PathSeparator)) {
+			return fmt.Errorf("归档条目 %q 越出目标目录", f.Name)
+		}
+		target := filepath.Join(dst, name)
+		if f.FileInfo().IsDir() {
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return err
+		}
+		perm := f.Mode().Perm()
+		if perm == 0 {
+			perm = 0o644
+		}
+		w, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+		if err != nil {
+			rc.Close()
+			return err
+		}
+		_, copyErr := io.Copy(w, rc)
+		rc.Close()
+		closeErr := w.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
+}
+
 func extractTarGz(archivePath, dst string) error {
 	f, err := os.Open(archivePath)
 	if err != nil {
@@ -1052,7 +1157,7 @@ func printSummary(rep *report, reportPath string, lock *lockFile) {
 		fmt.Printf("前端准备完成：%s\n", lock.Frontend.Version)
 		fmt.Printf("  上游提交      %s（tag %s，许可证 %s）\n", lock.Frontend.Commit, lock.Frontend.Version, lock.Frontend.License)
 	} else {
-		fmt.Printf("工具链准备完成：%s（%s）\n", lock.Go.Version, lock.Targets.Host)
+		fmt.Printf("工具链准备完成：%s（%s）\n", lock.Go.Version, rep.Target)
 		fmt.Printf("  锁文件提交    %s（tag %s，许可证 %s）\n", lock.Go.SourceCommit, lock.Go.SourceTag, lock.Go.License)
 	}
 	for _, inst := range rep.Installs {
@@ -1116,7 +1221,7 @@ func shortSHA(s string) string {
 // 上游模块的包全部位于 internal 下，模块外的代码不能导入。适配包因此必须
 // 成为这棵树的一部分：仓库里的 bridge/tsgo/adapter 是唯一源文件，每次准备都
 // 覆盖到 <tree>/tyneladapter，避免 .work 里的副本被当成可编辑的代码。
-func prepareFrontend(root string, lock *lockFile, downloadDir, frontendDir, manifestDir string, force, verifyOnly, quiet bool) (*install, error) {
+func prepareFrontend(root string, lock *lockFile, targetHost, downloadDir, frontendDir, manifestDir string, force, verifyOnly, quiet bool) (*install, error) {
 	f := lock.Frontend
 	finalDir := filepath.Join(frontendDir, f.Name)
 	manifestPath := filepath.Join(manifestDir, f.Name+".json")
@@ -1129,7 +1234,7 @@ func prepareFrontend(root string, lock *lockFile, downloadDir, frontendDir, mani
 		if err := verifyAdapterCopy(adapterSrc, finalDir, f.Adapter.Package); err != nil {
 			return nil, err
 		}
-		return &install{Kind: "frontend", Name: f.Name, Dir: finalDir, Version: f.Version, Target: lock.Targets.Host, Archive: f.Archive, Reused: true, Verified: true}, nil
+		return &install{Kind: "frontend", Name: f.Name, Dir: finalDir, Version: f.Version, Target: targetHost, Archive: f.Archive, Reused: true, Verified: true}, nil
 	}
 
 	reused := false
@@ -1207,7 +1312,7 @@ func prepareFrontend(root string, lock *lockFile, downloadDir, frontendDir, mani
 		Kind:          "frontend",
 		Version:       f.Version,
 		VersionStamp:  f.Commit,
-		Target:        lock.Targets.Host,
+		Target:        targetHost,
 		Archive:       f.Archive,
 		InstalledAt:   time.Now().Format(time.RFC3339),
 		Tools:         tools,
@@ -1215,7 +1320,7 @@ func prepareFrontend(root string, lock *lockFile, downloadDir, frontendDir, mani
 	if err := writeJSON(manifestPath, mf); err != nil {
 		return nil, err
 	}
-	return &install{Kind: "frontend", Name: f.Name, Dir: finalDir, Version: f.Version, Stamp: f.Commit, Target: lock.Targets.Host, Archive: f.Archive, Tools: tools, Reused: reused, Verified: true}, nil
+	return &install{Kind: "frontend", Name: f.Name, Dir: finalDir, Version: f.Version, Stamp: f.Commit, Target: targetHost, Archive: f.Archive, Tools: tools, Reused: reused, Verified: true}, nil
 }
 
 // verifyFrontendTree 判定一棵解压出的源码树是否就是锁文件登记的那一份。

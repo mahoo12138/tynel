@@ -9,8 +9,12 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+EXE_SUFFIX=""
+case "$(uname -s 2>/dev/null || true)" in
+  MINGW*|MSYS*|CYGWIN*) EXE_SUFFIX=".exe" ;;
+esac
 BIN_DIR="$ROOT/.work/bin"
-BIN="$BIN_DIR/fork"
+BIN="$BIN_DIR/fork${EXE_SUFFIX}"
 
 mkdir -p "$BIN_DIR"
 (cd "$ROOT" && go build -buildvcs=false -o "$BIN" ./tools/toolchain/fork)

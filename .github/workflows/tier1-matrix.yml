@@ -70,7 +70,9 @@ jobs:
       - name: Run real-world Dogfooding project (tynel check, test, build, run)
         shell: bash
         run: |
-          ./bin/tynel check examples/dogfood_log_analyzer/src/main.ts
-          ./bin/tynel test examples/dogfood_log_analyzer/tests/analyzer.test.ts
-          ./bin/tynel build examples/dogfood_log_analyzer/src/main.ts -o .work/dogfood-log-analyzer
-          ./.work/dogfood-log-analyzer examples/dogfood_log_analyzer/sample.log
+          EXT=""
+          if [[ "${RUNNER_OS:-}" == "Windows" ]]; then EXT=".exe"; fi
+          ./bin/tynel${EXT} check examples/dogfood_log_analyzer/src/main.ts
+          ./bin/tynel${EXT} test examples/dogfood_log_analyzer/tests/analyzer.test.ts
+          ./bin/tynel${EXT} build examples/dogfood_log_analyzer/src/main.ts -o .work/dogfood-log-analyzer${EXT}
+          ./.work/dogfood-log-analyzer${EXT} examples/dogfood_log_analyzer/sample.log

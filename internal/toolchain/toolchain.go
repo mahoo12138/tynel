@@ -10,9 +10,24 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 )
+
+// HostBinaryRelPath 在 Windows 宿主上为无后缀可执行路径补齐 .exe，Unix 上原样返回。
+func HostBinaryRelPath(rel string) string {
+	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(rel), ".exe") {
+		return rel + ".exe"
+	}
+	return rel
+}
+
+// HostTarget 返回当前运行宿主的 GOOS/GOARCH 标识。
+func HostTarget() string {
+	return runtime.GOOS + "/" + runtime.GOARCH
+}
 
 // 仓库内的固定位置与工具链版本契约。
 const (

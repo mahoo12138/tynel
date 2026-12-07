@@ -8,7 +8,12 @@ GO=$("$ROOT/tools/toolchain/build-fork" --go-bin)
 VERSION=${TYNEL_VERSION:-$(git -C "$ROOT" describe --tags --exact-match 2>/dev/null || printf '%s\n' dev)}
 COMMIT=${TYNEL_COMMIT:-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || printf '%s\n' none)}
 
+EXE_SUFFIX=""
+case "$(uname -s 2>/dev/null || true)" in
+  MINGW*|MSYS*|CYGWIN*) EXE_SUFFIX=".exe" ;;
+esac
+
 mkdir -p "$ROOT/bin"
 cd "$ROOT"
-"$GO" build -trimpath -ldflags "-X main.version=$VERSION -X main.commit=$COMMIT" -o "$ROOT/bin/tynel" ./cmd/tynel
-printf '%s\n' "已生成 $ROOT/bin/tynel（version $VERSION, commit $COMMIT）"
+"$GO" build -trimpath -ldflags "-X main.version=$VERSION -X main.commit=$COMMIT" -o "$ROOT/bin/tynel${EXE_SUFFIX}" ./cmd/tynel
+printf '%s\n' "已生成 ${ROOT}/bin/tynel${EXE_SUFFIX}（version ${VERSION}, commit ${COMMIT}）"

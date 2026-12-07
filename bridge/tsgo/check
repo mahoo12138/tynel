@@ -101,7 +101,7 @@ out=$("$BIN" "$ROOT/bridge/tsgo/testdata/add.ts" 2>&1); code=$?
 if [[ $code -eq 0 && "$out" == "[]" ]]; then
   pass "干净输入没有诊断（退出 0）"
 else
-  fail "干净输入应输出 [] 并退出 0，实际退出 $code：$out"
+  fail "干净输入应输出 [] 并退出 0，实际退出 ${code}：$out"
 fi
 
 # 4. 类型错误：退出 1，带 2322，并且中文注释之后的行列仍然正确
@@ -110,7 +110,7 @@ if [[ $code -eq 1 ]] && printf '%s
 ' "$out" | grep -q '"code": 2322'; then
   pass "类型错误以 2322 报告（退出 1）"
 else
-  fail "类型错误应退出 1 并含错误码 2322，实际退出 $code：$out"
+  fail "类型错误应退出 1 并含错误码 2322，实际退出 ${code}：$out"
 fi
 if printf '%s
 ' "$out" | grep -q '"line": 2' && printf '%s
@@ -126,7 +126,7 @@ if [[ $code -eq 1 ]] && printf '%s
 ' "$out" | grep -q '"severity": "error"'; then
   pass "截断源码报语法错误（退出 1）"
 else
-  fail "截断源码应退出 1 并带 error 级诊断，实际退出 $code：$out"
+  fail "截断源码应退出 1 并带 error 级诊断，实际退出 ${code}：$out"
 fi
 
 # 6. 缺文件：环境缺失退出 4，与源码错误分开
@@ -135,7 +135,7 @@ if [[ $code -eq 4 ]] && printf '%s
 ' "$out" | grep -q "环境缺失"; then
   pass "缺文件按环境缺失退出 4"
 else
-  fail "缺文件应退出 4，实际退出 $code：$out"
+  fail "缺文件应退出 4，实际退出 ${code}：$out"
 fi
 
 # 7. 外部直接导入 internal 包必须被 Go 的访问规则拒绝
@@ -162,7 +162,7 @@ if [[ $code -ne 0 ]] && printf '%s
 ' "$out" | grep -q "use of internal package"; then
   pass "外部导入 internal 包被拒绝"
 else
-  fail "外部导入 internal 包本应失败，实际退出 $code：$out"
+  fail "外部导入 internal 包本应失败，实际退出 ${code}：$out"
 fi
 rm -rf "$probe"
 
@@ -177,7 +177,7 @@ if [[ $code -eq 8 ]] && printf '%s
 ' "$out" | grep -q "源码身份不符"; then
   pass "源码身份不符按退出 8 拒绝"
 else
-  fail "源码身份不符应退出 8，实际退出 $code：$out"
+  fail "源码身份不符应退出 8，实际退出 ${code}：$out"
 fi
 rm -rf "$probe"
 
@@ -192,7 +192,7 @@ if [[ $code -eq 8 ]] && printf '%s
 ' "$out" | grep -q "lib.es5.d.ts"; then
   pass "声明库缺失按退出 8 拒绝"
 else
-  fail "声明库缺失应退出 8，实际退出 $code：$out"
+  fail "声明库缺失应退出 8，实际退出 ${code}：$out"
 fi
 rm -rf "$probe"
 
@@ -208,7 +208,7 @@ if [[ $code -eq 8 ]] && printf '%s
 ' "$out" | grep -q "声明库不完整"; then
   pass "声明库不完整按退出 8 拒绝"
 else
-  fail "声明库不完整应退出 8，实际退出 $code：$out"
+  fail "声明库不完整应退出 8，实际退出 ${code}：$out"
 fi
 rm -rf "$probe"
 
@@ -227,7 +227,7 @@ FACTSPY
 then
   pass "事实区分同名参数并解析前向调用"
 else
-  fail "事实输出不符合预期（退出 $code）"
+  fail "事实输出不符合预期（退出 ${code}）"
 fi
 rm -f "$facts"
 
@@ -244,7 +244,7 @@ IMPORTPY
 then
   pass "类型导入被标记为 type-only"
 else
-  fail "类型导入发现失败（退出 $code）"
+  fail "类型导入发现失败（退出 ${code}）"
 fi
 "$BIN" -imports "$ROOT/compiler/graph/testdata/diamond/main.ts" >"$imports" 2>/dev/null; code=$?
 if [[ $code -eq 0 ]] && python3 - "$imports" <<'IMPORTPY'
@@ -256,7 +256,7 @@ IMPORTPY
 then
   pass "值导入被标记为非 type-only"
 else
-  fail "值导入发现失败（退出 $code）"
+  fail "值导入发现失败（退出 ${code}）"
 fi
 rm -f "$imports"
 
@@ -266,7 +266,7 @@ out=$("$BIN" -capability "$CAP/ok.ts" 2>&1); code=$?
 if [[ $code -eq 0 && "$out" == "[]" ]]; then
   pass "支持子集通过能力检查（退出 0）"
 else
-  fail "支持子集应通过，实际退出 $code：$out"
+  fail "支持子集应通过，实际退出 ${code}：$out"
 fi
 
 for pair in "any.ts:cap.any" "assert.ts:cap.type-escape" "object.ts:cap.bad-console-call" \
@@ -279,9 +279,9 @@ for pair in "any.ts:cap.any" "assert.ts:cap.type-escape" "object.ts:cap.bad-cons
   out=$("$BIN" -capability "$CAP/$file" 2>&1); code=$?
   if [[ $code -eq 3 ]] && printf '%s
 ' "$out" | grep -q "\"$want\""; then
-    pass "$file 按退出 3 拒绝（$want）"
+    pass "$file 按退出 3 拒绝（${want}）"
   else
-    fail "$file 应报 $want 并退出 3，实际退出 $code：$out"
+    fail "$file 应报 $want 并退出 3，实际退出 ${code}：$out"
   fi
 done
 
@@ -290,7 +290,7 @@ if [[ $code -eq 1 ]] && printf '%s
 ' "$out" | grep -q '"code": 2322'; then
   pass "源码错误先于能力检查（退出 1）"
 else
-  fail "源码错误应退出 1，实际退出 $code：$out"
+  fail "源码错误应退出 1，实际退出 ${code}：$out"
 fi
 
 # 给 void 函数返回值、实参个数不符：TypeScript 自己就拒绝，不必等到能力检查。
@@ -300,9 +300,9 @@ for pair in "return-value.ts:2322" "arg-count.ts:2554"; do
   out=$("$BIN" -capability "$CAP/$file" 2>&1); code=$?
   if [[ $code -eq 1 ]] && printf '%s
 ' "$out" | grep -q "\"code\": $want"; then
-    pass "$file 由源码检查拒绝（$want，退出 1）"
+    pass "$file 由源码检查拒绝（${want}，退出 1）"
   else
-    fail "$file 应退出 1 并报 $want，实际退出 $code：$out"
+    fail "$file 应退出 1 并报 ${want}，实际退出 ${code}：$out"
   fi
 done
 
@@ -408,7 +408,7 @@ OUTPY
     if [[ "$hand" == "$gen" && "$hand" == "42" ]]; then
       pass "手写 NIR 与源码生成的 NIR 输出一致"
     else
-      fail "手写 NIR 输出 $hand，源码生成输出 $gen"
+      fail "手写 NIR 输出 ${hand}，源码生成输出 $gen"
     fi
   else
     fail "手写 NIR 无法编译"
@@ -431,7 +431,7 @@ else
 ' "$out" | grep -q '^ok:'; then
     pass "check 通过并报告 NIR 已验证"
   else
-    fail "check 应退出 0 并打印 ok，实际退出 $code：$out"
+    fail "check 应退出 0 并打印 ok，实际退出 ${code}：$out"
   fi
 
   out=$("$CLI" check "$ROOT/bridge/tsgo/testdata/bad.ts" 2>&1); code=$?
@@ -439,7 +439,7 @@ else
 ' "$out" | grep -q 'TS2322'; then
     pass "check 把源码错误映射为退出 1"
   else
-    fail "源码错误应退出 1，实际 $code：$out"
+    fail "源码错误应退出 1，实际 ${code}：$out"
   fi
 
   out=$("$CLI" check "$ROOT/bridge/tsgo/testdata/capability/void-value.ts" 2>&1); code=$?
@@ -447,7 +447,7 @@ else
 ' "$out" | grep -q 'cap.void-value'; then
     pass "check 把能力限制映射为退出 3"
   else
-    fail "能力限制应退出 3，实际 $code：$out"
+    fail "能力限制应退出 3，实际 ${code}：$out"
   fi
 
   "$CLI" check "$ROOT/bridge/tsgo/testdata/add.ts" --json >"$cli_tmp/check.json" 2>"$cli_tmp/err"; code=$?
@@ -474,14 +474,14 @@ GRAPHJSON
   then
     pass "dump graph 输出菱形依赖与类型边"
   else
-    fail "dump graph 输出不符合预期（退出 $code）"
+    fail "dump graph 输出不符合预期（退出 ${code}）"
   fi
 
   out=$("$CLI" run --root "$ROOT/compiler/graph/testdata/alias" main.ts 2>&1); code=$?
   if [[ $code -eq 0 && "$out" == "42" ]]; then
     pass "纯类型导入不产生运行时输出"
   else
-    fail "纯类型导入程序应输出 42，实际退出 $code：$out"
+    fail "纯类型导入程序应输出 42，实际退出 ${code}：$out"
   fi
 
   out=$("$CLI" check --root "$ROOT/compiler/graph/testdata/alias" union.ts 2>&1); code=$?
@@ -489,7 +489,7 @@ GRAPHJSON
 ' "$out" | grep -q '^ok:'; then
     pass "多成员联合类型别名通过检查并生成已验证 NIR"
   else
-    fail "多成员联合类型别名应退出 0，实际 $code：$out"
+    fail "多成员联合类型别名应退出 0，实际 ${code}：$out"
   fi
 
   out=$("$CLI" check --root "$ROOT/compiler/graph/testdata/alias" value.ts 2>&1); code=$?
@@ -497,7 +497,7 @@ GRAPHJSON
 ' "$out" | grep -q 'TS2693'; then
     pass "类型别名当值使用被 TypeScript 拒绝"
   else
-    fail "类型别名当值应退出 1 并含 TS2693，实际 $code：$out"
+    fail "类型别名当值应退出 1 并含 TS2693，实际 ${code}：$out"
   fi
 
   "$CLI" dump modules --root "$ROOT/compiler/graph/testdata/modules" main.ts >"$cli_tmp/modules.json" 2>"$cli_tmp/err"; code=$?
@@ -512,7 +512,7 @@ MODULESJSON
   then
     pass "dump modules 区分同名导出与导入重命名"
   else
-    fail "dump modules 输出不符合预期（退出 $code）"
+    fail "dump modules 输出不符合预期（退出 ${code}）"
   fi
 
   out=$("$CLI" dump modules --root "$ROOT/compiler/graph/testdata/modules" missing.ts 2>&1); code=$?
@@ -520,7 +520,7 @@ MODULESJSON
 ' "$out" | grep -q 'module.missing-export'; then
     pass "缺失导出按源码错误拒绝"
   else
-    fail "缺失导出应退出 1，实际 $code：$out"
+    fail "缺失导出应退出 1，实际 ${code}：$out"
   fi
 
   "$CLI" dump init --root "$ROOT/compiler/graph/testdata/init" main.ts >"$cli_tmp/init.json" 2>"$cli_tmp/err"; code=$?
@@ -535,7 +535,7 @@ INITJSON
   then
     pass "初始化顺序遵守导入顺序且共享依赖只执行一次"
   else
-    fail "初始化顺序不符合预期（退出 $code）"
+    fail "初始化顺序不符合预期（退出 ${code}）"
   fi
 
   "$CLI" dump init --root "$ROOT/compiler/graph/testdata/init" type-main.ts >"$cli_tmp/init-type.json" 2>"$cli_tmp/err"; code=$?
@@ -549,7 +549,7 @@ INITTYPE
   then
     pass "纯类型依赖不进入初始化执行"
   else
-    fail "纯类型依赖初始化计划不符合预期（退出 $code）"
+    fail "纯类型依赖初始化计划不符合预期（退出 ${code}）"
   fi
 
   "$CLI" dump init --root "$ROOT/compiler/graph/testdata/init" side-effect-main.ts >"$cli_tmp/init-side-effect.json" 2>"$cli_tmp/err"; code=$?
@@ -563,7 +563,7 @@ INITSIDE
   then
     pass "副作用导入进入初始化顺序"
   else
-    fail "副作用导入初始化计划不符合预期（退出 $code）"
+    fail "副作用导入初始化计划不符合预期（退出 ${code}）"
   fi
 
   out=$("$CLI" run --root "$ROOT/compiler/graph/testdata/init" side-effect-main.ts 2>&1); code=$?
@@ -571,14 +571,14 @@ INITSIDE
 1' ]]; then
     pass "副作用导入模块先于入口执行"
   else
-    fail "副作用导入应先打印 2 再打印 1，实际退出 $code：$out"
+    fail "副作用导入应先打印 2 再打印 1，实际退出 ${code}：$out"
   fi
 
   out=$("$CLI" run --root "$ROOT/compiler/graph/testdata/merge" main.ts 2>&1); code=$?
   if [[ $code -eq 0 && "$out" == "55" ]]; then
     pass "跨模块 sumTo(10) 合并为原生 55"
   else
-    fail "跨模块 sumTo 应输出 55，实际退出 $code：$out"
+    fail "跨模块 sumTo 应输出 55，实际退出 ${code}：$out"
   fi
 
   out=$("$CLI" run --root "$ROOT/compiler/graph/testdata/init" main.ts 2>&1); code=$?
@@ -589,7 +589,7 @@ INITSIDE
 23' ]]; then
     pass "模块初始化按导入顺序执行且共享依赖只打印一次"
   else
-    fail "模块初始化输出不符合预期（退出 $code）：$out"
+    fail "模块初始化输出不符合预期（退出 ${code}）：$out"
   fi
 
   out=$("$CLI" run --root "$ROOT/compiler/graph/testdata/modules" main.ts 2>&1); code=$?
@@ -597,7 +597,7 @@ INITSIDE
 42' ]]; then
     pass "同名 helper 通过模块前缀调用到正确目标"
   else
-    fail "同名函数调用输出不符合预期（退出 $code）：$out"
+    fail "同名函数调用输出不符合预期（退出 ${code}）：$out"
   fi
 
   out=$("$CLI" run --root "$ROOT/compiler/graph/testdata/const-init" main.ts 2>&1); code=$?
@@ -605,28 +605,28 @@ INITSIDE
 41' ]]; then
     pass "导出常量的副作用初始化只执行一次"
   else
-    fail "导出常量应只初始化一次（7 后 41），实际退出 $code：$out"
+    fail "导出常量应只初始化一次（7 后 41），实际退出 ${code}：$out"
   fi
 
   out=$("$CLI" run --root "$ROOT/compiler/graph/testdata/const-names" main.ts 2>&1); code=$?
   if [[ $code -eq 0 && "$out" == "30" ]]; then
     pass "同名导出常量按模块存储互不覆盖"
   else
-    fail "同名常量应输出 30，实际退出 $code：$out"
+    fail "同名常量应输出 30，实际退出 ${code}：$out"
   fi
 
   out=$("$CLI" run --root "$ROOT/compiler/graph/testdata/namespace-console" main.ts 2>&1); code=$?
   if [[ $code -eq 0 && "$out" == "101" ]]; then
     pass "命名空间导入 console 调用 logger.log 而不冒充内置 console"
   else
-    fail "命名空间导入 console 应输出 101，实际退出 $code：$out"
+    fail "命名空间导入 console 应输出 101，实际退出 ${code}：$out"
   fi
 
   out=$("$CLI" run --root "$ROOT/compiler/graph/testdata/type-annotation" main.ts 2>&1); code=$?
   if [[ $code -eq 0 && "$out" == "1" ]]; then
     pass "局部类型注解不触发运行时依赖"
   else
-    fail "类型注解不应产生运行时依赖，实际退出 $code：$out"
+    fail "类型注解不应产生运行时依赖，实际退出 ${code}：$out"
   fi
 
   if "$CLI" build "$ROOT/bridge/tsgo/testdata/add.ts" -o "$cli_tmp/app" >/dev/null 2>&1 && [[ "$("$cli_tmp/app")" == "42" ]]; then
@@ -644,7 +644,7 @@ INITSIDE
   if [[ $code -eq 0 && "$out" == "42" ]]; then
     pass "run 编译并运行本次产物"
   else
-    fail "run 应输出 42 并退出 0，实际退出 $code：$out"
+    fail "run 应输出 42 并退出 0，实际退出 ${code}：$out"
   fi
 
   if "$CLI" dump nir "$ROOT/bridge/tsgo/testdata/add.ts" 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['entry']=='main'" 2>/dev/null; then
@@ -667,7 +667,7 @@ INITSIDE
 ' "$out" | grep -q STALE; then
     pass "run 在构建失败后不执行已有产物"
   else
-    fail "run 不应执行旧产物，实际退出 $code：$out"
+    fail "run 不应执行旧产物，实际退出 ${code}：$out"
   fi
   rm -f "$ROOT/.work/run/app"
 

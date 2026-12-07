@@ -69,15 +69,18 @@ func BuildForkBootstrap(opts ForkBootstrapOptions) (*ForkBootstrapResult, error)
 		return nil, err
 	}
 
-	goos, goarch, ok := strings.Cut(lock.Targets.Host, "/")
-	if !ok || goos == "" || goarch == "" || strings.ContainsAny(goarch, "/ ") {
-		return nil, forkDiag("fork.bad-target", "锁定目标 %q 不是 GOOS/GOARCH 形式", lock.Targets.Host)
-	}
-
 	reportPath := filepath.Join(root, filepath.FromSlash(ReportPath))
 	report, err := LoadReport(reportPath)
 	if err != nil {
 		return nil, err
+	}
+	hostTarget := report.Target
+	if strings.TrimSpace(hostTarget) == "" {
+		hostTarget = lock.Targets.Host
+	}
+	goos, goarch, ok := strings.Cut(hostTarget, "/")
+	if !ok || goos == "" || goarch == "" || strings.ContainsAny(goarch, "/ ") {
+		return nil, forkDiag("fork.bad-target", "锁定目标 %q 不是 GOOS/GOARCH 形式", hostTarget)
 	}
 	srcInst, ok := report.Source()
 	if !ok {
@@ -178,7 +181,7 @@ func BuildForkBootstrap(opts ForkBootstrapOptions) (*ForkBootstrapResult, error)
 	if runner == nil {
 		runner = Exec{}
 	}
-	makeEnv, err := bootstrapMakeEnv(bootGOROOT, lock.Targets.Host, cacheRoot)
+	makeEnv, err := bootstrapMakeEnv(bootGOROOT, hostTarget, cacheRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +215,7 @@ func BuildForkBootstrap(opts ForkBootstrapOptions) (*ForkBootstrapResult, error)
 		}
 	}
 
-	stageEnv, err := controlledGoEnvWithCache(stageDir, lock.Targets.Host, cacheRoot)
+	stageEnv, err := controlledGoEnvWithCache(stageDir, hostTarget, cacheRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +276,7 @@ func BuildForkBootstrap(opts ForkBootstrapOptions) (*ForkBootstrapResult, error)
 		return nil, forkDiag("fork.publish-failed", "无法复制自举编译器").WithDetail(err.Error())
 	}
 
-	bootEnv, err := controlledGoEnvWithCache(bootstrapDir, lock.Targets.Host, cacheRoot)
+	bootEnv, err := controlledGoEnvWithCache(bootstrapDir, hostTarget, cacheRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -310,11 +313,11 @@ func BuildForkBootstrap(opts ForkBootstrapOptions) (*ForkBootstrapResult, error)
 		return nil, forkDiag("fork.output-unreadable", "无法读取自举工具包装摘要").WithDetail(err.Error())
 	}
 
-	compilerPath := filepath.Join(root, filepath.FromSlash(ForkCompilerPath))
+	compilerPath := filepath.Join(root, filepath.FromSlash(HostBinaryRelPath(ForkCompilerPath)))
 	if err := os.Rename(tmpCompilePath, compilerPath); err != nil {
 		return nil, forkDiag("fork.publish-failed", "无法发布编译器 %s", compilerPath).WithDetail(err.Error())
 	}
-	toolexecPath := filepath.Join(root, filepath.FromSlash(ForkToolexecPath))
+	toolexecPath := filepath.Join(root, filepath.FromSlash(HostBinaryRelPath(ForkToolexecPath)))
 	if err := os.Rename(tmpToolexecPath, toolexecPath); err != nil {
 		return nil, forkDiag("fork.publish-failed", "无法发布工具包装器 %s", toolexecPath).WithDetail(err.Error())
 	}

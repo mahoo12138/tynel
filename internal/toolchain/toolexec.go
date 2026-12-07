@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
@@ -76,7 +77,8 @@ func ResolveToolExec(args []string, env ToolExecEnv) (ToolExecRoute, error) {
 	toolArgs := args[1:]
 
 	base := filepath.Base(requested)
-	if base == "" || base == "." || base == ".." || !allowedGoSDKTools[base] {
+	toolName := strings.TrimSuffix(base, ".exe")
+	if base == "" || base == "." || base == ".." || !allowedGoSDKTools[toolName] {
 		return ToolExecRoute{}, diagnostic.New(diagnostic.Environment, "toolexec.disallowed-tool",
 			"工具包装拒绝未知或非白名单工具 %q（路径 %s）", base, requested).
 			WithStage(diagnostic.StageToolchain)
@@ -98,7 +100,7 @@ func ResolveToolExec(args []string, env ToolExecEnv) (ToolExecRoute, error) {
 		}
 	}
 
-	if base == "compile" {
+	if toolName == "compile" {
 		if strings.TrimSpace(env.Compile) == "" {
 			return ToolExecRoute{}, diagnostic.New(diagnostic.Environment, "toolexec.missing-compile",
 				"工具包装缺少 TYNEL_COMPILE，无法路由修改版 Go 编译器").
@@ -116,7 +118,7 @@ func ResolveToolExec(args []string, env ToolExecEnv) (ToolExecRoute, error) {
 			return ToolExecRoute{}, err
 		}
 		return ToolExecRoute{
-			Tool:       base,
+			Tool:       toolName,
 			Requested:  requested,
 			ExecPath:   execPath,
 			Args:       toolArgs,
@@ -124,11 +126,11 @@ func ResolveToolExec(args []string, env ToolExecEnv) (ToolExecRoute, error) {
 		}, nil
 	}
 
-	if err := verifyExecutableFile(base, resolvedRequested); err != nil {
+	if err := verifyExecutableFile(toolName, resolvedRequested); err != nil {
 		return ToolExecRoute{}, err
 	}
 	return ToolExecRoute{
-		Tool:       base,
+		Tool:       toolName,
 		Requested:  requested,
 		ExecPath:   resolvedRequested,
 		Args:       toolArgs,
@@ -198,7 +200,7 @@ func verifyExecutableFile(name, path string) error {
 			"工具 %s 的路径 %s 不是普通文件", name, path).
 			WithStage(diagnostic.StageToolchain)
 	}
-	if info.Mode().Perm()&0o111 == 0 {
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
 		return diagnostic.New(diagnostic.Environment, "tool.missing",
 			"工具 %s 的路径 %s 没有可执行权限", name, path).
 			WithStage(diagnostic.StageToolchain)

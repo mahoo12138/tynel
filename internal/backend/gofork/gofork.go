@@ -210,27 +210,31 @@ func (b *Backend) Prepare(root string) (*backend.Prepared, error) {
 		return nil, err
 	}
 
-	goTool, err := resolveToolRoute(root, report, "go", filepath.Join(sdkDir, "bin", "go"))
+	exeSuffix := ""
+	if goos == "windows" {
+		exeSuffix = ".exe"
+	}
+	goTool, err := resolveToolRoute(root, report, "go", filepath.Join(sdkDir, "bin", "go"+exeSuffix))
 	if err != nil {
 		return nil, err
 	}
-	linkTool, err := resolveToolRoute(root, report, "link", filepath.Join(sdkDir, "pkg", "tool", goos+"_"+goarch, "link"))
+	linkTool, err := resolveToolRoute(root, report, "link", filepath.Join(sdkDir, "pkg", "tool", goos+"_"+goarch, "link"+exeSuffix))
 	if err != nil {
 		return nil, err
 	}
-	asmTool, err := resolveToolRoute(root, report, "asm", filepath.Join(sdkDir, "pkg", "tool", goos+"_"+goarch, "asm"))
+	asmTool, err := resolveToolRoute(root, report, "asm", filepath.Join(sdkDir, "pkg", "tool", goos+"_"+goarch, "asm"+exeSuffix))
 	if err != nil {
 		return nil, err
 	}
 
-	compiler := filepath.Join(root, filepath.FromSlash(CompilerPath))
+	compiler := filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(CompilerPath)))
 	compilerSHA, err := hashFile(compiler)
 	if err != nil {
 		return nil, diagnostic.New(diagnostic.Environment, "build.no-compiler",
 			"找不到修改版编译器 %s；先运行 ./tools/toolchain/build-fork（或 ./bridge/go/build）", CompilerPath).
 			WithDetail(err.Error())
 	}
-	toolexec := filepath.Join(root, filepath.FromSlash(ToolexecPath))
+	toolexec := filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(ToolexecPath)))
 	toolexecSHA, err := hashFile(toolexec)
 	if err != nil {
 		return nil, diagnostic.New(diagnostic.Environment, "build.no-toolexec",

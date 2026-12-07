@@ -159,8 +159,7 @@ for field in ("go", "compiler", "link", "asm", "toolexec"):
     if not path.startswith(root):
         raise SystemExit("构建记录中的 %s 不在 clean tree：%s" % (field, path))
 PY
-  printf '%s
-' "PASS 示例 $name：$got"
+  printf '%s\n' "PASS 示例 ${name}：${got}"
 }
 build_example add "42" "$TREE/examples/add.ts"
 build_example choices $'-1\n0\n1\n1\nfalse\n3\ntrue' "$TREE/examples/choices.ts"
