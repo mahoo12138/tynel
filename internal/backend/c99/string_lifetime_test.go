@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -105,6 +106,9 @@ func TestC99001StringLiteralStaticLifetimeAndASan(t *testing.T) {
 
 	for _, m := range modes {
 		t.Run(m.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && m.name == "ASan" {
+				t.Skip("Windows MinGW 工具链未提供 libasan")
+			}
 			bin := filepath.Join(dir, "app_"+m.name)
 			args := append(append([]string{}, m.flags...), "-o", bin, srcFile, "-lm")
 			if out, err := exec.Command(ccPath, args...).CombinedOutput(); err != nil {

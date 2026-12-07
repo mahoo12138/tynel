@@ -222,7 +222,12 @@ func TestC99003ArenaAllocationAndReleaseLoop(t *testing.T) {
 	if err := os.WriteFile(srcFile, []byte(cSrc), 0o600); err != nil {
 		t.Fatalf("write C file failed: %v", err)
 	}
-	if out, err := exec.Command(ccPath, "-std=c99", "-pedantic-errors", "-O2", "-fsanitize=address", "-o", binFile, srcFile, "-lm").CombinedOutput(); err != nil {
+	compileArgs := []string{"-std=c99", "-pedantic-errors", "-O2"}
+	if runtime.GOOS != "windows" {
+		compileArgs = append(compileArgs, "-fsanitize=address")
+	}
+	compileArgs = append(compileArgs, "-o", binFile, srcFile, "-lm")
+	if out, err := exec.Command(ccPath, compileArgs...).CombinedOutput(); err != nil {
 		t.Fatalf("compile with ASan failed: %v\n%s", err, out)
 	}
 	var stdout, stderr bytes.Buffer
@@ -366,7 +371,12 @@ func TestC99P2ExceptionControlFlowAndASan(t *testing.T) {
 	if err := os.WriteFile(srcFile, []byte(cSrc), 0o600); err != nil {
 		t.Fatalf("write C file failed: %v", err)
 	}
-	if out, err := exec.Command(ccPath, "-std=c99", "-pedantic-errors", "-O2", "-fsanitize=address", "-o", binFile, srcFile, "-lm").CombinedOutput(); err != nil {
+	compileArgs := []string{"-std=c99", "-pedantic-errors", "-O2"}
+	if runtime.GOOS != "windows" {
+		compileArgs = append(compileArgs, "-fsanitize=address")
+	}
+	compileArgs = append(compileArgs, "-o", binFile, srcFile, "-lm")
+	if out, err := exec.Command(ccPath, compileArgs...).CombinedOutput(); err != nil {
 		t.Fatalf("compile with ASan failed: %v\n%s", err, out)
 	}
 	var stdout, stderr bytes.Buffer

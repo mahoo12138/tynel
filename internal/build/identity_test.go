@@ -179,7 +179,7 @@ func TestIdentityCoversToolchainContents(t *testing.T) {
 	}
 
 	// 工具包装变化（同时更新戳记以隔离变化源）：内容直接进入身份。
-	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.ToolexecPath)), "toolexec-binary-v2")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(gofork.ToolexecPath))), "toolexec-binary-v2")
 	stampPath := filepath.Join(root, filepath.FromSlash(gofork.StampPath))
 	updateStamp := func(mutate func(*toolchain.ForkStamp)) {
 		t.Helper()
@@ -236,7 +236,7 @@ func TestIdentityCoversToolchainContents(t *testing.T) {
 	}
 
 	// 修改版编译器变化；戳记同步更新，确保失败原因只是身份不同。
-	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.CompilerPath)), "compiler-binary-v2")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(gofork.CompilerPath))), "compiler-binary-v2")
 	updateStamp(func(st *toolchain.ForkStamp) {
 		st.CompilerSHA256 = sha256Hex([]byte("compiler-binary-v2"))
 	})

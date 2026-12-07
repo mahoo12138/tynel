@@ -235,7 +235,7 @@ func Run(opts Options, runner toolchain.Runner) (*Record, error) {
 		entry = opts.Source.Path
 	}
 	if len(files) > 0 {
-		if opts.Source == nil || opts.Source.Path != entry {
+		if opts.Source == nil || filepath.ToSlash(opts.Source.Path) != filepath.ToSlash(entry) {
 			return nil, diagnostic.New(diagnostic.Internal, "build.identity-mismatch",
 				"入口身份 %q 与源码记录不一致", entry)
 		}

@@ -1157,7 +1157,7 @@ func (a *app) checkRunTarget(target string) (*toolchain.TargetInfo, error) {
 func sourceOf(root string, result *pipeline.Result) *build.Source {
 	path := result.File
 	if rel, err := filepath.Rel(root, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		path = rel
+		path = filepath.ToSlash(rel)
 	}
 	return &build.Source{Path: path, SHA256: result.SourceSHA256, Bytes: result.SourceBytes}
 }

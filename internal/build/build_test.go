@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -87,7 +88,7 @@ func newProjectAt(t *testing.T, root string) (string, *fakeRunner) {
 	src := filepath.Join(root, ".work", "toolchain", "go1.27.3-src")
 	writeFile(t, filepath.Join(sdk, "src", "cmd", "compile", "internal", "gc", "main.go"), "package gc\n")
 	writeFile(t, filepath.Join(src, "src", "cmd", "compile", "internal", "gc", "main.go"), "package gc\n")
-	writeFile(t, filepath.Join(sdk, "bin", "go"), "#!/bin/sh\n")
+	writeFile(t, filepath.Join(sdk, "bin", toolchain.HostBinaryRelPath("go")), "#!/bin/sh\n")
 
 	report := toolchain.Report{SchemaVersion: 1, LockedVersion: "go1.27.3", Target: "darwin/arm64"}
 	report.Installs = []toolchain.Install{
@@ -103,11 +104,11 @@ func newProjectAt(t *testing.T, root string) (string, *fakeRunner) {
 	writeFile(t, manifestSrc, "{}\n")
 	writeFile(t, patchSrc, "patch\n")
 	// 构建身份会读取编译型工具包装、固定支持目录与分层运行时目录；单元测试也要准备这三项。
-	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.ToolexecPath)), "toolexec-binary")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(gofork.ToolexecPath))), "toolexec-binary")
 	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.SupportDir), "support.go"), "package support\n")
 	writeFile(t, filepath.Join(root, filepath.FromSlash(gofork.RuntimeDir), "tynelrt", "string.go"), "package tynelrt\n")
 
-	compiler := filepath.Join(root, filepath.FromSlash(gofork.CompilerPath))
+	compiler := filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(gofork.CompilerPath)))
 	writeFile(t, compiler, "compiler-binary")
 
 	stamp := toolchain.ForkStamp{
@@ -274,7 +275,7 @@ func TestRunRejectsBadNIRBeforeBuild(t *testing.T) {
 
 func TestRunRejectsMissingCompiler(t *testing.T) {
 	root, runner := newProject(t)
-	os.Remove(filepath.Join(root, filepath.FromSlash(gofork.CompilerPath)))
+	os.Remove(filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(gofork.CompilerPath))))
 	input := filepath.Join(root, "add.nir.json")
 	writeFile(t, input, string(exampleNIR(t)))
 
@@ -342,8 +343,8 @@ func TestRunKeepsOldArtifactOnBuildFailure(t *testing.T) {
 }
 
 func TestRunRejectsUnwritableOutput(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("以 root 运行时权限检查不生效")
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("Windows 或 root 运行时目录 POSIX 权限检查不生效")
 	}
 	root, runner := newProject(t)
 	runner.writeOutput = true
@@ -383,7 +384,7 @@ func TestRunUsesRelativeSDKDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("相对 SDK 目录应可用：%v", err)
 	}
-	want := filepath.Join(root, ".work", "toolchain", "go1.27.3-sdk-darwin-arm64", "bin", "go")
+	want := filepath.Join(root, ".work", "toolchain", "go1.27.3-sdk-darwin-arm64", "bin", toolchain.HostBinaryRelPath("go"))
 	if record.Tools.Go != want {
 		t.Errorf("记录里的 go 路径为 %q，期望 %q", record.Tools.Go, want)
 	}
@@ -443,7 +444,7 @@ func TestRunQuotesToolexecPathWithSpaces(t *testing.T) {
 	if _, err := Run(Options{Root: root, Input: input, Output: filepath.Join(root, "out", "app")}, runner); err != nil {
 		t.Fatalf("带空格的工具根应可用：%v", err)
 	}
-	want := "-toolexec='" + filepath.Join(root, filepath.FromSlash(gofork.ToolexecPath)) + "'"
+	want := "-toolexec='" + filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(gofork.ToolexecPath))) + "'"
 	for _, arg := range runner.lastArgs {
 		if strings.HasPrefix(arg, "-toolexec=") {
 			if arg != want {
@@ -576,7 +577,7 @@ func TestRunAcceptsInMemoryNIR(t *testing.T) {
 	if record.Source == nil || record.Source.Path != source.Path {
 		t.Errorf("记录里的源码身份不对：%+v", record.Source)
 	}
-	if !strings.Contains(record.Input.Path, ".work/build/snapshots/") {
+	if !strings.Contains(filepath.ToSlash(record.Input.Path), ".work/build/snapshots/") {
 		t.Errorf("input 应指向快照：%q", record.Input.Path)
 	}
 	if record.Input.SHA256 != sha256Hex(currentNIR(t, exampleNIR(t))) {

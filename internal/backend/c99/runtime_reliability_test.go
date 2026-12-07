@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/Mahoo12138/tynel/compiler/nir"
@@ -187,6 +188,9 @@ func TestS123C99ArenaStressAndASanUBSan(t *testing.T) {
 
 	for _, m := range modes {
 		t.Run(m.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && m.name == "ASan_UBSan" {
+				t.Skip("Windows MinGW 工具链未提供 libasan/libubsan")
+			}
 			bin := filepath.Join(dir, "arena_stress_"+m.name)
 			args := append(append([]string{}, m.flags...), "-o", bin, srcFile, "-lm")
 			if out, err := exec.Command(ccPath, args...).CombinedOutput(); err != nil {

@@ -320,7 +320,7 @@ func (r *mutateGoRunner) RunEnv(env []string, name string, args ...string) (tool
 
 func TestRunRechecksGoTool(t *testing.T) {
 	root, _ := newProject(t)
-	runner := &mutateGoRunner{goPath: filepath.Join(root, ".work", "toolchain", "go1.27.3-sdk-darwin-arm64", "bin", "go")}
+	runner := &mutateGoRunner{goPath: filepath.Join(root, ".work", "toolchain", "go1.27.3-sdk-darwin-arm64", "bin", toolchain.HostBinaryRelPath("go"))}
 	runner.writeOutput = true
 	output := filepath.Join(root, "out", "app")
 	writeFile(t, output, "old")

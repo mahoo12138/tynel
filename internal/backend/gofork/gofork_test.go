@@ -60,7 +60,7 @@ func newForkProject(t *testing.T, root string) string {
 	t.Helper()
 	sdk := filepath.Join(root, ".work", "toolchain", "go1.27.3-sdk-darwin-arm64")
 	src := filepath.Join(root, ".work", "toolchain", "go1.27.3-src")
-	writeFile(t, filepath.Join(sdk, "bin", "go"), "#!/bin/sh\n")
+	writeFile(t, filepath.Join(sdk, "bin", toolchain.HostBinaryRelPath("go")), "#!/bin/sh\n")
 	writeFile(t, filepath.Join(sdk, "src", "cmd", "compile", "internal", "gc", "main.go"), "package gc\n")
 	writeFile(t, filepath.Join(src, "src", "cmd", "compile", "internal", "gc", "main.go"), "package gc\n")
 
@@ -74,7 +74,7 @@ func newForkProject(t *testing.T, root string) string {
 				Name: "go1.27.3-sdk-darwin-arm64",
 				Dir:  sdk,
 				Tools: map[string]string{
-					"go":      filepath.Join(sdk, "bin", "go"),
+					"go":      filepath.Join(sdk, "bin", toolchain.HostBinaryRelPath("go")),
 					"compile": filepath.Join(sdk, "pkg", "tool", "darwin_arm64", "compile"),
 					"link":    filepath.Join(sdk, "pkg", "tool", "darwin_arm64", "link"),
 					"asm":     filepath.Join(sdk, "pkg", "tool", "darwin_arm64", "asm"),
@@ -87,8 +87,8 @@ func newForkProject(t *testing.T, root string) string {
 	writeFile(t, filepath.Join(root, filepath.FromSlash(toolchain.ReportPath)), string(repData))
 
 	writeFile(t, filepath.Join(root, filepath.FromSlash(toolchain.ForkManifestPath)), "{}\n")
-	writeFile(t, filepath.Join(root, filepath.FromSlash(CompilerPath)), "compile-bin")
-	writeFile(t, filepath.Join(root, filepath.FromSlash(ToolexecPath)), "toolexec-bin")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(CompilerPath))), "compile-bin")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(ToolexecPath))), "toolexec-bin")
 	writeFile(t, filepath.Join(root, filepath.FromSlash(SupportDir), "support.go"), "package main\n")
 	writeFile(t, filepath.Join(root, filepath.FromSlash(RuntimeDir), "tynelrt", "string.go"), "package tynelrt\n")
 
@@ -127,7 +127,7 @@ func TestPrepareBuildAndVerifyPostBuild(t *testing.T) {
 	if prep.Routes.Go == "" || prep.Routes.Compile == "" || prep.Routes.Link == "" || prep.Routes.Asm == "" || prep.Routes.Toolexec == "" {
 		t.Fatalf("Prepare 路由不完整：%+v", prep.Routes)
 	}
-	if !strings.HasSuffix(prep.Routes.Link, "/link") || !strings.HasSuffix(prep.Routes.Asm, "/asm") {
+	if !strings.HasSuffix(filepath.ToSlash(prep.Routes.Link), "/link") || !strings.HasSuffix(filepath.ToSlash(prep.Routes.Asm), "/asm") {
 		t.Fatalf("link/asm 路由异常：%+v", prep.Routes)
 	}
 
@@ -159,7 +159,7 @@ func TestPrepareBuildAndVerifyPostBuild(t *testing.T) {
 	}
 
 	// 构筑期间篡改 toolexec 必须在发布前被拦下。
-	writeFile(t, filepath.Join(root, filepath.FromSlash(ToolexecPath)), "tampered-toolexec")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(ToolexecPath))), "tampered-toolexec")
 	err = b.VerifyPostBuild(prep)
 	var d *diagnostic.Diagnostic
 	if !errors.As(err, &d) || d.Code != "build.input-changed" {
@@ -170,7 +170,7 @@ func TestPrepareBuildAndVerifyPostBuild(t *testing.T) {
 func TestPrepareRejectsEscapingLinkRouteAndStaleToolexec(t *testing.T) {
 	// 1. 篡改 toolexec 使其与 stamp 不符 -> build.stale-compiler
 	root := newForkProject(t, t.TempDir())
-	writeFile(t, filepath.Join(root, filepath.FromSlash(ToolexecPath)), "changed")
+	writeFile(t, filepath.Join(root, filepath.FromSlash(toolchain.HostBinaryRelPath(ToolexecPath))), "changed")
 	_, err := New(&fakeRunner{}).Prepare(root)
 	var d *diagnostic.Diagnostic
 	if !errors.As(err, &d) || d.Code != "build.stale-compiler" {

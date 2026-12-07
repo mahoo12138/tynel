@@ -34,6 +34,7 @@ var theoreticalTargets = []string{
 	"darwin/amd64",
 	"linux/amd64",
 	"linux/arm64",
+	"windows/amd64",
 }
 
 // FeatureMatrix 返回 C99 后端对 NIR v6 类型、语句操作码、表达式操作码与语言特性的支持矩阵。
@@ -420,7 +421,7 @@ type emitter struct {
 func (e *emitter) emit() (string, error) {
 	var b strings.Builder
 	b.WriteString(abi.EmitCHeader())
-	b.WriteString("\n#include <math.h>\n#include <setjmp.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\n")
+	b.WriteString("\n#include <math.h>\n#include <setjmp.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#ifdef _WIN32\n#include <fcntl.h>\n#include <io.h>\n#endif\n\n")
 	b.WriteString(c99RuntimeHelpers)
 
 	// 1. 前向声明全部复合结构体
@@ -578,7 +579,7 @@ func (e *emitter) emit() (string, error) {
 	b.WriteString(funcBuf.String())
 
 	// 6. C 入口 main：注册退出清理钩子并调用 NIR Entry，退出前显式释放进程 Arena。
-	fmt.Fprintf(&b, "int main(void) {\n  atexit(tynel_runtime_shutdown);\n  fn_%s();\n  tynel_runtime_shutdown();\n  return 0;\n}\n", mangle(e.mod.Entry))
+	fmt.Fprintf(&b, "int main(void) {\n#ifdef _WIN32\n  _setmode(_fileno(stdout), _O_BINARY);\n  _setmode(_fileno(stderr), _O_BINARY);\n#endif\n  atexit(tynel_runtime_shutdown);\n  fn_%s();\n  tynel_runtime_shutdown();\n  return 0;\n}\n", mangle(e.mod.Entry))
 	return b.String(), nil
 }
 
