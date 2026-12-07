@@ -162,6 +162,7 @@ console.log(!ok);
 			if err != nil {
 				t.Fatal(err)
 			}
+			relSrc = filepath.ToSlash(relSrc)
 			stage0OutBin := filepath.Join(workDir, toolchain.HostBinaryRelPath(tc.name+"_stage0"))
 			ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
 			defer cancel()
