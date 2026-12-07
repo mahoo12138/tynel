@@ -34,11 +34,14 @@ jobs:
         shell: bash
         run: ./tools/toolchain/prep
 
-      - name: Build Tynel CLI and Go Fork backend
+      - name: Build Tynel CLI, Go Fork backend, and warm up Frontend Host
         shell: bash
         run: |
+          EXT=""
+          if [[ "${RUNNER_OS:-}" == "Windows" ]]; then EXT=".exe"; fi
           ./bridge/go/build
           ./tools/build
+          ./bin/tynel${EXT} check examples/add.ts
 
       - name: Run compiler, internal, native, and bootstrap suites
         shell: bash

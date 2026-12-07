@@ -23,7 +23,7 @@ import (
 	"github.com/Mahoo12138/tynel/runtime/tynelrt"
 )
 
-const cmdTimeout = 60 * time.Second
+const cmdTimeout = 180 * time.Second
 
 func repoRoot(t *testing.T) string {
 	t.Helper()

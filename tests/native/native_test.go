@@ -8,12 +8,14 @@ package native
 import (
 	"context"
 	"crypto/sha256"
+	"debug/elf"
 	"encoding/hex"
 	"encoding/json"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -284,8 +286,9 @@ func TestAddDisassemblyShowsRealArithmetic(t *testing.T) {
 	if result.ExitCode != 0 {
 		t.Fatalf("objdump 退出 %d：%s", result.ExitCode, result.Stderr)
 	}
-	if !strings.Contains(result.Stdout, "FADDD") {
-		t.Fatalf("main.add 里没有浮点加法指令：\n%s", result.Stdout)
+	hasFloatAdd := strings.Contains(result.Stdout, "FADDD") || strings.Contains(result.Stdout, "ADDSD")
+	if !hasFloatAdd {
+		t.Fatalf("main.add 里没有浮点加法指令（FADDD/ADDSD）：\n%s", result.Stdout)
 	}
 	if !strings.Contains(result.Stdout, "RET") {
 		t.Fatalf("main.add 里没有返回指令：\n%s", result.Stdout)
@@ -672,30 +675,46 @@ func TestRuntimeBoundaries(t *testing.T) {
 		t.Fatalf("栈溢出非预期故障边界异常：code=%d stderr=%q", ovCode, ovErr)
 	}
 
-	// 5. Mach-O 动态库白名单：CGO_ENABLED=0 产物仅允许链接 darwin/arm64 基础系统库。
-	otoolRes, err := (toolchain.Exec{}).Run("otool", "-L", gcBin)
-	if err != nil || otoolRes.ExitCode != 0 {
-		t.Fatalf("otool -L 失败：%v code=%d stderr=%s", err, otoolRes.ExitCode, otoolRes.Stderr)
-	}
-	allowedLibs := map[string]bool{
-		"/usr/lib/libSystem.B.dylib": true,
-		"/usr/lib/libresolv.9.dylib": true,
-		// @tynel/net 引入 Go crypto/tls 与 crypto/x509 后，darwin/arm64 在 CGO_ENABLED=0 下
-		// 通过 Apple 系统框架读取钥匙串根证书，不含任何第三方动态库或 cgo 依赖。
-		"/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation": true,
-		"/System/Library/Frameworks/Security.framework/Versions/A/Security":             true,
-	}
-	lines := strings.Split(strings.TrimSpace(otoolRes.Stdout), "\n")
-	if len(lines) < 2 {
-		t.Fatalf("otool -L 输出过短：%q", otoolRes.Stdout)
-	}
-	for _, line := range lines[1:] {
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
+	// 5. 原生产物动态库边界：CGO_ENABLED=0 下 macOS 仅允许基础系统库，Linux 必须零动态库依赖。
+	switch runtime.GOOS {
+	case "darwin":
+		otoolRes, err := (toolchain.Exec{}).Run("otool", "-L", gcBin)
+		if err != nil || otoolRes.ExitCode != 0 {
+			t.Fatalf("otool -L 失败：%v code=%d stderr=%s", err, otoolRes.ExitCode, otoolRes.Stderr)
 		}
-		if !allowedLibs[fields[0]] {
-			t.Errorf("原生产物链接了白名单之外的动态库：%s\n完整输出：\n%s", fields[0], otoolRes.Stdout)
+		allowedLibs := map[string]bool{
+			"/usr/lib/libSystem.B.dylib": true,
+			"/usr/lib/libresolv.9.dylib": true,
+			// @tynel/net 引入 Go crypto/tls 与 crypto/x509 后，darwin/arm64 在 CGO_ENABLED=0 下
+			// 通过 Apple 系统框架读取钥匙串根证书，不含任何第三方动态库或 cgo 依赖。
+			"/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation": true,
+			"/System/Library/Frameworks/Security.framework/Versions/A/Security":             true,
+		}
+		lines := strings.Split(strings.TrimSpace(otoolRes.Stdout), "\n")
+		if len(lines) < 2 {
+			t.Fatalf("otool -L 输出过短：%q", otoolRes.Stdout)
+		}
+		for _, line := range lines[1:] {
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				continue
+			}
+			if !allowedLibs[fields[0]] {
+				t.Errorf("原生产物链接了白名单之外的动态库：%s\n完整输出：\n%s", fields[0], otoolRes.Stdout)
+			}
+		}
+	case "linux":
+		ef, err := elf.Open(gcBin)
+		if err != nil {
+			t.Fatalf("解析 Linux ELF 产物失败：%v", err)
+		}
+		defer ef.Close()
+		libs, err := ef.ImportedLibraries()
+		if err != nil {
+			t.Fatalf("读取 ELF 动态库依赖失败：%v", err)
+		}
+		if len(libs) != 0 {
+			t.Errorf("Linux CGO_ENABLED=0 原生产物不应依赖动态库，实际：%v", libs)
 		}
 	}
 
