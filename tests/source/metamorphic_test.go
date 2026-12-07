@@ -195,9 +195,15 @@ console.log(evalAll(-5, 12, false, false));
 // TestS133C99OptimizationLevelO0VsO2 验证同一份 NIR 经 C99 后端生成源码后，
 // 在 -O0 与 -O2（以及 -O3）编译优化级别下执行结果完全一致。
 func TestS133C99OptimizationLevelO0VsO2(t *testing.T) {
-	ccPath, err := exec.LookPath("cc")
-	if err != nil {
-		t.Skip("本机未找到 cc 编译器")
+	var ccPath string
+	for _, name := range []string{"cc", "gcc", "clang"} {
+		if p, err := exec.LookPath(name); err == nil {
+			ccPath = p
+			break
+		}
+	}
+	if ccPath == "" {
+		t.Skip("本机未找到 cc/gcc/clang 编译器")
 	}
 	root := repoRoot(t)
 	h := ensureHost(t, root)
@@ -261,7 +267,7 @@ console.log(0.1 + 0.2);
 	levels := []string{"-O0", "-O2", "-O3"}
 	var baseline string
 	for i, opt := range levels {
-		bin := filepath.Join(dir, "bin_"+opt[1:])
+		bin := filepath.Join(dir, toolchain.HostBinaryRelPath("bin_"+opt[1:]))
 		cmd := exec.Command(ccPath, "-std=c99", "-pedantic-errors", opt, "-o", bin, cFile, "-lm")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("cc %s 编译失败：%v\n%s", opt, err, string(out))

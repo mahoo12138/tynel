@@ -34,11 +34,11 @@ func buildInlineSource(t *testing.T, root string, h *host.Host, name, src string
 	if err != nil {
 		t.Fatalf("%s：NIR 编码失败：%v", name, err)
 	}
-	outPath := filepath.Join(dir, name)
+	outPath := filepath.Join(dir, toolchain.HostBinaryRelPath(name))
 	_, err = build.Run(build.Options{
 		Root:      root,
 		InputData: data,
-		Output:    toolchain.HostBinaryRelPath(outPath),
+		Output:    outPath,
 		Source:    &build.Source{Path: name + ".ts", SHA256: res.SourceSHA256, Bytes: res.SourceBytes},
 	}, toolchain.Exec{})
 	if err != nil {
@@ -443,7 +443,7 @@ run();
 func buildMultiModuleCLI(t *testing.T, root, projectDir, entryRel, outName string) string {
 	t.Helper()
 	cli := tynelBin(root)
-	outPath := filepath.Join(t.TempDir(), outName)
+	outPath := filepath.Join(t.TempDir(), toolchain.HostBinaryRelPath(outName))
 	cmd := exec.Command(cli, "build", "--root", projectDir, entryRel, "-o", outPath)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
