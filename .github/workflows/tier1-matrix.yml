@@ -59,13 +59,13 @@ jobs:
 
       - name: Run Stage 17-21 end-to-end regressions (default checker)
         shell: bash
-        run: go test -count=1 ./tests/source -run "TestS183|TestS185|TestS186|TestS187|TestS191|TestS192|TestS193|TestS194|TestS195|TestS196|TestS201|TestS202|TestS203|TestS214|TestS215|TestS217"
+        run: go test -count=1 ./tests/source -run "TestTypeLevelProgrammingEndToEnd|TestS183|TestS185|TestS186|TestS187|TestS191|TestS192|TestS193|TestS194|TestS195|TestS196|TestS201|TestS202|TestS203|TestS214|TestS215|TestS217"
 
       - name: Run Stage 17-21 end-to-end regressions (TYNEL_CHECKER=sema)
         shell: bash
         env:
           TYNEL_CHECKER: sema
-        run: go test -count=1 ./tests/source -run "TestS185|TestS186|TestS191|TestS192|TestS193|TestS194|TestS195|TestS196|TestS201|TestS202|TestS203|TestS214|TestS215|TestS217"
+        run: go test -count=1 ./tests/source -run "TestTypeLevelProgrammingEndToEnd|TestS185|TestS186|TestS191|TestS192|TestS193|TestS194|TestS195|TestS196|TestS201|TestS202|TestS203|TestS214|TestS215|TestS217"
 
       - name: Run real-world Dogfooding project (tynel check, test, build, run)
         shell: bash

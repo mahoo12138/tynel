@@ -42,6 +42,15 @@ console.log(mixed);
 			checkSema: true,
 		},
 		{
+			name: "channel_contravariant_assign_rejected",
+			src: `import { channelNew, type Channel } from "@tynel/sync";
+const mixed = channelNew<string | number>(1);
+const narrow: Channel<string> = mixed;
+console.log(narrow);
+`,
+			checkSema: true,
+		},
+		{
 			name: "channel_structural_forgery_rejected",
 			src: `import { type Channel } from "@tynel/sync";
 const fake: Channel<number> = { _channelBrand: "channel", _id: 1, _phantom: [] };
@@ -257,7 +266,7 @@ await runAll();
 }
 
 // TestS217ConditionalDistributionDifferential 差分验证默认 TS Checker 与 TYNEL_CHECKER=sema
-// 在分布条件类型与非分布条件类型上的一致性。
+// 在条件类型七个核心维度（分布、非分布、never、多/重复 infer 协变与逆变、嵌套映射、递归、联合/交叉）上的一致性。
 func TestS217ConditionalDistributionDifferential(t *testing.T) {
 	root := repoRoot(t)
 	tmp := t.TempDir()
@@ -268,11 +277,47 @@ type NonDistributed = ("a" | "b") extends "a" ? "yes" : "no";
 type TupleNonDist<T> = [T] extends [string] ? "yes" : "no";
 type B = TupleNonDist<"a" | 1>;
 
+// never 维度：直接 never extends string -> "yes"
+type DirectNever = never extends string ? "yes" : "no";
+
+// infer 维度：多变量、协变重复绑定（联合）、逆变重复绑定（交叉）
+type PairInfer<T> = T extends [infer X, infer Y] ? { first: X; second: Y } : never;
+type CovInfer<T> = T extends { a: infer U; b: infer U } ? U : never;
+type ContraInfer<T> = T extends { f: (x: infer U) => void; g: (y: infer U) => void } ? U : never;
+
+type P = PairInfer<[string, number]>;
+type Cov = CovInfer<{ a: string; b: number }>;
+type Contra = ContraInfer<{ f: (x: { a: string }) => void; g: (y: { b: number }) => void }>;
+
+// 嵌套条件 + 映射类型
+type StringFlags<T> = { [K in keyof T]: T[K] extends string ? number : boolean };
+type Flags = StringFlags<{ name: string; count: number }>;
+
+// 递归条件类型正常终止
+type DeepUnwrap<T> = T extends Promise<infer U> ? DeepUnwrap<U> : T;
+type Unwrapped = DeepUnwrap<Promise<Promise<number>>>;
+
+// 联合与交叉条件
+type HasA<T> = T extends { a: string } ? "ok" : "nope";
+type InterOk = HasA<{ a: string } & { b: number }>;
+
 const a1: A = "yes";
 const a2: A = "no";
 const nd: NonDistributed = "no";
 const b1: B = "no";
-console.log(a1 + ":" + a2 + ":" + nd + ":" + b1);
+const dn: DirectNever = "yes";
+const p: P = { first: "hi", second: 42 };
+const cov1: Cov = "s";
+const cov2: Cov = 7;
+const contra: Contra = { a: "ok", b: 1 };
+const flags: Flags = { name: 1, count: true };
+const unwrapped: Unwrapped = 99;
+const interOk: InterOk = "ok";
+console.log(a1 + ":" + a2 + ":" + nd + ":" + b1 + ":" + dn + ":" + p.first + ":" + contra.a + ":" + interOk);
+console.log(p.second + flags.name + unwrapped + contra.b);
+console.log(cov1);
+console.log(cov2);
+console.log(flags.count);
 `
 	okFile := filepath.Join(tmp, "cond_ok.ts")
 	if err := os.WriteFile(okFile, []byte(okSrc), 0o644); err != nil {
@@ -285,18 +330,55 @@ console.log(a1 + ":" + a2 + ":" + nd + ":" + b1);
 		t.Fatalf("sema check 合法条件类型失败：%v\n%s", err, out)
 	}
 
-	badSrc := `type NonDistributed = ("a" | "b") extends "a" ? "yes" : "no";
+	badCases := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "non_distributed_rejects_yes",
+			src: `type NonDistributed = ("a" | "b") extends "a" ? "yes" : "no";
 const bad: NonDistributed = "yes";
 console.log(bad);
-`
-	badFile := filepath.Join(tmp, "cond_bad.ts")
-	if err := os.WriteFile(badFile, []byte(badSrc), 0o644); err != nil {
-		t.Fatal(err)
+`,
+		},
+		{
+			name: "distributed_never_rejects_string",
+			src: `type Distributed<T> = T extends string ? "yes" : "no";
+type N = Distributed<never>;
+const bad: N = "yes";
+console.log(bad);
+`,
+		},
+		{
+			name: "contravariant_infer_rejects_partial_object",
+			src: `type ContraInfer<T> = T extends { f: (x: infer U) => void; g: (y: infer U) => void } ? U : never;
+type Contra = ContraInfer<{ f: (x: { a: string }) => void; g: (y: { b: number }) => void }>;
+const bad: Contra = { a: "only-a" };
+console.log(bad);
+`,
+		},
+		{
+			name: "nested_mapped_conditional_rejects_wrong_prop_type",
+			src: `type StringFlags<T> = { [K in keyof T]: T[K] extends string ? number : boolean };
+type Flags = StringFlags<{ name: string; count: number }>;
+const bad: Flags = { name: true, count: 1 };
+console.log(bad);
+`,
+		},
 	}
-	if out, err := runTynelCmd(t, root, tmp, nil, "check", "--root", tmp, "cond_bad.ts"); err == nil {
-		t.Fatalf("默认 check 应拒绝将 \"yes\" 赋给 NonDistributed，但通过了：\n%s", out)
-	}
-	if out, err := runTynelCmd(t, root, tmp, []string{"TYNEL_CHECKER=sema"}, "check", "--root", tmp, "cond_bad.ts"); err == nil {
-		t.Fatalf("sema check 应拒绝将 \"yes\" 赋给 NonDistributed，但通过了：\n%s", out)
+
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			badFile := filepath.Join(tmp, tc.name+".ts")
+			if err := os.WriteFile(badFile, []byte(tc.src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := runTynelCmd(t, root, tmp, nil, "check", "--root", tmp, filepath.Base(badFile)); err == nil {
+				t.Fatalf("默认 check 应拒绝 %s，但通过了：\n%s", tc.name, out)
+			}
+			if out, err := runTynelCmd(t, root, tmp, []string{"TYNEL_CHECKER=sema"}, "check", "--root", tmp, filepath.Base(badFile)); err == nil {
+				t.Fatalf("sema check 应拒绝 %s，但通过了：\n%s", tc.name, out)
+			}
+		})
 	}
 }

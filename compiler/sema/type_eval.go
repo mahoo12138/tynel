@@ -546,6 +546,10 @@ func containsInfer(t *frontend.Type) bool {
 
 // matchInfer 在条件类型 extends 子句中对 actual 进行结构模式匹配并绑定 infer 变量。
 func (e *Evaluator) matchInfer(actual, pattern *frontend.Type, inferred map[string]frontend.Type, depth int) bool {
+	return e.matchInferWithVariance(actual, pattern, inferred, false, depth)
+}
+
+func (e *Evaluator) matchInferWithVariance(actual, pattern *frontend.Type, inferred map[string]frontend.Type, contravariant bool, depth int) bool {
 	if actual == nil || pattern == nil || depth > maxEvalDepth {
 		return false
 	}
@@ -567,9 +571,15 @@ func (e *Evaluator) matchInfer(actual, pattern *frontend.Type, inferred map[stri
 			if e.sameExact(&existing, ua) {
 				return true
 			}
-			// 多处同名 infer 协变合并为联合类型。
-			merged, err := e.evalUnion([]frontend.Type{existing, *ua}, depth+1)
-			if err != nil || merged == nil {
+			// 按 TypeScript 规范：同名 infer 在协变位置合并为联合类型，在逆变位置（函数参数等）合并为交叉类型。
+			var merged *frontend.Type
+			var mergeErr error
+			if contravariant {
+				merged, mergeErr = e.evalIntersection([]frontend.Type{existing, *ua}, depth+1)
+			} else {
+				merged, mergeErr = e.evalUnion([]frontend.Type{existing, *ua}, depth+1)
+			}
+			if mergeErr != nil || merged == nil {
 				return false
 			}
 			inferred[pattern.Name] = *merged
@@ -590,19 +600,19 @@ func (e *Evaluator) matchInfer(actual, pattern *frontend.Type, inferred map[stri
 		if ua.Kind != pattern.Kind || ua.Element == nil || pattern.Element == nil {
 			return false
 		}
-		return e.matchInfer(ua.Element, pattern.Element, inferred, depth+1)
+		return e.matchInferWithVariance(ua.Element, pattern.Element, inferred, contravariant, depth+1)
 	case frontend.KindMap:
 		if ua.Kind != frontend.KindMap || ua.Key == nil || ua.Element == nil || pattern.Key == nil || pattern.Element == nil {
 			return false
 		}
-		return e.matchInfer(ua.Key, pattern.Key, inferred, depth+1) &&
-			e.matchInfer(ua.Element, pattern.Element, inferred, depth+1)
+		return e.matchInferWithVariance(ua.Key, pattern.Key, inferred, contravariant, depth+1) &&
+			e.matchInferWithVariance(ua.Element, pattern.Element, inferred, contravariant, depth+1)
 	case frontend.KindTuple:
 		if ua.Kind != frontend.KindTuple || len(ua.Elements) != len(pattern.Elements) {
 			return false
 		}
 		for i := range pattern.Elements {
-			if !e.matchInfer(&ua.Elements[i], &pattern.Elements[i], inferred, depth+1) {
+			if !e.matchInferWithVariance(&ua.Elements[i], &pattern.Elements[i], inferred, contravariant, depth+1) {
 				return false
 			}
 		}
@@ -611,13 +621,14 @@ func (e *Evaluator) matchInfer(actual, pattern *frontend.Type, inferred map[stri
 		if ua.Kind != frontend.KindFunction {
 			return false
 		}
+		// 函数参数处于逆变位置，翻转 variance 标志。
 		if len(pattern.Params) == 1 && pattern.Params[0].Rest {
 			tupleElems := make([]frontend.Type, len(ua.Params))
 			for i, p := range ua.Params {
 				tupleElems[i] = p.Type
 			}
 			tupleType := frontend.Type{Kind: frontend.KindTuple, Elements: tupleElems}
-			if !e.matchInfer(&tupleType, &pattern.Params[0].Type, inferred, depth+1) {
+			if !e.matchInferWithVariance(&tupleType, &pattern.Params[0].Type, inferred, !contravariant, depth+1) {
 				return false
 			}
 		} else {
@@ -625,7 +636,7 @@ func (e *Evaluator) matchInfer(actual, pattern *frontend.Type, inferred map[stri
 				return false
 			}
 			for i := range pattern.Params {
-				if !e.matchInfer(&ua.Params[i].Type, &pattern.Params[i].Type, inferred, depth+1) {
+				if !e.matchInferWithVariance(&ua.Params[i].Type, &pattern.Params[i].Type, inferred, !contravariant, depth+1) {
 					return false
 				}
 			}
@@ -634,7 +645,7 @@ func (e *Evaluator) matchInfer(actual, pattern *frontend.Type, inferred map[stri
 			if ua.Result == nil {
 				return false
 			}
-			return e.matchInfer(ua.Result, pattern.Result, inferred, depth+1)
+			return e.matchInferWithVariance(ua.Result, pattern.Result, inferred, contravariant, depth+1)
 		}
 		return true
 	case frontend.KindObject:
@@ -653,7 +664,7 @@ func (e *Evaluator) matchInfer(actual, pattern *frontend.Type, inferred map[stri
 				}
 				return false
 			}
-			if !e.matchInfer(&ap.Type, &pp.Type, inferred, depth+1) {
+			if !e.matchInferWithVariance(&ap.Type, &pp.Type, inferred, contravariant, depth+1) {
 				return false
 			}
 		}
@@ -663,7 +674,7 @@ func (e *Evaluator) matchInfer(actual, pattern *frontend.Type, inferred map[stri
 	case frontend.KindUnion:
 		for i := range pattern.Members {
 			snap := cloneTypeMap(inferred)
-			if e.matchInfer(ua, &pattern.Members[i], snap, depth+1) {
+			if e.matchInferWithVariance(ua, &pattern.Members[i], snap, contravariant, depth+1) {
 				for k, v := range snap {
 					inferred[k] = v
 				}
@@ -676,13 +687,13 @@ func (e *Evaluator) matchInfer(actual, pattern *frontend.Type, inferred map[stri
 			if ua.Kind != frontend.KindPromise || ua.Element == nil {
 				return false
 			}
-			return e.matchInfer(ua.Element, &pattern.TypeArgs[0], inferred, depth+1)
+			return e.matchInferWithVariance(ua.Element, &pattern.TypeArgs[0], inferred, contravariant, depth+1)
 		}
 		if pattern.Name == "Array" && len(pattern.TypeArgs) == 1 {
 			if ua.Kind != frontend.KindArray || ua.Element == nil {
 				return false
 			}
-			return e.matchInfer(ua.Element, &pattern.TypeArgs[0], inferred, depth+1)
+			return e.matchInferWithVariance(ua.Element, &pattern.TypeArgs[0], inferred, contravariant, depth+1)
 		}
 	}
 	return false
