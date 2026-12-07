@@ -1083,8 +1083,25 @@ func entryPath(g *graph.Graph) string {
 	return g.Entry.Path
 }
 
+// activeHostTarget 返回当前宿主的活动目标平台：优先读取 .work/toolchain/toolchain.json 的 report.Target，
+// 未准备报告时回退锁文件主目标。
+func (a *app) activeHostTarget(lock *toolchain.Lock) string {
+	if a.hasRoot {
+		if rep, err := toolchain.LoadReport(filepath.Join(a.root, filepath.FromSlash(toolchain.ReportPath))); err == nil && strings.TrimSpace(rep.Target) != "" {
+			return strings.TrimSpace(rep.Target)
+		}
+	}
+	if lock != nil {
+		if lock.Targets.Primary != "" {
+			return lock.Targets.Primary
+		}
+		return lock.Targets.Host
+	}
+	return toolchain.HostTarget()
+}
+
 // checkBuildTarget 核对 --target 是否落在锁文件登记的 Tier 1 / Tier 2 目标清单中；
-// 省略 --target 时使用宿主默认主目标。未登记目标按能力限制退出 3。
+// 省略 --target 时优先使用当前已准备宿主的活动目标平台。未登记目标按能力限制退出 3。
 func (a *app) checkBuildTarget(target string) (*toolchain.TargetInfo, error) {
 	if !a.hasRoot {
 		if target == "" {
@@ -1101,10 +1118,7 @@ func (a *app) checkBuildTarget(target string) (*toolchain.TargetInfo, error) {
 	}
 	want := target
 	if want == "" {
-		want = lock.Targets.Primary
-		if want == "" {
-			want = lock.Targets.Host
-		}
+		want = a.activeHostTarget(lock)
 	}
 	info, ok := lock.LookupTarget(want)
 	if !ok {
@@ -1115,7 +1129,7 @@ func (a *app) checkBuildTarget(target string) (*toolchain.TargetInfo, error) {
 	return &info, nil
 }
 
-// checkRunTarget 核对 --target 是否可在当前宿主机实机执行：Tier 2 交叉目标明确按
+// checkRunTarget 核对 --target 是否可在当前宿主机实机执行：非当前宿主的交叉目标明确按
 // target.not-host-runnable 拒绝，未登记目标按 target.unsupported 拒绝。
 func (a *app) checkRunTarget(target string) (*toolchain.TargetInfo, error) {
 	if target == "" {
@@ -1125,7 +1139,12 @@ func (a *app) checkRunTarget(target string) (*toolchain.TargetInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.HostRunnable {
+	var lock *toolchain.Lock
+	if a.hasRoot {
+		lock, _ = toolchain.LoadLock(filepath.Join(a.root, filepath.FromSlash(toolchain.LockPath)))
+	}
+	hostTarget := a.activeHostTarget(lock)
+	if !info.HostRunnable && info.Name != hostTarget {
 		return nil, diagnostic.New(diagnostic.Capability, "target.not-host-runnable",
 			"目标 %s 属于 Tier %d（%s），不能在当前宿主直接执行；请改用 tynel build --target %s 生成产物后在对应平台运行",
 			info.Name, info.Tier, info.Status, info.Name)
