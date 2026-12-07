@@ -1,0 +1,152 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// FormatJSON 生成带缩进的确定性 JSON。
+func FormatJSON(inv *Inventory) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(inv); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// RenderMarkdown 由 Inventory 确定性生成完整 Markdown 审计报告。
+func RenderMarkdown(inv *Inventory) []byte {
+	var b strings.Builder
+	b.WriteString("# TypeScript 7.0.2 Grammar Inventory（机器可审计六层覆盖矩阵）\n\n")
+	b.WriteString("> 本文档由 `go run ./tools/grammar-inventory` 自动生成，严禁手工修改；机器可读真源为 [grammar-inventory-ts702.json](grammar-inventory-ts702.json)。\n")
+	fmt.Fprintf(&b, "> 上游语法基线：`%s` 标签 `%s`（提交 `%s`）\n", inv.UpstreamRepo, inv.UpstreamTag, inv.UpstreamCommit)
+	fmt.Fprintf(&b, "> 编译器契约：NIR Schema %d（`tynel-nir/%d`），双后端覆盖由 `gofork.FeatureMatrix()` 与 `c99.FeatureMatrix()` 实时交叉计算。\n\n", inv.NIRSchema, inv.NIRSchema)
+
+	b.WriteString("## 1. 审计总览\n\n")
+	b.WriteString("| 统计维度 | 数量 | 说明 |\n")
+	b.WriteString("| --- | ---: | --- |\n")
+	fmt.Fprintf(&b, "| 上游 `ast.Kind` 总数 | %d | `KindUnknown` (0) .. `KindNotEmittedTypeElement` (%d) 全量盘点，零遗漏 |\n",
+		inv.Summary.TotalUpstreamKinds, inv.Summary.TotalUpstreamKinds-1)
+	fmt.Fprintf(&b, "| 语法树 AST 节点（`parse-tree`） | %d | `KindQualifiedName` .. `KindSourceFile`（15 个上游分组） |\n", inv.Summary.ByGroup["parse-tree"])
+	fmt.Fprintf(&b, "| 词法 Token / 运算符 / 关键字（`token`） | %d | 含字面量、运算符、赋值、关键字与 Trivia |\n", inv.Summary.ByGroup["token"])
+	fmt.Fprintf(&b, "| JSDoc 节点（`jsdoc`） | %d | 编译期擦除，供 `docgen` / `lsp` 消费 |\n", inv.Summary.ByGroup["jsdoc"])
+	fmt.Fprintf(&b, "| 上游内部合成节点（`internal`） | %d | `SyntaxList`、错误恢复与转换器内部节点 |\n\n", inv.Summary.ByGroup["internal"])
+
+	b.WriteString("### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）\n\n")
+	b.WriteString("| 状态 | 数量 | 含义 |\n")
+	b.WriteString("| --- | ---: | --- |\n")
+	for _, row := range []struct{ key, desc string }{
+		{"supported", "Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 均打通（子边界见备注）"},
+		{"planned", "已识别的真实语法缺口，纳入下一阶段（Stage 22）系统性收敛候选"},
+		{"deferred", "技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型）"},
+		{"rejected", "明确永久拒绝的安全/静态性红线（`as`、`<T>x`、`x!`）"},
+		{"not-targeted", "永久不纳入目标的 JS/CJS 历史语法（`with`、`delete`、`import = require`、`export as namespace`）"},
+		{"internal", "上游合成或错误恢复占位节点（`SyntheticExpression`、`MissingDeclaration`）"},
+	} {
+		fmt.Fprintf(&b, "| `%s` | %d | %s |\n", row.key, inv.Summary.ParseTreeByStatus[row.key], row.desc)
+	}
+	b.WriteString("\n")
+
+	b.WriteString("## 2. 已审计的真实缺口台账（Planned & Deferred）\n\n")
+	b.WriteString("### 2.1 Planned 缺口（Stage 22 优先收敛候选）\n\n")
+	b.WriteString("| AST Kind | 分组 | 当前阻塞层 | 诊断码 | 边界说明 |\n")
+	b.WriteString("| --- | --- | --- | --- | --- |\n")
+	for _, n := range inv.Nodes {
+		if n.Status != "planned" {
+			continue
+		}
+		fmt.Fprintf(&b, "| `%s` | `%s` | Parser=`%s` / SEMA=`%s` / Cap=`%s` | `%s` | %s |\n",
+			n.Name, n.Section, n.Layers.Parser, n.Layers.SEMA, n.Layers.Capability, dashIfEmpty(n.Layers.DiagCode), escapeMDCell(n.Notes))
+	}
+	b.WriteString("\n### 2.2 Deferred 节点（待独立 RFC）\n\n")
+	b.WriteString("| AST Kind | 分组 | 诊断码 | 说明 |\n")
+	b.WriteString("| --- | --- | --- | --- |\n")
+	for _, n := range inv.Nodes {
+		if n.Status != "deferred" {
+			continue
+		}
+		fmt.Fprintf(&b, "| `%s` | `%s` | `%s` | %s |\n", n.Name, n.Section, dashIfEmpty(n.Layers.DiagCode), escapeMDCell(n.Notes))
+	}
+	b.WriteString("\n")
+
+	b.WriteString("## 3. 完整语法树 AST 节点六层覆盖矩阵（141 项）\n\n")
+	b.WriteString("| ID | AST Node | 分组 | 状态 | Parser | SEMA | Capability | Lowering | NIR | GoFork | C99 | 边界说明 |\n")
+	b.WriteString("| ---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	for _, n := range inv.Nodes {
+		if n.Group != "parse-tree" {
+			continue
+		}
+		fmt.Fprintf(&b, "| %d | `%s` | %s | `%s` | `%s` | `%s` | `%s` | `%s` | %s | `%s` | `%s` | %s |\n",
+			n.ID, n.Name, n.Section, n.Status,
+			n.Layers.Parser, n.Layers.SEMA, formatCapCell(n.Layers), n.Layers.Lowering,
+			formatNIRCell(n.Layers), n.Layers.GoFork, n.Layers.C99, escapeMDCell(n.Notes))
+	}
+	b.WriteString("\n")
+
+	b.WriteString("## 4. 具独立语义的 Token / 运算符 / 关键字覆盖矩阵\n\n")
+	b.WriteString("| ID | Token Kind | 分组 | 状态 | Parser | SEMA | Capability | Lowering | NIR | GoFork | C99 | 边界说明 |\n")
+	b.WriteString("| ---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	for _, n := range inv.Nodes {
+		if n.Group != "token" {
+			continue
+		}
+		if _, ok := semanticTokenSpecs[n.Name]; !ok {
+			continue
+		}
+		fmt.Fprintf(&b, "| %d | `%s` | %s | `%s` | `%s` | `%s` | `%s` | `%s` | %s | `%s` | `%s` | %s |\n",
+			n.ID, n.Name, n.Section, n.Status,
+			n.Layers.Parser, n.Layers.SEMA, formatCapCell(n.Layers), n.Layers.Lowering,
+			formatNIRCell(n.Layers), n.Layers.GoFork, n.Layers.C99, escapeMDCell(n.Notes))
+	}
+	b.WriteString("\n")
+
+	b.WriteString("## 5. 其余词法 Token、JSDoc 与内部节点统计\n\n")
+	fmt.Fprintf(&b, "- **纯词法分隔符 / Trivia / 上下文关键字**：共 %d 项，统一标记为 `lexical`，由上游词法器与语法器消费，不构成独立语义节点；完整清单见 [grammar-inventory-ts702.json](grammar-inventory-ts702.json)。\n",
+		inv.Summary.ByStatus["lexical"])
+	fmt.Fprintf(&b, "- **JSDoc 节点**：共 %d 项（`KindJSDocTypeExpression` .. `KindJSDocImportTag`），统一标记为 `erased`，供 `tynel doc` 与 `tynel lsp` 消费。\n",
+		inv.Summary.ByGroup["jsdoc"])
+	fmt.Fprintf(&b, "- **上游内部合成 / 转换节点**：共 %d 项（`KindSyntaxList`、`KindJSTypeAliasDeclaration`、`KindJSImportDeclaration`、`KindNotEmittedStatement`、`KindPartiallyEmittedExpression`、`KindSyntheticReferenceExpression`、`KindNotEmittedTypeElement`），统一标记为 `internal`。\n",
+		inv.Summary.ByGroup["internal"])
+
+	return []byte(b.String())
+}
+
+func formatCapCell(l LayerCoverage) string {
+	if l.DiagCode != "" {
+		return l.Capability + " (" + l.DiagCode + ")"
+	}
+	return l.Capability
+}
+
+func formatNIRCell(l LayerCoverage) string {
+	var parts []string
+	parts = append(parts, l.NIROps...)
+	parts = append(parts, l.NIRTypes...)
+	if len(parts) == 0 {
+		if l.Lowering == "erased" {
+			return "`erased`"
+		}
+		return "—"
+	}
+	if len(parts) > 4 {
+		return "`" + strings.Join(parts[:4], "`, `") + "` …"
+	}
+	return "`" + strings.Join(parts, "`, `") + "`"
+}
+
+func dashIfEmpty(s string) string {
+	if s == "" {
+		return "—"
+	}
+	return s
+}
+
+func escapeMDCell(s string) string {
+	return strings.ReplaceAll(s, "|", `\|`)
+}
+

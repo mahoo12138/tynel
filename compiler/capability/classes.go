@@ -22,7 +22,7 @@ func (c *checker) indexClasses() {
 					c.classByName[resolved.Name] = append(c.classByName[resolved.Name], d)
 				}
 			}
-		case frontend.DeclConstructor, frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField:
+		case frontend.DeclConstructor, frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField, frontend.DeclStaticBlock:
 			if d.Owner != 0 {
 				c.classMembers[d.Owner] = append(c.classMembers[d.Owner], d)
 			}

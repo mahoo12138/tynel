@@ -569,14 +569,34 @@ func (l *lowerer) tryAccessorRead(n *frontend.Node, sc *scope, depth int) (*nir.
 	}
 	base := &n.Children[0]
 
+	unwrapAccessor := func(callExpr *nir.Expr, valType int, pre []nir.Stmt) (*nir.Expr, []nir.Stmt, bool, error) {
+		if n.Type != nil {
+			if got, err := l.types.id(n.Type); err == nil && valType != got && got != nir.TypeNull && got != nir.TypeUndefined {
+				if l.types.isUnionMember(valType, got) {
+					name := l.tempName()
+					l.addTempBinding(sc, name, got, l.pos(n.Start))
+					pre = append(pre, nir.Stmt{
+						Op:    nir.OpUnwrap,
+						Name:  name,
+						Type:  got,
+						Value: callExpr,
+						Pos:   l.pos(n.Start),
+					})
+					return localExpr(name, l.pos(n.Start)), pre, true, nil
+				}
+			}
+		}
+		return callExpr, pre, true, nil
+	}
+
 	// 1. 静态 getter
 	if cls, ok := l.resolveClassRef(base); ok {
 		if ownerCls, getter := l.findClassAccessorChain(cls.ID, n.Name, "get", true); ownerCls != nil && getter != nil {
-			fnName, _, _, err := l.resolveAccessorFnName(cls, ownerCls, getter, nil, 0, n.Start)
+			fnName, valType, _, err := l.resolveAccessorFnName(cls, ownerCls, getter, nil, 0, n.Start)
 			if err != nil {
 				return nil, nil, true, err
 			}
-			return &nir.Expr{Op: nir.OpCall, Function: fnName, Pos: l.pos(n.Start)}, nil, true, nil
+			return unwrapAccessor(&nir.Expr{Op: nir.OpCall, Function: fnName, Pos: l.pos(n.Start)}, valType, nil)
 		}
 		return nil, nil, false, nil
 	}
@@ -597,7 +617,7 @@ func (l *lowerer) tryAccessorRead(n *frontend.Node, sc *scope, depth int) (*nir.
 			return nil, nil, true, err
 		}
 	}
-	fnName, _, _, err := l.resolveAccessorFnName(recvCls, ownerCls, getter, resolvedBase, recvTypeID, n.Start)
+	fnName, valType, _, err := l.resolveAccessorFnName(recvCls, ownerCls, getter, resolvedBase, recvTypeID, n.Start)
 	if err != nil {
 		return nil, nil, true, err
 	}
@@ -605,12 +625,12 @@ func (l *lowerer) tryAccessorRead(n *frontend.Node, sc *scope, depth int) (*nir.
 	if err != nil {
 		return nil, nil, true, err
 	}
-	return &nir.Expr{
+	return unwrapAccessor(&nir.Expr{
 		Op:       nir.OpCall,
 		Function: fnName,
 		Args:     []nir.Expr{*recvVal},
 		Pos:      l.pos(n.Start),
-	}, recvPre, true, nil
+	}, valType, recvPre)
 }
 
 // tryAccessorWrite 尝试将属性赋值 `obj.prop = rhs` 或 `Cls.prop = rhs` 降级为 setter 调用。
@@ -775,6 +795,124 @@ func (l *lowerer) tryAccessorCompoundWrite(n, target, rhs *frontend.Node, op str
 			Pos:      l.pos(n.Start),
 		},
 		Pos: l.pos(n.Start),
+	})
+	return pre, true, nil
+}
+
+// tryAccessorLogicalCompoundWrite 将访问器上的 ||=、&&=、??= 降级为 getter + 短路条件 + setter 调用。
+// 短路未触发时不求值右操作数且不调用 setter。
+func (l *lowerer) tryAccessorLogicalCompoundWrite(n, target, rhs *frontend.Node, sc *scope) ([]nir.Stmt, bool, error) {
+	if target.Kind != "PropertyAccessExpression" || target.Op == "?." || target.Name == "" || len(target.Children) != 1 {
+		return nil, false, nil
+	}
+	base := &target.Children[0]
+
+	// 1. 静态访问器
+	if cls, ok := l.resolveClassRef(base); ok {
+		gOwner, getter := l.findClassAccessorChain(cls.ID, target.Name, "get", true)
+		sOwner, setter := l.findClassAccessorChain(cls.ID, target.Name, "set", true)
+		if getter == nil || setter == nil {
+			return nil, false, nil
+		}
+		gFn, valType, _, err := l.resolveAccessorFnName(cls, gOwner, getter, nil, 0, target.Start)
+		if err != nil {
+			return nil, true, err
+		}
+		sFn, _, _, err := l.resolveAccessorFnName(cls, sOwner, setter, nil, 0, target.Start)
+		if err != nil {
+			return nil, true, err
+		}
+		oldName := l.tempName()
+		pre := []nir.Stmt{l.emitTemp(sc, oldName, &nir.Expr{Op: nir.OpCall, Function: gFn, Pos: l.pos(target.Start)}, l.pos(target.Start), valType)}
+		cond, condPre, alwaysSkip, err := l.logicalAssignCond(n.Op, localExpr(oldName, l.pos(target.Start)), valType, n.Start, sc)
+		if err != nil {
+			return nil, true, err
+		}
+		pre = append(pre, condPre...)
+		if alwaysSkip {
+			return pre, true, nil
+		}
+		thenScope := l.childScope(sc, nir.DebugScopePrelude, rhs)
+		rhsVal, rhsPre, err := l.valueAs(rhs, valType, "复合赋值 "+n.Op+" 的右侧", thenScope, 1)
+		if err != nil {
+			return nil, true, err
+		}
+		thenBody := append(rhsPre, nir.Stmt{
+			Op:    nir.OpDiscard,
+			Value: &nir.Expr{Op: nir.OpCall, Function: sFn, Args: []nir.Expr{*rhsVal}, Pos: l.pos(n.Start)},
+			Pos:   l.pos(n.Start),
+		})
+		pre = append(pre, nir.Stmt{
+			Op:   nir.OpIf,
+			Cond: cond,
+			Then: thenBody,
+			Pos:  l.pos(n.Start),
+		})
+		return pre, true, nil
+	}
+
+	// 2. 实例访问器
+	resolvedBase := l.resolvedBaseTypeForNode(base)
+	recvCls, gOwner, getter := l.findInstanceAccessor(base, resolvedBase, target.Name, "get")
+	_, sOwner, setter := l.findInstanceAccessor(base, resolvedBase, target.Name, "set")
+	if getter == nil || setter == nil {
+		return nil, false, nil
+	}
+	recvTypeID := 0
+	if base.Kind == "ThisKeyword" && l.thisType != 0 {
+		recvTypeID = l.thisType
+	} else if resolvedBase != nil {
+		var err error
+		recvTypeID, err = l.types.id(resolvedBase)
+		if err != nil {
+			return nil, true, err
+		}
+	}
+	gFn, valType, _, err := l.resolveAccessorFnName(recvCls, gOwner, getter, resolvedBase, recvTypeID, target.Start)
+	if err != nil {
+		return nil, true, err
+	}
+	sFn, _, _, err := l.resolveAccessorFnName(recvCls, sOwner, setter, resolvedBase, recvTypeID, target.Start)
+	if err != nil {
+		return nil, true, err
+	}
+	recvVal, pre, err := l.expr(base, sc, 1)
+	if err != nil {
+		return nil, true, err
+	}
+	recvName := l.tempName()
+	pre = append(pre, l.emitTemp(sc, recvName, recvVal, l.pos(base.Start), recvTypeID))
+	oldName := l.tempName()
+	oldCall := &nir.Expr{Op: nir.OpCall, Function: gFn, Args: []nir.Expr{*localExpr(recvName, l.pos(base.Start))}, Pos: l.pos(target.Start)}
+	pre = append(pre, l.emitTemp(sc, oldName, oldCall, l.pos(target.Start), valType))
+	cond, condPre, alwaysSkip, err := l.logicalAssignCond(n.Op, localExpr(oldName, l.pos(target.Start)), valType, n.Start, sc)
+	if err != nil {
+		return nil, true, err
+	}
+	pre = append(pre, condPre...)
+	if alwaysSkip {
+		return pre, true, nil
+	}
+	thenScope := l.childScope(sc, nir.DebugScopePrelude, rhs)
+	rhsVal, rhsPre, err := l.valueAs(rhs, valType, "复合赋值 "+n.Op+" 的右侧", thenScope, 1)
+	if err != nil {
+		return nil, true, err
+	}
+	thenBody := append(rhsPre, nir.Stmt{
+		Op: nir.OpDiscard,
+		Value: &nir.Expr{
+			Op:       nir.OpCall,
+			Function: sFn,
+			Args:     []nir.Expr{*localExpr(recvName, l.pos(base.Start)), *rhsVal},
+			Pos:      l.pos(n.Start),
+		},
+		Pos: l.pos(n.Start),
+	})
+	pre = append(pre, nir.Stmt{
+		Op:   nir.OpIf,
+		Cond: cond,
+		Then: thenBody,
+		Pos:  l.pos(n.Start),
 	})
 	return pre, true, nil
 }

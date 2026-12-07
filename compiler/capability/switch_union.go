@@ -35,7 +35,7 @@ func (c *checker) matchUnionObjectMember(lit *frontend.Node, u *frontend.Type) *
 	written := make(map[string]*frontend.Node, len(lit.Children))
 	for i := range lit.Children {
 		f := &lit.Children[i]
-		if f.Kind == "PropertyAssignment" && f.Name != "" && len(f.Children) == 1 {
+		if (f.Kind == "PropertyAssignment" || f.Kind == "ShorthandPropertyAssignment") && f.Name != "" && len(f.Children) == 1 {
 			written[f.Name] = &f.Children[0]
 		} else if f.Kind == "SpreadAssignment" && len(f.Children) == 1 && f.Children[0].Type != nil {
 			srcType := c.facts.ResolveType(f.Children[0].Type)

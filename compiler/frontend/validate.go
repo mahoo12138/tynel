@@ -120,6 +120,13 @@ func (f *Facts) Validate() error {
 			if len(d.Parameters) > 0 {
 				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "%s %q 不应带参数列表", d.Kind, d.Name)
 			}
+		case DeclStaticBlock:
+			if d.Type != nil || d.Result != nil {
+				return diagnostic.New(diagnostic.Internal, "facts.bad-type", "静态代码块 %q 不应带类型摘要", d.Name)
+			}
+			if len(d.Parameters) > 0 {
+				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "静态代码块 %q 不应带参数列表", d.Name)
+			}
 		}
 		if d.Kind != DeclField && d.Kind != DeclStaticField {
 			mutable := d.Kind == DeclLet || d.Kind == DeclModuleLet || d.Kind == DeclVar
@@ -210,7 +217,7 @@ func (f *Facts) Validate() error {
 					return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "类 %q 的 baseClass ID %d 不指向合法基类声明", d.Name, d.BaseClass)
 				}
 			}
-		case DeclConstructor, DeclMethod, DeclField, DeclStaticField:
+		case DeclConstructor, DeclMethod, DeclField, DeclStaticField, DeclStaticBlock:
 			cls, ok := byID[d.Owner]
 			if !ok || cls.Kind != DeclClass {
 				return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "%s %q 的 owner ID %d 不指向类声明", d.Kind, d.Name, d.Owner)
@@ -605,6 +612,8 @@ func (k DeclKind) String() string {
 		return "实例字段"
 	case DeclStaticField:
 		return "静态字段"
+	case DeclStaticBlock:
+		return "静态代码块"
 	case DeclEnum:
 		return "枚举"
 	}

@@ -204,7 +204,7 @@ func TestUncalledFunctionIsStillChecked(t *testing.T) {
 
 func TestBadOperatorIsRejected(t *testing.T) {
 	facts := base()
-	body := node("Block", node("ReturnStatement", binary("**", ident("a", 2), ident("b", 3))))
+	body := node("Block", node("ReturnStatement", binary("==", ident("a", 2), ident("b", 3))))
 	facts.Declarations[0].Body = &body
 	wantCode(t, check(t, facts), "cap.bad-operator")
 }
@@ -516,7 +516,7 @@ func TestShortCircuit(t *testing.T) {
 	facts = base()
 	facts.Declarations[0].Result = &boolean
 	body = node("Block", node("ReturnStatement", compareNode("&&", boolLiteral(false),
-		compareNode("===", binary("**", ident("a", 2), ident("b", 3)), literalNumber()))))
+		compareNode("==", ident("a", 2), literalNumber()))))
 	facts.Declarations[0].Body = &body
 	wantCode(t, check(t, facts), "cap.bad-operator")
 }
@@ -551,7 +551,7 @@ func TestTernary(t *testing.T) {
 
 	facts = base()
 	body = node("Block", node("ReturnStatement", ternaryNode(boolLiteral(false),
-		binary("**", literalNumber(), literalNumber()), literalNumber())))
+		binary("==", literalNumber(), literalNumber()), literalNumber())))
 	facts.Declarations[0].Body = &body
 	wantCode(t, check(t, facts), "cap.bad-operator")
 }

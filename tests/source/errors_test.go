@@ -360,7 +360,7 @@ func TestS71CapabilityRejectsNonErrorThrow(t *testing.T) {
 		{"throw-number", `function run(): void { throw 123; } run();`, "cap.throw-non-error"},
 		{"throw-object", `function run(): void { throw { message: "x" }; } run();`, "cap.throw-non-error"},
 		{"catch-any", `function run(): void { try { throw new Error("a"); } catch (e: any) { console.log(1); } } run();`, "cap.any"},
-		{"catch-unknown", `function run(): void { try { throw new Error("a"); } catch (e: unknown) { console.log(1); } } run();`, "cap.any"},
+		{"catch-unknown", `function run(): void { try { throw new Error("a"); } catch (e: unknown) { console.log(1); } } run();`, "cap.bad-type"},
 	}
 
 	for _, tc := range cases {

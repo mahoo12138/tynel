@@ -740,8 +740,8 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 		case "TypeAliasDeclaration", "InterfaceDeclaration", "ModuleDeclaration":
 			// 类型声明与纯类型模块增强不产生运行时值；能力检查已经核对过类别。
 			continue
-		case "ImportDeclaration", "ExportDeclaration", "EnumDeclaration", "ExportAssignment":
-			// 导入、再导出、编译期枚举与默认导出绑定由模块符号表核对；初始化体本身不产生运行时语句。
+		case "ImportDeclaration", "ExportDeclaration", "EnumDeclaration", "ExportAssignment", "EmptyStatement":
+			// 导入、再导出、编译期枚举、默认导出绑定与空语句不产生运行时语句。
 			continue
 		case "ClassDeclaration":
 			cls, ok := l.classesByID[stmt.Decl]
@@ -845,6 +845,13 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 			return nil, l.fail(stmt.Start, "lower.bad-arity", "return 有 %d 个值", len(stmt.Children))
 		}
 		if l.result == nir.TypeVoid {
+			if stmt.Children[0].Kind == "VoidExpression" {
+				_, pre, err := l.expr(&stmt.Children[0], sc, 1)
+				if err != nil {
+					return nil, err
+				}
+				return append(pre, nir.Stmt{Op: nir.OpReturn, Pos: l.pos(stmt.Start)}), nil
+			}
 			if l.inAsync && stmt.Children[0].Type != nil && l.facts.ResolveType(stmt.Children[0].Type).Kind == frontend.KindPromise {
 				val, pre, err := l.expr(&stmt.Children[0], sc, 1)
 				if err != nil {
@@ -881,6 +888,9 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 			return l.compoundAssignment(inner, sc)
 		case isIncDec(inner):
 			return l.incDecStatement(inner, sc)
+		case inner.Kind == "VoidExpression":
+			_, pre, err := l.expr(inner, sc, 1)
+			return pre, err
 		}
 		arg, ok, err := l.consoleLog(inner)
 		if err != nil {
@@ -927,6 +937,8 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 		return l.jumpStatement(stmt, sc)
 	case "VariableStatement":
 		return l.localDeclaration(stmt, sc)
+	case "EmptyStatement":
+		return nil, nil
 	case "Block":
 		return l.blockStmts(stmt, l.childScope(sc, nir.DebugScopeBranch, stmt))
 	default:
@@ -1943,6 +1955,15 @@ func (l *lowerer) compoundOpExpr(n *frontend.Node, op string, wantID int, left *
 	if err != nil {
 		return nil, nil, err
 	}
+	if op == "**" {
+		return &nir.Expr{
+			Op:       nir.OpNative,
+			Function: "tynel.math.pow",
+			Args:     []nir.Expr{*left, *right},
+			Type:     nir.TypeNumber,
+			Pos:      l.pos(n.Start),
+		}, pre, nil
+	}
 	return &nir.Expr{
 		Op:       nir.OpBinary,
 		Operator: op,
@@ -1952,11 +1973,15 @@ func (l *lowerer) compoundOpExpr(n *frontend.Node, op string, wantID int, left *
 	}, pre, nil
 }
 
-// compoundAssignment 降低独立语句或 for 更新里的 `+=`、`-=`、`*=`、`/=`。
-// `+=` 在目标是 string 时生成 concat，其余情况生成 binary 算术，最后写回目标。
+// compoundAssignment 降低独立语句或 for 更新里的复合赋值。
+// 逻辑复合赋值（||=、&&=、??=）按短路求值降级为 OpIf + OpSet*；
+// `+=` 在目标是 string 时生成 concat，其余算术/位运算生成 binary，最后写回目标。
 func (l *lowerer) compoundAssignment(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 	if len(n.Children) != 2 {
 		return nil, l.fail(n.Start, "lower.bad-arity", "复合赋值 %q 有 %d 个子节点", n.Op, len(n.Children))
+	}
+	if isLogicalCompoundAssignment(n.Op) {
+		return l.logicalCompoundAssignment(n, sc)
 	}
 	op, ok := compoundBinaryOperator(n.Op)
 	if !ok {
@@ -2055,6 +2080,161 @@ func (l *lowerer) compoundAssignment(n *frontend.Node, sc *scope) ([]nir.Stmt, e
 			Value:  value,
 			Pos:    l.pos(n.Start),
 		}), nil
+	default:
+		return nil, l.fail(target.Start, "lower.assign-target", "赋值目标必须是局部 let、对象字段或数组元素")
+	}
+}
+
+// logicalAssignCond 为短路逻辑复合赋值生成「是否需要执行右侧求值并写回」的条件表达式。
+// 当目标类型在静态上不可能满足触发条件（例如非空具体类型上的 ??=）时返回 alwaysSkip=true。
+func (l *lowerer) logicalAssignCond(op string, oldRef *nir.Expr, valTypeID int, offset int, sc *scope) (*nir.Expr, []nir.Stmt, bool, error) {
+	pos := l.pos(offset)
+	switch op {
+	case "||=":
+		if valTypeID != nir.TypeBool {
+			return nil, nil, false, l.fail(offset, "lower.bad-type", "复合赋值 %q 只支持 boolean，实际为 %s", op, l.typeLabel(valTypeID))
+		}
+		return &nir.Expr{Op: nir.OpNot, Operand: oldRef, Pos: pos}, nil, false, nil
+	case "&&=":
+		if valTypeID != nir.TypeBool {
+			return nil, nil, false, l.fail(offset, "lower.bad-type", "复合赋值 %q 只支持 boolean，实际为 %s", op, l.typeLabel(valTypeID))
+		}
+		return oldRef, nil, false, nil
+	case "??=":
+		def := l.types.unionDef(valTypeID)
+		if def == nil {
+			if valTypeID == nir.TypeNull || valTypeID == nir.TypeUndefined {
+				return nil, nil, false, l.fail(offset, "lower.bad-type", "复合赋值 \"??=\" 的目标不能是纯空值 %s", l.typeLabel(valTypeID))
+			}
+			return nil, nil, true, nil
+		}
+		var checks []*nir.Expr
+		for _, m := range def.Members {
+			if m == nir.TypeNull || m == nir.TypeUndefined {
+				checks = append(checks, &nir.Expr{Op: nir.OpIs, Type: m, Operand: oldRef, Pos: pos})
+			}
+		}
+		if len(checks) == 0 {
+			return nil, nil, true, nil
+		}
+		cond, condPre := l.combineOr(checks, sc, offset)
+		return cond, condPre, false, nil
+	default:
+		return nil, nil, false, l.fail(offset, "lower.bad-operator", "不支持的逻辑复合赋值运算符 %q", op)
+	}
+}
+
+// logicalCompoundAssignment 按 ECMA-262 短路语义降低 ||=、&&=、??=：
+// 1. 左值接收者与下标只求值一次；
+// 2. 读取旧值并按条件分支；
+// 3. 仅当条件成立时才求值右操作数并执行写回（或调用 setter）。
+func (l *lowerer) logicalCompoundAssignment(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
+	target, rhs := &n.Children[0], &n.Children[1]
+	buildIf := func(pre []nir.Stmt, oldRef *nir.Expr, valTypeID int, makeWrite func(rhsVal *nir.Expr) nir.Stmt) ([]nir.Stmt, error) {
+		cond, condPre, alwaysSkip, err := l.logicalAssignCond(n.Op, oldRef, valTypeID, n.Start, sc)
+		if err != nil {
+			return nil, err
+		}
+		pre = append(pre, condPre...)
+		if alwaysSkip {
+			return pre, nil
+		}
+		thenScope := l.childScope(sc, nir.DebugScopePrelude, rhs)
+		rhsVal, rhsPre, err := l.valueAs(rhs, valTypeID, "复合赋值 "+n.Op+" 的右侧", thenScope, 1)
+		if err != nil {
+			return nil, err
+		}
+		thenBody := append(rhsPre, makeWrite(rhsVal))
+		return append(pre, nir.Stmt{
+			Op:   nir.OpIf,
+			Cond: cond,
+			Then: thenBody,
+			Pos:  l.pos(n.Start),
+		}), nil
+	}
+	switch target.Kind {
+	case "Identifier":
+		if boxed, ok := l.mutableBoxedTarget(target, sc); ok {
+			oldName := l.tempName()
+			oldRead := &nir.Expr{Op: nir.OpField, Name: "v", Operand: boxed.cellExpr(l.pos(target.Start)), Pos: l.pos(target.Start)}
+			pre := []nir.Stmt{l.emitTemp(sc, oldName, oldRead, l.pos(target.Start), boxed.elemType)}
+			return buildIf(pre, localExpr(oldName, l.pos(target.Start)), boxed.elemType, func(rhsVal *nir.Expr) nir.Stmt {
+				return nir.Stmt{
+					Op:     nir.OpSetField,
+					Object: boxed.cellExpr(l.pos(target.Start)),
+					Name:   "v",
+					Value:  rhsVal,
+					Pos:    l.pos(n.Start),
+				}
+			})
+		}
+		name, wantID, err := l.mutableTarget(target, sc)
+		if err != nil {
+			return nil, err
+		}
+		return buildIf(nil, localExpr(name, l.pos(target.Start)), wantID, func(rhsVal *nir.Expr) nir.Stmt {
+			return nir.Stmt{Op: nir.OpSet, Name: name, Value: rhsVal, Pos: l.pos(n.Start)}
+		})
+	case "PropertyAccessExpression":
+		if stmts, handled, err := l.tryAccessorLogicalCompoundWrite(n, target, rhs, sc); handled {
+			return stmts, err
+		}
+		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
+			if err != nil {
+				return nil, err
+			}
+			oldName := l.tempName()
+			oldRead := &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: l.pos(target.Start)}
+			pre := []nir.Stmt{l.emitTemp(sc, oldName, oldRead, l.pos(target.Start), wantID)}
+			return buildIf(pre, localExpr(oldName, l.pos(target.Start)), wantID, func(rhsVal *nir.Expr) nir.Stmt {
+				return nir.Stmt{Op: nir.OpSetGlobal, Name: gName, Value: rhsVal, Pos: l.pos(n.Start)}
+			})
+		}
+		baseName, prop, pre, err := l.lowerFieldTarget(target, sc)
+		if err != nil {
+			return nil, err
+		}
+		oldName := l.tempName()
+		oldRead := &nir.Expr{
+			Op:      nir.OpField,
+			Name:    prop.Name,
+			Operand: localExpr(baseName, l.pos(target.Children[0].Start)),
+			Pos:     l.pos(target.Start),
+		}
+		pre = append(pre, l.emitTemp(sc, oldName, oldRead, l.pos(target.Start), prop.Type))
+		return buildIf(pre, localExpr(oldName, l.pos(target.Start)), prop.Type, func(rhsVal *nir.Expr) nir.Stmt {
+			return nir.Stmt{
+				Op:     nir.OpSetField,
+				Object: localExpr(baseName, l.pos(target.Children[0].Start)),
+				Name:   prop.Name,
+				Value:  rhsVal,
+				Pos:    l.pos(n.Start),
+			}
+		})
+	case "ElementAccessExpression":
+		baseName, indexName, elemID, pre, err := l.lowerIndexTarget(target, sc)
+		if err != nil {
+			return nil, err
+		}
+		oldName := l.tempName()
+		l.addTempBinding(sc, oldName, elemID, l.pos(target.Start))
+		pre = append(pre, nir.Stmt{
+			Op:    nir.OpIndex,
+			Name:  oldName,
+			Type:  elemID,
+			Value: localExpr(baseName, l.pos(target.Children[0].Start)),
+			Index: localExpr(indexName, l.pos(target.Children[1].Start)),
+			Pos:   l.pos(target.Start),
+		})
+		return buildIf(pre, localExpr(oldName, l.pos(target.Start)), elemID, func(rhsVal *nir.Expr) nir.Stmt {
+			return nir.Stmt{
+				Op:     nir.OpSetIndex,
+				Object: localExpr(baseName, l.pos(target.Children[0].Start)),
+				Index:  localExpr(indexName, l.pos(target.Children[1].Start)),
+				Value:  rhsVal,
+				Pos:    l.pos(n.Start),
+			}
+		})
 	default:
 		return nil, l.fail(target.Start, "lower.assign-target", "赋值目标必须是局部 let、对象字段或数组元素")
 	}
@@ -2378,6 +2558,15 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		if err != nil {
 			return nil, nil, err
 		}
+		if n.Op == "**" {
+			return &nir.Expr{
+				Op:       nir.OpNative,
+				Function: "tynel.math.pow",
+				Args:     []nir.Expr{*left, *right},
+				Type:     nir.TypeNumber,
+				Pos:      l.pos(n.Start),
+			}, pre, nil
+		}
 		return &nir.Expr{Op: nir.OpBinary, Operator: n.Op, Left: left, Right: right, Pos: l.pos(n.Start)}, pre, nil
 	case "PrefixUnaryExpression":
 		return l.unary(n, sc, depth)
@@ -2385,7 +2574,19 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		return l.typeofExpr(n, sc, depth)
 	case "ConditionalExpression":
 		return l.conditional(n, sc, depth)
-	case "CallExpression":
+	case "VoidExpression":
+		if len(n.Children) != 1 {
+			return nil, nil, l.fail(n.Start, "lower.bad-arity", "void 表达式有 %d 个操作数", len(n.Children))
+		}
+		val, pre, err := l.expr(&n.Children[0], sc, depth+1)
+		if err != nil {
+			return nil, nil, err
+		}
+		if val != nil {
+			pre = append(pre, nir.Stmt{Op: nir.OpDiscard, Value: val, Pos: l.pos(n.Start)})
+		}
+		return &nir.Expr{Op: nir.OpUndefined, Pos: l.pos(n.Start)}, pre, nil
+	case "CallExpression", "TaggedTemplateExpression":
 		return l.call(n, sc, depth)
 	case "AwaitExpression":
 		return l.awaitExpr(n, sc, depth)
@@ -2601,8 +2802,8 @@ func (l *lowerer) objectLiteralAs(n *frontend.Node, typeID int, def *nir.TypeDef
 	seen := make(map[string]bool, len(n.Children))
 	for i := range n.Children {
 		child := &n.Children[i]
-		if child.Kind != "PropertyAssignment" || child.Name == "" || len(child.Children) != 1 {
-			return nil, nil, l.fail(child.Start, "lower.unsupported-object", "对象字段必须是 name: value 形式")
+		if (child.Kind != "PropertyAssignment" && child.Kind != "ShorthandPropertyAssignment") || child.Name == "" || len(child.Children) != 1 {
+			return nil, nil, l.fail(child.Start, "lower.unsupported-object", "对象字段必须是 name: value 或简写属性形式")
 		}
 		if seen[child.Name] {
 			return nil, nil, l.fail(child.Start, "lower.duplicate-name", "对象字段 %q 重复", child.Name)
@@ -3011,11 +3212,11 @@ func (l *lowerer) arrayLiteral(n *frontend.Node, sc *scope, depth int) (*nir.Exp
 		if hasSpreadNode(n.Children) {
 			return l.lowerTupleSpread(n, id, def, sc, depth)
 		}
-		if len(n.Children) != len(def.Elements) {
+		if len(n.Children) > len(def.Elements) {
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "元组字面量有 %d 个元素，类型需要 %d 个", len(n.Children), len(def.Elements))
 		}
 		var pre []nir.Stmt
-		items := make([]nir.Expr, 0, len(n.Children))
+		items := make([]nir.Expr, 0, len(def.Elements))
 		for i := range n.Children {
 			child := &n.Children[i]
 			if child.Kind == "SpreadElement" || child.Kind == "OmittedExpression" {
@@ -3029,6 +3230,12 @@ func (l *lowerer) arrayLiteral(n *frontend.Node, sc *scope, depth int) (*nir.Exp
 			name := l.tempName()
 			pre = append(pre, l.emitTemp(sc, name, value, l.pos(child.Start), def.Elements[i]))
 			items = append(items, *localExpr(name, l.pos(child.Start)))
+		}
+		if len(items) < len(def.Elements) {
+			items, pre, err = l.padOptionalTupleTrailing(items, pre, def.Elements, n.Start, sc)
+			if err != nil {
+				return nil, nil, err
+			}
 		}
 		name := l.tempName()
 		l.addTempBinding(sc, name, id, l.pos(n.Start))
@@ -5095,15 +5302,26 @@ func isValueKind(k frontend.Kind) bool {
 
 func isArithmetic(op string) bool {
 	switch op {
-	case "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>":
+	case "+", "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>", ">>>":
 		return true
 	}
 	return false
 }
 
 func isSupportedCompoundAssignment(op string) bool {
+	if isLogicalCompoundAssignment(op) {
+		return true
+	}
 	_, ok := compoundBinaryOperator(op)
 	return ok
+}
+
+func isLogicalCompoundAssignment(op string) bool {
+	switch op {
+	case "&&=", "||=", "??=":
+		return true
+	}
+	return false
 }
 
 func compoundBinaryOperator(op string) (string, bool) {
@@ -5118,6 +5336,8 @@ func compoundBinaryOperator(op string) (string, bool) {
 		return "/", true
 	case "%=":
 		return "%", true
+	case "**=":
+		return "**", true
 	case "&=":
 		return "&", true
 	case "|=":

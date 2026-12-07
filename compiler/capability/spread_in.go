@@ -134,8 +134,11 @@ func (c *checker) checkTupleElemsWithSpread(n *frontend.Node, wantElems []fronte
 		c.valueNode(child, "元组元素")
 		slot++
 	}
-	if slot != len(wantElems) {
-		c.report(n.Start, "cap.bad-type", "元组字面量有 %d 个元素，类型需要 %d 个", slot, len(wantElems))
+	for ; slot < len(wantElems); slot++ {
+		if !c.assignableTo(&frontend.Type{Kind: frontend.KindUndefined}, &wantElems[slot]) {
+			c.report(n.Start, "cap.bad-type", "元组字面量有 %d 个元素，类型需要 %d 个", slot, len(wantElems))
+			return
+		}
 	}
 }
 
@@ -170,9 +173,9 @@ func (c *checker) checkObjectLiteralWithSpread(value *frontend.Node, want *front
 	for i := range value.Children {
 		field := &value.Children[i]
 		switch field.Kind {
-		case "PropertyAssignment":
+		case "PropertyAssignment", "ShorthandPropertyAssignment":
 			if field.Name == "" || len(field.Children) != 1 {
-				c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是 name: value 形式")
+				c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是 name: value 或简写属性形式")
 				continue
 			}
 			if seenDirect[field.Name] {

@@ -125,6 +125,9 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			if exp.TypeOnly {
 				return resolvedExport{}, false, nil
 			}
+			if exp.Namespace && exp.FromModule != "" && exp.FromName == "*" {
+				return resolvedExport{}, false, nil
+			}
 			if exp.FromModule != "" {
 				fromName := exp.FromName
 				if fromName == "" {
@@ -212,6 +215,46 @@ func Build(units []Unit, order []string) (*Merged, error) {
 		if _, err := expandModule(path, map[string]bool{}); err != nil {
 			return nil, err
 		}
+	}
+
+	var resolveNamespaceTarget func(modPath, name string, visiting map[string]bool) (string, nsRef, bool)
+	resolveNamespaceTarget = func(modPath, name string, visiting map[string]bool) (string, nsRef, bool) {
+		key := modPath + "#" + name
+		if visiting[key] {
+			return "", nsRef{}, false
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
+		if exp, ok := rawExports[modPath][name]; ok {
+			if exp.TypeOnly {
+				return "", nsRef{}, false
+			}
+			if exp.Namespace && exp.FromModule != "" && exp.FromName == "*" {
+				return exp.FromModule, nsRef{}, true
+			}
+			if exp.Namespace && exp.FromModule == "" {
+				return "", nsRef{module: modPath, name: exp.Name}, true
+			}
+			if exp.FromModule != "" {
+				fromName := exp.FromName
+				if fromName == "" {
+					fromName = exp.Name
+				}
+				return resolveNamespaceTarget(exp.FromModule, fromName, visiting)
+			}
+			return "", nsRef{}, false
+		}
+		if name != "default" {
+			for _, se := range starExports[modPath] {
+				if se.TypeOnly {
+					continue
+				}
+				if mod, tsNs, ok := resolveNamespaceTarget(se.FromModule, name, visiting); ok {
+					return mod, tsNs, true
+				}
+			}
+		}
+		return "", nsRef{}, false
 	}
 
 	merged := &frontend.Facts{
@@ -314,8 +357,12 @@ func Build(units []Unit, order []string) (*Merged, error) {
 				nsImports[imp.Local] = imp.Module
 				continue
 			}
-			if exp, ok := rawExports[imp.Module][imp.Imported]; ok && exp.Namespace {
-				namedNsImports[imp.Local] = nsRef{module: imp.Module, name: exp.Name}
+			if nsMod, tsNs, ok := resolveNamespaceTarget(imp.Module, imp.Imported, map[string]bool{}); ok {
+				if nsMod != "" {
+					nsImports[imp.Local] = nsMod
+				} else {
+					namedNsImports[imp.Local] = tsNs
+				}
 				continue
 			}
 			if id, ok := resolveMember(imp.Module, imp.Imported); ok && id != 0 {
@@ -370,7 +417,7 @@ func Build(units []Unit, order []string) (*Merged, error) {
 				callTargets[call.Start] = remapID(call.Callee, ids[path])
 			}
 		}
-		m.Bodies[path] = remapNode(unit.Facts.Module, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, typeTableOffset)
+		m.Bodies[path] = remapNode(unit.Facts.Module, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, resolveNamespaceTarget, typeTableOffset)
 		for _, decl := range unit.Facts.Declarations {
 			copy := decl
 			copy.ID = ids[path][decl.ID]
@@ -393,8 +440,8 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			copy.Type = frontend.RemapTypePtrRefs(decl.Type, typeTableOffset)
 			copy.Result = frontend.RemapTypePtrRefs(decl.Result, typeTableOffset)
 			copy.Parameters = remapIDs(decl.Parameters, ids[path])
-			copy.Body = remapNode(decl.Body, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, typeTableOffset)
-			copy.Pattern = remapNode(decl.Pattern, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, typeTableOffset)
+			copy.Body = remapNode(decl.Body, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, resolveNamespaceTarget, typeTableOffset)
+			copy.Pattern = remapNode(decl.Pattern, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, resolveNamespaceTarget, typeTableOffset)
 			merged.Declarations = append(merged.Declarations, copy)
 		}
 		for _, ref := range unit.Facts.References {
@@ -548,7 +595,7 @@ func propertyAccessChain(n *frontend.Node) (root string, parts []string, ok bool
 	return cur.Name, parts, true
 }
 
-func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[int]int, nsImports map[string]string, namedNsImports map[string]nsRef, resolveMember func(string, string) (int, bool), typeOffset int) *frontend.Node {
+func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[int]int, nsImports map[string]string, namedNsImports map[string]nsRef, resolveMember func(string, string) (int, bool), resolveNamespaceTarget func(string, string, map[string]bool) (string, nsRef, bool), typeOffset int) *frontend.Node {
 	if n == nil {
 		return nil
 	}
@@ -563,22 +610,40 @@ func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[in
 	}
 	out.Children = make([]frontend.Node, len(n.Children))
 	for i := range n.Children {
-		child := remapNode(&n.Children[i], ids, callTargets, refTargets, nsImports, namedNsImports, resolveMember, typeOffset)
+		child := remapNode(&n.Children[i], ids, callTargets, refTargets, nsImports, namedNsImports, resolveMember, resolveNamespaceTarget, typeOffset)
 		if child != nil {
 			out.Children[i] = *child
 		}
 	}
 	if n.Kind == "PropertyAccessExpression" && out.Target == 0 {
 		if root, parts, ok := propertyAccessChain(&out); ok {
-			if len(parts) == 1 {
-				if targetMod, ok := nsImports[root]; ok {
-					if target, ok := resolveMember(targetMod, parts[0]); ok && target != 0 {
+			if targetMod, ok := nsImports[root]; ok {
+				curMod := targetMod
+				for k := 0; k < len(parts)-1; k++ {
+					nextMod, tsNs, found := resolveNamespaceTarget(curMod, parts[k], map[string]bool{})
+					if !found {
+						curMod = ""
+						break
+					}
+					if nextMod != "" {
+						curMod = nextMod
+						continue
+					}
+					if target, ok := resolveMember(tsNs.module, "$ns$"+tsNs.name+"$"+strings.Join(parts[k+1:], "$")); ok && target != 0 {
+						out.Target = target
+					}
+					curMod = ""
+					break
+				}
+				if out.Target == 0 && curMod != "" {
+					if target, ok := resolveMember(curMod, parts[len(parts)-1]); ok && target != 0 {
 						out.Target = target
 					}
 				}
-			} else if targetMod, ok := nsImports[root]; ok {
-				if target, ok := resolveMember(targetMod, "$ns$"+strings.Join(parts, "$")); ok && target != 0 {
-					out.Target = target
+				if out.Target == 0 && len(parts) > 1 {
+					if target, ok := resolveMember(targetMod, "$ns$"+strings.Join(parts, "$")); ok && target != 0 {
+						out.Target = target
+					}
 				}
 			}
 			if out.Target == 0 {
@@ -590,7 +655,7 @@ func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[in
 			}
 		}
 	}
-	if n.Kind == "CallExpression" && len(out.Children) > 0 && out.Children[0].Kind == "Identifier" {
+	if (n.Kind == "CallExpression" || n.Kind == "TaggedTemplateExpression") && len(out.Children) > 0 && out.Children[0].Kind == "Identifier" {
 		if target, ok := callTargets[n.Start]; ok && target != 0 {
 			out.Children[0].Target = target
 		}
@@ -602,7 +667,7 @@ func collectIdentCalls(n *frontend.Node, out map[int]bool) {
 	if n == nil {
 		return
 	}
-	if n.Kind == "CallExpression" && len(n.Children) > 0 && n.Children[0].Kind == "Identifier" {
+	if (n.Kind == "CallExpression" || n.Kind == "TaggedTemplateExpression") && len(n.Children) > 0 && n.Children[0].Kind == "Identifier" {
 		out[n.Start] = true
 	}
 	for i := range n.Children {

@@ -1,233 +1,201 @@
 # Tynel 语言宪章
 
-> 文档版本：1.0（Stage 16 基线对齐）  
-> 状态：Stage 16 修订，涵盖语言定位、四维兼容性政策与 Stage 16–20 演进治理  
-> 适用基线：Tynel v0.1.0（Stage 15 收口提交 `7c303eaf`，Stage 16 代码审计基线 `490f5f7`，2026-12-04）  
+> 文档版本：1.1（2026-12-07 修订：纳入机器可审计 TypeScript 7.0.2 Grammar Inventory 治理）  
+> 状态：Stage 21 稳定化与多平台 CI 收口基线，确立 Grammar Inventory 为兼容性唯一事实来源  
+> 适用基线：Tynel v0.1.0（Stage 20 验收 + Stage 21 稳定化与 Windows/Linux CI 加固，仓库基线 `16d31c4`，2026-12-07）  
 > 长期路线：[ROADMAP.md](ROADMAP.md)
 
 ## 1. 目的
 
-本文规定 Tynel 作为一门语言长期要做什么、不做什么，以及语法、类型、运行时和后端/平台兼容性怎样分别判断。它回答方向问题，不替代逐项语言行为规范；具体语义以[兼容性矩阵](docs/language/compatibility.md)、[语义索引](docs/language/semantics/README.md)、[v1 版本冻结规范](docs/reference/release-v1-freeze.md)、参考文档和测试为准。
+本文规定 Tynel 作为一门语言长期要做什么、不做什么，以及语法、类型、运行时和后端/平台兼容性如何分层判定与机器审计。它回答方向与治理问题，不替代逐项语言行为规范；具体能力与语义以[TypeScript 7.0.2 机器可审计覆盖矩阵](docs/language/grammar-inventory-ts702.md)（真源 [JSON](docs/language/grammar-inventory-ts702.json)）、[兼容性与运行时能力矩阵](docs/language/compatibility.md)、[语义索引](docs/language/semantics/README.md)、[v1 版本冻结规范](docs/reference/release-v1-freeze.md)及自动化测试为准。
 
 ## 2. 语言定位
 
-Tynel 的长期定位是：**TypeScript 语法超集（TypeScript Syntax Superset），基于 Go Runtime 构建并扩展 Tynel Runtime 能力，拥有独立语言规范与自有语义引擎，面向原生编译并支持编译器核心自举。**
+Tynel 的长期定位是：**以 TypeScript 语法为长期入口（TypeScript Syntax Superset），基于 Go Runtime 构建并扩展 Tynel Runtime 能力，拥有独立语言规范与自有语义引擎，面向原生编译并支持编译器核心自举。**
 
-长期链路是：
+长期链路为：
 
 ```text
 TypeScript 语法
       │
       ▼
-Tynel 语义
+Tynel 独立语义层（SEMA）与能力层（Capability）
       │
       ▼
-Tynel IR
+Tynel NIR（Schema 6，与前端/后端解耦）
       │
       ▼
-Tynel 维护的工具链
+Tynel 维护的工具链（Go Fork 生产后端 / C99 差分后端）
       │
       ▼
-原生可执行文件
-      │
-      ▼
-编译器核心自举
+原生可执行文件 → 编译器核心自举
 ```
 
-Tynel 不是 TypeScript 子集的临时转译器，也不是 Go 编译器的语法适配层。Go 当前提供成熟的编译、链接、运行时和平台能力；这些能力可以被长期复用，但不能反过来决定 Tynel 的公共语言设计。
+Tynel 不是 TypeScript 子集的临时转译器，也不是 Go 编译器的语法适配层。Go 提供成熟的编译、链接、GC、并发调度与跨平台基础设施；这些能力可以被长期复用，但不能反过来决定 Tynel 的公共语言设计。
 
 ## 3. 长期承诺
 
 ### 3.1 TypeScript 语法是长期入口
 
-Tynel 持续以 TypeScript 语法作为开发者编写程序的主要方式。新增字符串、数组、对象、泛型、函数类型、类和异步等能力时，优先沿用 TypeScript 已有的语法表达，不为了后端实现方便另造不兼容的表层语法。
+Tynel 持续以 TypeScript 语法作为开发者编写程序的主要方式。新增语言能力时优先沿用 TypeScript 已有语法表达，不为了后端实现方便另造不兼容的表层语法。
 
-对尚未实现的语法或语言特性，编译器必须给出明确诊断，并在兼容性矩阵中标记状态。不得悄悄改变源码含义，也不得把当前未支持写成永久不支持。
+对尚未实现的语法或语言特性，编译器必须在能力层或语义层给出稳定诊断，并在机器可审计的 Grammar Inventory 中显式登记状态；不得静默改变源码含义，也不得把当前未支持误写成永久不支持。
 
-### 3.2 三种兼容性分开管理
+### 3.2 兼容性必须按层分开管理
 
-「兼容 TypeScript」不是单一承诺。Tynel 分别记录三层：
+「兼容 TypeScript」不是单一承诺。Tynel 分别管理四个独立维度，并通过六层流水线（Parser、SEMA、Capability、Lowering、NIR、Backend）逐节点审计：
 
 | 兼容层次 | 含义 | 长期目标 |
 | --- | --- | --- |
-| 语法兼容 | 能识别 TypeScript 的词法、语法结构和类型语法 | 以锁定的 TypeScript 版本为基线，持续扩大覆盖面 |
-| 类型系统兼容 | 对接口、类型别名、联合、泛型、结构类型等给出类型检查结果 | 分阶段实现。以 Tynel 语言规范为准，不复刻 TypeScript Checker 的全部内部规则 |
-| 运行时语义兼容 | 程序执行时的数值、字符串、对象、异常、求值顺序等行为与 JavaScript / TypeScript 生态的对应关系 | 按特性逐项决定。明确兼容的行为和有意不同的行为 |
-
-TypeScript 主要定义类型语法和类型检查，把运行时行为交给 JavaScript。Tynel 必须把所用部分变成自己的语言规范，因此语法可以保持熟悉，运行时必须有明确、可测试的 Tynel 定义。
+| 语法兼容 | 识别锁定 TypeScript 版本（当前 `7.0.2`）的词法、AST 语法树与类型语法 | 以机器可审计的 Grammar Inventory 盘点全部 351 个上游 `ast.Kind`，系统性收敛缺口 |
+| 类型系统兼容 | 在 `compiler/sema` 中对结构类型、泛型、联合/交叉、条件/映射/模板字面量类型与控制流缩窄给出健全检查 | 以 Tynel 语言规范与健全性测试为准，不复刻 TypeScript Checker 全部内部启发式规则 |
+| 运行时语义兼容 | 数值（binary64）、UTF-16 字符串、对象引用、异常、异步与并发内存模型行为 | 逐项定义明确的 Tynel 运行时契约，明确与 JavaScript 一致和有意不同的行为 |
+| 后端与平台兼容 | NIR Schema 6 在 Go Fork 生产后端、C99 差分后端及多目标平台上的支持边界 | 由后端 `FeatureMatrix` 与多平台 CI 门禁实时校验 |
 
 ### 3.3 Tynel 拥有自己的语言语义
 
-上游 TypeScript Parser、Checker 和 `typescript-go` 可以提供语法树与类型事实，但不能成为 Tynel 语义的最终裁判。Tynel 必须明确规定：
+上游 `microsoft/typescript-go` 仅作为受控的语法解析器与前端事实提供方，不能成为 Tynel 语义的最终裁判。Tynel 通过自有 `compiler/sema`（支持 `TYNEL_CHECKER=sema` 独立模式）明确规定：
 
-- 类型之间的关系、可赋值规则和类型推断边界；
-- 表达式求值顺序、短路行为、控制流与作用域；
-- `number`、`string`、`boolean`、数组、对象等值类型的表示和行为；
-- 函数调用、闭包、模块初始化、异常和异步执行规则；
-- 内存分配、对象身份、可变性、垃圾回收及跨语言调用边界。
+- 结构子类型、型变、泛型推导、类型计算预算与终止性边界；
+- 表达式求值顺序、短路行为、控制流缩窄、必然赋值与效果分析；
+- `number`、`string`、`boolean`、数组、元组、静态对象、类、枚举与判别联合的表示和行为；
+- 闭包捕获、模块初始化顺序、`Error` 栈展开、`using`/`await using` 释放与并发 happens-before 规则；
+- 堆分配、对象身份、Go GC 指针可见性及跨后端 Runtime ABI 边界。
 
-上游对象只能在受控会话内使用。NIR 及后续阶段只消费 Tynel 自有数据，不保存 Go `ir.Node`、Go 类型对象或 TypeScript Checker 句柄。
+上游对象严格限制在 `bridge/tsgo/_adapter` 会话内；NIR 及后续阶段只消费 Tynel 自有纯数据，不保存 Go `ir.Node`、Go 类型对象或 `typescript-go` 句柄。
 
 ### 3.4 Go 是基础设施来源，不是语言边界
 
-Tynel 可以长期维护自己的 Go Toolchain Fork，修改编译器、运行时、链接器和平台适配逻辑。但 Go 的公共语言 API 不能成为 Tynel 的标准库 API。
-
-例如，Tynel 的文件、网络、时间和并发 API 不应直接暴露 `io.Reader`、`os.File`、`context.Context`、goroutine 或 channel 等 Go 语言概念。底层可以借用 Go 实现，公共契约由 Tynel 定义。
+Tynel 维护受控的 Go Toolchain Fork（`tynel-toolchain/1`，overlay 模式，零 `src/runtime` / `cmd/link` / `cmd/asm` 补丁），但绝不把 Go 公共语言 API 或语法（`go`、`chan`、`defer`、`io.Reader`、`context.Context`）暴露为 Tynel 语言 API。底层能力统一通过 `@tynel/*` 公共 `.d.ts` 契约封装，并受 `compiler/stdlib/governance_audit_test.go` 守卫。
 
 ### 3.5 标准库由 Tynel 定义
 
-标准库的公共 API 由 Tynel 的 TypeScript 声明和语义决定，而不是对 Go 包的薄包装。实现可以分为可移植的 Tynel 代码和原生 Runtime 两层，但用户只依赖 `@tynel/*` 这样的 Tynel 模块，不感知底层是否由 Go 实现。
+标准库公共 API 由 Tynel 的 TypeScript 声明与语义定义，实现由可移植 Tynel 代码与受控 Native ABI（`tynel-native-abi/1`）分层承载。用户程序只依赖 `@tynel/*` 模块契约，不感知底层实现语言。
 
 ### 3.6 自举分层推进
 
-自举分为编译器核心自举和完整工具链自举两个层次。编译器主要实现可以由 Tynel 编写，不代表汇编器、链接器、系统库和平台 SDK 也必须由 Tynel 重写。
-
-是否自举成功，以 Bootstrap 过程、Stage 0 / Stage 1 / Stage 2 的连续编译、测试一致性和干净环境重建来判断，不以仓库里是否出现用 Tynel 编写的编译器代码来判断。
+自举分为编译器核心自举和完整工具链自举两个层次。是否自举成功以 Stage 0 / Stage 1 / Stage 2 连续编译、测试一致性与干净环境重建为判据，不以底层汇编器或链接器是否重写为前提。
 
 ## 4. 文档体系与效力
 
 | 文档 | 职责 | 性质 |
 | --- | --- | --- |
-| [ROADMAP.md](ROADMAP.md) | 长期阶段、工作顺序和验收框架 | 规划，不承诺日期 |
-| `LANGUAGE.md` | 语言方向、兼容政策和决策流程 | 政策 |
-| [兼容性矩阵](docs/language/compatibility.md) | 每项 TypeScript 能力的当前状态和阻塞层 | 状态索引 |
-| [语义索引](docs/language/semantics/README.md) | 已定义与未定义语义的规范入口 | 规范入口 |
-| [决策记录](docs/decisions/) | 影响语言、IR、ABI 或兼容性的设计决定 | 决策依据 |
-| [SPEC.md](SPEC.md) | 首版 MVP 的范围契约 | 历史范围契约 |
-| [参考文档](docs/reference/) | 当前实现的行为、协议和错误码 | 描述性参考 |
-| [验证记录](docs/validation/) | 实际执行的命令、结果和时间 | 证据 |
+| [grammar-inventory-ts702.json](docs/language/grammar-inventory-ts702.json) 与 [Markdown 视图](docs/language/grammar-inventory-ts702.md) | 上游 TS 7.0.2 全部 351 个 `ast.Kind` 的六层机器可审计覆盖矩阵 | **语法覆盖唯一真源**（由 `tools/grammar-inventory` 自动生成与防漂移测试守护） |
+| [兼容性与运行时能力矩阵](docs/language/compatibility.md) | 语法汇总、类型系统、Go/Tynel Runtime 能力、后端与并发内存模型总览 | 状态索引（语法部分引用 Grammar Inventory） |
+| [ROADMAP.md](ROADMAP.md) | 历史里程碑、当前基线与下一阶段系统性推进框架 | 规划，不承诺日期 |
+| `LANGUAGE.md` | 语言定位、兼容政策、审计门禁与决策流程 | 宪章与政策 |
+| [语义索引](docs/language/semantics/README.md) | 各领域语言语义规范入口 | 规范入口 |
+| [决策记录](docs/decisions/) | 影响语言、IR、ABI 或兼容性的 ADR | 决策依据 |
+| [参考文档](docs/reference/) | 版本冻结规范、操作支持表、ABI 与错误码 | 描述性参考 |
+| [验证记录](docs/validation/) | 实际执行的命令、结果与时间戳 | 证据 |
 
-发生冲突时，按以下顺序判断：
+发生冲突时，按以下优先级裁决：
 
-1. 当前可执行行为以源码、测试和验证记录为准；
-2. 长期方向以本文和路线图为准；
-3. 实现细节、后端布局和上游内部对象不自动成为语言语义；
-4. 尚未记录的语义视为未定义，必须通过 RFC 或 ADR 补齐，不能从某个后端的偶然行为反推。
+1. 当前可执行行为以源码、自动化测试、后端 `FeatureMatrix` 与 `tools/grammar-inventory --check` 实测结果为准；
+2. 长期方向与红线以本文和路线图为准；
+3. 实现细节、后端内部布局和上游未定义行为不自动成为语言语义；
+4. 未经记录的语义视为未定义，必须先通过 RFC 或 ADR 明确，再修改实现。
 
-## 5. 兼容性政策
+## 5. 兼容性政策与机器审计门禁
 
-### 5.1 版本基线
+### 5.1 版本基线（实测）
 
-当前基线由锁文件与 [v1 版本冻结规范](docs/reference/release-v1-freeze.md) 固定：
-
-| 项目 | 基线 |
+| 项目 | 当前基线 |
 | --- | --- |
-| TypeScript 语法前端 | `microsoft/typescript-go` 标签 `typescript/v7.0.2`，提交 `2bd066d87f5b` |
-| Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，零 `src/runtime` 补丁） |
-| 中间表示与 ABI | NIR Schema 6（`tynel-nir/6`）、`tynel-runtime-abi/1` & `2`、`tynel-native-abi/1`（249 项绑定） |
-| 标准库 | `tynel-stdlib/1`（16 个 `@tynel/*` 模块） |
-| 原生目标 | Tier 1 实机验证：`darwin/arm64`；Tier 2 交叉编译：`linux/arm64`、`linux/amd64`、`windows/amd64` |
-| 语言里程碑 | v0.1.0 / Stage 16 Language Baseline（代码基线 `490f5f7`） |
+| 编译器版本 | `tynel 0.1.0`（Stage 20 收口 + Stage 21 稳定化，基线提交 `16d31c4`） |
+| TypeScript 语法前端 | `microsoft/typescript-go` 标签 `typescript/v7.0.2`，提交 `2bd066d87f5b`（351 个上游 `ast.Kind`） |
+| 独立语义层 | `compiler/sema`（支持 `TYNEL_CHECKER=sema` 独立模式，含类型计算步数与缓存预算） |
+| 中间表示与 ABI | NIR Schema 6（`tynel-nir/6`，冻结）、`tynel-runtime-abi/1` & `2`、`tynel-native-abi/1`（322 项绑定） |
+| Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，overlay 模式，零 `src/runtime` 补丁） |
+| 标准库 | `tynel-stdlib/1`（17 个 `@tynel/*` 模块） |
+| 原生目标 | Tier 1 实机/CI 验证：`darwin/arm64`（本地与 CI）；`linux/amd64`、`windows/amd64` 已接入 CI 端到端测试；`linux/arm64`、`darwin/amd64` 支持纯 Go `CGO_ENABLED=0` 交叉编译 |
 
-`typescript/v7.0.2` 是语法与诊断的参考版本，不等于 Tynel 承诺 TypeScript 7.0 的全部类型规则或 JavaScript 运行时行为。升级前端基线时，必须先运行语法与诊断回归、更新兼容性矩阵，再决定是否跟随。
+`typescript/v7.0.2` 是语法与 AST 盘点的参考基线，不等于承诺 TypeScript 7.0 全部类型启发式规则或完整 JavaScript 运行时行为。升级上游版本时，必须先运行 `go run ./tools/grammar-inventory --check` 捕获全部新增/变更 `ast.Kind`，逐项完成六层登记与回归测试后再合入。
 
 ### 5.2 状态词汇
 
-兼容性矩阵统一使用以下状态，不再使用含义不清的「部分支持」：
+全仓文档与 Grammar Inventory 统一使用以下状态词汇，禁止使用含糊的「部分支持」掩盖阻塞层：
 
 | 状态 | 含义 |
 | --- | --- |
-| `supported` | 语法、Tynel 类型规则和原生运行时语义均通过对应验收 |
-| `syntax-only` | 能识别语法，但尚不能生成可执行程序，也没有稳定的拒绝路径 |
-| `planned` | 已确定方向，尚未实现 |
-| `rejected` | 当前明确拒绝，诊断稳定，有错误码 |
-| `deferred` | 技术方向未定，等待 RFC |
-| `not-targeted` | 明确不属于当前语言目标 |
-
-一个能力可以同时「当前 `rejected`」和「长期 `planned`」。矩阵同时记录当前行为和长期方向；两者不一致时，以矩阵的状态说明为准。必须说明某个能力卡在哪一层：语法、类型规则还是运行时。
+| `supported` | Parser、SEMA、Capability、Lowering、NIR 与 Go Fork 后端均打通并通过正/负/边界/组合测试（若个别子写法受限，必须在备注或对应 Token 条目中显式列出） |
+| `planned` | 已确认的真实语言/语法缺口，纳入路线图待系统性收敛，当前有明确阻塞层记录 |
+| `rejected` | 属于明确的语言安全或静态性红线，当前与长期均稳定拒绝并给出固定错误码（如 `any`、`as`、`<T>x`、`x!`、`==`、`!=`、`var`） |
+| `deferred` | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、`bigint`、正则字面量、构造器类型、动态索引签名） |
+| `not-targeted` | 明确永久不纳入语言目标的历史或动态特性（如 `with`、`delete`、`eval`、CommonJS `import = require`、UMD `export as namespace`） |
+| `erased` | 纯编译期或注释层节点（如 JSDoc、纯类型语法），不产生运行时指令 |
+| `lexical` / `internal` | 纯词法分隔符/Trivia/上下文关键字或上游内部合成节点，不构成独立语言语义节点 |
 
 ### 5.3 什么才算支持
 
-只有 Parser 能解析，不算语言特性完成。新增能力至少需要：
+仅 Parser 能解析，绝不算特性完成。任一语言特性从 `planned` / `deferred` 晋升为 `supported`，必须同时满足以下全部门禁：
 
-- 解析成功用例；
-- 类型正确用例；
-- 类型错误用例；
-- 运行时行为用例；
-- 与其他特性的组合回归用例；
-- 在兼容性矩阵和语义索引中登记状态与规范入口。
-
-「已实现」和「已验证」分开记录。测试没有执行、环境缺失或只覆盖单一平台时，不能标记为 `supported`。
+1. 六层完整打通：Parser/Adapter、SEMA（含 `TYNEL_CHECKER=sema` 独立模式）、Capability、Lowering、NIR/Verify、Go Fork 与 C99（差分等价或构建前显式拒绝）；
+2. 测试覆盖：正向、负向、边界与跨特性组合测试，以及必要的 Node.js / 双后端差分测试；
+3. 工具链适配：受影响的 `fmt`、`doc`、`lsp`、`test`、`debug`、`profile` 无崩溃回归；
+4. 审计同步：更新 `tools/grammar-inventory/spec.go` 并重新生成覆盖矩阵，通过 `go test ./tools/grammar-inventory/...` 与兼容性矩阵同步检查。
 
 ### 5.4 不静默改变语义
 
-修复实现、升级前端或调整后端时，不得让同一段源码在不同版本下产生未记录的不同行为。会改变可观察语义的改动，必须先有 ADR 或 RFC，并更新兼容性矩阵、语义索引和差分测试。
-
-完成标签不可移动。后续文案修订使用独立文档提交；实验结果仍指向原标签。
+修复实现、升级前端或调整后端时，不得让同一段源码在不同版本下产生未记录的可观察行为变化。任何改变可观察语义、NIR Schema 或 Runtime ABI 的改动，必须先通过 ADR 或 RFC 记录，并同步更新 Grammar Inventory、语义索引与差分测试。已完成的历史阶段标签保持不可移动。
 
 ## 6. 版本模型
 
-以下版本分别维护，不用一个版本号混合表达所有兼容性：
+以下版本分别维护，不用单一版本号混用所有兼容承诺：
 
-| 版本 | 内容 |
+| 版本 | 职责 |
 | --- | --- |
-| Language Version | 语言语法和语义版本 |
-| Compiler Version | 编译器实现版本 |
-| NIR Schema Version | 中间表示协议版本 |
-| Runtime ABI Version | 用户程序与 Runtime 的调用契约版本 |
-| Standard Library Version | 标准库公共 API 版本 |
-| Toolchain Version | Go Fork、目标工具、链接器和平台 SDK 的组合版本 |
-
-它们可以有关联，但各自的兼容承诺分别记录。
+| Language Version | 语言语法、类型规则与运行时语义版本 |
+| Compiler Version | 编译器实现与 CLI 版本 |
+| NIR Schema Version | 中间表示协议版本（当前冻结为 `tynel-nir/6`） |
+| Runtime ABI Version | 用户程序与 Runtime 契约版本（Go Fork v1 / C99 v2） |
+| Standard Library Version | `@tynel/*` 公共 API 版本（当前 `tynel-stdlib/1`） |
+| Toolchain Version | Go Fork、补丁清单与工具路由组合版本（当前 `tynel-toolchain/1`） |
 
 ## 7. 决策流程
 
-### 7.1 什么时候需要 ADR
+### 7.1 需要 ADR 的情形
 
-以下改动先记录决策，再实现：
+以下改动须先记录 ADR 再实施：
 
-- 改变语言语义或类型规则；
-- 改变 NIR schema、验证规则或序列化兼容性；
-- 改变 Runtime ABI、对象布局或内存模型；
-- 改变 TypeScript 或 Go 的版本基线；
-- 改变某个能力的兼容性状态；
-- 新增标准库公共模块或原生绑定接口；
-- 引入会影响多个子系统的工具链补丁。
+- 改变语言语义、类型系统健全性规则或永久拒绝红线；
+- 升级或解冻 NIR Schema、改变 Runtime ABI 或内存模型；
+- 升级 TypeScript（`typescript-go`）或 Go 工具链版本基线；
+- 改变 `deferred` / `not-targeted` 特性的长期归属；
+- 新增 `@tynel/*` 标准库公共模块或破坏性变更 Native ABI；
+- 引入影响多子系统的工具链补丁。
 
-### 7.2 什么时候需要 RFC
+### 7.2 需要 RFC 的情形
 
-跨阶段、跨子系统、会持续影响用户代码的方案使用 RFC 讨论，例如字符串编码与索引单位、对象与数组表示、泛型实现策略、异常模型、异步调度和自举顺序。RFC 形成结论后，用 ADR 固化最终决定。
+跨阶段、跨子系统、持续影响用户代码的设计使用 RFC 讨论，例如一等类值与构造器类型、装饰器语义、JSX/TSX、`bigint`/正则字面量、独立 GC 或新后端。RFC 达成结论后由 ADR 固化。
 
-### 7.3 决策记录的最低内容
+### 7.3 最低记录与验收要求
 
-沿用 [0001](docs/decisions/0001-target-darwin-arm64.md) 的结构：背景、选项、决定、影响、代价与风险、复评条件。决策必须说明它约束哪些子系统、需要哪些测试，以及什么情况下重新评估。
+沿用 [ADR 0001](docs/decisions/0001-target-darwin-arm64.md) 结构（背景、选项、决定、影响、代价与风险、复评条件）。落地后同步更新 `tools/grammar-inventory`、`docs/language/compatibility.md`、语义文档与 `docs/validation/` 实测证据。
 
-### 7.4 变更与验收
+## 8. 当前工程基线（Stage 21 收口 + TS 7.0.2 Grammar Inventory）
 
-影响实现的决策落地后，需要：
+截至 2026-12-07（基线提交 `16d31c4`），Tynel 已完成 Stage 0–20 全部主线及 Stage 21 稳定化与多平台 CI 适配，并建立了覆盖上游 TypeScript 7.0.2 全部 **351 个 `ast.Kind`** 的机器可审计六层矩阵：
 
-1. 更新本文或对应语义文档；
-2. 更新兼容性矩阵；
-3. 增加正向、负向和边界用例；
-4. 运行受影响回归并保存验证记录；
-5. 确认旧完成标签和实验历史没有被改写。
+- **语法树 AST 覆盖（141 项 `parse-tree` 节点）**：`98` 项 `supported`、`11` 项 `planned` 缺口、`22` 项 `deferred`、`3` 项永久 `rejected`（类型逃逸红线）、`5` 项 `not-targeted`、`2` 项上游内部占位；
+- **独立语义与类型系统**：`compiler/sema` 支持结构子类型、递归类型、判别联合、交叉类型、`keyof`、索引访问、条件类型/`infer`（含 S21-C 型变感知交集合并）、映射类型、模板字面量类型、可变参数元组、`unknown`、`satisfies`、泛型上下文推导、类型求值缓存与步数预算；
+- **运行时与标准库**：17 个 `@tynel/*` 模块、322 项 Native ABI 绑定，覆盖任务/通道/多路选择/同步原语/顺序一致原子操作/定时器/网络/文件/正则/JSON/加密/测试，含 Stage 21 句柄销毁与资源回收加固；
+- **双后端与多平台**：Go Fork 生产后端（ABI v1）与 C99 差分后端（ABI v2），配套 `init`/`pkg`/`fmt`/`check`/`test`/`doc`/`lsp`/`build`/`run`/`debug`/`profile` 完整工具链与编译器核心自举闭环。
 
-## 8. 当前基线：v0.1.0 / Stage 16 Language Baseline
+## 9. 明确不承诺的事项
 
-截至 2026-12-04（Stage 15 收口 `7c303eaf`、Stage 16 审计基线 `490f5f7`），Tynel 已从历史 `mvp/06-compiler-mvp` 演进为完整的原生编译器工程骨架：
-
-- **独立语义层**：`compiler/sema`（支持 `TYNEL_CHECKER=sema` 独立检查），覆盖结构子类型、递归类型、判别联合、交叉类型、`keyof`、索引访问、条件类型/`infer`、映射类型与 Key Remapping、模板字面量类型、可变参数元组、泛型函数/接口/别名/类/方法及控制流缩窄；
-- **核心语言能力**：字符串与模板插值、静态对象/数组/元组、解构与 `...rest`/展开、闭包、`class`（继承、抽象类、访问器、泛型基类、`instanceof`）、`enum`、重载、`try`/`catch`/`finally`/`throw` 与 `Error`、`async`/`await` 与 `Promise<T>`、静态 `[Symbol.iterator]()` 与同步生成器 `function*`/`yield`/`yield*`；
-- **标准库与双后端**：16 个 `@tynel/*` 内置模块（249 项 Native ABI 绑定）、Go Fork 生产后端与 C99 差分后端、完整开发工具链（`init`/`pkg`/`fmt`/`check`/`test`/`doc`/`lsp`/`build`/`run`/`debug`/`profile`）及编译器核心自举闭环。
-
-逐项能力与 Stage 17–20 剩余缺口以[兼容性矩阵](docs/language/compatibility.md)与 [Stage 16 综合审计报告](docs/validation/stage-16-language-baseline.md)为准。
-
-## 9. 不承诺的事项
-
-- 不承诺完整 TypeScript 类型系统兼容；
-- 不承诺完整 JavaScript 运行时兼容；
-- 不承诺 Node.js API、npm 生态或现有 JavaScript 包的直接运行；
-- 不承诺任意 Go 包可以作为用户 API 导入；
-- 不承诺所有平台同时可用；
-- 不承诺在语义、ABI 或标准库稳定前实现自举。
+- 不承诺无边界兼容全部 TypeScript 类型启发式规则或完整 JavaScript 动态运行时（`eval`、`with`、`Proxy`、动态原型链、`delete`）；
+- 不承诺 `any`、`as`、`<T>x`、`x!` 等不安全类型逃逸口或宽松相等 `==`/`!=`；
+- 不承诺 Node.js 宿主 API、CommonJS `require` 或 npm 生态包直接运行；
+- 不承诺向用户源码直接暴露 Go 语法（`go`/`chan`/`defer`）或任意 Go 包 API；
+- 不承诺引入 Rust 式借用检查、通用 C 原始指针或新宏系统。
 
 ## 10. 复评条件
 
-出现以下情况时重新评估本文：
+出现以下任一情况时重新评估本文：
 
-- 升级 TypeScript 或 Go 基线；
-- 开始字符串、对象、数组等基础值类型的设计；
-- 引入标准库公共 API 或 Native ABI；
-- 开始 Go Toolchain Fork 的实质性修改；
-- 开始编译器自举；
-- 发现某个实现细节正在未经记录地决定用户可见语义。
+- 升级上游 `typescript-go`（超过 `typescript/v7.0.2`）或 Go 工具链基线（超过 `go1.27.3`）；
+- 解冻 NIR Schema 6（升级至 NIR Schema 7）或重构 Runtime ABI；
+- 某项 `deferred` 特性（如装饰器、JSX、一等类构造器、`bigint`）启动正式 RFC；
+- 新增非 Go 生产后端或调整 C99 后端的差分定位；
+- 自动化审计发现实现细节正在未经记录地决定用户可见语义。

@@ -330,18 +330,18 @@ func TestS73ClassSourceAndCapabilityRejects(t *testing.T) {
 			"cap.unbound-method",
 		},
 		{
-			"generic-class",
-			`class Box<T> { constructor(public v: T) {} } function run(): void { const b = new Box<number>(1); console.log(b.v); } run();`,
+			"computed-method",
+			`const k = "m"; class A { [k](): number { return 1; } } function run(): void { const a = new A(); console.log(1); } run();`,
 			"cap.unsupported-syntax",
 		},
 		{
-			"private-identifier",
-			`class A { #x: number = 1; get(): number { return this.#x; } } function run(): void { const a = new A(); console.log(a.get()); } run();`,
+			"class-decorator",
+			`function dec(target: unknown): void {} @dec class A { x: number = 1; } function run(): void { const a = new A(); console.log(a.x); } run();`,
 			"cap.unsupported-syntax",
 		},
 		{
-			"getter-accessor",
-			`class A { private _x: number = 1; get x(): number { return this._x; } } function run(): void { const a = new A(); console.log(a.x); } run();`,
+			"class-expression",
+			`const A = class { x: number = 1; }; function run(): void { const a = new A(); console.log(a.x); } run();`,
 			"cap.unsupported-syntax",
 		},
 	}

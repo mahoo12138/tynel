@@ -33,13 +33,14 @@ const (
 	DeclMethod      DeclKind = "method"
 	DeclField       DeclKind = "field"
 	DeclStaticField DeclKind = "static-field"
+	DeclStaticBlock DeclKind = "static-block"
 	DeclEnum        DeclKind = "enum"
 )
 
 func (k DeclKind) valid() bool {
 	switch k {
 	case DeclFunction, DeclParameter, DeclConst, DeclLocal, DeclLet, DeclModuleLet, DeclVar, DeclStdlib,
-		DeclClass, DeclConstructor, DeclMethod, DeclField, DeclStaticField, DeclEnum:
+		DeclClass, DeclConstructor, DeclMethod, DeclField, DeclStaticField, DeclStaticBlock, DeclEnum:
 		return true
 	}
 	return false

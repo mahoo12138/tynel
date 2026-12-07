@@ -559,17 +559,28 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 			}
 		case ast.IsExportDeclaration(stmt):
 			index := len(module.Children)
+			ed := stmt.AsExportDeclaration()
 			op := "named"
-			if stmt.AsExportDeclaration().ExportClause == nil {
+			if ed.ExportClause == nil {
 				op = "star"
+			} else if ed.ExportClause.Kind == ast.KindNamespaceExport {
+				op = "namespace"
 			}
-			module.Children = append(module.Children, factNode{
+			expNode := factNode{
 				Kind:     "ExportDeclaration",
 				Start:    b.startOf(stmt),
 				Length:   stmt.End() - b.startOf(stmt),
 				Op:       op,
-				TypeOnly: exportIsTypeOnly(stmt.AsExportDeclaration()),
-			})
+				TypeOnly: exportIsTypeOnly(ed),
+			}
+			if ed.Attributes != nil {
+				expNode.Children = append(expNode.Children, factNode{
+					Kind:   "ImportAttributes",
+					Start:  b.startOf(ed.Attributes),
+					Length: ed.Attributes.End() - b.startOf(ed.Attributes),
+				})
+			}
+			module.Children = append(module.Children, expNode)
 			deferred = append(deferred, deferredNode{index: index, node: stmt})
 		case ast.IsExportAssignment(stmt):
 			index := len(module.Children)
@@ -1527,6 +1538,21 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 				b.payload.Declarations = append(b.payload.Declarations, aDecl)
 				b.payload.Declarations = append(b.payload.Declarations, params...)
 				items = append(items, pending{index: accIdx, node: m, isFunc: true})
+			case m.Kind == ast.KindClassStaticBlockDeclaration:
+				b.nextID++
+				sbID := b.nextID
+				sbStart := b.startOf(m)
+				b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
+					ID:     sbID,
+					Module: b.file.FileName(),
+					Owner:  classID,
+					Static: true,
+					Kind:   "static-block",
+					Name:   fmt.Sprintf("$static_block_%d", sbID),
+					Start:  sbStart,
+					Length: m.End() - sbStart,
+				})
+				items = append(items, pending{index: len(b.payload.Declarations) - 1, node: m, isFunc: true})
 			case ast.IsSemicolonClassElement(m):
 				// 忽略空分号类成员
 			default:
@@ -1655,6 +1681,24 @@ func (b *factBuilder) declareExport(node *ast.Node) {
 				TypeOnly:   exportIsTypeOnly(decl),
 				Start:      b.startOf(node),
 				Length:     node.End() - b.startOf(node),
+			})
+		}
+		return
+	}
+	if clause.Kind == ast.KindNamespaceExport {
+		nsName := ""
+		if name := clause.Name(); name != nil {
+			nsName = name.Text()
+		}
+		if module != "" && nsName != "" {
+			b.payload.Exports = append(b.payload.Exports, factExport{
+				Name:       nsName,
+				FromModule: module,
+				FromName:   "*",
+				TypeOnly:   exportIsTypeOnly(decl),
+				Namespace:  true,
+				Start:      b.startOf(clause),
+				Length:     clause.End() - b.startOf(clause),
 			})
 		}
 		return
@@ -1943,6 +1987,17 @@ func (b *factBuilder) declareFunction(node *ast.Node, exported, isDefault bool) 
 
 // fillFunction 在全部声明登记完之后再处理参数默认值、参数解构与函数体。
 func (b *factBuilder) fillFunction(item pending) {
+	if item.node.Kind == ast.KindClassStaticBlockDeclaration {
+		body := item.node.AsClassStaticBlockDeclaration().Body
+		if body != nil {
+			b.declareLocals(body)
+		}
+		b.payload.Declarations[item.index].Body = b.bodyNode(body)
+		if body != nil {
+			b.walk(body)
+		}
+		return
+	}
 	// 先登记参数解构里的叶绑定，使函数体能按 ID 解析这些局部值。
 	for i, param := range item.node.Parameters() {
 		pIdx := item.index + 1 + i
@@ -2154,8 +2209,27 @@ func (b *factBuilder) walk(node *ast.Node) {
 			b.reference(node)
 		}
 		return
+	case ast.IsShorthandPropertyAssignment(node):
+		if name := node.Name(); name != nil && !b.declNameNodes[name] {
+			sym := b.checker.GetShorthandAssignmentValueSymbol(node)
+			if sym == nil {
+				sym = b.checker.GetSymbolAtLocation(name)
+			}
+			module, targetName := b.target(sym)
+			b.payload.References = append(b.payload.References, factReference{
+				Name:         name.Text(),
+				Start:        b.startOf(name),
+				Length:       name.End() - b.startOf(name),
+				Target:       b.lookup(sym),
+				TargetModule: module,
+				TargetName:   targetName,
+			})
+		}
+		return
 	case ast.IsCallExpression(node):
 		b.call(node)
+	case node.Kind == ast.KindTaggedTemplateExpression:
+		b.taggedCall(node)
 	case ast.IsNumericLiteral(node):
 		b.expression(node, "number")
 	case ast.IsBooleanLiteral(node):
@@ -2258,6 +2332,46 @@ func (b *factBuilder) call(node *ast.Node) {
 		}
 	}
 	b.payload.Calls = append(b.payload.Calls, item)
+	b.expression(node, "call")
+}
+
+func (b *factBuilder) taggedCall(node *ast.Node) {
+	te := node.AsTaggedTemplateExpression()
+	callee := 0
+	module, name := "", ""
+	if ast.IsIdentifier(te.Tag) {
+		sym := b.checker.GetSymbolAtLocation(te.Tag)
+		callee = b.lookup(sym)
+		module, name = b.target(sym)
+	} else if ast.IsPropertyAccessExpression(te.Tag) {
+		access := te.Tag.AsPropertyAccessExpression()
+		if access.Name() != nil {
+			sym := b.checker.GetSymbolAtLocation(access.Name())
+			callee = b.lookup(sym)
+			module, name = b.target(sym)
+		}
+	}
+	args := []factType{{Kind: "array", Element: &factType{Kind: "string"}}}
+	if te.Template != nil && te.Template.Kind == ast.KindTemplateExpression {
+		tpl := te.Template.AsTemplateExpression()
+		if tpl.TemplateSpans != nil {
+			for _, spanNode := range tpl.TemplateSpans.Nodes {
+				span := spanNode.AsTemplateSpan()
+				if span.Expression != nil {
+					args = append(args, b.typeOf(b.checker.GetTypeAtLocation(span.Expression)))
+				}
+			}
+		}
+	}
+	b.payload.Calls = append(b.payload.Calls, factCall{
+		Start:        b.startOf(node),
+		Length:       node.End() - b.startOf(node),
+		Callee:       callee,
+		CalleeModule: module,
+		CalleeName:   name,
+		Arguments:    args,
+		Result:       b.typeOf(b.checker.GetTypeAtLocation(node)),
+	})
 	b.expression(node, "call")
 }
 
@@ -2514,7 +2628,8 @@ func isTypeLevelTypeNode(node *ast.Node) bool {
 	}
 	switch node.Kind {
 	case ast.KindConditionalType, ast.KindInferType, ast.KindMappedType,
-		ast.KindTypeOperator, ast.KindIndexedAccessType, ast.KindTemplateLiteralType:
+		ast.KindTypeOperator, ast.KindIndexedAccessType, ast.KindTemplateLiteralType,
+		ast.KindTypeQuery:
 		return true
 	case ast.KindTypeReference:
 		ref := node.AsTypeReferenceNode()
@@ -2523,13 +2638,31 @@ func isTypeLevelTypeNode(node *ast.Node) bool {
 		tn := node.AsTupleTypeNode()
 		if tn.Elements != nil {
 			for _, el := range tn.Elements.Nodes {
-				if el.Kind == ast.KindRestType {
+				switch el.Kind {
+				case ast.KindRestType, ast.KindOptionalType, ast.KindNamedTupleMember:
 					return true
 				}
 			}
 		}
 	}
 	return false
+}
+
+func makeOptionalFactType(t factType) factType {
+	if t.Kind == "undefined" {
+		return t
+	}
+	if t.Kind == "union" {
+		for i := range t.Members {
+			if t.Members[i].Kind == "undefined" {
+				return t
+			}
+		}
+		out := t
+		out.Members = append(append([]factType(nil), t.Members...), factType{Kind: "undefined"})
+		return out
+	}
+	return factType{Kind: "union", Members: []factType{t, {Kind: "undefined"}}}
 }
 
 func (b *factBuilder) typeFromNode(node *ast.Node, typeParams map[string]bool, depth int) factType {
@@ -2741,6 +2874,10 @@ func (b *factBuilder) typeFromNode(node *ast.Node, typeParams map[string]bool, d
 			el := args[0]
 			return factType{Kind: "array", Element: &el}
 		}
+		if name == "TemplateStringsArray" && len(args) == 0 {
+			el := factType{Kind: "string"}
+			return factType{Kind: "array", Element: &el}
+		}
 		if name != "" {
 			return factType{Kind: "named", Name: name, TypeArgs: args}
 		}
@@ -2751,6 +2888,53 @@ func (b *factBuilder) typeFromNode(node *ast.Node, typeParams map[string]bool, d
 	case ast.KindRestType:
 		el := b.typeFromNode(node.AsRestTypeNode().Type, typeParams, depth+1)
 		return factType{Kind: "rest", Element: &el}
+	case ast.KindOptionalType:
+		el := b.typeFromNode(node.AsOptionalTypeNode().Type, typeParams, depth+1)
+		return makeOptionalFactType(el)
+	case ast.KindNamedTupleMember:
+		ntm := node.AsNamedTupleMember()
+		el := b.typeFromNode(ntm.Type, typeParams, depth+1)
+		if ntm.DotDotDotToken != nil {
+			return factType{Kind: "rest", Element: &el}
+		}
+		if ntm.QuestionToken != nil {
+			return makeOptionalFactType(el)
+		}
+		return el
+	case ast.KindTypeQuery:
+		tq := node.AsTypeQueryNode()
+		res := b.typeOf(b.checker.GetTypeAtLocation(node))
+		if res.Kind == "other" && tq.ExprName != nil {
+			if sym := b.checker.GetSymbolAtLocation(tq.ExprName); sym != nil {
+				res = b.typeOf(b.checker.GetTypeOfSymbolAtLocation(sym, tq.ExprName))
+			}
+		}
+		if res.Kind == "other" && tq.ExprName != nil {
+			if id := b.lookup(b.checker.GetSymbolAtLocation(tq.ExprName)); id != 0 {
+				for i := range b.payload.Declarations {
+					if b.payload.Declarations[i].ID == id && b.payload.Declarations[i].Type != nil {
+						return *b.payload.Declarations[i].Type
+					}
+				}
+			}
+		}
+		return res
+	case ast.KindThisType:
+		res := b.typeOf(b.checker.GetTypeAtLocation(node))
+		if res.Kind != "other" {
+			return res
+		}
+		for p := node.Parent; p != nil; p = p.Parent {
+			if ast.IsClassLike(p) || ast.IsInterfaceDeclaration(p) {
+				if name := p.Name(); name != nil {
+					if sym := b.checker.GetSymbolAtLocation(name); sym != nil {
+						return b.typeOf(b.checker.GetDeclaredTypeOfSymbol(sym))
+					}
+				}
+				break
+			}
+		}
+		return res
 	case ast.KindTupleType:
 		tn := node.AsTupleTypeNode()
 		var elems []factType
@@ -2879,6 +3063,10 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 			out.Elements = append(out.Elements, b.build(element, depth+1))
 		}
 		return out
+	}
+	if isBundledTypeName(t, "TemplateStringsArray") {
+		element := factType{Kind: "string"}
+		return factType{Kind: "array", Element: &element}
 	}
 	if b.checker.IsArrayType(t) {
 		args := b.checker.GetTypeArguments(t)
@@ -3429,8 +3617,16 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		Length: node.End() - b.startOf(node),
 	}
 	if ast.IsImportDeclaration(node) {
-		out.TypeOnly = importIsTypeOnly(node.AsImportDeclaration().ImportClause)
-		out.ImportKind = importKind(node.AsImportDeclaration())
+		impDecl := node.AsImportDeclaration()
+		out.TypeOnly = importIsTypeOnly(impDecl.ImportClause)
+		out.ImportKind = importKind(impDecl)
+		if impDecl.Attributes != nil {
+			out.Children = append(out.Children, factNode{
+				Kind:   "ImportAttributes",
+				Start:  b.startOf(impDecl.Attributes),
+				Length: impDecl.Attributes.End() - b.startOf(impDecl.Attributes),
+			})
+		}
 	}
 	if ast.IsExpression(node) {
 		typ := b.typeOf(b.checker.GetTypeAtLocation(node))
@@ -3480,6 +3676,83 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 				target = b.typeFromNode(se.Type, nil, 0)
 			}
 			out.TargetType = &target
+		}
+		return out
+	case node.Kind == ast.KindTaggedTemplateExpression:
+		te := node.AsTaggedTemplateExpression()
+		if te.Tag != nil {
+			if child := b.bodyNode(te.Tag); child != nil {
+				out.Children = append(out.Children, *child)
+			}
+		}
+		if te.Template != nil {
+			tplStart := b.startOf(te.Template)
+			tplLen := te.Template.End() - tplStart
+			if tplLen <= 0 {
+				tplLen = 1
+			}
+			strArrType := factType{Kind: "array", Element: &factType{Kind: "string"}}
+			stringsNode := factNode{
+				Kind:   "ArrayLiteralExpression",
+				Start:  tplStart,
+				Length: tplLen,
+				Type:   &strArrType,
+			}
+			var exprNodes []factNode
+			if te.Template.Kind == ast.KindNoSubstitutionTemplateLiteral {
+				strType := factType{Kind: "string"}
+				stringsNode.Children = append(stringsNode.Children, factNode{
+					Kind:   "StringLiteral",
+					Start:  tplStart,
+					Length: tplLen,
+					Name:   te.Template.Text(),
+					Type:   &strType,
+				})
+			} else if te.Template.Kind == ast.KindTemplateExpression {
+				tpl := te.Template.AsTemplateExpression()
+				if tpl.Head != nil {
+					hStart := b.startOf(tpl.Head)
+					hLen := tpl.Head.End() - hStart
+					if hLen <= 0 {
+						hLen = 1
+					}
+					strType := factType{Kind: "string"}
+					stringsNode.Children = append(stringsNode.Children, factNode{
+						Kind:   "StringLiteral",
+						Start:  hStart,
+						Length: hLen,
+						Name:   tpl.Head.Text(),
+						Type:   &strType,
+					})
+				}
+				if tpl.TemplateSpans != nil {
+					for _, spanNode := range tpl.TemplateSpans.Nodes {
+						span := spanNode.AsTemplateSpan()
+						if span.Expression != nil {
+							if exprNode := b.bodyNode(span.Expression); exprNode != nil {
+								exprNodes = append(exprNodes, *exprNode)
+							}
+						}
+						if span.Literal != nil {
+							lStart := b.startOf(span.Literal)
+							lLen := span.Literal.End() - lStart
+							if lLen <= 0 {
+								lLen = 1
+							}
+							strType := factType{Kind: "string"}
+							stringsNode.Children = append(stringsNode.Children, factNode{
+								Kind:   "StringLiteral",
+								Start:  lStart,
+								Length: lLen,
+								Name:   span.Literal.Text(),
+								Type:   &strType,
+							})
+						}
+					}
+				}
+			}
+			out.Children = append(out.Children, stringsNode)
+			out.Children = append(out.Children, exprNodes...)
 		}
 		return out
 	case ast.IsArrowFunction(node), ast.IsFunctionExpression(node):
@@ -3674,8 +3947,28 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		}
 		return out
 	case ast.IsShorthandPropertyAssignment(node):
-		out.Name = node.Name().Text()
+		nameNode := node.Name()
+		out.Name = nameNode.Text()
 		out.Op = "shorthand"
+		if node.AsShorthandPropertyAssignment().ObjectAssignmentInitializer == nil && nameNode != nil {
+			sym := b.checker.GetShorthandAssignmentValueSymbol(node)
+			if sym == nil {
+				sym = b.checker.GetSymbolAtLocation(nameNode)
+			}
+			valType := b.typeOf(b.checker.GetTypeAtLocation(nameNode))
+			target := b.lookup(sym)
+			if target != 0 && b.declIsError(target) && valType.Kind == "any" {
+				valType = factType{Kind: "error"}
+			}
+			out.Children = append(out.Children, factNode{
+				Kind:   "Identifier",
+				Start:  b.startOf(nameNode),
+				Length: nameNode.End() - b.startOf(nameNode),
+				Name:   nameNode.Text(),
+				Target: target,
+				Type:   &valType,
+			})
+		}
 		return out
 	case node.Kind == ast.KindSpreadAssignment:
 		if expr := node.AsSpreadAssignment().Expression; expr != nil {
@@ -3841,7 +4134,7 @@ func refineBinaryType(op string, left, right *factType) *factType {
 		if left.Kind == "string" && right.Kind == "string" {
 			return &factType{Kind: "string"}
 		}
-	case "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>":
+	case "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>", ">>>":
 		if left.Kind == "number" && right.Kind == "number" {
 			return &factType{Kind: "number"}
 		}

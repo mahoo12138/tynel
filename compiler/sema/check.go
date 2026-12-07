@@ -63,7 +63,7 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 			if d.Type != nil && d.Type.Name != "" && d.Type.Name != d.Name {
 				c.classesByName[d.Type.Name] = d
 			}
-		case frontend.DeclConstructor, frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField:
+		case frontend.DeclConstructor, frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField, frontend.DeclStaticBlock:
 			if d.Owner != 0 {
 				c.classMembers[d.Owner] = append(c.classMembers[d.Owner], d)
 			}
@@ -173,7 +173,7 @@ func (c *checker) indexCallNodes(n *frontend.Node) {
 	if n == nil {
 		return
 	}
-	if n.Kind == "CallExpression" && n.Start > 0 {
+	if (n.Kind == "CallExpression" || n.Kind == "TaggedTemplateExpression") && n.Start > 0 {
 		if _, exists := c.callNodes[n.Start]; !exists {
 			c.callNodes[n.Start] = n
 		}
@@ -862,6 +862,9 @@ func (c *checker) checkDeclarations() {
 			c.checkNode(d.Body, &frontend.Type{Kind: frontend.KindVoid}, false, nil)
 			c.inConstructor = prevCtor
 		}
+		if d.Kind == frontend.DeclStaticBlock && d.Body != nil {
+			c.checkNode(d.Body, &frontend.Type{Kind: frontend.KindVoid}, false, nil)
+		}
 		if (d.Kind == frontend.DeclFunction || d.Kind == frontend.DeclMethod) && d.Body != nil {
 			expectedRet := d.Result
 			if d.Generator {
@@ -1159,7 +1162,7 @@ func (c *checker) extractNarrowings(cond *frontend.Node, env map[int]*frontend.T
 				return thenEnv, elseEnv
 			}
 		}
-	case "CallExpression":
+	case "CallExpression", "TaggedTemplateExpression":
 		if len(cond.Children) >= 2 {
 			var callee *frontend.Declaration
 			calleeNode := &cond.Children[0]
@@ -1751,13 +1754,34 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		if isAssignOperator(n.Op) && len(n.Children) >= 2 {
 			lhs := &n.Children[0]
 			rhs := &n.Children[1]
-			// 先在当前环境下检查右值；对于直接赋值 `x = expr`，左值本身是写入点而非读取点。
-			c.checkNode(rhs, expectedRet, isAsync, state)
-			if !(n.Op == "=" && lhs.Kind == "Identifier" && lhs.Target > 0) {
+			isLogicalAssign := n.Op == "||=" || n.Op == "&&=" || n.Op == "??="
+			if isLogicalAssign {
+				// 短路逻辑复合赋值：先读取左值，右值仅在满足短路条件时求值。
 				c.checkNode(lhs, expectedRet, isAsync, state)
-			}
-			if n.Op != "=" {
-				c.checkBinaryOperandTypes(n.Start, n.Op, c.effectiveType(lhs, env), c.effectiveType(rhs, env))
+				rhsState := state.Clone()
+				c.checkNode(rhs, expectedRet, isAsync, rhsState)
+				targetType := c.effectiveType(lhs, env)
+				if lhs.Kind == "Identifier" && lhs.Target > 0 {
+					if targetDecl, ok := c.decls[lhs.Target]; ok && targetDecl.Type != nil {
+						targetType = targetDecl.Type
+					}
+				}
+				rhsType := c.effectiveType(rhs, rhsState.Types)
+				if targetType != nil && rhsType != nil && !c.isSkippableOperand(targetType) && !c.isSkippableOperand(rhsType) {
+					if !c.eval.AssignableTo(rhsType, targetType) {
+						c.report(n.Start, "sema.type-mismatch", "不能将类型 %s 通过 %q 赋值给类型 %s",
+							rhsType.String(), n.Op, targetType.String())
+					}
+				}
+			} else {
+				// 先在当前环境下检查右值；对于直接赋值 `x = expr`，左值本身是写入点而非读取点。
+				c.checkNode(rhs, expectedRet, isAsync, state)
+				if !(n.Op == "=" && lhs.Kind == "Identifier" && lhs.Target > 0) {
+					c.checkNode(lhs, expectedRet, isAsync, state)
+				}
+				if n.Op != "=" {
+					c.checkBinaryOperandTypes(n.Start, n.Op, c.effectiveType(lhs, env), c.effectiveType(rhs, env))
+				}
 			}
 			if lhs.Kind == "Identifier" && lhs.Target > 0 {
 				if targetDecl, ok := c.decls[lhs.Target]; ok {
@@ -1868,7 +1892,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 		}
 		return
-	case "CallExpression":
+	case "CallExpression", "TaggedTemplateExpression":
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
 		}
@@ -2153,7 +2177,7 @@ func (c *checker) checkPropertyWritable(start int, propAccess *frontend.Node, en
 
 func isAssignOperator(op string) bool {
 	switch op {
-	case "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=":
+	case "=", "+=", "-=", "*=", "/=", "%=", "**=", "&=", "|=", "^=", "<<=", ">>=", ">>>=", "&&=", "||=", "??=":
 		return true
 	}
 	return false

@@ -141,6 +141,14 @@ func Build(entry *frontend.Facts, deps []*frontend.Facts) (*Table, error) {
 			if _, fromStar := starFrom[name]; fromStar || exp.TypeOnly {
 				continue
 			}
+			if exp.Namespace && exp.FromModule != "" && exp.FromName == "*" {
+				ref, err := t.resolveExport(modPath, name, map[string]bool{})
+				if err != nil {
+					return nil, err
+				}
+				out[name] = ref
+				continue
+			}
 			if exp.FromModule != "" {
 				fromName := exp.FromName
 				if fromName == "" {
@@ -259,6 +267,15 @@ func (t *Table) resolveExport(modPath, name string, visiting map[string]bool) (R
 		return Ref{}, diagnostic.New(diagnostic.Source, "module.type-import", "模块 %s 的值导入 %q 指向类型导出", modPath, name)
 	}
 	if exp.Namespace {
+		if exp.FromModule != "" && exp.FromName == "*" {
+			if mod, ok := stdlib.Lookup(exp.FromModule); ok {
+				return Ref{Module: mod.Specifier, ID: 0, Name: "*"}, nil
+			}
+			if _, ok := t.Modules[exp.FromModule]; !ok {
+				return Ref{}, diagnostic.New(diagnostic.Source, "module.missing-module", "模块 %s 不存在", exp.FromModule)
+			}
+			return Ref{Module: exp.FromModule, ID: 0, Name: "*"}, nil
+		}
 		return Ref{Module: target.ModulePath, ID: 0, Name: exp.Name}, nil
 	}
 	if exp.FromModule != "" {

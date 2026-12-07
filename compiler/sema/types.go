@@ -675,11 +675,17 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 			e.assignableTo(ud.Key, us.Key, seen, seenRef, nil, depth+1) &&
 			e.assignableTo(us.Element, ud.Element, seen, seenRef, dstSubst, depth+1)
 	case frontend.KindTuple:
-		if len(us.Elements) != len(ud.Elements) {
+		if len(us.Elements) > len(ud.Elements) {
 			return false
 		}
 		for i := range us.Elements {
 			if !e.assignableTo(&us.Elements[i], &ud.Elements[i], seen, seenRef, dstSubst, depth+1) {
+				return false
+			}
+		}
+		undef := &frontend.Type{Kind: frontend.KindUndefined}
+		for i := len(us.Elements); i < len(ud.Elements); i++ {
+			if !e.assignableTo(undef, &ud.Elements[i], seen, seenRef, dstSubst, depth+1) {
 				return false
 			}
 		}

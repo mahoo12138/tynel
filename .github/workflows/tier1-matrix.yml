@@ -43,9 +43,11 @@ jobs:
           ./tools/build
           ./bin/tynel${EXT} check examples/add.ts
 
-      - name: Run compiler, internal, native, and bootstrap suites
+      - name: Run compiler, internal, grammar inventory, native, and bootstrap suites
         shell: bash
-        run: go test -count=1 ./compiler/... ./internal/... ./tests/native ./tests/bootstrap
+        run: |
+          go run ./tools/grammar-inventory --check
+          go test -count=1 ./tools/grammar-inventory/... ./compiler/... ./internal/... ./tests/native ./tests/bootstrap
 
       - name: Run runtime suite with race detector and GOGC=1 (including runtime/net loopback)
         shell: bash
@@ -60,15 +62,15 @@ jobs:
         shell: bash
         run: go test -count=1 ./tests/source -run "TestS85|TestS86|TestS92|TestS93|TestS94|TestS103|TestS132|TestS133"
 
-      - name: Run Stage 17-21 end-to-end regressions (default checker)
+      - name: Run Stage 17-22 end-to-end regressions (default checker)
         shell: bash
-        run: go test -count=1 ./tests/source -run "TestTypeLevelProgrammingEndToEnd|TestS183|TestS185|TestS186|TestS187|TestS191|TestS192|TestS193|TestS194|TestS195|TestS196|TestS201|TestS202|TestS203|TestS214|TestS215|TestS217"
+        run: go test -count=1 ./tests/source -run "TestTypeLevelProgrammingEndToEnd|TestS183|TestS185|TestS186|TestS187|TestS191|TestS192|TestS193|TestS194|TestS195|TestS196|TestS201|TestS202|TestS203|TestS214|TestS215|TestS217|TestS220|TestS221|TestS222|TestS223|TestS224"
 
-      - name: Run Stage 17-21 end-to-end regressions (TYNEL_CHECKER=sema)
+      - name: Run Stage 17-22 end-to-end regressions (TYNEL_CHECKER=sema)
         shell: bash
         env:
           TYNEL_CHECKER: sema
-        run: go test -count=1 ./tests/source -run "TestTypeLevelProgrammingEndToEnd|TestS185|TestS186|TestS191|TestS192|TestS193|TestS194|TestS195|TestS196|TestS201|TestS202|TestS203|TestS214|TestS215|TestS217"
+        run: go test -count=1 ./tests/source -run "TestTypeLevelProgrammingEndToEnd|TestS185|TestS186|TestS191|TestS192|TestS193|TestS194|TestS195|TestS196|TestS201|TestS202|TestS203|TestS214|TestS215|TestS217|TestS220|TestS221|TestS222|TestS223|TestS224"
 
       - name: Run real-world Dogfooding project (tynel check, test, build, run)
         shell: bash

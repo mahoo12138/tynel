@@ -1,2 +1,4 @@
 // 未选中的 then 分支同样过能力检查。
-false ? (2 ** 3) : 3;
+const a: number = 2;
+const b: number = 3;
+false ? (a == b) : true;

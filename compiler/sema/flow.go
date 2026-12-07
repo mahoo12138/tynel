@@ -150,7 +150,7 @@ func AnalyzeEffects(facts *frontend.Facts) map[int]EffectSet {
 				classMembers[d.Owner] = append(classMembers[d.Owner], d)
 				classCtors[d.Owner] = d.ID
 			}
-		case frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField:
+		case frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField, frontend.DeclStaticBlock:
 			if d.Owner != 0 {
 				classMembers[d.Owner] = append(classMembers[d.Owner], d)
 			}
@@ -314,7 +314,7 @@ func AnalyzeEffects(facts *frontend.Facts) map[int]EffectSet {
 						edges[d.ID] = append(edges[d.ID], ctorID)
 					}
 				}
-			case "CallExpression":
+			case "CallExpression", "TaggedTemplateExpression":
 				if len(n.Children) >= 1 {
 					callee := &n.Children[0]
 					if callee.Kind == "PropertyAccessExpression" && len(callee.Children) >= 1 && callee.Children[0].Name == "console" {
@@ -415,7 +415,7 @@ func containsCallStart(n *frontend.Node, starts map[int]bool) bool {
 	if n == nil {
 		return false
 	}
-	if n.Kind == "CallExpression" && starts[n.Start] {
+	if (n.Kind == "CallExpression" || n.Kind == "TaggedTemplateExpression") && starts[n.Start] {
 		return true
 	}
 	for i := range n.Children {

@@ -121,8 +121,8 @@ func (c *checker) checkBinaryOperandTypes(start int, op string, lhs, rhs *fronte
 	numT := &frontend.Type{Kind: frontend.KindNumber}
 	strT := &frontend.Type{Kind: frontend.KindString}
 	switch op {
-	case "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>",
-		"-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=":
+	case "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>", ">>>",
+		"-=", "*=", "/=", "%=", "**=", "&=", "|=", "^=", "<<=", ">>=", ">>>=":
 		if !c.eval.AssignableTo(lhs, numT) {
 			c.report(start, "sema.type-mismatch", "运算符 %q 左操作数要求 number，实际为 %s", op, lhs.String())
 		}

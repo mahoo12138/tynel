@@ -230,6 +230,21 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 				c.currentClass = 0
 				c.inStaticMethod = false
 			}
+		case frontend.DeclStaticBlock:
+			if decl.Body != nil {
+				c.currentClass = decl.Owner
+				c.inStaticMethod = true
+				c.inFunction = true
+				c.loopDepth = 0
+				c.switchDepth = 0
+				c.labels = nil
+				c.resultType = &frontend.Type{Kind: frontend.KindVoid}
+				c.node(decl.Body)
+				c.inFunction = false
+				c.resultType = nil
+				c.currentClass = 0
+				c.inStaticMethod = false
+			}
 		case frontend.DeclConstructor:
 			if decl.Body != nil {
 				c.currentClass = decl.Owner
@@ -459,6 +474,10 @@ func (c *checker) declaration(d *frontend.Declaration) {
 		c.declaredType(d.Result, d.Start, "方法 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
 	case frontend.DeclField, frontend.DeclStaticField:
 		c.declaredType(d.Type, d.Start, "字段 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+	case frontend.DeclStaticBlock:
+		if d.Body == nil {
+			c.report(d.Start, "cap.unsupported-syntax", "静态代码块缺少方法体")
+		}
 	case frontend.DeclEnum:
 		c.checkEnumDecl(d)
 	}
@@ -527,10 +546,24 @@ func (c *checker) node(n *frontend.Node) {
 		}
 		return
 	case "ImportDeclaration":
+		for i := range n.Children {
+			if n.Children[i].Kind == "ImportAttributes" {
+				c.report(n.Children[i].Start, "cap.unsupported-syntax", "导入属性 (with / assert { ... }) 不在当前子集内")
+				return
+			}
+		}
 		// 命名导入、默认导入、混合导入、命名空间导入与副作用导入均由模块符号表核对。
 		return
 	case "ExportDeclaration":
-		// 具名导出、具名再导出与 export * from 均由模块符号表核对。
+		for i := range n.Children {
+			if n.Children[i].Kind == "ImportAttributes" {
+				c.report(n.Children[i].Start, "cap.unsupported-syntax", "导出属性 (with / assert { ... }) 不在当前子集内")
+				return
+			}
+		}
+		// 具名导出、具名再导出、export * from 与 export * as ns from 均由模块符号表核对。
+		return
+	case "EmptyStatement":
 		return
 	case "ExportAssignment":
 		if n.Op != "default" {
@@ -564,6 +597,10 @@ func (c *checker) node(n *frontend.Node) {
 		}
 		if len(n.Children) == 1 {
 			value := &n.Children[0]
+			if value.Kind == "VoidExpression" && c.resultType != nil && c.facts.ResolveType(c.resultType).Kind == frontend.KindVoid {
+				c.node(value)
+				return
+			}
 			c.valueNode(value, "返回值")
 			if c.resultType != nil {
 				if c.inAsync && value.Type != nil && c.facts.ResolveType(value.Type).Kind == frontend.KindPromise {
@@ -890,7 +927,13 @@ func (c *checker) node(n *frontend.Node) {
 		c.identifier(n)
 	case "NumericLiteral", "TrueKeyword", "FalseKeyword":
 		return
-	case "CallExpression":
+	case "VoidExpression":
+		if len(n.Children) != 1 {
+			c.report(n.Start, "cap.unsupported-syntax", "void 表达式有 %d 个操作数", len(n.Children))
+			return
+		}
+		c.node(&n.Children[0])
+	case "CallExpression", "TaggedTemplateExpression":
 		c.call(n)
 	case "PropertyAccessExpression":
 		if n.Op == "?." {
@@ -1409,6 +1452,22 @@ func (c *checker) compoundAssignment(n *frontend.Node) {
 		return
 	}
 	targetType := c.facts.ResolveType(rawType)
+	if n.Op == "||=" || n.Op == "&&=" {
+		if targetType.Kind != frontend.KindBoolean {
+			c.report(target.Start, "cap.bad-type", "复合赋值 %q 只支持 boolean 目标，实际为 %s", n.Op, describeType(targetType))
+			return
+		}
+		c.boolOperand(rhs, "复合赋值 "+n.Op+" 的右侧")
+		return
+	}
+	if n.Op == "??=" {
+		if targetType.Kind == frontend.KindNull || targetType.Kind == frontend.KindUndefined {
+			c.report(target.Start, "cap.bad-type", "复合赋值 \"??=\" 的目标不能是纯 %s", describeType(targetType))
+			return
+		}
+		c.typedValue(rhs, rawType, "复合赋值 ??= 的右侧")
+		return
+	}
 	if n.Op == "+=" {
 		if targetType.Kind != frontend.KindNumber && targetType.Kind != frontend.KindString {
 			c.report(target.Start, "cap.bad-type", "复合赋值 \"+=\" 只支持 number 或 string 目标，实际为 %s", describeType(targetType))
@@ -1758,7 +1817,7 @@ func (c *checker) crossModuleUse(n *frontend.Node, local string) bool {
 				return c.resolvesImport(ref.TargetModule, ref.TargetName, local)
 			}
 		}
-	case "CallExpression":
+	case "CallExpression", "TaggedTemplateExpression":
 		for _, call := range c.facts.Calls {
 			if call.Start == n.Start {
 				return c.resolvesImport(call.CalleeModule, call.CalleeName, local)
@@ -1796,7 +1855,7 @@ func (c *checker) stdlibUse(n *frontend.Node, local string) (*stdlib.Module, std
 				return stdlib.LookupExport(ref.TargetModule, ref.TargetName)
 			}
 		}
-	case "CallExpression":
+	case "CallExpression", "TaggedTemplateExpression":
 		for _, call := range c.facts.Calls {
 			if call.Start == n.Start && c.resolvesImport(call.CalleeModule, call.CalleeName, local) {
 				return stdlib.LookupExport(call.CalleeModule, call.CalleeName)
@@ -2359,8 +2418,8 @@ func (c *checker) checkObjectLiteralShape(value *frontend.Node, want *frontend.T
 	seen := make(map[string]bool, len(value.Children))
 	for i := range value.Children {
 		field := &value.Children[i]
-		if field.Kind != "PropertyAssignment" || field.Name == "" || len(field.Children) != 1 {
-			c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是 name: value 形式")
+		if (field.Kind != "PropertyAssignment" && field.Kind != "ShorthandPropertyAssignment") || field.Name == "" || len(field.Children) != 1 {
+			c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是 name: value 或简写属性形式")
 			continue
 		}
 		if seen[field.Name] {
@@ -2449,8 +2508,8 @@ func (c *checker) objectLiteral(n *frontend.Node) {
 	seen := make(map[string]bool, len(n.Children))
 	for i := range n.Children {
 		field := &n.Children[i]
-		if field.Kind != "PropertyAssignment" || field.Name == "" || len(field.Children) != 1 {
-			c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是 name: value 形式")
+		if (field.Kind != "PropertyAssignment" && field.Kind != "ShorthandPropertyAssignment") || field.Name == "" || len(field.Children) != 1 {
+			c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是 name: value 或简写属性形式")
 			continue
 		}
 		if seen[field.Name] {
@@ -3459,7 +3518,7 @@ func (c *checker) report(offset int, code, format string, args ...any) {
 
 func isArithmetic(op string) bool {
 	switch op {
-	case "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>":
+	case "+", "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>", ">>>":
 		return true
 	}
 	return false
@@ -3475,7 +3534,7 @@ func isCompoundAssignment(op string) bool {
 
 func isSupportedCompoundAssignment(op string) bool {
 	switch op {
-	case "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=":
+	case "+=", "-=", "*=", "/=", "%=", "**=", "&=", "|=", "^=", "<<=", ">>=", ">>>=", "&&=", "||=", "??=":
 		return true
 	}
 	return false

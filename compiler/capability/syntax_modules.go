@@ -2,6 +2,7 @@ package capability
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 	"github.com/Mahoo12138/tynel/compiler/stdlib"
@@ -274,14 +275,14 @@ func propertyAccessRoot(n *frontend.Node) *frontend.Node {
 	return nil
 }
 
-// isCrossModuleNamespaceRef 判断属性访问链是否指向跨模块导入的 export namespace 成员（如 Foo.bar 或 Foo.Inner.bar）。
-func (c *checker) isCrossModuleNamespaceRef(n *frontend.Node) bool {
+// crossModuleNamespaceRef 若属性访问链指向跨模块导入的命名空间成员（含 export namespace 与 export * as ns from），返回对应的引用。
+func (c *checker) crossModuleNamespaceRef(n *frontend.Node) (frontend.Reference, bool) {
 	if n == nil || n.Kind != "PropertyAccessExpression" || n.Op == "?." {
-		return false
+		return frontend.Reference{}, false
 	}
 	root := propertyAccessRoot(n)
 	if root == nil || root.Target != 0 {
-		return false
+		return frontend.Reference{}, false
 	}
 	isImported := c.namespaces[root.Name] != ""
 	if !isImported {
@@ -293,16 +294,22 @@ func (c *checker) isCrossModuleNamespaceRef(n *frontend.Node) bool {
 		}
 	}
 	if !isImported {
-		return false
+		return frontend.Reference{}, false
 	}
 	for _, ref := range c.facts.References {
 		if ref.Name == n.Name && ref.Start >= n.Start && ref.Start < n.Start+n.Length &&
 			ref.TargetModule != "" && ref.TargetModule != c.facts.ModulePath &&
-			len(ref.TargetName) > 4 && ref.TargetName[:4] == "$ns$" {
-			return true
+			!strings.HasPrefix(ref.TargetModule, "bundled:") {
+			return ref, true
 		}
 	}
-	return false
+	return frontend.Reference{}, false
+}
+
+// isCrossModuleNamespaceRef 判断属性访问链是否指向跨模块导入的命名空间成员（含 export namespace 与 export * as ns from）。
+func (c *checker) isCrossModuleNamespaceRef(n *frontend.Node) bool {
+	_, ok := c.crossModuleNamespaceRef(n)
+	return ok
 }
 
 // namespaceCall 检查通过命名空间发起的调用：mod.fn(...)、stdMod.fn(...) 或 Foo.fn(...)。
@@ -345,7 +352,14 @@ func (c *checker) namespaceCall(n, callee *frontend.Node, args []frontend.Node) 
 			return true
 		}
 	}
-	if c.isCrossModuleNamespaceRef(callee) {
+	if ref, ok := c.crossModuleNamespaceRef(callee); ok {
+		if mod, exp, isStd := stdlib.LookupExport(ref.TargetModule, ref.TargetName); isStd {
+			if !c.checkNoSpreadArgs(args) {
+				return true
+			}
+			c.stdlibCall(n, mod, exp, args)
+			return true
+		}
 		c.checkCrossModuleArgsWithSpread(args, callee.Name)
 		return true
 	}
@@ -396,7 +410,15 @@ func (c *checker) namespaceField(n *frontend.Node) bool {
 			return true
 		}
 	}
-	if c.isCrossModuleNamespaceRef(n) {
+	if ref, ok := c.crossModuleNamespaceRef(n); ok {
+		if mod, exp, isStd := stdlib.LookupExport(ref.TargetModule, ref.TargetName); isStd {
+			if exp.Kind == stdlib.ExportConstant {
+				return true
+			}
+			c.report(n.Start, "cap.unsupported-syntax",
+				"标准库原生函数 %s.%s 不能直接作为函数值使用，请直接调用或包一层箭头函数", mod.Specifier, exp.Name)
+			return true
+		}
 		return true
 	}
 	return false

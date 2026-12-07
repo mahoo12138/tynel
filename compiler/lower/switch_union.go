@@ -715,7 +715,7 @@ func (l *lowerer) matchUnionObjectTarget(n *frontend.Node, want int) (int, *nir.
 	writtenLits := make(map[string]string, len(n.Children))
 	for i := range n.Children {
 		c := &n.Children[i]
-		if c.Kind == "PropertyAssignment" && c.Name != "" {
+		if (c.Kind == "PropertyAssignment" || c.Kind == "ShorthandPropertyAssignment") && c.Name != "" {
 			written[c.Name] = true
 			if len(c.Children) == 1 {
 				if lit, ok := nodeLiteralValue(&c.Children[0]); ok {

@@ -50,7 +50,7 @@ func (l *lowerer) indexClasses() {
 					l.classByName[resolved.Name] = append(l.classByName[resolved.Name], d)
 				}
 			}
-		case frontend.DeclConstructor, frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField:
+		case frontend.DeclConstructor, frontend.DeclMethod, frontend.DeclField, frontend.DeclStaticField, frontend.DeclStaticBlock:
 			if d.Owner != 0 {
 				l.classMembers[d.Owner] = append(l.classMembers[d.Owner], d)
 			}
@@ -1512,7 +1512,7 @@ func (l *lowerer) lowerClassMethodNamedWithThis(cls, meth *frontend.Declaration,
 	return fn, nil
 }
 
-// initClassStatics 在模块初始化体中按声明顺序执行类的静态字段初始化。
+// initClassStatics 在模块初始化体中按声明顺序执行类的静态字段初始化与 static {} 代码块。
 func (l *lowerer) initClassStatics(cls *frontend.Declaration, sc *scope) ([]nir.Stmt, error) {
 	savedClass, savedStatic := l.currentClass, l.inStaticMethod
 	l.currentClass = cls.ID
@@ -1523,28 +1523,42 @@ func (l *lowerer) initClassStatics(cls *frontend.Declaration, sc *scope) ([]nir.
 
 	var out []nir.Stmt
 	for _, m := range l.classMembers[cls.ID] {
-		if m.Kind != frontend.DeclStaticField {
-			continue
-		}
-		if m.Body != nil {
-			wantID, err := l.valueTypeID(m.Type)
-			if err != nil {
-				return nil, l.fail(m.Start, "lower.bad-type", "静态字段 %s.%s：%v", cls.Name, m.Name, err)
+		switch m.Kind {
+		case frontend.DeclStaticField:
+			if m.Body != nil {
+				wantID, err := l.valueTypeID(m.Type)
+				if err != nil {
+					return nil, l.fail(m.Start, "lower.bad-type", "静态字段 %s.%s：%v", cls.Name, m.Name, err)
+				}
+				l.collectBoxedDecls(m.Body)
+				val, pre, err := l.valueAs(m.Body, wantID, "静态字段 "+cls.Name+"."+m.Name, sc, 1)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, pre...)
+				out = append(out, nir.Stmt{
+					Op:    nir.OpSetGlobal,
+					Name:  l.globals[m.ID],
+					Value: val,
+					Pos:   l.pos(m.Start),
+				})
 			}
+			l.initializedGlobals[m.ID] = true
+		case frontend.DeclStaticBlock:
+			if m.Body == nil {
+				continue
+			}
+			savedInInit, savedResult := l.inInit, l.result
+			l.inInit = false
+			l.result = nir.TypeVoid
 			l.collectBoxedDecls(m.Body)
-			val, pre, err := l.valueAs(m.Body, wantID, "静态字段 "+cls.Name+"."+m.Name, sc, 1)
+			stmts, err := l.blockStmts(m.Body, l.childScope(sc, nir.DebugScopeBranch, m.Body))
+			l.inInit, l.result = savedInInit, savedResult
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, pre...)
-			out = append(out, nir.Stmt{
-				Op:    nir.OpSetGlobal,
-				Name:  l.globals[m.ID],
-				Value: val,
-				Pos:   l.pos(m.Start),
-			})
+			out = append(out, stmts...)
 		}
-		l.initializedGlobals[m.ID] = true
 	}
 	return out, nil
 }

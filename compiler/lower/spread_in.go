@@ -407,8 +407,12 @@ func (l *lowerer) lowerTupleSpread(n *frontend.Node, typeID int, def *nir.TypeDe
 			slot++
 		}
 	}
-	if slot != len(def.Elements) {
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "元组字面量展开后有 %d 个元素，类型需要 %d 个", slot, len(def.Elements))
+	if slot < len(def.Elements) {
+		var err error
+		items, pre, err = l.padOptionalTupleTrailing(items, pre, def.Elements, n.Start, sc)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	name := l.tempName()
 	l.addTempBinding(sc, name, typeID, l.pos(n.Start))
@@ -416,11 +420,41 @@ func (l *lowerer) lowerTupleSpread(n *frontend.Node, typeID int, def *nir.TypeDe
 	return localExpr(name, l.pos(n.Start)), pre, nil
 }
 
+// padOptionalTupleTrailing 为省略尾部可选位置的元组字面量补齐 undefined（装箱到目标联合）。
+func (l *lowerer) padOptionalTupleTrailing(items []nir.Expr, pre []nir.Stmt, elems []int, offset int, sc *scope) ([]nir.Expr, []nir.Stmt, error) {
+	pos := l.pos(offset)
+	for i := len(items); i < len(elems); i++ {
+		elemID := elems[i]
+		undef := &nir.Expr{Op: nir.OpUndefined, Pos: pos}
+		if elemID == nir.TypeUndefined {
+			name := l.tempName()
+			pre = append(pre, l.emitTemp(sc, name, undef, pos, nir.TypeUndefined))
+			items = append(items, *localExpr(name, pos))
+			continue
+		}
+		if l.types.isUnionMember(elemID, nir.TypeUndefined) {
+			name := l.tempName()
+			l.addTempBinding(sc, name, elemID, pos)
+			pre = append(pre, nir.Stmt{
+				Op:    nir.OpWrap,
+				Name:  name,
+				Type:  elemID,
+				Value: undef,
+				Pos:   pos,
+			})
+			items = append(items, *localExpr(name, pos))
+			continue
+		}
+		return nil, nil, l.fail(offset, "lower.bad-type", "元组字面量有 %d 个元素，类型需要 %d 个", len(items), len(elems))
+	}
+	return items, pre, nil
+}
+
 // propOverwrittenLater 检查对象字面量下标 idx 处的属性赋值是否会被后续项无条件覆写。
 func (l *lowerer) propOverwrittenLater(children []frontend.Node, idx int, propName string) bool {
 	for j := idx + 1; j < len(children); j++ {
 		c := &children[j]
-		if c.Kind == "PropertyAssignment" && c.Name == propName {
+		if (c.Kind == "PropertyAssignment" || c.Kind == "ShorthandPropertyAssignment") && c.Name == propName {
 			return true
 		}
 		if c.Kind == "SpreadAssignment" && len(c.Children) == 1 && c.Children[0].Type != nil {
@@ -454,9 +488,9 @@ func (l *lowerer) objectLiteralSpreadAs(n *frontend.Node, typeID int, def *nir.T
 	for i := range n.Children {
 		child := &n.Children[i]
 		switch child.Kind {
-		case "PropertyAssignment":
+		case "PropertyAssignment", "ShorthandPropertyAssignment":
 			if child.Name == "" || len(child.Children) != 1 {
-				return nil, nil, l.fail(child.Start, "lower.unsupported-object", "对象字段必须是 name: value 形式")
+				return nil, nil, l.fail(child.Start, "lower.unsupported-object", "对象字段必须是 name: value 或简写属性形式")
 			}
 			valueNode := &child.Children[0]
 			prop := props[child.Name]
