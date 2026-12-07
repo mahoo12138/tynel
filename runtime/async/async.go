@@ -694,13 +694,14 @@ func runSelectCallback(idx int, fn func()) *tynelrt.Promise {
 // ---------- Timer / Ticker / RuntimeStats (S19.6) ----------
 
 type timerState struct {
-	mu      sync.Mutex
-	timer   *time.Timer
-	active  bool
-	fired   bool
-	stopped bool
-	gen     uint64
-	waiters []*tynelrt.Promise
+	mu        sync.Mutex
+	timer     *time.Timer
+	active    bool
+	fired     bool
+	stopped   bool
+	destroyed bool
+	gen       uint64
+	waiters   []*tynelrt.Promise
 }
 
 func (t *timerState) onFire(gen uint64) {
@@ -724,6 +725,7 @@ type tickerState struct {
 	interval     time.Duration
 	timer        *time.Timer
 	stopped      bool
+	destroyed    bool
 	pendingTicks int
 	gen          uint64
 	waiters      []*tynelrt.Promise
@@ -797,6 +799,10 @@ func TimerWait(id float64) *tynelrt.Promise {
 		return tynelrt.PromiseRejected(err)
 	}
 	t.mu.Lock()
+	if t.destroyed {
+		t.mu.Unlock()
+		return tynelrt.PromiseRejected(invalidSyncHandleErr("timerWait", "Timer"))
+	}
 	if t.fired {
 		t.mu.Unlock()
 		return tynelrt.PromiseResolved(true)
@@ -822,6 +828,10 @@ func TimerReset(id, ms float64) bool {
 		tynelrt.ErrorThrow(err)
 	}
 	t.mu.Lock()
+	if t.destroyed {
+		t.mu.Unlock()
+		tynelrt.ErrorThrow(invalidSyncHandleErr("timerReset", "Timer"))
+	}
 	wasActive := t.active
 	t.gen++
 	gen := t.gen
@@ -843,6 +853,10 @@ func TimerStop(id float64) bool {
 		tynelrt.ErrorThrow(err)
 	}
 	t.mu.Lock()
+	if t.destroyed {
+		t.mu.Unlock()
+		tynelrt.ErrorThrow(invalidSyncHandleErr("timerStop", "Timer"))
+	}
 	wasActive := t.active
 	t.gen++
 	t.active = false
@@ -873,6 +887,7 @@ func TimerDestroy(id float64) {
 	t.gen++
 	t.active = false
 	t.stopped = true
+	t.destroyed = true
 	if t.timer != nil {
 		t.timer.Stop()
 		t.timer = nil
@@ -911,6 +926,10 @@ func TickerNext(id float64) *tynelrt.Promise {
 		return tynelrt.PromiseRejected(err)
 	}
 	tk.mu.Lock()
+	if tk.destroyed {
+		tk.mu.Unlock()
+		return tynelrt.PromiseRejected(invalidSyncHandleErr("tickerNext", "Ticker"))
+	}
 	if tk.stopped {
 		tk.mu.Unlock()
 		return tynelrt.PromiseResolved(false)
@@ -933,6 +952,10 @@ func TickerStop(id float64) {
 		tynelrt.ErrorThrow(err)
 	}
 	tk.mu.Lock()
+	if tk.destroyed {
+		tk.mu.Unlock()
+		tynelrt.ErrorThrow(invalidSyncHandleErr("tickerStop", "Ticker"))
+	}
 	if tk.stopped {
 		tk.mu.Unlock()
 		return
@@ -962,6 +985,7 @@ func TickerDestroy(id float64) {
 	}
 	tk.mu.Lock()
 	tk.stopped = true
+	tk.destroyed = true
 	tk.gen++
 	if tk.timer != nil {
 		tk.timer.Stop()
@@ -975,7 +999,7 @@ func TickerDestroy(id float64) {
 	}
 }
 
-// RuntimeStatsRaw 返回当前运行时的活跃 Tynel Task 数、逻辑 CPU 数、GC 次数、堆分配字节数与堆对象数。
+// RuntimeStatsRaw 返回当前运行时的未完成 Tynel Task 数（含在有界 TaskGroup 信号量排队的任务）、逻辑 CPU 数、GC 次数、堆分配字节数与堆对象数。
 func RuntimeStatsRaw() (float64, float64, float64, float64, float64) {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)

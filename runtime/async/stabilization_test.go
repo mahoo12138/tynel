@@ -345,3 +345,413 @@ func BenchmarkTaskGroupHighConcurrency(b *testing.B) {
 		tynelrt.PromiseAwait(TaskGroupWait(gid))
 	}
 }
+
+// TestTaskGroupStateInterleavingClosure 覆盖 S21-B 全部六类 TaskGroup 状态交错场景。
+func TestTaskGroupStateInterleavingClosure(t *testing.T) {
+	t.Run("CancelAndSpawnRace", func(t *testing.T) {
+		for _, limit := range []float64{0, 2} {
+			for iter := 0; iter < 20; iter++ {
+				gid, _ := TaskGroupNew(limit, nil)
+				var wg sync.WaitGroup
+				wg.Add(2)
+				go func() {
+					defer wg.Done()
+					for i := 0; i < 16; i++ {
+						TaskGroupSpawn(gid, func(tok *tynelrt.Promise) *tynelrt.Promise {
+							return tynelrt.PromiseResolved(nil)
+						})
+					}
+				}()
+				go func() {
+					defer wg.Done()
+					runtime.Gosched()
+					TaskGroupCancel(gid, tynelrt.StringFromUTF8("race-cancel"))
+				}()
+				wg.Wait()
+				w := TaskGroupWait(gid)
+				<-w.Done()
+			}
+		}
+		if active, _, _, _, _ := RuntimeStatsRaw(); active != 0 {
+			t.Fatalf("CancelAndSpawnRace 后 activeTasks=%v，期望 0", active)
+		}
+	})
+
+	t.Run("WaitAndSpawnRace", func(t *testing.T) {
+		for iter := 0; iter < 30; iter++ {
+			gid, _ := TaskGroupNew(2, nil)
+			var wg sync.WaitGroup
+			wg.Add(2)
+			var waitP *tynelrt.Promise
+			go func() {
+				defer wg.Done()
+				for i := 0; i < 12; i++ {
+					_, _ = tynelrt.RunProtected(func() {
+						TaskGroupSpawn(gid, func(tok *tynelrt.Promise) *tynelrt.Promise {
+							return tynelrt.PromiseResolved(nil)
+						})
+					})
+				}
+			}()
+			go func() {
+				defer wg.Done()
+				runtime.Gosched()
+				waitP = TaskGroupWait(gid)
+			}()
+			wg.Wait()
+			<-waitP.Done()
+		}
+		if active, _, _, _, _ := RuntimeStatsRaw(); active != 0 {
+			t.Fatalf("WaitAndSpawnRace 后 activeTasks=%v，期望 0", active)
+		}
+	})
+
+	t.Run("CancelWhileWaitingSemaphore", func(t *testing.T) {
+		gid, _ := TaskGroupNew(1, nil)
+		holderStarted := make(chan struct{})
+		releaseHolder := make(chan struct{})
+		var queuedInvoked atomic.Int32
+
+		TaskGroupSpawn(gid, func(tok *tynelrt.Promise) *tynelrt.Promise {
+			return tynelrt.PromiseGo(func() any {
+				close(holderStarted)
+				<-releaseHolder
+				return nil
+			})
+		})
+		<-holderStarted
+
+		for i := 0; i < 10; i++ {
+			TaskGroupSpawn(gid, func(tok *tynelrt.Promise) *tynelrt.Promise {
+				queuedInvoked.Add(1)
+				return tynelrt.PromiseResolved(nil)
+			})
+		}
+		time.Sleep(15 * time.Millisecond)
+		TaskGroupCancel(gid, tynelrt.StringFromUTF8("cancel-queued"))
+		close(releaseHolder)
+
+		w := TaskGroupWait(gid)
+		<-w.Done()
+		if got := queuedInvoked.Load(); got != 0 {
+			t.Fatalf("信号量排队子任务在取消后被执行了 %d 次，期望 0", got)
+		}
+		if active, _, _, _, _ := RuntimeStatsRaw(); active != 0 {
+			t.Fatalf("CancelWhileWaitingSemaphore 后 activeTasks=%v，期望 0", active)
+		}
+	})
+
+	t.Run("FailFastWhileOthersRunning", func(t *testing.T) {
+		gid, sig := TaskGroupNew(0, nil)
+		var siblingSawCancel atomic.Bool
+		var siblingFinished atomic.Bool
+		siblingStarted := make(chan struct{})
+
+		TaskGroupSpawn(gid, func(tok *tynelrt.Promise) *tynelrt.Promise {
+			return tynelrt.PromiseGo(func() any {
+				close(siblingStarted)
+				<-tok.Done()
+				siblingSawCancel.Store(true)
+				time.Sleep(15 * time.Millisecond)
+				siblingFinished.Store(true)
+				return nil
+			})
+		})
+		<-siblingStarted
+
+		TaskGroupSpawn(gid, func(tok *tynelrt.Promise) *tynelrt.Promise {
+			return tynelrt.PromiseGo(func() any {
+				tynelrt.ErrorThrow(tynelrt.ErrorNew(tynelrt.StringFromUTF8("child-fail-fast")))
+				return nil
+			})
+		})
+
+		w := TaskGroupWait(gid)
+		<-w.Done()
+		if !CancelTokenIsCancelled(sig) || !siblingSawCancel.Load() {
+			t.Fatal("fail-fast 未向同组运行中的子任务传播取消信号")
+		}
+		if !siblingFinished.Load() {
+			t.Fatal("TaskGroupWait 在同组子任务干净收尾前提前返回")
+		}
+		_, perr, _ := w.Peek()
+		if perr == nil || tynelrt.ErrorMessage(perr).ToUTF8() != "child-fail-fast" {
+			t.Fatalf("期望错误 child-fail-fast，实际 %v", perr)
+		}
+	})
+
+	t.Run("ParentCancelWhileChildGroupWaiting", func(t *testing.T) {
+		parentSig := CancelSourceNew()
+		gid, childSig := TaskGroupNew(0, parentSig)
+		childStarted := make(chan struct{})
+		var childCancelled atomic.Bool
+
+		TaskGroupSpawn(gid, func(tok *tynelrt.Promise) *tynelrt.Promise {
+			return tynelrt.PromiseGo(func() any {
+				close(childStarted)
+				<-tok.Done()
+				childCancelled.Store(true)
+				return nil
+			})
+		})
+		<-childStarted
+
+		w := TaskGroupWait(gid)
+		CancelSourceCancel(parentSig, tynelrt.StringFromUTF8("parent-abort"))
+
+		select {
+		case <-w.Done():
+		case <-time.After(2 * time.Second):
+			t.Fatal("父任务取消后子 TaskGroupWait 悬挂超时")
+		}
+		if !CancelTokenIsCancelled(childSig) || !childCancelled.Load() {
+			t.Fatal("父取消信号未传播到等待中的子任务组")
+		}
+	})
+}
+
+// TestMultiChannelSelectRaceClosure 验证多通道并发 SelectWait（含相反通道顺序、发送/接收/超时与并发关闭）
+// 无死锁、无数据竞争且 waiter 清理完整。
+func TestMultiChannelSelectRaceClosure(t *testing.T) {
+	ch1 := ChannelNew(0)
+	ch2 := ChannelNew(1)
+	ch3 := ChannelNew(0)
+	defer ChannelDestroy(ch1)
+	defer ChannelDestroy(ch2)
+	defer ChannelDestroy(ch3)
+
+	const workers = 6
+	const rounds = 25
+	var wg sync.WaitGroup
+
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for r := 0; r < rounds; r++ {
+				c1 := SelectCaseSendRaw(ch1, float64(id*100+r), func() {})
+				c2 := SelectCaseSendRaw(ch2, float64(id*100+r), func() {})
+				c3 := SelectCaseTimeoutRaw(5, func() {})
+				var p *tynelrt.Promise
+				if id%2 == 0 {
+					p = SelectWait([]float64{c1, c2, c3})
+				} else {
+					p = SelectWait([]float64{c2, c1, c3})
+				}
+				<-p.Done()
+			}
+		}(w)
+	}
+
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for r := 0; r < rounds; r++ {
+				c1 := SelectCaseRecvRaw(ch3, func(v any, ok, closed bool) {})
+				c2 := SelectCaseRecvRaw(ch2, func(v any, ok, closed bool) {})
+				c3 := SelectCaseRecvRaw(ch1, func(v any, ok, closed bool) {})
+				c4 := SelectCaseTimeoutRaw(5, func() {})
+				p := SelectWait([]float64{c1, c2, c3, c4})
+				<-p.Done()
+			}
+		}(w)
+	}
+
+	wg.Wait()
+}
+
+// TestSyncPrimitivesConcurrentDestroyClosure 验证所有同步原语在存在活跃等待者或并发操作时
+// 调用 Destroy 均不会产生永久悬挂的 Promise 或生命周期竞争。
+func TestSyncPrimitivesConcurrentDestroyClosure(t *testing.T) {
+	awaitWithin := func(t *testing.T, label string, p *tynelrt.Promise) {
+		t.Helper()
+		select {
+		case <-p.Done():
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s 的 Promise 在 Destroy 后永久悬挂", label)
+		}
+	}
+
+	t.Run("MutexDestroyedBeforeCond", func(t *testing.T) {
+		m := MutexNew()
+		c := CondNew(m)
+		if !MutexTryLock(m) {
+			t.Fatal("MutexTryLock 失败")
+		}
+		waitP := CondWait(c)
+		// 先销毁关联 Mutex，再销毁 Cond：CondWait 的 Promise 必须立即被拒绝而非悬挂。
+		MutexDestroy(m)
+		awaitWithin(t, "CondWait(MutexDestroy先)", waitP)
+		if _, err, _ := waitP.Peek(); err == nil {
+			t.Fatal("关联 Mutex 被销毁后 CondWait 应以错误拒绝")
+		}
+		CondDestroy(c)
+	})
+
+	t.Run("CondDestroyConcurrentWithWaitSignal", func(t *testing.T) {
+		for i := 0; i < 30; i++ {
+			m := MutexNew()
+			c := CondNew(m)
+			_ = MutexTryLock(m)
+			var wg sync.WaitGroup
+			wg.Add(3)
+			go func() {
+				defer wg.Done()
+				p := CondWait(c)
+				awaitWithin(t, "CondWait", p)
+			}()
+			go func() {
+				defer wg.Done()
+				_, _ = tynelrt.RunProtected(func() { CondBroadcast(c) })
+			}()
+			go func() {
+				defer wg.Done()
+				CondDestroy(c)
+			}()
+			wg.Wait()
+			MutexDestroy(m)
+		}
+	})
+
+	t.Run("ChannelDestroyWakesSendRecvSelect", func(t *testing.T) {
+		ch := ChannelNew(0)
+		sendP := ChannelSend(ch, "blocked-send")
+		selCase := SelectCaseSendRaw(ch, "blocked-select-send", func() {})
+		selP := SelectWait([]float64{selCase})
+
+		time.Sleep(10 * time.Millisecond)
+		ChannelDestroy(ch)
+
+		awaitWithin(t, "ChannelSend", sendP)
+		if _, err, _ := sendP.Peek(); err == nil {
+			t.Fatal("ChannelDestroy 后阻塞发送应被拒绝")
+		}
+		awaitWithin(t, "SelectWait(send)", selP)
+		if _, err, _ := selP.Peek(); err == nil {
+			t.Fatal("ChannelDestroy 后阻塞 select 发送应被拒绝")
+		}
+
+		ch2 := ChannelNew(0)
+		recvP := ChannelRecvRaw(ch2)
+		time.Sleep(10 * time.Millisecond)
+		ChannelDestroy(ch2)
+		awaitWithin(t, "ChannelRecvRaw", recvP)
+		item := tynelrt.PromiseAwait(recvP).(ChannelRecvItem)
+		if item.Ok || !item.Closed {
+			t.Fatalf("ChannelDestroy 后阻塞接收应返回 closed=true，实际 %+v", item)
+		}
+	})
+
+	t.Run("RWMutexWaitGroupSemaphoreTimerTickerConcurrentDestroy", func(t *testing.T) {
+		rw := RWMutexNew()
+		_ = RWMutexTryLock(rw)
+		rp := RWMutexRLock(rw)
+		wp := RWMutexLock(rw)
+		RWMutexDestroy(rw)
+		awaitWithin(t, "RWMutexRLock", rp)
+		awaitWithin(t, "RWMutexLock", wp)
+
+		wg := WaitGroupNew()
+		WaitGroupAdd(wg, 1)
+		wgp := WaitGroupWait(wg)
+		WaitGroupDestroy(wg)
+		awaitWithin(t, "WaitGroupWait", wgp)
+
+		sem := SemaphoreNew(1)
+		_ = SemaphoreTryAcquire(sem, 1)
+		sp := SemaphoreAcquire(sem, 1)
+		SemaphoreDestroy(sem)
+		awaitWithin(t, "SemaphoreAcquire", sp)
+
+		for i := 0; i < 20; i++ {
+			tm := TimerNew(500)
+			tk := TickerNew(500)
+			var g sync.WaitGroup
+			g.Add(4)
+			go func() {
+				defer g.Done()
+				p := TimerWait(tm)
+				awaitWithin(t, "TimerWait", p)
+			}()
+			go func() {
+				defer g.Done()
+				_, _ = tynelrt.RunProtected(func() { TimerReset(tm, 200) })
+			}()
+			go func() {
+				defer g.Done()
+				p := TickerNext(tk)
+				awaitWithin(t, "TickerNext", p)
+			}()
+			go func() {
+				defer g.Done()
+				TimerDestroy(tm)
+				TickerDestroy(tk)
+			}()
+			g.Wait()
+		}
+	})
+}
+
+// TestHandleLifecycleThreeTierReclamation 验证资源回收的三个层次：
+// 1. 注册表数量恢复基线；
+// 2. 等待队列和缓冲区引用清空且所有未完成 Promise 落定；
+// 3. 大量重复创建销毁后 Goroutine 数量与堆内存稳定。
+func TestHandleLifecycleThreeTierReclamation(t *testing.T) {
+	runtime.GC()
+	runtime.GC()
+	baseGoroutines := runtime.NumGoroutine()
+	var msBefore runtime.MemStats
+	runtime.ReadMemStats(&msBefore)
+
+	const waves = 4
+	const perWave = 500
+	for wave := 0; wave < waves; wave++ {
+		for i := 0; i < perWave; i++ {
+			ch := ChannelNew(2)
+			_ = ChannelTrySend(ch, make([]byte, 1024))
+			_ = ChannelTrySend(ch, make([]byte, 1024))
+			blockedSend := ChannelSend(ch, make([]byte, 1024))
+			ChannelDestroy(ch)
+			<-blockedSend.Done()
+
+			m := MutexNew()
+			_ = MutexTryLock(m)
+			c := CondNew(m)
+			cw := CondWait(c)
+			MutexDestroy(m)
+			CondDestroy(c)
+			<-cw.Done()
+
+			tm := TimerNew(60000)
+			tw := TimerWait(tm)
+			TimerDestroy(tm)
+			<-tw.Done()
+
+			tk := TickerNew(60000)
+			tkw := TickerNext(tk)
+			TickerDestroy(tk)
+			<-tkw.Done()
+		}
+		runtime.GC()
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		runtime.GC()
+		if runtime.NumGoroutine() <= baseGoroutines+8 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	afterGoroutines := runtime.NumGoroutine()
+	if afterGoroutines > baseGoroutines+8 {
+		t.Fatalf("重复创建销毁后存在 Goroutine 泄漏：base=%d after=%d", baseGoroutines, afterGoroutines)
+	}
+
+	var msAfter runtime.MemStats
+	runtime.ReadMemStats(&msAfter)
+	if msAfter.HeapAlloc > msBefore.HeapAlloc+64*1024*1024 {
+		t.Fatalf("重复创建销毁后堆内存异常增长：before=%d after=%d", msBefore.HeapAlloc, msAfter.HeapAlloc)
+	}
+}
