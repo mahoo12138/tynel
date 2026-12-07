@@ -18,8 +18,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/microsoft/typescript-go/internal/ast"
@@ -126,14 +126,19 @@ func (s *Session) normalizeModulePath(resolved string) string {
 //
 // 程序在内存里组装：源文件来自 Options.Source，声明库来自编译进二进制的
 // 内置副本，因此不需要磁盘上的 lib 目录，也不会读到调用方没提供的文件。
+func normalizeVFSPath(p string) string {
+	return tspath.RemoveTrailingDirectorySeparator(tspath.NormalizePath(p))
+}
+
 func Open(opts Options) (*Session, error) {
 	if opts.FileName == "" {
 		return nil, errors.New("tyneladapter: FileName 不能为空")
 	}
-	name := tspath.NormalizeSlashes(opts.FileName)
+	name := normalizeVFSPath(opts.FileName)
 	if !tspath.IsRootedDiskPath(name) {
 		return nil, fmt.Errorf("tyneladapter: FileName 必须是绝对路径：%q", opts.FileName)
 	}
+	rootPrefix := tspath.EnsureTrailingDirectorySeparator(name[:tspath.GetRootLength(name)])
 
 	inputs := opts.Files
 	if len(inputs) == 0 {
@@ -147,7 +152,7 @@ func Open(opts Options) (*Session, error) {
 		if input.FileName == "" {
 			return nil, errors.New("tyneladapter: 依赖文件名不能为空")
 		}
-		depName := tspath.NormalizeSlashes(input.FileName)
+		depName := normalizeVFSPath(input.FileName)
 		if !tspath.IsRootedDiskPath(depName) {
 			return nil, fmt.Errorf("tyneladapter: 依赖文件名必须是绝对路径：%q", input.FileName)
 		}
@@ -184,9 +189,12 @@ func Open(opts Options) (*Session, error) {
 			if lib.Specifier == "" || lib.FileName == "" {
 				return nil, errors.New("tyneladapter: Stdlib 模块缺少 Specifier 或 FileName")
 			}
-			vname := tspath.NormalizeSlashes(lib.FileName)
+			vname := normalizeVFSPath(lib.FileName)
 			if !tspath.IsRootedDiskPath(vname) {
 				return nil, fmt.Errorf("tyneladapter: Stdlib FileName 必须是绝对路径：%q", lib.FileName)
+			}
+			if !strings.HasPrefix(rootPrefix, "/") && strings.HasPrefix(vname, "/") {
+				vname = rootPrefix + strings.TrimPrefix(vname, "/")
 			}
 			if _, dup := files[vname]; dup {
 				return nil, fmt.Errorf("tyneladapter: 源文件 %s 与标准库路径冲突", vname)
@@ -209,7 +217,7 @@ func Open(opts Options) (*Session, error) {
 				if stdlibSpecs[spec] {
 					return nil, fmt.Errorf("tyneladapter: Paths 说明符 %q 与内置标准库冲突", spec)
 				}
-				target := tspath.NormalizeSlashes(opts.Paths[spec])
+				target := normalizeVFSPath(opts.Paths[spec])
 				if !tspath.IsRootedDiskPath(target) {
 					return nil, fmt.Errorf("tyneladapter: Paths[%q] 必须是绝对路径：%q", spec, opts.Paths[spec])
 				}
@@ -218,7 +226,7 @@ func Open(opts Options) (*Session, error) {
 			}
 		}
 		options.Paths = paths
-		options.PathsBasePath = "/"
+		options.PathsBasePath = rootPrefix
 	}
 	fs := bundled.WrapFS(vfstest.FromMap(files, true))
 	program := compiler.NewProgram(compiler.ProgramOptions{
@@ -229,7 +237,7 @@ func Open(opts Options) (*Session, error) {
 			},
 		},
 		Host: compiler.NewCompilerHost(
-			tspath.NormalizeSlashes(filepath.Dir(name)),
+			tspath.GetDirectoryPath(name),
 			fs,
 			bundled.LibPath(),
 			nil,

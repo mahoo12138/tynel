@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/capability"
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
@@ -650,8 +651,12 @@ func mapDiagnostics(entry *source.Snapshot, deps []*source.Snapshot, raw []sourc
 func convert(in []tyneladapter.Diagnostic) []source.FrontendDiagnostic {
 	out := make([]source.FrontendDiagnostic, 0, len(in))
 	for _, d := range in {
+		file := d.File
+		if file != "" && !strings.HasPrefix(file, "bundled://") {
+			file = filepath.FromSlash(file)
+		}
 		out = append(out, source.FrontendDiagnostic{
-			File:     d.File,
+			File:     file,
 			Code:     d.Code,
 			Category: d.Category,
 			Message:  d.Message,

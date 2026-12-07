@@ -257,3 +257,43 @@ func TestSourceSnapshotIsNotRereadFromDisk(t *testing.T) {
 		t.Fatalf("快照内容合法，不应读到磁盘上的改动：%+v", diagnostics)
 	}
 }
+
+func TestWindowsDrivePathWithPosixStdlib(t *testing.T) {
+	// 在 Windows 上，真实文件使用盘符路径（如 D:\a\tynel\examples\add.ts），
+	// 而内置 @tynel/* 标准库使用 POSIX 虚拟路径（/@tynel/math.d.ts）。
+	// 适配层必须将其统一到同一盘符根下，避免 vfstest.FromMap 报 mixed posix and windows paths。
+	src := `import { abs } from "@tynel/math";
+const v: number = abs(-42);
+`
+	session, err := tyneladapter.Open(tyneladapter.Options{
+		FileName: `D:\a\tynel\tynel\examples\add.ts`,
+		Source:   []byte(src),
+		Stdlib: []tyneladapter.StdlibModule{
+			{
+				Specifier: "@tynel/math",
+				FileName:  "/@tynel/math.d.ts",
+				Source:    []byte("export declare function abs(x: number): number;\n"),
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Windows 盘符路径 + POSIX 标准库建立会话失败：%v", err)
+	}
+	defer session.Close()
+
+	imports, err := session.Imports()
+	if err != nil {
+		t.Fatalf("读取导入失败：%v", err)
+	}
+	if len(imports) != 1 || imports[0].Specifier != "@tynel/math" || imports[0].Resolved != "@tynel/math" {
+		t.Fatalf("标准库导入解析不符：%+v", imports)
+	}
+
+	diags, err := session.Diagnostics()
+	if err != nil {
+		t.Fatalf("读取诊断失败：%v", err)
+	}
+	if len(diags) != 0 {
+		t.Fatalf("合法程序不应有诊断：%+v", diags)
+	}
+}

@@ -2,6 +2,7 @@ package source
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 )
@@ -102,7 +103,7 @@ func (s *Snapshot) MapDiagnostics(in []FrontendDiagnostic) ([]Diagnostic, error)
 		if !ok {
 			return nil, diagnostic.New(diagnostic.Internal, "source.bad-severity", "前端返回了未知的诊断类别 %q", raw.Category)
 		}
-		if raw.File != "" && raw.File != s.path {
+		if raw.File != "" && filepath.ToSlash(raw.File) != filepath.ToSlash(s.path) {
 			out = append(out, Diagnostic{
 				Severity: severity,
 				Code:     raw.Code,
