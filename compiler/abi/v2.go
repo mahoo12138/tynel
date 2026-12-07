@@ -112,9 +112,9 @@ func CurrentV2() SnapshotV2 {
 			},
 			{
 				Kind:           "function",
-				Representation: "struct TynelClosure { void* code; void* env; }",
+				Representation: "struct TynelClosure { TynelFnPtr code; void* env; }",
 				Fields: []Field{
-					{Name: "code", Type: "void*"},
+					{Name: "code", Type: "void (*)(void)"},
 					{Name: "env", Type: "void*"},
 				},
 				Pointers: []string{"env"},
@@ -207,8 +207,9 @@ func EmitCHeader() string {
 	b.WriteString("  int32_t length;\n")
 	b.WriteString("  int32_t capacity;\n")
 	b.WriteString("} TynelSlice;\n\n")
+	b.WriteString("typedef void (*TynelFnPtr)(void);\n")
 	b.WriteString("typedef struct TynelClosure {\n")
-	b.WriteString("  void* code;\n")
+	b.WriteString("  TynelFnPtr code;\n")
 	b.WriteString("  void* env;\n")
 	b.WriteString("} TynelClosure;\n\n")
 	b.WriteString("typedef struct TynelError {\n")

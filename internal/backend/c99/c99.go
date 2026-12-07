@@ -821,7 +821,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			}
 			envPtrExpr = fmt.Sprintf("(void*)%s", envVar)
 		}
-		fmt.Fprintf(&b, "%sTynelClosure l_%s = { (void*)%s, %s };\n", indent, mangle(st.Name), thunkName, envPtrExpr)
+		fmt.Fprintf(&b, "%sTynelClosure l_%s = { (TynelFnPtr)%s, %s };\n", indent, mangle(st.Name), thunkName, envPtrExpr)
 	case nir.OpTuple:
 		ct, err := e.cType(st.Type)
 		if err != nil {
@@ -1460,7 +1460,7 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 			e.cloDecls = append(e.cloDecls, declBuf.String())
 			e.funcThunks[ex.Function] = thunkName
 		}
-		return fmt.Sprintf("((TynelClosure){ (void*)%s, NULL })", thunkName), ex.Type, nil
+		return fmt.Sprintf("((TynelClosure){ (TynelFnPtr)%s, NULL })", thunkName), ex.Type, nil
 	case nir.OpInvoke:
 		callee, calleeType, err := e.emitExpr(ex.Callee)
 		if err != nil {

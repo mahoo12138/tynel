@@ -235,7 +235,7 @@ console.log(runStress());
 		t.Fatalf("输出不匹配：\ngot:\n%s\nwant:\n%s", got, want)
 	}
 
-	// 3. 负面用例：asserts 断言函数类型谓词被能力层按退出码 3 明确拒绝
+	// 3. asserts 断言函数类型谓词（Phase 3A 已完整支持）：验证前端 check 正常通过
 	assertsSrc := `function assertNum(x: number | string): asserts x is number {
   if (typeof x !== "number") {
     throw new Error("not number");
@@ -253,7 +253,7 @@ console.log(v);
 	if err != nil {
 		t.Fatalf("分析 asserts.ts 失败：%v", err)
 	}
-	if code := resAsserts.ExitCode(); code != 3 {
-		t.Fatalf("asserts 类型谓词应按能力限制退出 3，实际退出 %d：diag=%+v cap=%+v", code, resAsserts.Diagnostics, resAsserts.Capability)
+	if code := resAsserts.ExitCode(); code != 0 {
+		t.Fatalf("asserts 类型谓词应通过 check（退出 0），实际退出 %d：diag=%+v cap=%+v", code, resAsserts.Diagnostics, resAsserts.Capability)
 	}
 }
