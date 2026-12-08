@@ -158,7 +158,7 @@ func Capabilities() backend.Capabilities {
 	}
 	return backend.Capabilities{
 		Name:              BackendName,
-		ABIVersion:        abi.VersionV2String(),
+		ABIVersion:        abi.VersionV3String(),
 		NIRContract:       nir.ContractVersion,
 		RequiresGoRuntime: false,
 		Targets:           append([]string{}, theoreticalTargets...),
@@ -268,12 +268,12 @@ func (b *Backend) Prepare(_ string) (*backend.Prepared, error) {
 	}
 	target := runtime.GOOS + "/" + runtime.GOARCH
 	avail := detectAvailableTargets(ccPath)
-	abiHash := sha256Hex([]byte(abi.EmitCHeader()))
+	abiHash := sha256Hex([]byte(abi.EmitCHeaderV3()))
 	return &backend.Prepared{
 		Backend: BackendName,
 		Config: backend.Config{
 			Target:     target,
-			SupportDir: "c99-inline-abi-v2",
+			SupportDir: "c99-inline-abi-v3",
 			CGOEnabled: "0",
 		},
 		Toolchain: backend.ToolchainIdentity{
@@ -367,7 +367,7 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 	routes.Compile = ccBin
 	routes.Link = ccBin
 	return &backend.Result{
-		BuildTag: "c99-abi-v2",
+		BuildTag: "c99-abi-v3",
 		Routes:   routes,
 	}, nil
 }
@@ -426,7 +426,7 @@ type emitter struct {
 
 func (e *emitter) emit() (string, error) {
 	var b strings.Builder
-	b.WriteString(abi.EmitCHeader())
+	b.WriteString(abi.EmitCHeaderV3())
 	b.WriteString("\n#include <math.h>\n#include <setjmp.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#ifdef _WIN32\n#include <fcntl.h>\n#include <io.h>\n#endif\n#if defined(_WIN64) && defined(__MINGW32__)\n#define TYNEL_SETJMP(env) _setjmp((env), NULL)\n#else\n#define TYNEL_SETJMP(env) setjmp((env))\n#endif\n\n")
 	b.WriteString(c99RuntimeHelpers)
 
@@ -508,6 +508,10 @@ func (e *emitter) emit() (string, error) {
 				fmt.Fprintf(&b, "  ((%s)_clo.code)(%s);\n}\n", fnPtrType, strings.Join(callArgs, ", "))
 			} else {
 				fmt.Fprintf(&b, "  return ((%s)_clo.code)(%s);\n}\n", fnPtrType, strings.Join(callArgs, ", "))
+			}
+		case nir.TypeKindConstructor:
+			if err := e.emitConstructorHelpers(&b, td); err != nil {
+				return "", err
 			}
 		default:
 			return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-type", "C99 后端原型暂不支持复合类型 %q", td.Kind)
@@ -639,6 +643,8 @@ func (e *emitter) cType(id int) (string, error) {
 		return "TynelError*", nil
 	case nir.TypeKindFunction:
 		return "TynelClosure", nil
+	case nir.TypeKindConstructor:
+		return "TynelConstructor", nil
 	default:
 		return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-type", "C99 后端原型暂不支持类型 %q", td.Kind)
 	}
@@ -706,7 +712,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		}
 		fmt.Fprintf(&b, "%sg_%s = %s;\n", indent, mangle(st.Name), expr)
 	case nir.OpSetField:
-		obj, _, err := e.emitExpr(st.Object)
+		obj, objType, err := e.emitExpr(st.Object)
 		if err != nil {
 			return "", err
 		}
@@ -714,7 +720,11 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "%s(%s)->f_%s = %s;\n", indent, obj, mangle(st.Name), val)
+		if td, ok := e.types[objType]; ok && td.Kind == nir.TypeKindConstructor && td.Statics != 0 {
+			fmt.Fprintf(&b, "%s((TynelObj_%d*)(%s).statics)->f_%s = %s;\n", indent, td.Statics, obj, mangle(st.Name), val)
+		} else {
+			fmt.Fprintf(&b, "%s(%s)->f_%s = %s;\n", indent, obj, mangle(st.Name), val)
+		}
 	case nir.OpSetIndex:
 		arr, arrType, err := e.emitExpr(st.Object)
 		if err != nil {
@@ -838,6 +848,12 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			envPtrExpr = fmt.Sprintf("(void*)%s", envVar)
 		}
 		fmt.Fprintf(&b, "%sTynelClosure l_%s = { (TynelFnPtr)%s, %s };\n", indent, mangle(st.Name), thunkName, envPtrExpr)
+	case nir.OpClass:
+		code, err := e.emitClassStmt(st, indent)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(code)
 	case nir.OpTuple:
 		ct, err := e.cType(st.Type)
 		if err != nil {
@@ -1551,6 +1567,13 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 			}
 			return fmt.Sprintf("((uint8_t)(!tynel_str_eq(%s, %s)))", l, r), nir.TypeBool, nil
 		}
+		if ltd, ok := e.types[lt]; ok && ltd.Kind == nir.TypeKindConstructor {
+			cOp := "=="
+			if ex.Operator == "!==" {
+				cOp = "!="
+			}
+			return fmt.Sprintf("((uint8_t)((%s).meta %s (%s).meta))", l, cOp, r), nir.TypeBool, nil
+		}
 		cOp := ex.Operator
 		if cOp == "===" {
 			cOp = "=="
@@ -1591,6 +1614,17 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 			case "name", "message", "stack":
 				return fmt.Sprintf("((%s)->%s)", obj, ex.Name), nir.TypeString, nil
 			}
+		}
+		if td.Kind == nir.TypeKindConstructor && td.Statics != 0 {
+			std := e.types[td.Statics]
+			propType := 0
+			for _, p := range std.Properties {
+				if p.Name == ex.Name {
+					propType = p.Type
+					break
+				}
+			}
+			return fmt.Sprintf("(((TynelObj_%d*)(%s).statics)->f_%s)", td.Statics, obj, mangle(ex.Name)), propType, nil
 		}
 		propType := 0
 		for _, p := range td.Properties {
@@ -1638,6 +1672,10 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 			return "", 0, err
 		}
 		return fmt.Sprintf("((double)(%s)->class_id)", op), nir.TypeNumber, nil
+	case nir.OpConstruct:
+		return e.emitConstructExpr(ex)
+	case nir.OpInstanceOf:
+		return e.emitInstanceOfExpr(ex)
 	default:
 		return "", 0, diagnostic.New(diagnostic.Capability, "c99.unsupported-expr", "C99 后端原型暂不支持表达式操作码 %q", ex.Op)
 	}
@@ -1852,6 +1890,35 @@ static void* tynel_alloc(size_t size, uint32_t type_id) {
 
 static void tynel_data_error(void) {
   exit(TYNEL_EXIT_DATA_ERROR);
+}
+
+static uint64_t tynel_dyn_class_id = 0x100000000ULL;
+
+static uint64_t tynel_next_class_id(void) {
+  return tynel_dyn_class_id++;
+}
+
+static const TynelClassMeta* tynel_new_class_meta(uint64_t static_id, const TynelClassMeta* parent, uint32_t flags) {
+  TynelClassMeta* m = (TynelClassMeta*)tynel_alloc(sizeof(TynelClassMeta), 0);
+  if (static_id == 0) {
+    m->class_id = tynel_next_class_id();
+    flags |= TYNEL_CLASS_FLAG_DYNAMIC;
+  } else {
+    m->class_id = static_id;
+  }
+  m->parent = parent;
+  m->flags = flags;
+  return m;
+}
+
+static uint8_t tynel_instanceof(const TynelClassMeta* inst, const TynelClassMeta* target) {
+  if (!inst || !target) return 0;
+  const TynelClassMeta* cur = inst;
+  while (cur) {
+    if (cur == target) return 1;
+    cur = cur->parent;
+  }
+  return 0;
 }
 
 typedef struct TynelErrorBox {

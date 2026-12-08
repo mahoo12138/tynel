@@ -78,6 +78,11 @@ const (
 	supportErrorRunTry   = "tynelErrorRunTry"
 	supportErrorRunMain  = "tynelErrorRunMain"
 
+	supportClassMetaType      = "tynelClassMeta"
+	supportClassNewMeta       = "tynelClassNewMeta"
+	supportClassInstanceOf    = "tynelClassInstanceOf"
+	supportClassAbstractError = "tynelClassAbstractError"
+
 	supportPromiseType             = "tynelPromise"
 	supportPromiseSettledItemType  = "tynelPromiseSettledItem"
 	supportPromiseGo               = "tynelPromiseGo"
@@ -257,6 +262,11 @@ type supportSymbols struct {
 	errorThrow              *irName
 	errorRunTry             *irName
 	errorRunMain            *irName
+	classMetaType           *irType
+	classMetaPtrType        *irType
+	classNewMeta            *irName
+	classInstanceOf         *irName
+	classAbstractError      *irName
 	promiseType             *irType
 	promisePtrType          *irType
 	promiseSettledItemType  *irType
@@ -377,6 +387,8 @@ type supportSymbols struct {
 	collFuncs      map[string]*irFunc
 	collOrder      []*irFunc
 	funcTypes      map[int]*irType
+	ctors          map[int]*ctorInfo
+	ctorByPtr      map[*irType]*ctorInfo
 	building       map[int]bool
 }
 
@@ -492,6 +504,8 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		setByElem:     make(map[int]*setInfo),
 		collFuncs:     make(map[string]*irFunc),
 		funcTypes:     make(map[int]*irType),
+		ctors:         make(map[int]*ctorInfo),
+		ctorByPtr:     make(map[*irType]*ctorInfo),
 		building:      make(map[int]bool),
 		natives:       make(map[string]*irName, len(nativeSupportMap)),
 		objectNatives: make(map[string]*irName, len(objectNativeSupportMap)),
@@ -565,6 +579,9 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 		{supportErrorThrow, &s.errorThrow},
 		{supportErrorRunTry, &s.errorRunTry},
 		{supportErrorRunMain, &s.errorRunMain},
+		{supportClassNewMeta, &s.classNewMeta},
+		{supportClassInstanceOf, &s.classInstanceOf},
+		{supportClassAbstractError, &s.classAbstractError},
 		{supportPromiseGo, &s.promiseGo},
 		{supportPromiseAwait, &s.promiseAwait},
 		{supportPromiseResolved, &s.promiseResolved},
@@ -757,12 +774,25 @@ func loadSupport(defs []typeDef) (*supportSymbols, error) {
 	if !irIsStructType(s.channelRecvItemType) {
 		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportChannelRecvItemType)
 	}
+	classMetaTypeName, err := lookup(supportClassMetaType)
+	if err != nil {
+		return nil, err
+	}
+	s.classMetaType = classMetaTypeName.Type()
+	if !irIsStructType(s.classMetaType) {
+		return nil, fmt.Errorf("固定支持类型 %s 不是结构体", supportClassMetaType)
+	}
+	s.classMetaPtrType = irNewPtr(s.classMetaType)
 	irDeferCheckSize()
 	defer irResumeCheckSize()
 	for _, def := range defs {
 		switch def.Kind {
 		case "object":
 			if _, err := s.object(typeID(def.ID)); err != nil {
+				return nil, err
+			}
+		case "constructor":
+			if _, err := s.constructor(typeID(def.ID)); err != nil {
 				return nil, err
 			}
 		case "list":
@@ -899,6 +929,12 @@ func (s *supportSymbols) typeFor(id typeID) (*irType, error) {
 		return info.ptrType, nil
 	case "function":
 		return s.functionType(id, def)
+	case "constructor":
+		info, err := s.constructor(id)
+		if err != nil {
+			return nil, err
+		}
+		return info.ptrType, nil
 	}
 	return nil, fmt.Errorf("类型 id %d 的 kind %q 还没有 Go 表示", id, def.Kind)
 }

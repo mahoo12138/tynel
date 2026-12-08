@@ -27,7 +27,7 @@ func TestC99BackendBuildsZeroGoNativeBinary(t *testing.T) {
 	}
 
 	caps, ok := backend.Describe(BackendName)
-	if !ok || caps.RequiresGoRuntime || caps.ABIVersion != abi.VersionV2String() {
+	if !ok || caps.RequiresGoRuntime || caps.ABIVersion != abi.VersionV3String() {
 		t.Fatalf("unexpected c99 capabilities: (%+v, %v)", caps, ok)
 	}
 
@@ -122,8 +122,8 @@ func TestC99BackendBuildsZeroGoNativeBinary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build failed: %v", err)
 	}
-	if res.BuildTag != "c99-abi-v2" {
-		t.Fatalf("BuildTag = %q, want c99-abi-v2", res.BuildTag)
+	if res.BuildTag != "c99-abi-v3" {
+		t.Fatalf("BuildTag = %q, want c99-abi-v3", res.BuildTag)
 	}
 	if err := be.VerifyPostBuild(prep); err != nil {
 		t.Fatalf("VerifyPostBuild failed: %v", err)
