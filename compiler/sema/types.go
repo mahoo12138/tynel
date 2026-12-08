@@ -121,7 +121,7 @@ func (e *Evaluator) evaluate(t *frontend.Type, depth int) (*frontend.Type, error
 		return e.evalIndexAccess(r.Element, r.Key, depth+1)
 	case frontend.KindTemplateLiteral:
 		return e.evalTemplateLiteral(r, depth+1)
-	case frontend.KindFunction, frontend.KindArray, frontend.KindTuple,
+	case frontend.KindFunction, frontend.KindConstructor, frontend.KindArray, frontend.KindTuple,
 		frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindObject:
 		return e.evalCompositeChildren(r, depth+1)
 	default:
@@ -629,13 +629,20 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 		delete(seen, pair)
 		return false
 	}
+	// 构造器类型（KindConstructor）与带 ConstructSignatures 的结构化接口（KindObject）可按构造签名互操作，
+	// 但两者均与普通函数类型（KindFunction）严格互斥。
 	if us.Kind != ud.Kind {
+		if (us.Kind == frontend.KindConstructor && ud.Kind == frontend.KindObject && len(ud.ConstructSignatures) > 0) ||
+			(us.Kind == frontend.KindObject && len(us.ConstructSignatures) > 0 && ud.Kind == frontend.KindConstructor) {
+			seen[pair] = true
+			return e.assignableConstructorTypes(us, ud, seen, seenRef, dstSubst, depth)
+		}
 		return false
 	}
 
 	switch us.Kind {
 	case frontend.KindObject, frontend.KindArray, frontend.KindList, frontend.KindMap,
-		frontend.KindSet, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindFunction:
+		frontend.KindSet, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindFunction, frontend.KindConstructor:
 		seen[pair] = true
 	}
 
@@ -741,6 +748,11 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 				}
 			}
 		}
+		if len(ud.ConstructSignatures) > 0 {
+			if !e.assignableConstructSignatureLists(us.ConstructSignatures, ud.ConstructSignatures, seen, seenRef, dstSubst, depth) {
+				return false
+			}
+		}
 		return true
 	case frontend.KindFunction:
 		if ud.Result != nil && ud.Result.Kind != frontend.KindVoid {
@@ -748,25 +760,9 @@ func (e *Evaluator) assignableTo(src, dst *frontend.Type, seen map[subPair]bool,
 				return false
 			}
 		}
-		minSrcParams := 0
-		for _, p := range us.Params {
-			if !p.Optional && !p.HasDefault && !p.Rest {
-				minSrcParams++
-			}
-		}
-		if minSrcParams > len(ud.Params) {
-			return false
-		}
-		n := len(us.Params)
-		if len(ud.Params) < n {
-			n = len(ud.Params)
-		}
-		for i := 0; i < n; i++ {
-			if !e.assignableTo(&ud.Params[i].Type, &us.Params[i].Type, seen, seenRef, nil, depth+1) {
-				return false
-			}
-		}
-		return true
+		return e.paramsCompatible(us.Params, ud.Params, seen, seenRef, depth)
+	case frontend.KindConstructor:
+		return e.assignableConstructorTypes(us, ud, seen, seenRef, dstSubst, depth)
 	case frontend.KindIntersection:
 		return e.sameExact(us, ud)
 	default:

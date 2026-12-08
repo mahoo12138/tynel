@@ -1121,7 +1121,7 @@ func (c *checker) extractNarrowings(cond *frontend.Node, env map[int]*frontend.T
 				return thenEnv, elseEnv
 			}
 		case "instanceof":
-			if targetID, targetType, ok := c.matchInstanceofCheck(lhs, rhs); ok {
+			if targetID, targetType, ok := c.matchInstanceofCheck(lhs, rhs, env); ok {
 				cur := c.currentDeclType(targetID, env)
 				thenEnv[targetID] = c.eval.Narrow(cur, targetType)
 				elseEnv[targetID] = c.eval.Exclude(cur, targetType)
@@ -1259,11 +1259,8 @@ func (c *checker) matchNullishCheck(lhs, rhs *frontend.Node) (int, *frontend.Typ
 	return check(rhs, lhs)
 }
 
-func (c *checker) matchInstanceofCheck(lhs, rhs *frontend.Node) (int, *frontend.Type, bool) {
+func (c *checker) matchInstanceofCheck(lhs, rhs *frontend.Node, env map[int]*frontend.Type) (int, *frontend.Type, bool) {
 	if lhs == nil || rhs == nil || lhs.Kind != "Identifier" || lhs.Target <= 0 {
-		return 0, nil, false
-	}
-	if rhs.Kind != "Identifier" && !(rhs.Kind == "PropertyAccessExpression" && rhs.Target > 0) {
 		return 0, nil, false
 	}
 	if rhs.Target > 0 {
@@ -1271,9 +1268,30 @@ func (c *checker) matchInstanceofCheck(lhs, rhs *frontend.Node) (int, *frontend.
 			return lhs.Target, cls.Type, true
 		}
 	}
-	switch rhs.Name {
-	case "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError":
-		return lhs.Target, &frontend.Type{Kind: frontend.KindError}, true
+	if rhs.Kind == "Identifier" {
+		switch rhs.Name {
+		case "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError":
+			return lhs.Target, &frontend.Type{Kind: frontend.KindError}, true
+		}
+	}
+	if rhsType := c.effectiveType(rhs, env); rhsType != nil {
+		if resolved := c.eval.Resolve(rhsType); resolved != nil {
+			sigs := extractConstructSignatures(resolved)
+			if len(sigs) > 0 {
+				var results []frontend.Type
+				for i := range sigs {
+					if sigs[i].Result != nil {
+						results = append(results, *sigs[i].Result)
+					}
+				}
+				if len(results) == 1 {
+					return lhs.Target, &results[0], true
+				}
+				if len(results) > 1 {
+					return lhs.Target, &frontend.Type{Kind: frontend.KindUnion, Members: results}, true
+				}
+			}
+		}
 	}
 	return 0, nil, false
 }
@@ -1882,22 +1900,37 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			c.checkElementAccess(n.Start, c.effectiveType(&n.Children[0], env), c.effectiveType(&n.Children[1], env))
 			return
 		}
+	case "MetaProperty":
+		if n.Name == "new.target" || n.Op == "new.target" {
+			if !c.inConstructor {
+				c.report(n.Start, "sema.invalid-new-target", "new.target 只能在类构造器内部使用")
+			}
+		}
+		return
 	case "NewExpression":
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
 		}
-		if len(n.Children) >= 1 && n.Children[0].Target > 0 {
-			if cls, ok := c.classesByID[n.Children[0].Target]; ok {
-				c.checkNewClassExpression(n, cls, env)
+		if len(n.Children) >= 1 {
+			if n.Children[0].Target > 0 {
+				if cls, ok := c.classesByID[n.Children[0].Target]; ok {
+					c.checkNewClassExpression(n, cls, env)
+					return
+				}
 			}
+			c.checkDynamicNewExpression(n, env)
 		}
 		return
 	case "CallExpression", "TaggedTemplateExpression":
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
 		}
-		if len(n.Children) >= 1 && n.Children[0].Target == 0 {
-			if ct := c.effectiveType(&n.Children[0], env); ct != nil {
+		if len(n.Children) >= 1 {
+			if n.Children[0].Target > 0 {
+				if cls, ok := c.classesByID[n.Children[0].Target]; ok {
+					c.report(n.Start, "sema.not-callable", "类 %q 不能作为普通函数直接调用，必须使用 new", cls.Name)
+				}
+			} else if ct := c.effectiveType(&n.Children[0], env); ct != nil {
 				c.checkExprCallable(n.Start, ct)
 			}
 		}
