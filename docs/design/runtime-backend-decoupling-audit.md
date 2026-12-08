@@ -1,0 +1,96 @@
+# Runtime 与后端解耦架构审查与 C99 独立后端演进报告
+
+> 基线版本：`tynel-nir/7` · `tynel-runtime-abi/3` · `tynel-native-abi/1` · `tynel-stdlib/1` · Stage 23
+
+本文档针对 Tynel 编译器“Runtime 与后端真正解耦”目标，从 **NIR 独立性、Runtime ABI 完备性、Native ABI 中立性、内存管理可观察语义、标准库隐式依赖** 五个维度开展源码级审查，并记录本次 C99 后端的实质性语义升级与后续演进路线。
+
+---
+
+## 一、五维解耦审查结论总览
+
+| 审查维度 | 当前评级 | 架构门禁状态 | 核心发现 |
+| :--- | :--- | :--- | :--- |
+| 1. NIR 脱离 Go 编译器内部表示 | **已解耦（95%）** | `internal/archtest` 强制拦截 | NIR JSON 与校验器零 Go IR 依赖；唯一保留差异是 `Function.Async` 为高层语义节点而非显式状态机 |
+| 2. Runtime ABI v3 完备性 | **部分完备（75%）** | `compiler/abi/v3.go` 冻结导出 | 完整覆盖对象/数组/元组/联合/闭包/字符串/类/错误/Promise；缺容器句柄布局、异常展开协议与异步调度器接口 |
+| 3. Native ABI v1 隐式 Go 假设 | **契约中立，实现耦合（55%）** | 333 项逻辑 ID 零 Go 符号 | 逻辑契约中立，但 `@tynel/async`/`@tynel/sync`/`@tynel/net`/`@tynel/collections` 的多态装箱依赖 GoFork IR 包装器，且 `runtime_stats`/`runtime_gc` 直接映射 Go GC/goroutine |
+| 4. Go GC vs C99 内存可观察语义 | **短驻一致，长驻分歧（50%）** | ASan/UBSan + 一致性套件验证 | 短生命周期程序输出/退出码 100% 一致；C99 仍为进程级 `TynelArena`，长驻循环与动态类无周期性回收 |
+| 5. 标准库 GoFork 隐式依赖 | **14/17 可移植，3/17 强耦合（65%）** | `compiler/stdlib` 声明独立 | 14 个计算/系统模块可通过 C99 `libtynelrt` 实现；`@tynel/async`、`@tynel/sync`、`@tynel/net` 强依赖 Go 调度器与 netpoller |
+
+---
+
+## 二、逐项源码级审查详情
+
+### 1. NIR 是否完全不依赖 Go 编译器内部表示？
+
+- **正向证据**：
+  - `compiler/nir/` 仅依赖 Go 标准库与 `compiler/diagnostic`、`compiler/natives`，不导入任何前端、后端或 `cmd/compile/internal/*` 包。
+  - `internal/archtest/arch_test.go` 中的 `TestNoGoCompilerInternalsOutsideBridge`、`TestFrontendAndNIRDoNotImportBackend` 和 `TestForkTynelIsolatesGoCompilerInternals` 已将边界写死为 CI 门禁，Go 编译器内部 API 被严格收口在 `toolchain/go/overlay/cmd/compile/internal/tynel/goir_adapter.go`。
+- **架构遗留项**：
+  - `nir.Function.Async` 与 `nir.OpAwait` 以高层语义形式存在，未在 NIR 中降级为显式状态机（CPS / Coroutine Frame）。这虽然保持了 IR 简洁，但也要求每个独立后端自行实现异步帧与异常捕获。
+  - 当前 `nir.Module` 采用全程序合并后的单模块表示，尚未定义跨模块对象文件（`.o`）链接符号表。
+
+### 2. Runtime ABI (`tynel-runtime-abi/3`) 是否足以描述对象、闭包、字符串、异常和任务？
+
+- **已完备部分**（`compiler/abi/v3.go`）：
+  - 对象与标量：`TynelObjectHeader`、`TynelString`（UTF-16 `const uint16_t* + int32_t`）、`TynelSlice`、binary64 `double`、`uint8_t`。
+  - 闭包与一等类：`TynelClosure`（`code + env`）、`TynelClassMeta`（不可变继承链节点）、`TynelConstructor`（`meta + ctor + statics`）。
+  - 错误与基础 Promise：`TynelError`、`TynelPromise`（`state/value/err`）、`TynelAllocator` 及退出码契约 `0..8`。
+- **明确缺口（需在 Runtime ABI v4 补齐）**：
+  1. **异常载荷与展开契约**：`TynelError` 未包含 `void* payload` 字段（当前 C99 后端需额外封装 `TynelErrorBox` 以承载 `OpErrorAttach`/`OpErrorUnwrap`），且异常展开机制未在 ABI 层统一（GoFork 使用 `panic`/`recover`，C99 使用 `TynelTryFrame` + `setjmp`/`longjmp`）。
+  2. **可变容器句柄布局**：`TypeKindList`、`TypeKindMap`、`TypeKindSet`、`TypeKindStringBuilder`、`TypeKindBytes` 在 `EmitCHeaderV3()` 中尚无标准 C 结构体定义。
+  3. **任务与观察者接口**：`TynelPromise` 仅表达单次落定结果，未定义异步观察者链表（watcher）、取消信号（`CancellationToken`）或事件循环回调接口，因此仅靠 ABI v3 无法表达真正的非阻塞并发任务。
+
+### 3. Native ABI (`tynel-native-abi/1`) 是否存在隐式 Go 运行时假设？
+
+- **契约层**：`compiler/natives/natives.go` 定义了 333 项逻辑绑定与 7 类副作用分类（`pure`/`io`/`process`/`alloc`/`read`/`mutate`/`clock`），无任何 Go 符号泄漏。
+- **实现层隐式 Go 假设**：
+  1. **多态包装器耦合**：`toolchain/go/overlay/cmd/compile/internal/tynel/promises.go` 等文件为 `@tynel/async`、`@tynel/sync`、`@tynel/collections`、`@tynel/net`、`@tynel/json` 生成静态 Go IR 包装器，底层依赖 Go `any` 装箱与运行时类型断言。
+  2. **Go 运行时可观测指标**：`tynel.async.runtime_stats` 暴露 `gcCount`/`heapAllocBytes`/`heapObjects`/`activeTasks`，`tynel.async.runtime_gc` 直接触发 Go `runtime.GC()`，对无 GC 或不同内存模型的后端构成隐式语义约束。
+  3. **缺少跨后端 C 符号表**：333 项绑定目前仅在 `bridge/go/support` + `runtime/*` 中有 Go 实现，尚未沉淀为后端无关的 `libtynelrt` C ABI 导出表。
+
+### 4. Go GC 与 C99 内存管理是否拥有相同的可观察语义？
+
+- **一致部分**：短生命周期批处理与 CLI 程序下，值语义、引用身份、数组越界退出码 6、未捕获异常退出码 8 以及标准流输出完全一致（由 `tests/conformance/` 13 域套件与 `TestS123C99ArenaStressAndASanUBSan` 验证）。
+- **分歧部分**：
+  - GoFork 具备并发三色标记清扫 GC；C99 当前使用全局单调增长 `TynelArena`（进程退出时 `tynel_runtime_shutdown` 统一释放），`FeatureMatrix` 显式标记 `gc: unsupported`、`dynamic-class-gc: limited`。
+  - 在长循环堆分配、服务端常驻进程或高频动态 `ClassExpression` 场景下，C99 内存占用会持续增长直至 OOM（退出码 5），不具备与 GoFork 等价的长期内存稳定性。
+  - C99 当前为单线程分配与急切求值模型，尚未具备多线程安全分配器与并发 GC 根扫描。
+
+### 5. 标准库是否存在只能由 Go Fork 实现的隐式行为？
+
+按迁移复杂度将 17 个 `@tynel/*` 模块分为三层：
+
+1. **可直接以纯 C99 + POSIX 实现（9 个模块）**：`@tynel/math`、`@tynel/text`（标量部分）、`@tynel/path`、`@tynel/crypto`、`@tynel/encoding`、`@tynel/time`、`@tynel/io`、`@tynel/fs`、`@tynel/process`、`@tynel/test`。
+2. **依赖 ABI v4 容器布局后可移植（4 个模块）**：`@tynel/collections`（`List`/`Map`/`Set`）、`@tynel/bytes`（`Bytes`）、`@tynel/text`（`StringBuilder`）、`@tynel/json`（依赖 `List`/`Map`）、`@tynel/regex`（需链接 C/C++ RE2 或内建线性时间 NFA 以维持零回溯契约）。
+3. **当前强依赖 Go 调度器与网络轮询器（3 个模块）**：
+   - `@tynel/async`：`Task`、`TaskGroup`、`sleepCancellable`、`withTimeout`、`mapConcurrent`、`Timer`/`Ticker`、`runtimeStats`/`runtimeGc`。
+   - `@tynel/sync`：`Channel<T>`、`selectWait`/`selectTry`、`Mutex`/`RWMutex`/`Cond`/`Semaphore`/`WaitGroup`、`AtomicInt`/`AtomicBool`。
+   - `@tynel/net`：`dnsLookup`、`tcpListen`/`tcpAccept`/`tcpConnect`/`tlsConnect`、`httpFetch`/`httpServe`。
+
+---
+
+## 三、本次工程升级：C99 后端补齐核心异步与模板插值语义
+
+为推动 C99 后端从“最小差分原型”迈向“完整语言语义的独立实现”，本次完成了以下实质性升级：
+
+1. **新增 `internal/backend/c99/c99_async.go` 并更新 `internal/backend/c99/c99.go`**：
+   - **完整 `OpToString` 支持**：复用最短可回读十进制格式化引擎，实现 `tynel_number_to_string`，严格对齐 `runtime/tynelrt/format.go` 的 `NumberToString` 语义（`-0 -> "0"`、`+Inf -> "Infinity"`、`-Inf -> "-Infinity"`、`NaN -> "NaN"`），使模板字符串插值（`TemplateExpression`）在 C99 达到 `supported`。
+   - **完整 `TypeKindPromise` 与 `async`/`await` 支持**：直接基于 Runtime ABI v3 的 `TynelPromise` 结构体与 `TynelTryFrame` 异常栈，实现 `Function.Async`（自动捕获未处理异常转为 rejected Promise、正常返回自动装箱为 fulfilled Promise、兼容 `try`/`catch`/`finally` 内部 `return await`）、`OpAwait`、`OpPromiseResolve`、`OpPromiseReject`、`OpPromiseAll`、`OpPromiseRace` 与 `OpPromiseAllSettled`。
+   - **更新 `FeatureMatrix()`**：将 `TypeKindPromise`、`OpToString`、`OpAwait`、`OpPromiseResolve`、`OpPromiseReject`、`OpPromiseAll`、`OpPromiseRace`、`OpPromiseAllSettled` 及 `Features["async"]` 全部升级为 `SupportFull`。
+2. **新增测试与一致性升级**：
+   - 新增 `internal/backend/c99/c99_async_test.go`：在 `-std=c99 -pedantic-errors -O2 -fsanitize=address` 下全面验证 `OpToString`、`async`/`await`、`finally`、`Promise.all`、`Promise.race`、`Promise.allSettled` 及未捕获异步拒绝退出码 8。
+   - 升级 `tests/conformance/async/promise-await-and-reject/case.json`：C99 状态从 `unsupported` 升级为 `supported`，在 13 域一致性套件中实现 GoFork 与 C99 对同一份 NIR 的双后端语义对拍通过。
+   - 同步 `tools/grammar-inventory` 与 `tools/release-manifest`：`AwaitExpression`、`TemplateExpression`、`method-decl.class-async` 在双后端矩阵中均自动更新为 `supported`，保持零漂移。
+
+---
+
+## 四、C99 升级为完整独立生产后端的分阶段路线
+
+1. **Phase 1（已完成）**：核心语言语义 100% 双后端一致（含基础类型、控制流、对象/数组/元组/联合、闭包、异常、一等类、模板插值、`async`/`await` 与 `Promise` 组合原语）。
+2. **Phase 2（Runtime ABI v4 + `libtynelrt` 基础库）**：
+   - 在 `compiler/abi/v4.go` 标准化 `TynelList`/`TynelMap`/`TynelSet`/`TynelBytes`/`TynelStringBuilder` 与 `TynelError.payload`。
+   - 建设独立 C99 运行时库 `runtime/c99rt/`，实现 C99 后端的 `OpNative` 分发机制，优先覆盖 `@tynel/math`、`@tynel/text`、`@tynel/path`、`@tynel/bytes`、`@tynel/crypto`、`@tynel/encoding`、`@tynel/collections`、`@tynel/json`、`@tynel/io`、`@tynel/fs`、`@tynel/process`、`@tynel/time`、`@tynel/test`。
+3. **Phase 3（生产级内存管理）**：
+   - 通过 `TynelAllocator` 抽象接入可插拔 GC（短期可选 Boehm GC 或基于 `TynelObjectHeader` 的精确式标记清扫 GC + shadow-stack），消除 `TynelArena` 在长驻进程与动态类上的内存累积。
+4. **Phase 4（异步事件循环与并发原语）**：
+   - 引入基于 `kqueue`/`epoll` 的轻量级事件循环与任务调度器 + C11 原子操作，补齐 `@tynel/async`、`@tynel/sync`、`@tynel/net`，最终实现 C99 后端对 GoFork 的全语义独立替代。

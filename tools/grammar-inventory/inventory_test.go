@@ -68,8 +68,8 @@ func TestBackendRequiresVsAlternatives(t *testing.T) {
 	}{
 		{"AsteriskAsteriskToken", "supported", "unsupported"},
 		{"AsteriskAsteriskEqualsToken", "supported", "unsupported"},
-		{"AwaitExpression", "supported", "unsupported"},
-		{"TemplateExpression", "supported", "limited"},
+		{"AwaitExpression", "supported", "supported"},
+		{"TemplateExpression", "supported", "supported"},
 		{"CallExpression", "supported", "limited"},
 		{"BarBarEqualsToken", "supported", "supported"},
 	}
@@ -231,7 +231,7 @@ func TestGrammarFormsIntegrity(t *testing.T) {
 	for _, f := range byName["MethodDeclaration"].Forms {
 		if f.ID == "method-decl.class-async" {
 			foundAsync = true
-			if f.GoFork != "supported" || f.C99 != "unsupported" {
+			if f.GoFork != "supported" || f.C99 != "supported" {
 				t.Fatalf("method-decl.class-async backend mismatch: gofork=%s c99=%s", f.GoFork, f.C99)
 			}
 		}

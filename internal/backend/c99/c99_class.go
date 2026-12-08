@@ -236,7 +236,7 @@ func (e *emitter) cZeroValue(typeID int) (string, error) {
 		return "", diagnostic.New(diagnostic.Internal, "c99.unknown-type", "未知 NIR 类型 ID %d", typeID)
 	}
 	switch td.Kind {
-	case nir.TypeKindObject, nir.TypeKindTuple, nir.TypeKindUnion, nir.TypeKindError:
+	case nir.TypeKindObject, nir.TypeKindTuple, nir.TypeKindUnion, nir.TypeKindError, nir.TypeKindPromise:
 		return "NULL", nil
 	case nir.TypeKindArray:
 		return "((TynelSlice){ NULL, 0, 0 })", nil

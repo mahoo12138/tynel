@@ -218,9 +218,9 @@
       "featureSummary": {
         "typeKinds": {
           "total": 14,
-          "supported": 7,
+          "supported": 8,
           "limited": 0,
-          "unsupported": 7
+          "unsupported": 6
         },
         "stmtOps": {
           "total": 28,
@@ -230,15 +230,15 @@
         },
         "exprOps": {
           "total": 32,
-          "supported": 24,
+          "supported": 31,
           "limited": 0,
-          "unsupported": 8
+          "unsupported": 1
         },
         "features": {
           "total": 16,
-          "supported": 11,
+          "supported": 12,
           "limited": 1,
-          "unsupported": 4
+          "unsupported": 3
         }
       },
       "featureMatrix": {
@@ -252,7 +252,7 @@
           "list": "unsupported",
           "map": "unsupported",
           "object": "supported",
-          "promise": "unsupported",
+          "promise": "supported",
           "set": "unsupported",
           "stringBuilder": "unsupported",
           "tuple": "supported",
@@ -289,7 +289,7 @@
           "wrap": "supported"
         },
         "exprOps": {
-          "await": "unsupported",
+          "await": "supported",
           "binary": "supported",
           "bool": "supported",
           "call": "supported",
@@ -311,21 +311,21 @@
           "null": "supported",
           "number": "supported",
           "param": "supported",
-          "promiseAll": "unsupported",
-          "promiseAllSettled": "unsupported",
-          "promiseRace": "unsupported",
-          "promiseReject": "unsupported",
-          "promiseResolve": "unsupported",
+          "promiseAll": "supported",
+          "promiseAllSettled": "supported",
+          "promiseRace": "supported",
+          "promiseReject": "supported",
+          "promiseResolve": "supported",
           "string": "supported",
           "strlen": "supported",
-          "toString": "unsupported",
+          "toString": "supported",
           "unary": "supported",
           "undefined": "supported"
         },
         "features": {
           "arena-short-lived": "supported",
           "arrays": "supported",
-          "async": "unsupported",
+          "async": "supported",
           "basic-types": "supported",
           "closures": "supported",
           "collections": "unsupported",

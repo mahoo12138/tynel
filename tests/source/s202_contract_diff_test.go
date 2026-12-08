@@ -126,8 +126,8 @@ run();
 	if err != nil {
 		t.Fatalf("c99 构建失败：%v", err)
 	}
-	if cRec.RuntimeABI != abi.VersionV2String() {
-		t.Fatalf("c99 RuntimeABI=%q，期望 %q", cRec.RuntimeABI, abi.VersionV2String())
+	if cRec.RuntimeABI != abi.VersionV3String() {
+		t.Fatalf("c99 RuntimeABI=%q，期望 %q", cRec.RuntimeABI, abi.VersionV3String())
 	}
 
 	goOut, goErr, goCode := runArtifactStreams(t, goRec.Output.Path)
@@ -175,12 +175,10 @@ console.log(atomicIntLoad(a));
 			wantCode: "backend.unsupported-nir-op",
 		},
 		{
-			name: "async-await",
-			src: `async function f(): Promise<number> {
-  return await Promise.resolve(42);
-}
-console.log(await f());
-export {};
+			name: "collections-list-type",
+			src: `import { listLen, listNew } from "@tynel/collections";
+const xs = listNew<number>();
+console.log(listLen(xs));
 `,
 			wantCode: "backend.unsupported-nir-type",
 		},

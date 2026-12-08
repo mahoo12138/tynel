@@ -2,7 +2,7 @@
   "id": "async/promise-await-and-reject",
   "category": "async",
   "entry": "main.ts",
-  "description": "验证 async/await、Promise.resolve、Promise.all 与拒绝异常捕获；同时验证 C99 后端构建前显式拒绝",
+  "description": "验证 async/await、Promise.resolve、Promise.all 与拒绝异常捕获，以及 GoFork 与 C99 双后端语义一致",
   "specRef": "docs/language/semantics/async-concurrency.md",
   "compile": "ok",
   "expectedExitCode": 0,
@@ -10,10 +10,7 @@
   "expectedEffects": ["step1", "step2", "30", "caught-async:rejected"],
   "backends": {
     "gofork": "supported",
-    "c99": "unsupported"
-  },
-  "backendRejectDiag": {
-    "c99": "backend.unsupported-nir-"
+    "c99": "supported"
   },
   "nodeReference": {
     "mode": "exact",
