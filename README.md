@@ -1,10 +1,54 @@
 # Tynel
 
-Tynel 是一个学习型 TypeScript-to-native 编译器项目。目标是复用 tsgo 前端和 Go 编译器后端，将受限 TypeScript 编译为使用 Go 运行时的原生程序。
+Tynel 是一门以 **TypeScript 语法为长期入口（TypeScript Syntax Superset）**、拥有独立语义层（`compiler/sema`）与解耦中间表示（NIR）、面向原生编译并支持编译器核心自举的编程语言与工具链。
 
-MVP 的交付物是编译器本身：通过 `tynel build input.ts -o out/program` 将约定子集的 TypeScript 编译为 `darwin/arm64` 原生二进制，并提供类型与能力检查、错误诊断和可重复构建。应用服务不是验收条件。
+## 当前工程基线与版本状态
 
-当前里程碑标记为 Tynel Language Preview 0。长期方向、三层兼容性和决策流程由[语言宪章](LANGUAGE.md)规定，逐项能力状态见 [TypeScript 兼容性矩阵](docs/language/compatibility.md)，已定义与未定义语义见[语义索引](docs/language/semantics/README.md)，阶段计划见[长期路线图](ROADMAP.md)。Preview 0 不表示完整 TypeScript 或 JavaScript 兼容。
+> 以下版本状态由统一机器可读真源 [`docs/release-manifest.json`](docs/release-manifest.json) 自动生成，经 `go run ./tools/release-manifest --check` 与 CI 门禁防漂移守卫。
+
+<!-- release-manifest:readme-status:start -->
+| 维度 | 当前实测基线（由 `docs/release-manifest.json` 自动生成） |
+| --- | --- |
+| Compiler | `tynel 0.1.0`（**Stage 23**：一等类值与构造器模型（NIR Schema 7 / Runtime ABI v3），基线 SHA `96a4179`） |
+| Language Spec | `tynel-lang/0.1`（TS 7.0.2 全量 `351` 个 `ast.Kind`：`parse-tree` `72` supported / `40` partial / `0` planned，`112` 条 `GrammarForm` 全部绑定 `146` 条测试证据） |
+| Frontend | `microsoft/typescript-go` `typescript/v7.0.2`（`2bd066d87f5b`，`Apache-2.0`） |
+| NIR | **Schema 7**（`tynel-nir/7`，演进中；兼容读取 Schema `1..7`；Go + 自举 Tynel 双验证器） |
+| Runtime ABI | 最新 `tynel-runtime-abi/3`（支持 `tynel-runtime-abi/1` / `tynel-runtime-abi/2` / `tynel-runtime-abi/3`）；Native ABI `tynel-native-abi/1`（`333` 项绑定）；退出码 `0..8` |
+| Standard Library | `tynel-stdlib/1`（**17** 个 `@tynel/*` 模块，摘要 `e7d8ddda93bd`） |
+| Toolchain | `tynel-toolchain/1`（上游 `go1.27.3`，补丁集 `d4f52b7a3b94`，运行时 `4475daf19669`） |
+| Backend & FeatureMatrix | `c99`（differential，`tynel-runtime-abi/3`，Types 7/14、Stmts 28/28、Exprs 24/32）；`gofork`（production，`tynel-runtime-abi/1`，Types 14/14、Stmts 28/28、Exprs 32/32） |
+| Validation & CI | `130` 份验收报告、最新决策 `docs/decisions/0010-nir-schema-7-and-runtime-abi-v3.md`；CI 矩阵（`darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64`）：[`tier1-matrix.yml`](.github/workflows/tier1-matrix.yml) |
+<!-- release-manifest:readme-status:end -->
+
+核心文档导航：
+
+- [语言宪章（LANGUAGE.md）](LANGUAGE.md)：语言定位、兼容性分层治理与决策流程；
+- [长期路线图（ROADMAP.md）](ROADMAP.md)：里程碑台账、Stage 22–23 进展与长期 RFC 轨道；
+- [TypeScript 兼容性与运行时能力矩阵](docs/language/compatibility.md) 与 [TS 7.0.2 Grammar Inventory](docs/language/grammar-inventory-ts702.md)：全量 351 个上游 `ast.Kind` 六层审计矩阵；
+- [语义索引](docs/language/semantics/README.md) ｜ [版本冻结与契约规范](docs/reference/release-v1-freeze.md) ｜ [ADR 决策记录](docs/decisions/) ｜ [验收报告](docs/validation/)。
+
+## 快速开始
+
+```bash
+# 准备隔离 Go 工具链与 TypeScript 前端源码
+./tools/toolchain/prep
+
+# 构建 Go Fork 编译器后端与 tynel CLI
+./bridge/go/build
+./tools/build
+
+# 检查、构建并运行示例
+./bin/tynel check examples/add.ts
+./bin/tynel build examples/add.ts -o out/add && ./out/add
+
+# 校验统一 Release Manifest 与 Grammar Inventory 零漂移
+go run ./tools/release-manifest --check
+go run ./tools/grammar-inventory --check
+```
+
+## 历史开发日志（MVP Stage 01 – Stage 6）
+
+> 注：以下为项目早期 MVP（Stage 01–06）及 Stage 2–6 阶段性开发流水记录，保留用于追溯历史实验与验收文档；当前工程状态以上方自动生成的 Release Manifest 基线为准。
 
 节点 01 已完成（`mvp/01-native-ir`）：`tools/toolchain` 能准备隔离工具链，`compiler/nir` 定义并验证最小中间表示，`bridge/go` 把手写 NIR 经修改版 Go 编译器编成原生程序，`tynel build-ir` 负责输入快照、临时输出后发布和构建记录，`tests/native` 用原生回归核对数值与反汇编——`add(40, 2)` 输出 42，改成 41 得到 43。第一篇笔记见[一份加法描述怎样成为二进制](docs/notes/01-native-ir.md)。
 
