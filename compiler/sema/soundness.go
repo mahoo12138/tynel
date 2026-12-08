@@ -88,8 +88,13 @@ func (c *checker) checkExprCallable(start int, calleeType *frontend.Type) {
 	switch r.Kind {
 	case frontend.KindNumber, frontend.KindString, frontend.KindBoolean,
 		frontend.KindNull, frontend.KindUndefined, frontend.KindVoid,
-		frontend.KindArray, frontend.KindTuple, frontend.KindUnknown:
+		frontend.KindArray, frontend.KindTuple, frontend.KindUnknown,
+		frontend.KindConstructor:
 		c.report(start, "sema.not-callable", "类型 %s 不可调用", r.String())
+	case frontend.KindObject:
+		if len(r.ConstructSignatures) > 0 && len(r.CallSignatures) == 0 {
+			c.report(start, "sema.not-callable", "构造器接口类型 %s 不可作为普通函数调用，请使用 new", r.String())
+		}
 	}
 }
 

@@ -44,6 +44,7 @@ const VALID_TYPE_KINDS: string[] = [
   "function",
   "error",
   "promise",
+  "constructor",
 ];
 
 function strCmp(a: string, b: string): number {
@@ -179,6 +180,20 @@ function walkStmts(
         addErr(`unknown-global:${g}`);
       }
     }
+    if (op === "class" || op === "closure") {
+      const fn = getStr(item.entries, "function");
+      if (fn !== undefined && fn !== "" && !setHas(funcNames, fn)) {
+        addErr(`unknown-func:${fn}`);
+      }
+      const initFn = getStr(item.entries, "staticInit");
+      if (initFn !== undefined && initFn !== "" && !setHas(funcNames, initFn)) {
+        addErr(`unknown-func:${initFn}`);
+      }
+      const parent = getField(item.entries, "parent");
+      if (parent !== undefined) {
+        countExprsAndCheck(parent, funcNames, globalNames, addErr);
+      }
+    }
     const val = getField(item.entries, "value");
     if (val !== undefined) {
       countExprsAndCheck(val, funcNames, globalNames, addErr);
@@ -306,7 +321,7 @@ function run(): void {
 
   const sv = getNum(root, "schemaVersion");
   let schemaVersion = 0;
-  if (sv === undefined || (sv !== 1 && sv !== 2 && sv !== 3 && sv !== 4 && sv !== 5 && sv !== 6)) {
+  if (sv === undefined || (sv !== 1 && sv !== 2 && sv !== 3 && sv !== 4 && sv !== 5 && sv !== 6 && sv !== 7)) {
     addErr("bad-schema-version");
   } else {
     schemaVersion = sv;
@@ -375,6 +390,36 @@ function run(): void {
               const pt = getNum(prop.entries, "type");
               if (pt !== undefined && !isValidTypeRef(pt, typeIds, false)) {
                 addErr(`bad-type-ref:${pt}`);
+              }
+            }
+          }
+        }
+        const staticsT = getNum(td.entries, "statics");
+        if (staticsT !== undefined && !isValidTypeRef(staticsT, typeIds, false)) {
+          addErr(`bad-type-ref:${staticsT}`);
+        }
+        const sigs = getField(td.entries, "signatures");
+        if (sigs !== undefined && sigs.kind === "array") {
+          const sn = listLen(sigs.items);
+          for (let j = 0; j < sn; j++) {
+            const sig = listGet(sigs.items, j);
+            if (sig.kind === "object") {
+              const sr = getNum(sig.entries, "result");
+              if (sr !== undefined && !isValidTypeRef(sr, typeIds, false)) {
+                addErr(`bad-type-ref:${sr}`);
+              }
+              const sparams = getField(sig.entries, "params");
+              if (sparams !== undefined && sparams.kind === "array") {
+                const spn = listLen(sparams.items);
+                for (let k = 0; k < spn; k++) {
+                  const sp = listGet(sparams.items, k);
+                  if (sp.kind === "object") {
+                    const spt = getNum(sp.entries, "type");
+                    if (spt !== undefined && !isValidTypeRef(spt, typeIds, false)) {
+                      addErr(`bad-type-ref:${spt}`);
+                    }
+                  }
+                }
               }
             }
           }

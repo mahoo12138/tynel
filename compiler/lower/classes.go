@@ -395,7 +395,7 @@ func (l *lowerer) lowerClassFunctions() ([]nir.Function, error) {
 	var out []nir.Function
 	for i := range l.facts.Declarations {
 		cls := &l.facts.Declarations[i]
-		if cls.Kind != frontend.DeclClass || len(cls.TypeParams) > 0 {
+		if cls.Kind != frontend.DeclClass || len(cls.TypeParams) > 0 || l.classExprIDs[cls.ID] {
 			continue
 		}
 		if l.isHierarchyClass(cls.ID) {
@@ -1583,12 +1583,13 @@ func (l *lowerer) resolveClassRef(n *frontend.Node) (*frontend.Declaration, bool
 	return nil, false
 }
 
-// lowerClassNew 将 new ClassName(args...) 降级为对构造器函数的直接调用。
+// lowerClassNew 将 new ClassName(args...) 降级为对构造器函数的直接调用；
+// 若目标为动态构造器值（TypeKindConstructor），则转交 lowerDynamicConstruct 生成 OpConstruct。
 func (l *lowerer) lowerClassNew(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	callee := &n.Children[0]
 	cls, ok := l.resolveClassRef(callee)
 	if !ok {
-		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "new 表达式目标不是受支持的类")
+		return l.lowerDynamicConstruct(n, sc, depth)
 	}
 	if cls.Abstract {
 		return nil, nil, l.fail(n.Start, "lower.abstract-instantiation", "不能实例化抽象类 %q", cls.Name)
@@ -2058,7 +2059,7 @@ func (l *lowerer) lowerInstanceof(n *frontend.Node, sc *scope, depth int) (*nir.
 	} else if cls, ok := l.resolveClassRef(rhsNode); ok {
 		targetCls = cls
 	} else {
-		return nil, nil, l.fail(rhsNode.Start, "lower.unsupported-expr", "instanceof 右侧不是受支持的类或 Error 构造器")
+		return l.lowerDynamicInstanceOf(n, lhsNode, rhsNode, sc, depth)
 	}
 
 	// 2. 按存储形态求值并物化 LHS（避免在检查前被前端缩窄拆箱）

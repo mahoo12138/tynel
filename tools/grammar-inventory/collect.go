@@ -156,6 +156,9 @@ func BuildInventory(root string, opts BuildOptions) (*Inventory, UpstreamProvena
 			return nil, UpstreamProvenance{}, fmt.Errorf("kindFormSpecs 包含未知的上游节点 %q", name)
 		}
 	}
+	if err := validateFormClosure(nodes); err != nil {
+		return nil, UpstreamProvenance{}, err
+	}
 	evSummary, err := validateAndAttachEvidence(root, nodes)
 	if err != nil {
 		return nil, UpstreamProvenance{}, err
@@ -293,6 +296,7 @@ func nirConstMap() map[string]string {
 		"TypeKindUnion":         nir.TypeKindUnion,
 		"TypeKindIntersect":     nir.TypeKindIntersect,
 		"TypeKindFunction":      nir.TypeKindFunction,
+		"TypeKindConstructor":   nir.TypeKindConstructor,
 		"OpReturn":              nir.OpReturn,
 		"OpPrint":               nir.OpPrint,
 		"OpLet":                 nir.OpLet,
@@ -312,6 +316,7 @@ func nirConstMap() map[string]string {
 		"OpWrap":                nir.OpWrap,
 		"OpUnwrap":              nir.OpUnwrap,
 		"OpClosure":             nir.OpClosure,
+		"OpClass":               nir.OpClass,
 		"OpWhile":               nir.OpWhile,
 		"OpBreak":               nir.OpBreak,
 		"OpContinue":            nir.OpContinue,
@@ -331,6 +336,8 @@ func nirConstMap() map[string]string {
 		"OpCall":                nir.OpCall,
 		"OpFunc":                nir.OpFunc,
 		"OpInvoke":              nir.OpInvoke,
+		"OpConstruct":           nir.OpConstruct,
+		"OpInstanceOf":          nir.OpInstanceOf,
 		"OpNative":              nir.OpNative,
 		"OpBinary":              nir.OpBinary,
 		"OpConcat":              nir.OpConcat,

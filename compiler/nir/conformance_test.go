@@ -6,18 +6,15 @@ import (
 	"testing"
 )
 
-func TestNIRv6FrozenContractMetadata(t *testing.T) {
-	if !Frozen {
-		t.Fatal("NIR Schema 6 契约必须处于冻结状态 (Frozen=true)")
-	}
-	if SchemaVersion != 6 {
-		t.Fatalf("SchemaVersion=%d, 期望 6", SchemaVersion)
+func TestNIRv7ContractMetadata(t *testing.T) {
+	if SchemaVersion != 7 {
+		t.Fatalf("SchemaVersion=%d, 期望 7", SchemaVersion)
 	}
 	if FrozenSchemaVersion != 6 {
 		t.Fatalf("FrozenSchemaVersion=%d, 期望 6", FrozenSchemaVersion)
 	}
-	if ContractVersion != "tynel-nir/6-frozen" {
-		t.Fatalf("ContractVersion=%q, 期望 tynel-nir/6-frozen", ContractVersion)
+	if ContractVersion != "tynel-nir/7" {
+		t.Fatalf("ContractVersion=%q, 期望 tynel-nir/7", ContractVersion)
 	}
 	if MinReadableSchemaVersion != 1 {
 		t.Fatalf("MinReadableSchemaVersion=%d, 期望 1", MinReadableSchemaVersion)
@@ -66,9 +63,14 @@ func TestNIRv6MigrationMatrix(t *testing.T) {
 			raw:  `{"schemaVersion":5,"types":[],"entry":"main","functions":[{"name":"main","params":[],"result":3,"body":[{"op":"return"}]}]}`,
 		},
 		{
-			name: "v6_native",
+			name: "v6_to_v7",
 			orig: 6,
 			raw:  `{"schemaVersion":6,"types":[],"entry":"main","functions":[{"name":"main","params":[],"result":3,"body":[{"op":"return"}]}]}`,
+		},
+		{
+			name: "v7_native",
+			orig: 7,
+			raw:  `{"schemaVersion":7,"types":[],"entry":"main","functions":[{"name":"main","params":[],"result":3,"body":[{"op":"return"}]}]}`,
 		},
 	}
 
@@ -100,7 +102,7 @@ func TestNIRv6MigrationMatrix(t *testing.T) {
 				t.Fatalf("第二次 EncodeBytes 失败：%v", err)
 			}
 			if !bytes.Equal(enc1, enc2) {
-				t.Fatal("NIR Schema 6 JSON 往返编码字节不一致")
+				t.Fatal("NIR Schema 7 JSON 往返编码字节不一致")
 			}
 		})
 	}
@@ -108,7 +110,7 @@ func TestNIRv6MigrationMatrix(t *testing.T) {
 	// 拒绝非法版本
 	for _, bad := range []string{
 		`{"schemaVersion":0,"types":[],"entry":"main","functions":[{"name":"main","params":[],"result":3,"body":[{"op":"return"}]}]}`,
-		`{"schemaVersion":7,"types":[],"entry":"main","functions":[{"name":"main","params":[],"result":3,"body":[{"op":"return"}]}]}`,
+		`{"schemaVersion":8,"types":[],"entry":"main","functions":[{"name":"main","params":[],"result":3,"body":[{"op":"return"}]}]}`,
 	} {
 		if _, err := DecodeBytes([]byte(bad), DefaultLimits()); err == nil {
 			t.Fatalf("非法 schemaVersion 应被拒绝：%s", bad)

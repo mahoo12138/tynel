@@ -32,6 +32,7 @@ const (
 	KindAsyncGenerator Kind = "async-generator"
 	KindTuple         Kind = "tuple"
 	KindFunction      Kind = "function"
+	KindConstructor   Kind = "constructor"
 	KindNamed         Kind = "named"
 	KindRef           Kind = "ref"
 	KindUnion         Kind = "union"
@@ -58,7 +59,7 @@ const (
 func (k Kind) valid() bool {
 	switch k {
 	case KindNumber, KindBoolean, KindString, KindVoid, KindAny, KindUnknown,
-		KindObject, KindArray, KindList, KindMap, KindSet, KindStringBuilder, KindBytes, KindError, KindPromise, KindGenerator, KindAsyncGenerator, KindTuple, KindFunction, KindNamed, KindRef,
+		KindObject, KindArray, KindList, KindMap, KindSet, KindStringBuilder, KindBytes, KindError, KindPromise, KindGenerator, KindAsyncGenerator, KindTuple, KindFunction, KindConstructor, KindNamed, KindRef,
 		KindUnion, KindIntersection, KindNull, KindUndefined, KindNever,
 		KindBigInt, KindSymbol, KindTypeParameter, KindInterface,
 		KindConditional, KindInfer, KindMapped, KindKeyOf, KindIndexedAccess, KindTemplateLiteral, KindNonPrimitive, KindRest,
@@ -87,10 +88,12 @@ type Type struct {
 	Key           *Type      `json:"key,omitempty"`
 	Element       *Type      `json:"element,omitempty"`
 	Elements      []Type     `json:"elements,omitempty"`
-	Properties    []Property `json:"properties,omitempty"`
-	Methods       []Property `json:"methods,omitempty"`
-	Params        []Field    `json:"params,omitempty"`
-	Result        *Type      `json:"result,omitempty"`
+	Properties          []Property  `json:"properties,omitempty"`
+	Methods             []Property  `json:"methods,omitempty"`
+	Params              []Field     `json:"params,omitempty"`
+	Result              *Type       `json:"result,omitempty"`
+	ConstructSignatures []Signature `json:"constructSignatures,omitempty"`
+	CallSignatures      []Signature `json:"callSignatures,omitempty"`
 	CheckType     *Type      `json:"checkType,omitempty"`
 	ExtendsType   *Type      `json:"extendsType,omitempty"`
 	TrueType      *Type      `json:"trueType,omitempty"`
@@ -143,6 +146,14 @@ type Field struct {
 	HasDefault bool   `json:"hasDefault,omitempty"`
 	Rest       bool   `json:"rest,omitempty"`
 	Type       Type   `json:"type"`
+}
+
+// Signature 描述构造签名或调用签名（支持多构造重载、abstract 与泛型签名）。
+type Signature struct {
+	Abstract   bool     `json:"abstract,omitempty"`
+	TypeParams []string `json:"typeParams,omitempty"`
+	Params     []Field  `json:"params,omitempty"`
+	Result     *Type    `json:"result,omitempty"`
 }
 
 // String 返回用于诊断的紧凑类型描述。它只用于人类可读输出，不参与类型判定。
@@ -218,6 +229,16 @@ func typeString(t *Type, depth int) string {
 		return joinTypes(t.Members, depth+1, " & ")
 	case KindFunction:
 		return "(" + joinFields(t.Params, depth+1) + ") => " + typeString(t.Result, depth+1)
+	case KindConstructor:
+		if len(t.ConstructSignatures) > 0 {
+			s := &t.ConstructSignatures[0]
+			prefix := "new "
+			if s.Abstract {
+				prefix = "abstract new "
+			}
+			return prefix + "(" + joinFields(s.Params, depth+1) + ") => " + typeString(s.Result, depth+1)
+		}
+		return "new (" + joinFields(t.Params, depth+1) + ") => " + typeString(t.Result, depth+1)
 	case KindObject:
 		if t.Name != "" {
 			return t.Name
@@ -485,7 +506,7 @@ func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB m
 		return false
 	}
 	switch ua.Kind {
-	case KindObject, KindArray, KindList, KindMap, KindSet, KindPromise, KindGenerator, KindAsyncGenerator, KindTuple, KindUnion, KindIntersection, KindFunction:
+	case KindObject, KindArray, KindList, KindMap, KindSet, KindPromise, KindGenerator, KindAsyncGenerator, KindTuple, KindUnion, KindIntersection, KindFunction, KindConstructor:
 		key := samePair{ptrA: ua, ptrB: ub, substA: len(sa) > 0, substB: len(sb) > 0}
 		if seen[key] {
 			return true
@@ -546,6 +567,22 @@ func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB m
 		for i := range ua.Params {
 			if ua.Params[i].Optional != ub.Params[i].Optional || ua.Params[i].Rest != ub.Params[i].Rest || !f.sameTypeSubst(&ua.Params[i].Type, sa, &ub.Params[i].Type, sb, seen, depth+1) {
 				return false
+			}
+		}
+		return true
+	case KindConstructor:
+		if len(ua.ConstructSignatures) != len(ub.ConstructSignatures) {
+			return false
+		}
+		for si := range ua.ConstructSignatures {
+			saSig, sbSig := &ua.ConstructSignatures[si], &ub.ConstructSignatures[si]
+			if saSig.Abstract != sbSig.Abstract || len(saSig.Params) != len(sbSig.Params) || !f.sameTypeSubst(saSig.Result, sa, sbSig.Result, sb, seen, depth+1) {
+				return false
+			}
+			for i := range saSig.Params {
+				if saSig.Params[i].Optional != sbSig.Params[i].Optional || saSig.Params[i].Rest != sbSig.Params[i].Rest || !f.sameTypeSubst(&saSig.Params[i].Type, sa, &sbSig.Params[i].Type, sb, seen, depth+1) {
+					return false
+				}
 			}
 		}
 		return true
@@ -671,6 +708,12 @@ func RemapTypeRefs(t Type, offset int) Type {
 		res := RemapTypeRefs(*t.Result, offset)
 		out.Result = &res
 	}
+	if len(t.ConstructSignatures) > 0 {
+		out.ConstructSignatures = remapSignatures(t.ConstructSignatures, offset)
+	}
+	if len(t.CallSignatures) > 0 {
+		out.CallSignatures = remapSignatures(t.CallSignatures, offset)
+	}
 	if t.CheckType != nil {
 		v := RemapTypeRefs(*t.CheckType, offset)
 		out.CheckType = &v
@@ -695,6 +738,25 @@ func RemapTypeRefs(t Type, offset int) Type {
 		out.TemplateTypes = make([]Type, len(t.TemplateTypes))
 		for i := range t.TemplateTypes {
 			out.TemplateTypes[i] = RemapTypeRefs(t.TemplateTypes[i], offset)
+		}
+	}
+	return out
+}
+
+func remapSignatures(sigs []Signature, offset int) []Signature {
+	out := make([]Signature, len(sigs))
+	for i := range sigs {
+		out[i] = sigs[i]
+		if len(sigs[i].Params) > 0 {
+			out[i].Params = make([]Field, len(sigs[i].Params))
+			for j := range sigs[i].Params {
+				out[i].Params[j] = sigs[i].Params[j]
+				out[i].Params[j].Type = RemapTypeRefs(sigs[i].Params[j].Type, offset)
+			}
+		}
+		if sigs[i].Result != nil {
+			res := RemapTypeRefs(*sigs[i].Result, offset)
+			out[i].Result = &res
 		}
 	}
 	return out
@@ -787,6 +849,10 @@ func (f *Facts) validateType(t *Type, path string, depth int, nodes *int, typeTa
 		if t.Result == nil {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的函数类型缺少返回类型", path)
 		}
+	case KindConstructor:
+		if len(t.ConstructSignatures) == 0 && t.Result == nil {
+			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的构造器类型缺少构造签名或返回类型", path)
+		}
 	case KindConditional:
 		if t.CheckType == nil || t.ExtendsType == nil || t.TrueType == nil || t.FalseType == nil {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-type", "%s 的条件类型缺少必要分支", path)
@@ -869,6 +935,32 @@ func (f *Facts) validateType(t *Type, path string, depth int, nodes *int, typeTa
 	if t.Result != nil {
 		if err := f.validateType(t.Result, path+".result", depth+1, nodes, typeTableIDs); err != nil {
 			return err
+		}
+	}
+	for i := range t.ConstructSignatures {
+		sig := &t.ConstructSignatures[i]
+		for j := range sig.Params {
+			if err := f.validateType(&sig.Params[j].Type, path+".constructSignatures[].params[]", depth+1, nodes, typeTableIDs); err != nil {
+				return err
+			}
+		}
+		if sig.Result != nil {
+			if err := f.validateType(sig.Result, path+".constructSignatures[].result", depth+1, nodes, typeTableIDs); err != nil {
+				return err
+			}
+		}
+	}
+	for i := range t.CallSignatures {
+		sig := &t.CallSignatures[i]
+		for j := range sig.Params {
+			if err := f.validateType(&sig.Params[j].Type, path+".callSignatures[].params[]", depth+1, nodes, typeTableIDs); err != nil {
+				return err
+			}
+		}
+		if sig.Result != nil {
+			if err := f.validateType(sig.Result, path+".callSignatures[].result", depth+1, nodes, typeTableIDs); err != nil {
+				return err
+			}
 		}
 	}
 	if t.CheckType != nil {

@@ -42,7 +42,7 @@ func checkStmts(backendName string, matrix *backend.FeatureMatrix, stmts []nir.S
 			}
 			return backend.UnsupportedOpDiagnostic(backendName, "语句", st.Op, file, line, col)
 		}
-		for _, ex := range []*nir.Expr{st.Object, st.Value, st.Cond, st.Left, st.ThenValue, st.ElseValue, st.Index} {
+		for _, ex := range []*nir.Expr{st.Parent, st.Object, st.Value, st.Cond, st.Left, st.ThenValue, st.ElseValue, st.Index} {
 			if err := checkExpr(backendName, matrix, ex); err != nil {
 				return err
 			}

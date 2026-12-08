@@ -46,7 +46,10 @@ jobs:
       - name: Run compiler, internal, grammar inventory, native, and bootstrap suites
         shell: bash
         run: |
+          mkdir -p .work
+          rm -f .work/grammar-evidence.jsonl
           go run ./tools/grammar-inventory --check
+          go test -json -count=1 ./compiler/capability > .work/grammar-evidence.jsonl
           go test -count=1 ./tools/grammar-inventory/... ./compiler/... ./internal/... ./tests/native ./tests/bootstrap
 
       - name: Run runtime suite with race detector and GOGC=1 (including runtime/net loopback)
@@ -60,11 +63,17 @@ jobs:
 
       - name: Run Stage 7-15 end-to-end differential and metamorphic verification
         shell: bash
-        run: go test -count=1 ./tests/source -run "TestS85|TestS86|TestS92|TestS93|TestS94|TestS103|TestS132|TestS133"
+        run: go test -json -count=1 ./tests/source -run "TestS85|TestS86|TestS92|TestS93|TestS94|TestS103|TestS132|TestS133" >> .work/grammar-evidence.jsonl
 
       - name: Run Stage 17-22 end-to-end regressions (default checker)
         shell: bash
-        run: go test -count=1 ./tests/source -run "TestTypeLevelProgrammingEndToEnd|TestS183|TestS185|TestS186|TestS187|TestS191|TestS192|TestS193|TestS194|TestS195|TestS196|TestS201|TestS202|TestS203|TestS214|TestS215|TestS217|TestS220|TestS221|TestS222|TestS223|TestS224"
+        run: go test -json -count=1 ./tests/source -run "TestTypeLevelProgrammingEndToEnd|TestS183|TestS185|TestS186|TestS187|TestS191|TestS192|TestS193|TestS194|TestS195|TestS196|TestS201|TestS202|TestS203|TestS214|TestS215|TestS217|TestS220|TestS221|TestS222|TestS223|TestS224" >> .work/grammar-evidence.jsonl
+
+      - name: Run Grammar Inventory runtime evidence suites and enforce --require-all-evidence
+        shell: bash
+        run: |
+          go test -json -count=1 ./tests/source -run "^(TestPrograms|TestErrors|TestS71ErrorsAndUnwinding|TestS71CapabilityRejectsNonErrorThrow|TestS72BuiltinErrorSubtypesAndSwitch|TestS73ClassCoreAndNodeDiff|TestS73ClassSourceAndCapabilityRejects|TestS74InheritanceVirtualAndSuperNodeDiff|TestS75ArrayAndTupleSpreadNodeDiff|TestS75ObjectSpreadNodeDiff|TestS75CallSpreadNodeDiff|TestS75NegativeRejects|TestS76EnumNumericAndString|TestS76FunctionAndMethodOverloads|TestS76DefaultExportAndExportStar|TestS76NegativeRejects|TestS81AsyncAwaitBasicAndNested|TestPhase3ADestructuringRestAndAssertionsEndToEnd|TestPhase3BAccessorsAndGenericBaseEndToEnd|TestPhase3BReadonlyGetterWriteRejected|TestPhase3CIteratorsAndGeneratorsEndToEnd|TestGenericsProtocolsAndGenericClassesEndToEnd)$" >> .work/grammar-evidence.jsonl
+          go run ./tools/grammar-inventory --check --test-report .work/grammar-evidence.jsonl --require-all-evidence
 
       - name: Run Stage 17-22 end-to-end regressions (TYNEL_CHECKER=sema)
         shell: bash

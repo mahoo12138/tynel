@@ -367,6 +367,90 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 			if err := c.bindAggregate(s, sc, f); err != nil {
 				return err
 			}
+		case OpClass:
+			def, ok := c.types[s.Type]
+			if !ok || def.Kind != TypeKindConstructor {
+				return failAt("nir.type-kind", s.Pos, "class 的 type 不是 constructor 类型：%s", typeName(s.Type))
+			}
+			if s.ID < 0 || int64(s.ID) > MaxStaticClassID {
+				return failAt("nir.bad-op", s.Pos, "class 的 id %d 超出静态类 ID 范围 [0..%d]", s.ID, MaxStaticClassID)
+			}
+			if s.Parent != nil {
+				parentType, err := c.exprType(s.Parent, sc)
+				if err != nil {
+					return err
+				}
+				if !isConstructorType(c.types, parentType) {
+					return failAt("nir.type-kind", s.Parent.Pos, "class 的 parent 必须是 constructor 类型，实际为 %s", typeName(parentType))
+				}
+			}
+			itemTypes := make([]int, len(s.Items))
+			for i := range s.Items {
+				got, err := c.exprType(&s.Items[i], sc)
+				if err != nil {
+					return err
+				}
+				itemTypes[i] = got
+			}
+			hasConcrete := false
+			for si := range def.Signatures {
+				if !def.Signatures[si].Abstract {
+					hasConcrete = true
+					break
+				}
+			}
+			if hasConcrete && s.Function == "" {
+				return failAt("nir.missing", s.Pos, "非抽象 class 必须指定构造器函数 function")
+			}
+			if s.Function != "" {
+				target, ok := c.funcs[s.Function]
+				if !ok {
+					return failAt("nir.unknown-function", s.Pos, "class 引用了不存在的构造器函数 %q", s.Function)
+				}
+				if len(itemTypes) > len(target.Params) {
+					return failAt("nir.function-signature", s.Pos, "class 构造器函数 %q 的参数个数少于捕获项数量", s.Function)
+				}
+				for i, got := range itemTypes {
+					if want := target.Params[i].Type; got != want {
+						return failAt("nir.arg-type", argPos(&s.Items[i], s.Pos),
+							"class %q 的第 %d 个捕获项需要 %s，实际为 %s", s.Function, i+1, typeName(want), typeName(got))
+					}
+				}
+				matchedResult := false
+				for si := range def.Signatures {
+					if def.Signatures[si].Result == target.Result {
+						matchedResult = true
+						break
+					}
+				}
+				if !matchedResult {
+					return failAt("nir.function-signature", s.Pos, "class 构造器函数 %q 返回 %s，与 constructor 签名结果不匹配", s.Function, typeName(target.Result))
+				}
+			}
+			if s.StaticInit != "" {
+				initFn, ok := c.funcs[s.StaticInit]
+				if !ok {
+					return failAt("nir.unknown-function", s.Pos, "class 引用了不存在的静态初始化函数 %q", s.StaticInit)
+				}
+				if initFn.Result != TypeVoid {
+					return failAt("nir.function-signature", s.Pos, "class 的 staticInit 函数 %q 必须返回 void，实际返回 %s", s.StaticInit, typeName(initFn.Result))
+				}
+				if len(initFn.Params) != 1+len(itemTypes) {
+					return failAt("nir.function-signature", s.Pos, "class 的 staticInit 函数 %q 需要 1+%d 个参数（$self + 捕获项），实际有 %d 个", s.StaticInit, len(itemTypes), len(initFn.Params))
+				}
+				if initFn.Params[0].Type != s.Type {
+					return failAt("nir.function-signature", s.Pos, "class 的 staticInit 函数 %q 第 1 个参数必须是 %s，实际为 %s", s.StaticInit, typeName(s.Type), typeName(initFn.Params[0].Type))
+				}
+				for i, got := range itemTypes {
+					if want := initFn.Params[1+i].Type; got != want {
+						return failAt("nir.arg-type", argPos(&s.Items[i], s.Pos),
+							"class 的 staticInit 函数 %q 第 %d 个捕获项需要 %s，实际为 %s", s.StaticInit, i+1, typeName(want), typeName(got))
+					}
+				}
+			}
+			if err := c.bindAggregate(s, sc, f); err != nil {
+				return err
+			}
 		case OpSet:
 			got, err := c.exprType(s.Value, sc)
 			if err != nil {
@@ -408,7 +492,11 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 			if err != nil {
 				return err
 			}
-			prop, ok := objectProperty(c.types, base, s.Name)
+			fieldOwner := base
+			if cdef, ok := c.types[base]; ok && cdef.Kind == TypeKindConstructor && cdef.Statics != 0 {
+				fieldOwner = cdef.Statics
+			}
+			prop, ok := objectProperty(c.types, fieldOwner, s.Name)
 			if !ok {
 				return failAt("nir.unknown-field", s.Pos, "类型 %s 没有属性 %q", typeName(base), s.Name)
 			}
@@ -653,7 +741,7 @@ func (c *checker) valueType(id int) bool {
 		return false
 	}
 	switch def.Kind {
-	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindError, TypeKindPromise, TypeKindTuple, TypeKindUnion, TypeKindFunction:
+	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindError, TypeKindPromise, TypeKindTuple, TypeKindUnion, TypeKindFunction, TypeKindConstructor:
 		return true
 	}
 	return false
@@ -1028,6 +1116,89 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.result-type", e.Pos, "invoke 的结果类型是 %s，函数类型返回 %s", typeName(e.Type), typeName(def.Result))
 		}
 		return e.Type, nil
+	case OpConstruct:
+		if e.Callee == nil || e.Type == 0 {
+			return 0, failAt("nir.missing", e.Pos, "construct 缺少 callee 或 type")
+		}
+		callee, err := c.exprType(e.Callee, sc)
+		if err != nil {
+			return 0, err
+		}
+		def, ok := c.types[callee]
+		if !ok || def.Kind != TypeKindConstructor {
+			return 0, failAt("nir.type-kind", e.Pos, "construct 的被构造者不是 constructor 类型：%s", typeName(callee))
+		}
+		if e.Signature < 0 || e.Signature >= len(def.Signatures) {
+			return 0, failAt("nir.bad-op", e.Pos, "construct 的签名索引 %d 越界；共有 %d 组构造签名", e.Signature, len(def.Signatures))
+		}
+		sig := &def.Signatures[e.Signature]
+		if sig.Abstract {
+			return 0, failAt("nir.abstract-construct", e.Pos, "不能通过 construct 实例化抽象构造签名（signature=%d）", e.Signature)
+		}
+		minReq := 0
+		hasRest := false
+		for _, p := range sig.Params {
+			if p.Rest {
+				hasRest = true
+			} else if !p.Optional && !p.HasDefault {
+				minReq++
+			}
+		}
+		if len(e.Args) < minReq || (!hasRest && len(e.Args) > len(sig.Params)) {
+			return 0, failAt("nir.arg-count", e.Pos, "construct 签名 %d 期望至少 %d 个实参，实际收到 %d 个", e.Signature, minReq, len(e.Args))
+		}
+		for i := range e.Args {
+			got, err := c.exprType(&e.Args[i], sc)
+			if err != nil {
+				return 0, err
+			}
+			var p ConstructorParam
+			if hasRest && i >= len(sig.Params)-1 {
+				p = sig.Params[len(sig.Params)-1]
+				arrDef := c.types[p.Type]
+				// 允许传入单个 rest 数组或逐个展开的 rest 元素
+				if i == len(sig.Params)-1 && len(e.Args) == len(sig.Params) && got == p.Type {
+					continue
+				}
+				if arrDef == nil || got != arrDef.Element {
+					return 0, failAt("nir.arg-type", argPos(&e.Args[i], e.Pos),
+						"construct 的第 %d 个剩余实参需要 %s，实际为 %s", i+1, typeName(arrDef.Element), typeName(got))
+				}
+				continue
+			}
+			p = sig.Params[i]
+			if got == p.Type {
+				continue
+			}
+			if (p.Optional || p.HasDefault) && got == TypeUndefined {
+				continue
+			}
+			return 0, failAt("nir.arg-type", argPos(&e.Args[i], e.Pos),
+				"construct 的第 %d 个实参需要 %s，实际为 %s", i+1, typeName(p.Type), typeName(got))
+		}
+		if e.Type != sig.Result {
+			return 0, failAt("nir.result-type", e.Pos, "construct 的结果类型是 %s，构造签名返回 %s", typeName(e.Type), typeName(sig.Result))
+		}
+		return e.Type, nil
+	case OpInstanceOf:
+		if e.Left == nil || e.Right == nil {
+			return 0, failAt("nir.missing", e.Pos, "instanceof 缺少 left 或 right")
+		}
+		left, err := c.exprType(e.Left, sc)
+		if err != nil {
+			return 0, err
+		}
+		if !isObjectType(c.types, left) && !isErrorType(c.types, left) {
+			return 0, failAt("nir.operand-type", e.Left.Pos, "instanceof 的左操作数必须是 object 或 error 类型，实际为 %s", typeName(left))
+		}
+		right, err := c.exprType(e.Right, sc)
+		if err != nil {
+			return 0, err
+		}
+		if !isConstructorType(c.types, right) {
+			return 0, failAt("nir.operand-type", e.Right.Pos, "instanceof 的右操作数必须是 constructor 类型，实际为 %s", typeName(right))
+		}
+		return TypeBool, nil
 	case OpNative:
 		if e.Function == "" || e.Type == 0 {
 			return 0, failAt("nir.missing", e.Pos, "native 缺少 function 或 type")
@@ -1091,7 +1262,11 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 				return 0, failAt("nir.unknown-field", e.Pos, "error 类型没有属性 %q", e.Name)
 			}
 		}
-		prop, ok := objectProperty(c.types, base, e.Name)
+		fieldOwner := base
+		if cdef, ok := c.types[base]; ok && cdef.Kind == TypeKindConstructor && cdef.Statics != 0 {
+			fieldOwner = cdef.Statics
+		}
+		prop, ok := objectProperty(c.types, fieldOwner, e.Name)
 		if !ok {
 			return 0, failAt("nir.unknown-field", e.Pos, "类型 %s 没有属性 %q", typeName(base), e.Name)
 		}
@@ -1204,9 +1379,9 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 			return 0, failAt("nir.operand-type", e.Pos,
 				"严格相等 %q 需要两侧同类型，实际为 %s 与 %s", e.Operator, typeName(left), typeName(right))
 		}
-		if left != TypeNumber && left != TypeBool && left != TypeString && !isObjectType(c.types, left) && !isListType(c.types, left) && !isMapType(c.types, left) && !isSetType(c.types, left) && !isStringBuilderType(c.types, left) && !isBytesType(c.types, left) && !isErrorType(c.types, left) && !isPromiseType(c.types, left) {
+		if left != TypeNumber && left != TypeBool && left != TypeString && !isObjectType(c.types, left) && !isListType(c.types, left) && !isMapType(c.types, left) && !isSetType(c.types, left) && !isStringBuilderType(c.types, left) && !isBytesType(c.types, left) && !isErrorType(c.types, left) && !isPromiseType(c.types, left) && !isConstructorType(c.types, left) {
 			return 0, failAt("nir.operand-type", e.Pos,
-				"严格相等 %q 只接受标量、对象引用或集合引用，实际为 %s", e.Operator, typeName(left))
+				"严格相等 %q 只接受标量、对象引用、集合引用或构造器引用，实际为 %s", e.Operator, typeName(left))
 		}
 		return TypeBool, nil
 	default:

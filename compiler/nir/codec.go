@@ -271,8 +271,8 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 		seen[s] = true
 		*nodes++
 		if prelude && s.Op != OpLet && s.Op != OpShort && s.Op != OpSelect && s.Op != OpObject &&
-			s.Op != OpArray && s.Op != OpTuple && s.Op != OpIndex && s.Op != OpWrap && s.Op != OpUnwrap && s.Op != OpErrorUnwrap && s.Op != OpClosure {
-			return badf("nir.bad-op", "%s（表达式准备块）只接受 let、short、select、object、array、tuple、index、wrap、unwrap、errorUnwrap 或 closure", spath)
+			s.Op != OpArray && s.Op != OpTuple && s.Op != OpIndex && s.Op != OpWrap && s.Op != OpUnwrap && s.Op != OpErrorUnwrap && s.Op != OpClosure && s.Op != OpClass {
+			return badf("nir.bad-op", "%s（表达式准备块）只接受 let、short、select、object、array、tuple、index、wrap、unwrap、errorUnwrap、closure 或 class", spath)
 		}
 		if s.Op != OpObject && len(s.Fields) > 0 {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 fields", spath, s.Op)
@@ -280,11 +280,17 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 		if s.Op != OpSetField && s.Op != OpSetIndex && s.Op != OpErrorAttach && s.Op != OpErrorSetName && s.Object != nil {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 object", spath, s.Op)
 		}
-		if s.Op != OpArray && s.Op != OpTuple && s.Op != OpClosure && len(s.Items) > 0 {
+		if s.Op != OpArray && s.Op != OpTuple && s.Op != OpClosure && s.Op != OpClass && len(s.Items) > 0 {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 items", spath, s.Op)
 		}
-		if s.Op != OpClosure && s.Function != "" {
+		if s.Op != OpClosure && s.Op != OpClass && s.Function != "" {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 function", spath, s.Op)
+		}
+		if s.Op != OpClass && s.StaticInit != "" {
+			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 staticInit", spath, s.Op)
+		}
+		if s.Op != OpClass && s.Parent != nil {
+			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 parent", spath, s.Op)
 		}
 		if s.Op != OpIndex && s.Op != OpSetIndex && s.Index != nil {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 index", spath, s.Op)
@@ -301,7 +307,7 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 		if s.Op != OpTry && (s.HasCatch || s.CatchName != "" || len(s.Catch) > 0 || s.HasFinally || len(s.Finally) > 0) {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受 try/catch/finally 字段", spath, s.Op)
 		}
-		if s.Op != OpWhile && s.Op != OpErrorAttach && s.ID != 0 {
+		if s.Op != OpWhile && s.Op != OpErrorAttach && s.Op != OpClass && s.ID != 0 {
 			return badf("nir.unexpected-field", "%s（op=%s）不接受字段 id", spath, s.Op)
 		}
 		if s.Op != OpBreak && s.Op != OpContinue && s.Target != 0 {
@@ -646,6 +652,35 @@ func checkStmts(stmts []Stmt, rootPath string, depth int, nodes *int, limits Lim
 				s.ThenValue != nil || s.ElseValue != nil || s.Operator != "" || s.Left != nil || len(s.Right) > 0 ||
 				s.Mutable || len(s.CondPre) > 0 || len(s.Body) > 0 || s.ID != 0 || s.Target != 0 || s.Index != nil {
 				return badf("nir.unexpected-field", "%s（op=closure）只接受 name、function、type、items 与 pos", spath)
+			}
+			for j := range s.Items {
+				if err := checkExpr(&s.Items[j], fmt.Sprintf("%s.items[%d]", spath, j), 1, nodes, limits); err != nil {
+					return err
+				}
+			}
+		case OpClass:
+			if s.Name == "" {
+				return badf("nir.missing", "%s 的 class 缺少 name", spath)
+			}
+			if s.Type == 0 {
+				return badf("nir.missing", "%s 的 class 缺少 type", spath)
+			}
+			def, ok := types[s.Type]
+			if !ok || def.Kind != TypeKindConstructor {
+				return badf("nir.type-kind", "%s 的 class.type 必须指向 constructor 类型，实际为 id %d", spath, s.Type)
+			}
+			if s.ID < 0 || int64(s.ID) > MaxStaticClassID {
+				return badf("nir.bad-op", "%s 的 class.id %d 超出静态类 ID 范围 [0..%d]", spath, s.ID, MaxStaticClassID)
+			}
+			if s.Value != nil || s.Cond != nil || len(s.Then) > 0 || len(s.Else) > 0 ||
+				s.ThenValue != nil || s.ElseValue != nil || s.Operator != "" || s.Left != nil || len(s.Right) > 0 ||
+				s.Mutable || len(s.CondPre) > 0 || len(s.Body) > 0 || s.Target != 0 || s.Index != nil {
+				return badf("nir.unexpected-field", "%s（op=class）只接受 name、type、function、staticInit、parent、items、id 与 pos", spath)
+			}
+			if s.Parent != nil {
+				if err := checkExpr(s.Parent, spath+".parent", 1, nodes, limits); err != nil {
+					return err
+				}
 			}
 			for j := range s.Items {
 				if err := checkExpr(&s.Items[j], fmt.Sprintf("%s.items[%d]", spath, j), 1, nodes, limits); err != nil {
@@ -1010,6 +1045,34 @@ func checkExpr(root *Expr, rootPath string, depth int, nodes *int, limits Limits
 			for i := range e.Args {
 				stack = append(stack, item{&e.Args[i], fmt.Sprintf("%s.args[%d]", it.path, i), it.depth + 1})
 			}
+		case OpConstruct:
+			if err := onlyFields(e, it.path, "callee,signature,args,type"); err != nil {
+				return err
+			}
+			if e.Callee == nil {
+				return badf("nir.missing", "%s 的 construct 缺少 callee", it.path)
+			}
+			if e.Type == 0 {
+				return badf("nir.missing", "%s 的 construct 缺少 type", it.path)
+			}
+			if e.Signature < 0 {
+				return badf("nir.bad-op", "%s 的 construct.signature 不能为负数：%d", it.path, e.Signature)
+			}
+			stack = append(stack, item{e.Callee, it.path + ".callee", it.depth + 1})
+			for i := range e.Args {
+				stack = append(stack, item{&e.Args[i], fmt.Sprintf("%s.args[%d]", it.path, i), it.depth + 1})
+			}
+		case OpInstanceOf:
+			if err := onlyFields(e, it.path, "left,right"); err != nil {
+				return err
+			}
+			if e.Left == nil || e.Right == nil {
+				return badf("nir.missing", "%s 的 instanceof 缺少 left 或 right", it.path)
+			}
+			stack = append(stack,
+				item{e.Left, it.path + ".left", it.depth + 1},
+				item{e.Right, it.path + ".right", it.depth + 1},
+			)
 		case OpNative:
 			if err := onlyFields(e, it.path, "function,args,type,typeArgs"); err != nil {
 				return err
@@ -1073,9 +1136,10 @@ func onlyFields(e *Expr, path, allowed string) error {
 		"name":     e.Name != "",
 		"function": e.Function != "",
 		"args":     len(e.Args) > 0,
-		"typeArgs": len(e.TypeArgs) > 0,
-		"callee":   e.Callee != nil,
-		"operator": e.Operator != "",
+		"typeArgs":  len(e.TypeArgs) > 0,
+		"callee":    e.Callee != nil,
+		"signature": e.Signature != 0,
+		"operator":  e.Operator != "",
 		"left":     e.Left != nil,
 		"right":    e.Right != nil,
 		"operand":  e.Operand != nil,

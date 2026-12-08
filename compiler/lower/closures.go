@@ -67,7 +67,7 @@ func (l *lowerer) collectBoxedDecls(root *frontend.Node) {
 			return
 		}
 		pushed := false
-		if n.Kind == "ArrowFunction" || n.Kind == "FunctionExpression" {
+		if n.Kind == "ArrowFunction" || n.Kind == "FunctionExpression" || n.Kind == "ClassExpression" {
 			stack = append(stack, span{start: n.Start, end: n.Start + n.Length})
 			pushed = true
 		}
@@ -76,6 +76,13 @@ func (l *lowerer) collectBoxedDecls(root *frontend.Node) {
 				inner := stack[len(stack)-1]
 				if decl.Start < inner.start || decl.Start >= inner.end {
 					l.boxedDecls[decl.ID] = true
+				}
+			}
+		}
+		if n.Kind == "ClassExpression" && n.Decl != 0 {
+			for _, m := range l.classMembers[n.Decl] {
+				if m.Body != nil {
+					walk(m.Body)
 				}
 			}
 		}

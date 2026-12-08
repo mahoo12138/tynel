@@ -48,8 +48,8 @@ func RenderMarkdown(inv *Inventory) []byte {
 	fmt.Fprintf(&b, "| 细粒度 Grammar Form 拆分数 | %d | 覆盖 %d 个多上下文 `ast.Kind`（`%d` 项 `supported`、`%d` 项受限/拒绝/延期） |\n",
 		inv.Summary.Forms.TotalForms, inv.Summary.Forms.MultiFormKinds, inv.Summary.Forms.SupportedForms, inv.Summary.Forms.RestrictedForms)
 	ev := inv.Summary.Forms.Evidence
-	fmt.Fprintf(&b, "| 可执行测试证据绑定数 | %d | 覆盖 %d/%d 条 Form（`%d` 正向、`%d` 负向、`%d` C99 差分；AST 核验 %d 个测试文件 / %d 个测试函数） |\n\n",
-		ev.TotalBindings, ev.FormsWithEvidence, inv.Summary.Forms.TotalForms, ev.PositiveBindings, ev.NegativeBindings, ev.DiffC99Bindings, ev.VerifiedTestFiles, ev.VerifiedTestFuncs)
+	fmt.Fprintf(&b, "| 可执行测试证据绑定数 | %d | 覆盖 %d/%d 条 Form（`%d` 正向、`%d` 负向、`%d` C99 差分、`%d` 条用例级 subtest 绑定；AST 核验 %d 个测试文件 / %d 个测试函数） |\n\n",
+		ev.TotalBindings, ev.FormsWithEvidence, inv.Summary.Forms.TotalForms, ev.PositiveBindings, ev.NegativeBindings, ev.DiffC99Bindings, ev.SubtestBindings, ev.VerifiedTestFiles, ev.VerifiedTestFuncs)
 
 	b.WriteString("### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）\n\n")
 	b.WriteString("| 状态 | 数量 | 含义 |\n")
@@ -181,7 +181,11 @@ func formatEvidenceCell(evs []TestEvidence) string {
 	}
 	parts := make([]string, 0, len(evs))
 	for _, e := range evs {
-		parts = append(parts, fmt.Sprintf("`%s` (%s)", e.Test, e.Kind))
+		ref := e.Test
+		if e.Subtest != "" {
+			ref = e.Test + "/" + e.Subtest
+		}
+		parts = append(parts, fmt.Sprintf("`%s` (%s)", ref, e.Kind))
 	}
 	return strings.Join(parts, ", ")
 }

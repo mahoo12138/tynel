@@ -95,7 +95,12 @@ func (t *typeTable) idDepth(typ *frontend.Type, depth int) (int, error) {
 	case frontend.KindUndefined:
 		return nir.TypeUndefined, nil
 	case frontend.KindObject:
+		if len(resolved.ConstructSignatures) > 0 && len(resolved.CallSignatures) == 0 {
+			return t.constructor(resolved, depth)
+		}
 		return t.object(resolved, depth)
+	case frontend.KindConstructor:
+		return t.constructor(resolved, depth)
 	case frontend.KindIntersection:
 		flat, err := t.facts.FlattenIntersection(resolved)
 		if err != nil {
@@ -185,7 +190,13 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 	)
 	switch resolved.Kind {
 	case frontend.KindObject:
-		def, key, err = t.buildObject(resolved, depth)
+		if len(resolved.ConstructSignatures) > 0 && len(resolved.CallSignatures) == 0 {
+			def, key, err = t.buildConstructor(resolved, depth)
+		} else {
+			def, key, err = t.buildObject(resolved, depth)
+		}
+	case frontend.KindConstructor:
+		def, key, err = t.buildConstructor(resolved, depth)
 	case frontend.KindIntersection:
 		flat, ferr := t.facts.FlattenIntersection(resolved)
 		if ferr != nil {
@@ -269,13 +280,13 @@ func sameSubstMap(facts *frontend.Facts, a, b map[string]frontend.Type) bool {
 	return true
 }
 
-// comparable 报告严格相等是否支持这个类型：标量、对象引用以及 List/Map/Set 引用都支持。
+// comparable 报告严格相等是否支持这个类型：标量、对象引用、集合引用与构造器引用都支持。
 func (t *typeTable) comparable(id int) bool {
 	switch id {
 	case nir.TypeNumber, nir.TypeBool, nir.TypeString:
 		return true
 	}
-	return t.isObject(id) || t.isList(id) || t.isMap(id) || t.isSet(id) || t.isStringBuilder(id) || t.isBytes(id) || t.isError(id) || t.isPromise(id)
+	return t.isObject(id) || t.isList(id) || t.isMap(id) || t.isSet(id) || t.isStringBuilder(id) || t.isBytes(id) || t.isError(id) || t.isPromise(id) || t.isConstructor(id)
 }
 
 func (t *typeTable) isObject(id int) bool {
@@ -540,6 +551,14 @@ func (t *typeTable) functionDef(id int) *nir.TypeDef {
 	return t.defOf(id, nir.TypeKindFunction)
 }
 
+func (t *typeTable) constructorDef(id int) *nir.TypeDef {
+	return t.defOf(id, nir.TypeKindConstructor)
+}
+
+func (t *typeTable) isConstructor(id int) bool {
+	return t.constructorDef(id) != nil
+}
+
 // isUnionMember 报告 member 是否是 union 的成员。
 func (t *typeTable) isUnionMember(union, member int) bool {
 	def := t.unionDef(union)
@@ -630,6 +649,7 @@ func (t *typeTable) collapseRef(oldID, newID int) {
 		d.Key = rewrite(d.Key)
 		d.Element = rewrite(d.Element)
 		d.Result = rewrite(d.Result)
+		d.Statics = rewrite(d.Statics)
 		for j := range d.Properties {
 			d.Properties[j].Type = rewrite(d.Properties[j].Type)
 		}
@@ -638,6 +658,12 @@ func (t *typeTable) collapseRef(oldID, newID int) {
 		}
 		for j := range d.Params {
 			d.Params[j] = rewrite(d.Params[j])
+		}
+		for j := range d.Signatures {
+			d.Signatures[j].Result = rewrite(d.Signatures[j].Result)
+			for k := range d.Signatures[j].Params {
+				d.Signatures[j].Params[k].Type = rewrite(d.Signatures[j].Params[k].Type)
+			}
 		}
 		if len(d.Members) > 0 {
 			for j := range d.Members {
@@ -993,4 +1019,108 @@ func (t *typeTable) buildFunction(typ *frontend.Type, depth int) (nir.TypeDef, s
 	}
 	fmt.Fprintf(&key, "}->%d", result)
 	return nir.TypeDef{Kind: nir.TypeKindFunction, Params: params, Result: result}, key.String(), nil
+}
+
+// constructor 为一等构造器类型（ConstructorType / ConstructSignature）分配 NIR 类型 ID。
+func (t *typeTable) constructor(typ *frontend.Type, depth int) (int, error) {
+	def, key, err := t.buildConstructor(typ, depth)
+	if err != nil {
+		return 0, err
+	}
+	return t.intern(def, key), nil
+}
+
+func (t *typeTable) buildConstructor(typ *frontend.Type, depth int) (nir.TypeDef, string, error) {
+	srcSigs := typ.ConstructSignatures
+	if len(srcSigs) == 0 && typ.Result != nil {
+		srcSigs = []frontend.Signature{{
+			Params: typ.Params,
+			Result: typ.Result,
+		}}
+	}
+	if len(srcSigs) == 0 {
+		return nir.TypeDef{}, "", fmt.Errorf("构造器类型缺少构造签名")
+	}
+	sigs := make([]nir.ConstructorSignature, 0, len(srcSigs))
+	var key strings.Builder
+	key.WriteString("constructor{")
+	for si := range srcSigs {
+		s := &srcSigs[si]
+		if s.Result == nil {
+			return nir.TypeDef{}, "", fmt.Errorf("构造器第 %d 组签名缺少返回类型", si+1)
+		}
+		params := make([]nir.ConstructorParam, 0, len(s.Params))
+		if s.Abstract {
+			key.WriteString("abs:")
+		}
+		key.WriteByte('(')
+		for pi := range s.Params {
+			p := &s.Params[pi]
+			pid, err := t.idDepth(&p.Type, depth+1)
+			if err != nil {
+				return nir.TypeDef{}, "", fmt.Errorf("构造器第 %d 组签名第 %d 个参数：%w", si+1, pi+1, err)
+			}
+			if pid == nir.TypeVoid {
+				return nir.TypeDef{}, "", fmt.Errorf("构造器第 %d 组签名第 %d 个参数不能是 void", si+1, pi+1)
+			}
+			if p.HasDefault {
+				pid = t.unionWithUndefined(pid)
+			}
+			params = append(params, nir.ConstructorParam{
+				Type:       pid,
+				Optional:   p.Optional,
+				HasDefault: p.HasDefault,
+				Rest:       p.Rest,
+			})
+			fmt.Fprintf(&key, "%d", pid)
+			if p.Optional {
+				key.WriteByte('?')
+			}
+			if p.HasDefault {
+				key.WriteByte('=')
+			}
+			if p.Rest {
+				key.WriteString("...")
+			}
+			key.WriteByte(',')
+		}
+		resID, err := t.idDepth(s.Result, depth+1)
+		if err != nil {
+			return nir.TypeDef{}, "", fmt.Errorf("构造器第 %d 组签名返回类型：%w", si+1, err)
+		}
+		if resID == nir.TypeVoid {
+			return nir.TypeDef{}, "", fmt.Errorf("构造器第 %d 组签名返回类型不能是 void", si+1)
+		}
+		sigs = append(sigs, nir.ConstructorSignature{
+			Abstract: s.Abstract,
+			Params:   params,
+			Result:   resID,
+		})
+		fmt.Fprintf(&key, ")->%d;", resID)
+	}
+	staticsID := 0
+	if len(typ.Properties) > 0 {
+		var staticProps []frontend.Property
+		for i := range typ.Properties {
+			if typ.Properties[i].Name != "prototype" {
+				staticProps = append(staticProps, typ.Properties[i])
+			}
+		}
+		if len(staticProps) > 0 {
+			sObj := &frontend.Type{Kind: frontend.KindObject, Properties: staticProps}
+			sDef, sKey, err := t.buildObject(sObj, depth+1)
+			if err != nil {
+				return nir.TypeDef{}, "", fmt.Errorf("构造器静态属性：%w", err)
+			}
+			staticsID = t.intern(sDef, sKey)
+			fmt.Fprintf(&key, "statics:%d;", staticsID)
+		}
+	}
+	key.WriteByte('}')
+	return nir.TypeDef{
+		Kind:       nir.TypeKindConstructor,
+		Name:       typ.Name,
+		Signatures: sigs,
+		Statics:    staticsID,
+	}, key.String(), nil
 }

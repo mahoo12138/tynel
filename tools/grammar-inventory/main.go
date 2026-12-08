@@ -29,13 +29,13 @@ func main() {
 	}
 
 	if *testReport != "" {
-		rep, rerr := verifyTestReport(*testReport, inv, *requireAllEvidence)
+		rep, rerr := verifyTestReport(root, *testReport, inv, *requireAllEvidence)
 		if rerr != nil {
 			fmt.Fprintf(os.Stderr, "grammar-inventory --test-report: %v\n", rerr)
 			os.Exit(1)
 		}
-		fmt.Printf("OK [runtime-evidence]: %d/%d 条 GrammarForm 在测试报告中运行通过（通过测试函数=%d, 跳过=%d, 未执行=%d）\n",
-			rep.PassedForms, rep.TotalForms, rep.PassedTests, rep.SkippedTests, len(rep.MissingForms))
+		fmt.Printf("OK [runtime-evidence]: %d/%d 条 GrammarForm、%d/%d 条证据绑定运行通过（唯一测试=%d, 跳过绑定=%d, 缺失绑定=%d）\n",
+			rep.PassedForms, rep.TotalForms, rep.PassedBindings, rep.TotalBindings, rep.PassedTests, len(rep.SkippedBindings), len(rep.MissingBindings))
 	}
 
 	jsonBytes, err := FormatJSON(inv)

@@ -19,23 +19,42 @@ const (
 	TypeKindPromise       = "promise"
 	TypeKindTuple         = "tuple"
 	TypeKindUnion     = "union"
-	TypeKindIntersect = "intersection"
-	TypeKindFunction  = "function"
+	TypeKindIntersect   = "intersection"
+	TypeKindFunction    = "function"
+	TypeKindConstructor = "constructor"
 )
+
+// ConstructorParam 描述构造签名中的一个形参及其基数属性。
+type ConstructorParam struct {
+	Type       int  `json:"type"`
+	Optional   bool `json:"optional,omitempty"`
+	HasDefault bool `json:"hasDefault,omitempty"`
+	Rest       bool `json:"rest,omitempty"`
+}
+
+// ConstructorSignature 描述构造器类型的一组构造签名（支持多构造重载）。
+type ConstructorSignature struct {
+	Abstract   bool               `json:"abstract,omitempty"`
+	TypeParams []int              `json:"typeParams,omitempty"`
+	Params     []ConstructorParam `json:"params,omitempty"`
+	Result     int                `json:"result"`
+}
 
 // TypeDef 是模块类型表里的一个复合类型。字段按 Kind 取用，其余字段必须为空。
 // 类型引用都是类型 ID：内置类型用 1..7，复合类型指向表中的另一个条目。
 type TypeDef struct {
-	ID         int            `json:"id"`
-	Kind       string         `json:"kind"`
-	Name       string         `json:"name,omitempty"`
-	Properties []TypeProperty `json:"properties,omitempty"`
-	Key        int            `json:"key,omitempty"`
-	Element    int            `json:"element,omitempty"`
-	Elements   []int          `json:"elements,omitempty"`
-	Members    []int          `json:"members,omitempty"`
-	Params     []int          `json:"params,omitempty"`
-	Result     int            `json:"result,omitempty"`
+	ID         int                    `json:"id"`
+	Kind       string                 `json:"kind"`
+	Name       string                 `json:"name,omitempty"`
+	Properties []TypeProperty         `json:"properties,omitempty"`
+	Key        int                    `json:"key,omitempty"`
+	Element    int                    `json:"element,omitempty"`
+	Elements   []int                  `json:"elements,omitempty"`
+	Members    []int                  `json:"members,omitempty"`
+	Params     []int                  `json:"params,omitempty"`
+	Result     int                    `json:"result,omitempty"`
+	Signatures []ConstructorSignature `json:"signatures,omitempty"`
+	Statics    int                    `json:"statics,omitempty"`
 }
 
 // TypeProperty 是对象类型的一个属性。
@@ -78,10 +97,16 @@ func typeName(id int) string {
 // validTypeKind 报告类型定义种类是否认识。
 func validTypeKind(kind string) bool {
 	switch kind {
-	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindError, TypeKindPromise, TypeKindTuple, TypeKindUnion, TypeKindIntersect, TypeKindFunction:
+	case TypeKindObject, TypeKindArray, TypeKindList, TypeKindMap, TypeKindSet, TypeKindStringBuilder, TypeKindBytes, TypeKindError, TypeKindPromise, TypeKindTuple, TypeKindUnion, TypeKindIntersect, TypeKindFunction, TypeKindConstructor:
 		return true
 	}
 	return false
+}
+
+// isConstructorType 报告类型 ID 是否指向一个 constructor 类型。
+func isConstructorType(index map[int]*TypeDef, id int) bool {
+	def, ok := index[id]
+	return ok && def.Kind == TypeKindConstructor
 }
 
 // isScalarKeyType 报告类型 ID 是否允许作为 Map/Set 键（number、string 或 bool）。
@@ -477,6 +502,9 @@ func checkTypeFields(def *TypeDef, path string, index map[int]*TypeDef, nodes *i
 	if def.Kind != TypeKindFunction && (len(def.Params) > 0 || def.Result != 0) {
 		return failField("params/result")
 	}
+	if def.Kind != TypeKindConstructor && (len(def.Signatures) > 0 || def.Statics != 0) {
+		return failField("signatures/statics")
+	}
 
 	switch def.Kind {
 	case TypeKindObject:
@@ -559,6 +587,56 @@ func checkTypeFields(def *TypeDef, path string, index map[int]*TypeDef, nodes *i
 		}
 		if err := failRef("result", def.Result, true); err != nil {
 			return err
+		}
+	case TypeKindConstructor:
+		if len(def.Signatures) == 0 {
+			return badf("nir.type-shape", "%s 的 constructor 至少需要一组 signature", path)
+		}
+		if def.Statics != 0 {
+			if err := failRef("statics", def.Statics, false); err != nil {
+				return err
+			}
+			if !isObjectType(index, def.Statics) {
+				return badf("nir.type-kind", "%s.statics 必须是 object 类型，实际为 %s", path, typeName(def.Statics))
+			}
+		}
+		for si := range def.Signatures {
+			sig := &def.Signatures[si]
+			spath := path + ".signatures[" + itoa(si) + "]"
+			*nodes++
+			if len(sig.TypeParams) > 0 {
+				return badf("nir.type-shape", "%s 的 typeParams 在 Schema 7 第一阶段必须为空", spath)
+			}
+			if sig.Result == 0 {
+				return badf("nir.type-shape", "%s 缺少 result", spath)
+			}
+			if err := failRef("signatures["+itoa(si)+"].result", sig.Result, false); err != nil {
+				return err
+			}
+			if !isObjectType(index, sig.Result) && !isErrorType(index, sig.Result) {
+				return badf("nir.type-kind", "%s.result 必须是 object 或 error 类型，实际为 %s", spath, typeName(sig.Result))
+			}
+			seenOptional := false
+			for pj := range sig.Params {
+				p := &sig.Params[pj]
+				*nodes++
+				if err := failRef("signatures["+itoa(si)+"].params["+itoa(pj)+"]", p.Type, false); err != nil {
+					return err
+				}
+				if p.Rest {
+					if pj != len(sig.Params)-1 {
+						return badf("nir.type-shape", "%s 的 rest 参数只能出现在最后一个位置", spath)
+					}
+					pdef, ok := index[p.Type]
+					if !ok || pdef.Kind != TypeKindArray {
+						return badf("nir.type-kind", "%s 的 rest 参数类型必须是 array，实际为 %s", spath, typeName(p.Type))
+					}
+				} else if p.Optional || p.HasDefault {
+					seenOptional = true
+				} else if seenOptional {
+					return badf("nir.type-shape", "%s 的必填参数不能出现在可选或默认参数之后", spath)
+				}
+			}
 		}
 	}
 	return nil

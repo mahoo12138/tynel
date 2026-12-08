@@ -54,6 +54,7 @@ func Lower(snapshot *source.Snapshot, facts *frontend.Facts) (*nir.Module, error
 	}
 	l.reserveNames(facts)
 	l.indexClasses()
+	l.scanFirstClassUsage()
 	if err := l.registerHierarchyTypes(); err != nil {
 		return nil, err
 	}
@@ -104,6 +105,7 @@ func Lower(snapshot *source.Snapshot, facts *frontend.Facts) (*nir.Module, error
 	if err != nil {
 		return nil, err
 	}
+	l.finalizeClassValGlobals(module, entry)
 	module.Functions = append(module.Functions, l.lifted...)
 	module.Functions = append(module.Functions, *entry)
 	if len(l.debug.Functions) > 0 {
@@ -141,6 +143,7 @@ func LowerMerged(facts *frontend.Facts, snapshots map[string]*source.Snapshot, b
 	}
 	l.reserveNames(facts)
 	l.indexClasses()
+	l.scanFirstClassUsage()
 	if err := l.registerHierarchyTypes(); err != nil {
 		return nil, err
 	}
@@ -215,6 +218,7 @@ func LowerMerged(facts *frontend.Facts, snapshots map[string]*source.Snapshot, b
 	l.inInit = false
 	l.finishDebugFunction()
 	initFn.Body = append(initFn.Body, nir.Stmt{Op: nir.OpReturn})
+	l.finalizeClassValGlobals(module, initFn)
 	module.Functions = append(module.Functions, l.lifted...)
 	module.Functions = append(module.Functions, *initFn)
 
@@ -279,6 +283,11 @@ type lowerer struct {
 	classObjID            map[int]int
 	errorObjIDs           map[int]bool
 	virtualMethods        map[int]map[string]string
+	classExprIDs          map[int]bool
+	classValGlobals       map[int]string
+	classValTypeID        map[int]int
+	firstClassDecls       map[int]bool
+	pendingClassVals      []pendingClassVal
 	currentClass          int
 	inStaticMethod        bool
 	inConstructor         bool
@@ -1771,6 +1780,9 @@ func (l *lowerer) assignment(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 			}
 			return append(pre, nir.Stmt{Op: nir.OpSetGlobal, Name: gName, Value: value, Pos: l.pos(n.Start)}), nil
 		}
+		if stmts, handled, err := l.tryConstructorStaticWrite(n, target, rhs, sc); handled {
+			return stmts, err
+		}
 		baseName, prop, pre, err := l.lowerFieldTarget(target, sc)
 		if err != nil {
 			return nil, err
@@ -2592,6 +2604,10 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		return l.awaitExpr(n, sc, depth)
 	case "NewExpression":
 		return l.newExpression(n, sc, depth)
+	case "ClassExpression":
+		return l.lowerClassExpression(n, sc, depth)
+	case "MetaProperty":
+		return l.lowerMetaProperty(n, sc)
 	case "ObjectLiteralExpression":
 		return l.objectLiteral(n, sc, depth)
 	case "ArrayLiteralExpression":
@@ -2610,6 +2626,9 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		}
 		if gExpr, handled, err := l.tryStaticFieldRead(n); handled {
 			return gExpr, nil, err
+		}
+		if cExpr, cPre, handled, err := l.tryConstructorStaticRead(n, sc, depth); handled {
+			return cExpr, cPre, err
 		}
 		if n.Target != 0 {
 			return l.namespaceMemberExpr(n, sc, depth)
@@ -2717,6 +2736,15 @@ func (l *lowerer) identifier(n *frontend.Node, sc *scope, depth int) (*nir.Expr,
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "函数 %q 作为值：%v", n.Name, err)
 		}
 		return &nir.Expr{Op: nir.OpFunc, Function: decl.Name, Type: id, Pos: l.pos(n.Start)}, nil, nil
+	case frontend.DeclClass:
+		if len(decl.TypeParams) > 0 {
+			return nil, nil, l.fail(n.Start, "lower.generic-class-value", "泛型类 %q 必须先实例化后才能作为值", n.Name)
+		}
+		gName, err := l.ensureClassValGlobal(decl, n.Type)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: l.pos(n.Start)}, nil, nil
 	default:
 		return nil, nil, l.fail(n.Start, "lower.function-value", "函数 %q 作为值使用", n.Name)
 	}
