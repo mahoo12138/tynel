@@ -209,6 +209,11 @@ func TestGrammarFormsIntegrity(t *testing.T) {
 	for _, partialKind := range []string{
 		"MethodDeclaration", "GetAccessor", "SetAccessor",
 		"ComputedPropertyName", "Parameter", "TypePredicate",
+		"TupleType", "DoStatement", "WhileStatement",
+		"ThrowStatement", "LiteralType", "YieldExpression",
+		"SatisfiesExpression", "VariableDeclaration", "VariableDeclarationList",
+		"ModuleDeclaration", "ImportDeclaration", "NamespaceImport",
+		"EnumMember", "ObjectKeyword", "PlusPlusToken", "MinusMinusToken",
 	} {
 		n, ok := byName[partialKind]
 		if !ok {
@@ -233,5 +238,45 @@ func TestGrammarFormsIntegrity(t *testing.T) {
 	}
 	if !foundAsync {
 		t.Fatalf("missing method-decl.class-async form under MethodDeclaration")
+	}
+}
+
+// TestFormClosureEnforcement 验证 Form 闭包检查能够拦截：
+//   - supported 节点声明 conditional 能力或非空 DiagCode 却未拆分 GrammarForm；
+//   - supported 节点未拆分 GrammarForm 但 Notes 包含局部拒绝/限制描述；
+//   - 多 Form 节点同时含 supported 与非 supported Form 却仍保留父级 supported 状态。
+func TestFormClosureEnforcement(t *testing.T) {
+	if err := validateFormClosure([]NodeEntry{
+		{
+			Name:   "FakeConditional",
+			Status: "supported",
+			Layers: LayerCoverage{Capability: "conditional"},
+		},
+	}); err == nil {
+		t.Fatal("expected validateFormClosure to reject unsplit conditional supported node")
+	}
+
+	if err := validateFormClosure([]NodeEntry{
+		{
+			Name:   "FakeRestrictedNote",
+			Status: "supported",
+			Layers: LayerCoverage{Capability: "allowed"},
+			Notes:  "支持函数内写法；模块顶层拒绝",
+		},
+	}); err == nil {
+		t.Fatal("expected validateFormClosure to reject unsplit supported node with restriction note")
+	}
+
+	if err := validateFormClosure([]NodeEntry{
+		{
+			Name:   "FakeUnconvergedParent",
+			Status: "supported",
+			Forms: []GrammarForm{
+				{ID: "fake.ok", Status: "supported"},
+				{ID: "fake.no", Status: "rejected"},
+			},
+		},
+	}); err == nil {
+		t.Fatal("expected validateFormClosure to reject parent supported masking restricted form")
 	}
 }

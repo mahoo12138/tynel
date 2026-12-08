@@ -12,11 +12,13 @@ import (
 	"strings"
 )
 
-// formEvidence 为全部 78 条细粒度 GrammarForm 绑定真实可执行的 Go 测试函数证据。
+// formEvidence 为全部细粒度 GrammarForm 绑定真实可执行的 Go 测试函数（及用例级 Subtest）证据。
 // 所有绑定均由 validateAndAttachEvidence 通过 go/parser 解析测试文件 AST 强制核验：
-//   - 每条 supported Form 至少绑定 1 个 positive（及适用时的 diff-c99）测试；
-//   - 每条非 supported Form 至少绑定 1 个带匹配 diagCode 的 negative 测试；
-//   - 任何测试文件不存在或测试函数重命名/删除都将导致 --check 与单元测试直接失败。
+//   - 每条 GrammarForm 必须至少绑定 1 条可执行测试证据；
+//   - 每条 supported Form 必须至少有 1 条 positive 证据；
+//   - 每条非 supported Form 必须至少有 1 条 negative 证据且诊断码与 Form.DiagCode 一致；
+//   - 任何测试文件不存在或测试函数重命名/删除都将导致 --check 与单元测试直接失败；
+//   - 当启用 --test-report --require-all-evidence 时，每条绑定（含 Subtest 级引用）均须在对应包中真实运行且为 pass。
 var formEvidence = map[string][]TestEvidence{
 	// ComputedPropertyName
 	"computed-prop.well-known-symbol": {
@@ -24,13 +26,14 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/using_resource_test.go", Test: "TestS186ExplicitResourceManagement", Kind: "positive"},
 	},
 	"computed-prop.dynamic-key": {
-		{File: "tests/source/classes_test.go", Test: "TestS73ClassSourceAndCapabilityRejects", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/classes_test.go", Test: "TestS73ClassSourceAndCapabilityRejects", Subtest: "cap-computed-method", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "object-computed", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 
 	// Parameter
 	"param.required": {
-		{File: "tests/source/source_test.go", Test: "TestPrograms", Kind: "positive"},
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "diff-c99"},
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "add", Kind: "positive"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "arithmetic_and_recursion", Kind: "diff-c99"},
 	},
 	"param.optional-default-rest": {
 		{File: "tests/source/phase3a_destructure_asserts_test.go", Test: "TestPhase3ADestructuringRestAndAssertionsEndToEnd", Kind: "positive"},
@@ -43,7 +46,7 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/classes_test.go", Test: "TestS73ClassCoreAndNodeDiff", Kind: "positive"},
 	},
 	"param.generic-optional-default-rest": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-parameter"},
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "optional-parameter", Kind: "negative", DiagCode: "cap.unsupported-parameter"},
 	},
 
 	// MethodDeclaration
@@ -124,8 +127,8 @@ var formEvidence = map[string][]TestEvidence{
 
 	// ArrayLiteralExpression
 	"array-lit.homogeneous-and-tuple": {
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "positive"},
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "diff-c99"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "objects_arrays_strings_unions", Kind: "positive"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "objects_arrays_strings_unions", Kind: "diff-c99"},
 		{File: "tests/source/spread_in_test.go", Test: "TestS75ArrayAndTupleSpreadNodeDiff", Kind: "positive"},
 	},
 	"array-lit.sparse-elision": {
@@ -144,8 +147,8 @@ var formEvidence = map[string][]TestEvidence{
 
 	// ElementAccessExpression
 	"elem-access.array-tuple-optional": {
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "positive"},
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "diff-c99"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "objects_arrays_strings_unions", Kind: "positive"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "objects_arrays_strings_unions", Kind: "diff-c99"},
 	},
 	"elem-access.string-index": {
 		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
@@ -153,8 +156,8 @@ var formEvidence = map[string][]TestEvidence{
 
 	// FunctionExpression
 	"func-expr.standard-and-async": {
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "positive"},
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "diff-c99"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "first_class_functions_and_closures", Kind: "positive"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "first_class_functions_and_closures", Kind: "diff-c99"},
 	},
 	"func-expr.generator": {
 		{File: "tests/source/async_iterators_test.go", Test: "TestS185AsyncIteratorRejections", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
@@ -162,23 +165,23 @@ var formEvidence = map[string][]TestEvidence{
 
 	// PrefixUnaryExpression
 	"prefix-unary.value-ops": {
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "positive"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "arithmetic_and_recursion", Kind: "positive"},
 		{File: "compiler/capability/capability_test.go", Test: "TestUnaryNumericOperators", Kind: "positive"},
 	},
 	"prefix-unary.stmt-inc-dec": {
-		{File: "tests/source/source_test.go", Test: "TestPrograms", Kind: "positive"},
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "compound-assign", Kind: "positive"},
 	},
 	"prefix-unary.value-inc-dec": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.inc-dec"},
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "assign-inc", Kind: "negative", DiagCode: "cap.inc-dec"},
 	},
 
 	// PostfixUnaryExpression
 	"postfix-unary.stmt-inc-dec": {
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "positive"},
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "diff-c99"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "arithmetic_and_recursion", Kind: "positive"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "arithmetic_and_recursion", Kind: "diff-c99"},
 	},
 	"postfix-unary.value-inc-dec": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.inc-dec"},
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "assign-inc", Kind: "negative", DiagCode: "cap.inc-dec"},
 	},
 
 	// SpreadElement
@@ -187,7 +190,7 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/spread_in_test.go", Test: "TestS75CallSpreadNodeDiff", Kind: "positive"},
 	},
 	"spread.generic-or-stdlib-call": {
-		{File: "tests/source/spread_in_test.go", Test: "TestS75NegativeRejects", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/spread_in_test.go", Test: "TestS75NegativeRejects", Subtest: "cap-spread-in-stdlib-call", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 
 	// OmittedExpression
@@ -201,7 +204,7 @@ var formEvidence = map[string][]TestEvidence{
 	// VariableStatement
 	"var-stmt.module-const": {
 		{File: "compiler/capability/capability_test.go", Test: "TestModuleConstReadInFunctionAndTDZ", Kind: "positive"},
-		{File: "tests/source/source_test.go", Test: "TestPrograms", Kind: "positive"},
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "module-const", Kind: "positive"},
 	},
 	"var-stmt.block-const-let-using": {
 		{File: "compiler/capability/capability_test.go", Test: "TestLocalLetAllowed", Kind: "positive"},
@@ -209,33 +212,34 @@ var formEvidence = map[string][]TestEvidence{
 	},
 	"var-stmt.module-let": {
 		{File: "compiler/capability/capability_test.go", Test: "TestModuleLetRejected", Kind: "negative", DiagCode: "cap.module-let"},
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "module-let", Kind: "negative", DiagCode: "cap.module-let"},
 	},
 	"var-stmt.var-decl": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "let-var", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 	"var-stmt.multi-declarator": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "for-multi", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 
 	// IfStatement
 	"if-stmt.function-block": {
 		{File: "compiler/capability/capability_test.go", Test: "TestIfAndLocalConst", Kind: "positive"},
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "diff-c99"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "arithmetic_and_recursion", Kind: "diff-c99"},
 	},
 	"if-stmt.module-top-level": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "module-if", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 
 	// ForStatement
 	"for-stmt.bounded-loop": {
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "positive"},
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "diff-c99"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "arithmetic_and_recursion", Kind: "positive"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "arithmetic_and_recursion", Kind: "diff-c99"},
 	},
 	"for-stmt.omitted-cond": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "for-no-condition", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 	"for-stmt.module-top-level": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "labeled-module", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 
 	// ForInStatement
@@ -269,21 +273,22 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/backend_diff_extended_test.go", Test: "TestS132ExtendedBackendDiffGoForkVsC99", Kind: "diff-c99"},
 	},
 	"switch-stmt.non-empty-fallthrough": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.switch-fallthrough"},
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "cap-switch-fallthrough", Kind: "negative", DiagCode: "cap.switch-fallthrough"},
 	},
 
 	// LabeledStatement
 	"labeled-stmt.loop-or-switch": {
 		{File: "tests/source/errors_test.go", Test: "TestS71ErrorsAndUnwinding", Kind: "positive"},
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "labeled-loop", Kind: "positive"},
 	},
 	"labeled-stmt.block-or-if": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "labeled-block", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 
 	// FunctionDeclaration
 	"func-decl.top-level": {
 		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76FunctionAndMethodOverloads", Kind: "positive"},
-		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Kind: "diff-c99"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "arithmetic_and_recursion", Kind: "diff-c99"},
 	},
 	"func-decl.nested": {
 		{File: "compiler/capability/capability_test.go", Test: "TestFunctionDeclarationSkeletonRejected", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
@@ -295,7 +300,7 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/stage22_s224_test.go", Test: "TestS224ExpressionsAndStaticBlocks", Kind: "diff-c99"},
 	},
 	"class-decl.local-block": {
-		{File: "tests/source/classes_test.go", Test: "TestS73ClassSourceAndCapabilityRejects", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/classes_test.go", Test: "TestS73ClassSourceAndCapabilityRejects", Subtest: "cap-class-expression", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 
 	// EnumDeclaration
@@ -303,10 +308,11 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76EnumNumericAndString", Kind: "positive"},
 	},
 	"enum-decl.const-or-computed": {
-		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76NegativeRejects", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76NegativeRejects", Subtest: "cap-const-enum", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76NegativeRejects", Subtest: "cap-computed-enum-member", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 	"enum-decl.local-block": {
-		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76NegativeRejects", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76NegativeRejects", Subtest: "cap-enum-as-runtime-value", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 
 	// ExportAssignment
@@ -332,6 +338,138 @@ var formEvidence = map[string][]TestEvidence{
 	},
 	"this.outside-class": {
 		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+	},
+
+	// TupleType (Grammar Inventory 2.1 closure)
+	"tuple-type.fixed-and-variadic": {
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "array", Kind: "positive"},
+		{File: "tests/source/stage22_s223_test.go", Test: "TestS223IndependentSemaTypes", Kind: "positive"},
+	},
+	"tuple-type.empty": {
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "tuple-empty", Kind: "negative", DiagCode: "cap.bad-type"},
+	},
+
+	// LiteralType (Grammar Inventory 2.1 closure)
+	"literal-type.primitive-and-null": {
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "literal-union-typeof", Kind: "positive"},
+	},
+	"literal-type.bigint": {
+		{File: "compiler/capability/grammar_closure_test.go", Test: "TestBigIntLiteralTypeRejected", Subtest: "bigint-param-rejected", Kind: "negative", DiagCode: "cap.bad-type"},
+	},
+
+	// YieldExpression (Grammar Inventory 2.1 closure)
+	"yield-expr.value-and-delegate": {
+		{File: "tests/source/phase3c_iterators_generators_test.go", Test: "TestPhase3CIteratorsAndGeneratorsEndToEnd", Kind: "positive"},
+	},
+	"yield-expr.next-arg": {
+		{File: "tests/source/async_iterators_test.go", Test: "TestS185AsyncIteratorRejections", Kind: "negative", DiagCode: "cap.arg-count"},
+	},
+
+	// SatisfiesExpression (Grammar Inventory 2.1 closure)
+	"satisfies-expr.typed-and-unknown": {
+		{File: "compiler/capability/unknown_satisfies_test.go", Test: "TestSatisfiesAndTypeEscapePolicy", Kind: "positive"},
+	},
+	"satisfies-expr.any": {
+		{File: "compiler/capability/unknown_satisfies_test.go", Test: "TestSatisfiesAndTypeEscapePolicy", Kind: "negative", DiagCode: "cap.any"},
+	},
+
+	// DoStatement (Grammar Inventory 2.1 closure)
+	"do-stmt.function-block": {
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "do-while", Kind: "positive"},
+	},
+	"do-stmt.module-top-level": {
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "do-while-module", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+	},
+
+	// WhileStatement (Grammar Inventory 2.1 closure)
+	"while-stmt.function-block": {
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "sum", Kind: "positive"},
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "while-cond", Kind: "positive"},
+	},
+	"while-stmt.module-top-level": {
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "while-module", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+	},
+
+	// ThrowStatement (Grammar Inventory 2.1 closure)
+	"throw-stmt.error-instance": {
+		{File: "tests/source/errors_test.go", Test: "TestS71ErrorsAndUnwinding", Kind: "positive"},
+		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "exceptions_try_catch_finally", Kind: "diff-c99"},
+	},
+	"throw-stmt.non-error": {
+		{File: "tests/source/errors_test.go", Test: "TestS71CapabilityRejectsNonErrorThrow", Subtest: "throw-string", Kind: "negative", DiagCode: "cap.throw-non-error"},
+	},
+
+	// VariableDeclaration (Grammar Inventory 2.1 closure)
+	"var-decl.initialized": {
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "let", Kind: "positive"},
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "destructuring", Kind: "positive"},
+	},
+	"var-decl.uninitialized-local": {
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "let-uninitialized", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+	},
+
+	// VariableDeclarationList (Grammar Inventory 2.1 closure)
+	"var-decl-list.single-and-using": {
+		{File: "tests/source/using_resource_test.go", Test: "TestS186ExplicitResourceManagement", Kind: "positive"},
+	},
+	"var-decl-list.multi-non-using": {
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "for-multi", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+	},
+
+	// ModuleDeclaration (Grammar Inventory 2.1 closure)
+	"module-decl.namespace-and-ambient-types": {
+		{File: "tests/source/namespace_test.go", Test: "TestS183SingleFileNamespace", Kind: "positive"},
+	},
+	"module-decl.ambient-value": {
+		{File: "tests/source/namespace_test.go", Test: "TestS183NamespaceNegativeRejects", Subtest: "ambient-namespace-value", Kind: "negative", DiagCode: "cap.unsupported-declaration"},
+	},
+
+	// ImportDeclaration (Grammar Inventory 2.1 closure)
+	"import-decl.esm-and-type": {
+		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76DefaultExportAndExportStar", Kind: "positive"},
+	},
+	"import-decl.ambient-dts-value": {
+		{File: "compiler/capability/ambient_dts_test.go", Test: "TestAmbientDtsTypeOnlyAllowedAndValueImportRejected", Kind: "negative", DiagCode: "cap.ambient-value-import"},
+	},
+
+	// NamespaceImport (Grammar Inventory 2.1 closure)
+	"namespace-import.static-member": {
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "stdlib-namespace-usage", Kind: "positive"},
+	},
+	"namespace-import.first-class-value": {
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "cap-namespace-value", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+	},
+
+	// EnumMember (Grammar Inventory 2.1 closure)
+	"enum-member.deterministic": {
+		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76EnumNumericAndString", Kind: "positive"},
+	},
+	"enum-member.computed": {
+		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76NegativeRejects", Subtest: "cap-computed-enum-member", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+	},
+
+	// ObjectKeyword (Grammar Inventory 2.1 closure)
+	"object-kw.type-space": {
+		{File: "compiler/capability/grammar_closure_test.go", Test: "TestObjectKeywordTypeSpaceAllowedAndRuntimeRejected", Subtest: "type-space-alias", Kind: "positive"},
+	},
+	"object-kw.runtime-slot": {
+		{File: "compiler/capability/grammar_closure_test.go", Test: "TestObjectKeywordTypeSpaceAllowedAndRuntimeRejected", Subtest: "runtime-param-rejected", Kind: "negative", DiagCode: "cap.bad-type"},
+	},
+
+	// PlusPlusToken (Grammar Inventory 2.1 closure)
+	"plus-plus.stmt-inc": {
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "compound-assign", Kind: "positive"},
+	},
+	"plus-plus.value-inc": {
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "assign-inc", Kind: "negative", DiagCode: "cap.inc-dec"},
+	},
+
+	// MinusMinusToken (Grammar Inventory 2.1 closure)
+	"minus-minus.stmt-dec": {
+		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "compound-assign", Kind: "positive"},
+	},
+	"minus-minus.value-dec": {
+		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "assign-inc", Kind: "negative", DiagCode: "cap.inc-dec"},
 	},
 }
 
@@ -399,6 +537,9 @@ func validateAndAttachEvidence(root string, nodes []NodeEntry) (EvidenceSummary,
 				default:
 					return EvidenceSummary{}, fmt.Errorf("GrammarForm %s 包含未知证据类型 %q", f.ID, ev.Kind)
 				}
+				if ev.Subtest != "" {
+					summary.SubtestBindings++
+				}
 
 				funcs, cached := fileCache[ev.File]
 				if !cached {
@@ -441,15 +582,20 @@ func validateAndAttachEvidence(root string, nodes []NodeEntry) (EvidenceSummary,
 	return summary, nil
 }
 
-// RuntimeEvidenceReport 汇总消费 `go test -json` 运行日志后的动态核验结果。
+// RuntimeEvidenceReport 汇总消费 `go test -json` 运行日志后的动态核验结果（精确到逐条绑定与 Subtest）。
 type RuntimeEvidenceReport struct {
-	TotalForms    int
-	PassedForms   int
-	FailedForms   []string
-	MissingForms  []string
-	PassedTests   int
-	FailedTests   int
-	SkippedTests  int
+	TotalForms      int
+	PassedForms     int
+	FailedForms     []string
+	MissingForms    []string
+	TotalBindings   int
+	PassedBindings  int
+	FailedBindings  []string
+	SkippedBindings []string
+	MissingBindings []string
+	PassedTests     int
+	FailedTests     int
+	SkippedTests    int
 }
 
 type goTestJSONEvent struct {
@@ -458,16 +604,61 @@ type goTestJSONEvent struct {
 	Test    string `json:"Test"`
 }
 
+// readModulePath 从仓库根目录的 go.mod 提取模块路径，用于精确匹配 go test -json 中的 Package 字段。
+func readModulePath(root string) string {
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return "github.com/Mahoo12138/tynel"
+	}
+	sc := bufio.NewScanner(strings.NewReader(string(data)))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if strings.HasPrefix(line, "module ") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "module "))
+		}
+	}
+	return "github.com/Mahoo12138/tynel"
+}
+
+func evidenceTestKey(ev TestEvidence) string {
+	if ev.Subtest != "" {
+		return ev.Test + "/" + ev.Subtest
+	}
+	return ev.Test
+}
+
+func evidencePkgPath(modPath string, ev TestEvidence) string {
+	dir := filepath.ToSlash(filepath.Dir(filepath.FromSlash(ev.File)))
+	if dir == "." || dir == "" {
+		return modPath
+	}
+	return modPath + "/" + dir
+}
+
 // verifyTestReport 消费 `go test -json` 生成的 NDJSON 测试报告，
-// 反向核验 GrammarForm.Evidence 中绑定的测试函数是否真实运行并通过。
-func verifyTestReport(reportPath string, inv *Inventory, requireAll bool) (RuntimeEvidenceReport, error) {
+// 逐条反向核验 GrammarForm.Evidence 中每一条测试绑定（含包路径与 Subtest 用例级引用）
+// 是否真实执行并通过，不再采用 Form 层面的“任一通过即通过”宽松逻辑。
+func verifyTestReport(root, reportPath string, inv *Inventory, requireAll bool) (RuntimeEvidenceReport, error) {
 	f, err := os.Open(reportPath)
 	if err != nil {
 		return RuntimeEvidenceReport{}, fmt.Errorf("无法打开测试报告 %s: %w", reportPath, err)
 	}
 	defer f.Close()
 
-	testStatus := make(map[string]string) // testName -> "pass" | "fail" | "skip"
+	modPath := readModulePath(root)
+	pkgTestStatus := make(map[string]string) // pkg::test[/subtest] -> "pass" | "fail" | "skip"
+	noPkgStatus := make(map[string]string)   // 仅在事件未提供 Package 时作为回退
+
+	recordStatus := func(m map[string]string, key, act string) {
+		prev := m[key]
+		if prev == "fail" {
+			return
+		}
+		if act == "fail" || prev == "" || (prev == "skip" && act == "pass") {
+			m[key] = act
+		}
+	}
+
 	sc := bufio.NewScanner(f)
 	buf := make([]byte, 0, 1024*1024)
 	sc.Buffer(buf, 8*1024*1024)
@@ -480,13 +671,15 @@ func verifyTestReport(reportPath string, inv *Inventory, requireAll bool) (Runti
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
 			continue
 		}
-		if ev.Test == "" || strings.Contains(ev.Test, "/") {
-			continue // 顶层测试函数级别汇总
+		if ev.Test == "" {
+			continue
 		}
 		switch ev.Action {
 		case "pass", "fail", "skip":
-			if ev.Action == "fail" || testStatus[ev.Test] != "fail" {
-				testStatus[ev.Test] = ev.Action
+			if ev.Package != "" {
+				recordStatus(pkgTestStatus, ev.Package+"::"+ev.Test, ev.Action)
+			} else {
+				recordStatus(noPkgStatus, ev.Test, ev.Action)
 			}
 		}
 	}
@@ -500,11 +693,21 @@ func verifyTestReport(reportPath string, inv *Inventory, requireAll bool) (Runti
 		for _, gf := range n.Forms {
 			rep.TotalForms++
 			formFailed := false
-			formPassed := false
+			formIncomplete := false
+
 			for _, ev := range gf.Evidence {
-				st := testStatus[ev.Test]
-				if !seenTest[ev.Test] {
-					seenTest[ev.Test] = true
+				rep.TotalBindings++
+				pkg := evidencePkgPath(modPath, ev)
+				testRef := evidenceTestKey(ev)
+				fullKey := pkg + "::" + testRef
+
+				st := pkgTestStatus[fullKey]
+				if st == "" {
+					st = noPkgStatus[testRef]
+				}
+
+				if !seenTest[fullKey] {
+					seenTest[fullKey] = true
 					switch st {
 					case "pass":
 						rep.PassedTests++
@@ -514,28 +717,47 @@ func verifyTestReport(reportPath string, inv *Inventory, requireAll bool) (Runti
 						rep.SkippedTests++
 					}
 				}
-				if st == "fail" {
+
+				bindingDesc := fmt.Sprintf("%s[%s::%s]", gf.ID, ev.File, testRef)
+				switch st {
+				case "pass":
+					rep.PassedBindings++
+				case "fail":
 					formFailed = true
-				} else if st == "pass" {
-					formPassed = true
+					rep.FailedBindings = append(rep.FailedBindings, bindingDesc)
+				case "skip":
+					formIncomplete = true
+					rep.SkippedBindings = append(rep.SkippedBindings, bindingDesc)
+				default:
+					formIncomplete = true
+					rep.MissingBindings = append(rep.MissingBindings, bindingDesc)
 				}
 			}
+
 			switch {
 			case formFailed:
 				rep.FailedForms = append(rep.FailedForms, gf.ID)
-			case formPassed:
-				rep.PassedForms++
-			default:
+			case formIncomplete || len(gf.Evidence) == 0:
 				rep.MissingForms = append(rep.MissingForms, gf.ID)
+			default:
+				rep.PassedForms++
 			}
 		}
 	}
 
-	if len(rep.FailedForms) > 0 {
-		return rep, fmt.Errorf("测试报告中存在 %d 个失败的 GrammarForm 证据：%s", len(rep.FailedForms), strings.Join(rep.FailedForms, ", "))
+	if len(rep.FailedBindings) > 0 {
+		return rep, fmt.Errorf("测试报告中存在 %d 条失败的证据绑定（涉及 %d 个 GrammarForm）：%s",
+			len(rep.FailedBindings), len(rep.FailedForms), strings.Join(rep.FailedBindings, ", "))
 	}
-	if requireAll && len(rep.MissingForms) > 0 {
-		return rep, fmt.Errorf("严格运行证据模式下仍有 %d 个 GrammarForm 未在测试报告中执行：%s", len(rep.MissingForms), strings.Join(rep.MissingForms, ", "))
+	if requireAll && (len(rep.SkippedBindings) > 0 || len(rep.MissingBindings) > 0) {
+		var parts []string
+		if len(rep.SkippedBindings) > 0 {
+			parts = append(parts, fmt.Sprintf("跳过 %d 条：%s", len(rep.SkippedBindings), strings.Join(rep.SkippedBindings, ", ")))
+		}
+		if len(rep.MissingBindings) > 0 {
+			parts = append(parts, fmt.Sprintf("未执行 %d 条：%s", len(rep.MissingBindings), strings.Join(rep.MissingBindings, ", ")))
+		}
+		return rep, fmt.Errorf("严格运行证据模式下并非所有绑定均已执行通过（%s）", strings.Join(parts, "；"))
 	}
 	return rep, nil
 }

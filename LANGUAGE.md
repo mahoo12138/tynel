@@ -178,7 +178,7 @@ Tynel 维护受控的 Go Toolchain Fork（`tynel-toolchain/1`，overlay 模式�
 
 截至 2026-12-07（基线提交 `16d31c4`），Tynel 已完成 Stage 0–20 全部主线及 Stage 21 稳定化与多平台 CI 适配，并建立了覆盖上游 TypeScript 7.0.2 全部 **351 个 `ast.Kind`** 的机器可审计六层矩阵：
 
-- <!-- grammar-inventory:language-stats:start -->**语法树 AST 覆盖（141 项 `parse-tree` 节点，Schema v2）**：`82` 项 `supported`、`26` 项 `partial`（多上下文节点已拆分为独立 `GrammarForm`）、`0` 项 `planned` 缺口、`23` 项 `deferred`、`3` 项永久 `rejected`（类型逃逸红线）、`5` 项 `not-targeted`、`2` 项上游内部占位；具独立语义 Token 中 `54` 项 `supported`、`2` 项 `partial`、`0` 项 `planned`、`8` 项 `deferred`、`4` 项 `rejected`；共拆出 `78` 条 `GrammarForm`（`44` `supported` / `34` 受限）<!-- grammar-inventory:language-stats:end -->；
+- <!-- grammar-inventory:language-stats:start -->**语法树 AST 覆盖（141 项 `parse-tree` 节点，Schema v2）**：`69` 项 `supported`、`39` 项 `partial`（多上下文节点已拆分为独立 `GrammarForm`）、`0` 项 `planned` 缺口、`23` 项 `deferred`、`3` 项永久 `rejected`（类型逃逸红线）、`5` 项 `not-targeted`、`2` 项上游内部占位；具独立语义 Token 中 `51` 项 `supported`、`5` 项 `partial`、`0` 项 `planned`、`8` 项 `deferred`、`4` 项 `rejected`；共拆出 `110` 条 `GrammarForm`（`60` `supported` / `50` 受限）<!-- grammar-inventory:language-stats:end -->；
 - **独立语义与类型系统**：`compiler/sema` 支持结构子类型、递归类型、判别联合、交叉类型、`keyof`、索引访问、条件类型/`infer`（含 S21-C 型变感知交集合并）、映射类型、模板字面量类型、可变参数元组、`unknown`、`satisfies`、泛型上下文推导、类型求值缓存与步数预算；
 - **运行时与标准库**：17 个 `@tynel/*` 模块、322 项 Native ABI 绑定，覆盖任务/通道/多路选择/同步原语/顺序一致原子操作/定时器/网络/文件/正则/JSON/加密/测试，含 Stage 21 句柄销毁与资源回收加固；
 - **双后端与多平台**：Go Fork 生产后端（ABI v1）与 C99 差分后端（ABI v2），配套 `init`/`pkg`/`fmt`/`check`/`test`/`doc`/`lsp`/`build`/`run`/`debug`/`profile` 完整工具链与编译器核心自举闭环。

@@ -51,12 +51,13 @@ type LayerCoverage struct {
 	C99             string   `json:"c99"`
 }
 
-// TestEvidence 将具体 GrammarForm 绑定到仓库中真实可执行的 Go 测试函数。
-// 所有绑定在 --check 时均由 go/parser 解析 AST 校验文件与测试函数真实存在，
-// 并可通过 --test-report 消费 `go test -json` 执行结果核验运行通过状态。
+// TestEvidence 将具体 GrammarForm 绑定到仓库中真实可执行的 Go 测试函数（或子测试用例）。
+// 所有绑定在 --check 时均由 go/parser 解析 AST 校验文件与顶层测试函数真实存在，
+// 并可通过 --test-report 消费 `go test -json` 执行结果逐条核验运行通过状态（支持 Subtest 级匹配）。
 type TestEvidence struct {
 	File     string `json:"file"`
 	Test     string `json:"test"`
+	Subtest  string `json:"subtest,omitempty"`
 	Kind     string `json:"kind"` // positive | negative | boundary | diff-c99
 	DiagCode string `json:"diagCode,omitempty"`
 }
@@ -108,6 +109,7 @@ type NodeEntry struct {
 // EvidenceSummary 汇总可执行测试证据的绑定与静态 AST 核验统计。
 type EvidenceSummary struct {
 	TotalBindings     int `json:"totalBindings"`
+	SubtestBindings   int `json:"subtestBindings"`
 	FormsWithEvidence int `json:"formsWithEvidence"`
 	PositiveBindings  int `json:"positiveBindings"`
 	NegativeBindings  int `json:"negativeBindings"`

@@ -19,43 +19,44 @@
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
-      "partial": 28,
+      "partial": 44,
       "rejected": 7,
-      "supported": 136
+      "supported": 120
     },
     "parseTreeByStatus": {
       "deferred": 23,
       "internal": 2,
       "not-targeted": 5,
-      "partial": 26,
+      "partial": 39,
       "rejected": 3,
-      "supported": 82
+      "supported": 69
     },
     "semanticTokenByStatus": {
       "deferred": 8,
-      "partial": 2,
+      "partial": 5,
       "rejected": 4,
-      "supported": 54
+      "supported": 51
     },
     "forms": {
-      "totalForms": 78,
-      "multiFormKinds": 28,
+      "totalForms": 110,
+      "multiFormKinds": 44,
       "byStatus": {
-        "deferred": 22,
+        "deferred": 29,
         "not-targeted": 1,
-        "rejected": 11,
-        "supported": 44
+        "rejected": 20,
+        "supported": 60
       },
-      "supportedForms": 44,
-      "restrictedForms": 34,
+      "supportedForms": 60,
+      "restrictedForms": 50,
       "evidence": {
-        "totalBindings": 104,
-        "formsWithEvidence": 78,
-        "positiveBindings": 54,
-        "negativeBindings": 34,
-        "diffC99Bindings": 15,
-        "verifiedTestFiles": 25,
-        "verifiedTestFuncs": 42
+        "totalBindings": 144,
+        "subtestBindings": 61,
+        "formsWithEvidence": 110,
+        "positiveBindings": 74,
+        "negativeBindings": 53,
+        "diffC99Bindings": 16,
+        "verifiedTestFiles": 28,
+        "verifiedTestFuncs": 49
       }
     },
     "gapCount": 31,
@@ -1117,7 +1118,7 @@
       "name": "PlusPlusToken",
       "group": "token",
       "section": "Punctuation",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -1135,6 +1136,52 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "plus-plus.stmt-inc",
+          "form": "statement-or-for-update-plus-plus",
+          "context": "独立语句与 for 更新位置的 ++",
+          "status": "supported",
+          "nirRequires": [
+            "binary"
+          ],
+          "nirAlternatives": [
+            "set",
+            "setField",
+            "setIndex"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "subtest": "compound-assign",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "plus-plus.value-inc",
+          "form": "value-position-plus-plus",
+          "context": "表达式值位置的 ++",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.inc-dec",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "subtest": "assign-inc",
+              "kind": "negative",
+              "diagCode": "cap.inc-dec"
+            }
+          ],
+          "notes": "表达式值位置的自增按 cap.inc-dec 拒绝"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
@@ -1148,7 +1195,7 @@
       "name": "MinusMinusToken",
       "group": "token",
       "section": "Punctuation",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -1166,6 +1213,52 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "minus-minus.stmt-dec",
+          "form": "statement-or-for-update-minus-minus",
+          "context": "独立语句与 for 更新位置的 --",
+          "status": "supported",
+          "nirRequires": [
+            "binary"
+          ],
+          "nirAlternatives": [
+            "set",
+            "setField",
+            "setIndex"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "subtest": "compound-assign",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "minus-minus.value-dec",
+          "form": "value-position-minus-minus",
+          "context": "表达式值位置的 --",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.inc-dec",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "subtest": "assign-inc",
+              "kind": "negative",
+              "diagCode": "cap.inc-dec"
+            }
+          ],
+          "notes": "表达式值位置的自减按 cap.inc-dec 拒绝"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
@@ -3539,7 +3632,7 @@
       "name": "ObjectKeyword",
       "group": "token",
       "section": "Contextual keywords",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -3549,6 +3642,44 @@
         "gofork": "erased",
         "c99": "erased"
       },
+      "forms": [
+        {
+          "id": "object-kw.type-space",
+          "form": "type-space-object-constraint",
+          "context": "类型空间非原始类型约束 object",
+          "status": "supported",
+          "gofork": "erased",
+          "c99": "erased",
+          "evidence": [
+            {
+              "file": "compiler/capability/grammar_closure_test.go",
+              "test": "TestObjectKeywordTypeSpaceAllowedAndRuntimeRejected",
+              "subtest": "type-space-alias",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "object-kw.runtime-slot",
+          "form": "unbounded-runtime-object-slot",
+          "context": "无静态形状的运行时 object 值槽位",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.bad-type",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "compiler/capability/grammar_closure_test.go",
+              "test": "TestObjectKeywordTypeSpaceAllowedAndRuntimeRejected",
+              "subtest": "runtime-param-rejected",
+              "kind": "negative",
+              "diagCode": "cap.bad-type"
+            }
+          ],
+          "notes": "运行时对象值槽位需静态具体对象形状，按 cap.bad-type 拒绝"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
@@ -3977,6 +4108,14 @@
             {
               "file": "tests/source/classes_test.go",
               "test": "TestS73ClassSourceAndCapabilityRejects",
+              "subtest": "cap-computed-method",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            },
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "subtest": "object-computed",
               "kind": "negative",
               "diagCode": "cap.unsupported-syntax"
             }
@@ -4049,11 +4188,13 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestPrograms",
+              "subtest": "add",
               "kind": "positive"
             },
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "arithmetic_and_recursion",
               "kind": "diff-c99"
             }
           ]
@@ -4135,6 +4276,7 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestErrors",
+              "subtest": "optional-parameter",
               "kind": "negative",
               "diagCode": "cap.unsupported-parameter"
             }
@@ -5018,7 +5160,7 @@
       "name": "TupleType",
       "group": "parse-tree",
       "section": "Type",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -5030,6 +5172,52 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "tuple-type.fixed-and-variadic",
+          "form": "fixed-and-variadic-tuple-type",
+          "context": "非空定长元组与可变参数元组 [A, ...B]",
+          "status": "supported",
+          "nirTypes": [
+            "tuple"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "subtest": "array",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage22_s223_test.go",
+              "test": "TestS223IndependentSemaTypes",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "tuple-type.empty",
+          "form": "empty-tuple-type",
+          "context": "空元组类型 []",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.bad-type",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "subtest": "tuple-empty",
+              "kind": "negative",
+              "diagCode": "cap.bad-type"
+            }
+          ],
+          "notes": "空元组无可执行布局，按 cap.bad-type 拒绝"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
@@ -5335,7 +5523,7 @@
       "name": "LiteralType",
       "group": "parse-tree",
       "section": "Type",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -5344,6 +5532,44 @@
         "gofork": "erased",
         "c99": "erased"
       },
+      "forms": [
+        {
+          "id": "literal-type.primitive-and-null",
+          "form": "primitive-and-null-literal-type",
+          "context": "字符串、数字、布尔与 null 字面量类型",
+          "status": "supported",
+          "gofork": "erased",
+          "c99": "erased",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "subtest": "literal-union-typeof",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "literal-type.bigint",
+          "form": "bigint-literal-type",
+          "context": "BigInt 字面量类型（如 123n）",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.bad-type",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "compiler/capability/grammar_closure_test.go",
+              "test": "TestBigIntLiteralTypeRejected",
+              "subtest": "bigint-param-rejected",
+              "kind": "negative",
+              "diagCode": "cap.bad-type"
+            }
+          ],
+          "notes": "BigInt 标量与字面量类型暂未实现，按 cap.bad-type 拒绝"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
@@ -5592,11 +5818,13 @@
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "objects_arrays_strings_unions",
               "kind": "positive"
             },
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "objects_arrays_strings_unions",
               "kind": "diff-c99"
             },
             {
@@ -5812,11 +6040,13 @@
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "objects_arrays_strings_unions",
               "kind": "positive"
             },
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "objects_arrays_strings_unions",
               "kind": "diff-c99"
             }
           ]
@@ -6073,11 +6303,13 @@
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "first_class_functions_and_closures",
               "kind": "positive"
             },
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "first_class_functions_and_closures",
               "kind": "diff-c99"
             }
           ]
@@ -6318,6 +6550,7 @@
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "arithmetic_and_recursion",
               "kind": "positive"
             },
             {
@@ -6346,6 +6579,7 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestPrograms",
+              "subtest": "compound-assign",
               "kind": "positive"
             }
           ]
@@ -6363,6 +6597,7 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestErrors",
+              "subtest": "assign-inc",
               "kind": "negative",
               "diagCode": "cap.inc-dec"
             }
@@ -6431,11 +6666,13 @@
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "arithmetic_and_recursion",
               "kind": "positive"
             },
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "arithmetic_and_recursion",
               "kind": "diff-c99"
             }
           ]
@@ -6453,6 +6690,7 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestErrors",
+              "subtest": "assign-inc",
               "kind": "negative",
               "diagCode": "cap.inc-dec"
             }
@@ -6592,7 +6830,7 @@
       "name": "YieldExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -6606,6 +6844,47 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "yield-expr.value-and-delegate",
+          "form": "yield-and-yield-star",
+          "context": "同步/异步生成器内的 yield 与 yield* 委托",
+          "status": "supported",
+          "nirRequires": [
+            "object",
+            "setField",
+            "while"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/phase3c_iterators_generators_test.go",
+              "test": "TestPhase3CIteratorsAndGeneratorsEndToEnd",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "yield-expr.next-arg",
+          "form": "generator-next-bidirectional-arg",
+          "context": "Generator.next(arg) 双向传参恢复 yield 值",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.arg-count",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/async_iterators_test.go",
+              "test": "TestS185AsyncIteratorRejections",
+              "kind": "negative",
+              "diagCode": "cap.arg-count"
+            }
+          ],
+          "notes": "双向传参 Generator.next(arg) 按 cap.arg-count 拒绝"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
@@ -6678,6 +6957,7 @@
             {
               "file": "tests/source/spread_in_test.go",
               "test": "TestS75NegativeRejects",
+              "subtest": "cap-spread-in-stdlib-call",
               "kind": "negative",
               "diagCode": "cap.unsupported-syntax"
             }
@@ -6907,7 +7187,7 @@
       "name": "SatisfiesExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -6916,6 +7196,42 @@
         "gofork": "erased",
         "c99": "erased"
       },
+      "forms": [
+        {
+          "id": "satisfies-expr.typed-and-unknown",
+          "form": "satisfies-concrete-or-unknown",
+          "context": "expr satisfies T（具体类型或 unknown 约束）",
+          "status": "supported",
+          "gofork": "erased",
+          "c99": "erased",
+          "evidence": [
+            {
+              "file": "compiler/capability/unknown_satisfies_test.go",
+              "test": "TestSatisfiesAndTypeEscapePolicy",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "satisfies-expr.any",
+          "form": "satisfies-any",
+          "context": "expr satisfies any",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.any",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "compiler/capability/unknown_satisfies_test.go",
+              "test": "TestSatisfiesAndTypeEscapePolicy",
+              "kind": "negative",
+              "diagCode": "cap.any"
+            }
+          ],
+          "notes": "satisfies any 触碰零 any 红线，按 cap.any 拒绝"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
@@ -7078,6 +7394,7 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestPrograms",
+              "subtest": "module-const",
               "kind": "positive"
             }
           ]
@@ -7120,6 +7437,13 @@
               "test": "TestModuleLetRejected",
               "kind": "negative",
               "diagCode": "cap.module-let"
+            },
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "subtest": "module-let",
+              "kind": "negative",
+              "diagCode": "cap.module-let"
             }
           ],
           "notes": "禁止模块级可变全局变量，统一报 cap.module-let"
@@ -7137,6 +7461,7 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestErrors",
+              "subtest": "let-var",
               "kind": "negative",
               "diagCode": "cap.unsupported-syntax"
             }
@@ -7156,6 +7481,7 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestErrors",
+              "subtest": "for-multi",
               "kind": "negative",
               "diagCode": "cap.unsupported-syntax"
             }
@@ -7250,6 +7576,7 @@
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "arithmetic_and_recursion",
               "kind": "diff-c99"
             }
           ]
@@ -7267,6 +7594,7 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestErrors",
+              "subtest": "module-if",
               "kind": "negative",
               "diagCode": "cap.unsupported-syntax"
             }
@@ -7294,7 +7622,7 @@
       "name": "DoStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -7308,6 +7636,49 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "do-stmt.function-block",
+          "form": "function-or-block-do-while",
+          "context": "函数/块内 do...while 循环",
+          "status": "supported",
+          "nirRequires": [
+            "while",
+            "if",
+            "break"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "subtest": "do-while",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "do-stmt.module-top-level",
+          "form": "module-top-level-do-while",
+          "context": "模块顶层 do...while 语句",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "subtest": "do-while-module",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "模块顶层控制流限制在函数体与 static 块内"
+        }
+      ],
       "sourceLocations": {
         "sema": [
           "compiler/sema/check.go",
@@ -7328,7 +7699,7 @@
       "name": "WhileStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -7340,6 +7711,53 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "while-stmt.function-block",
+          "form": "function-or-block-while",
+          "context": "函数/块内 while 循环",
+          "status": "supported",
+          "nirRequires": [
+            "while"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "subtest": "sum",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "subtest": "while-cond",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "while-stmt.module-top-level",
+          "form": "module-top-level-while",
+          "context": "模块顶层 while 语句",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "subtest": "while-module",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "模块顶层控制流限制在函数体与 static 块内"
+        }
+      ],
       "sourceLocations": {
         "sema": [
           "compiler/sema/check.go",
@@ -7391,11 +7809,13 @@
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "arithmetic_and_recursion",
               "kind": "positive"
             },
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "arithmetic_and_recursion",
               "kind": "diff-c99"
             }
           ]
@@ -7413,6 +7833,7 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestErrors",
+              "subtest": "for-no-condition",
               "kind": "negative",
               "diagCode": "cap.unsupported-syntax"
             }
@@ -7432,6 +7853,7 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestErrors",
+              "subtest": "labeled-module",
               "kind": "negative",
               "diagCode": "cap.unsupported-syntax"
             }
@@ -7846,6 +8268,7 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestErrors",
+              "subtest": "cap-switch-fallthrough",
               "kind": "negative",
               "diagCode": "cap.switch-fallthrough"
             }
@@ -7905,6 +8328,12 @@
               "file": "tests/source/errors_test.go",
               "test": "TestS71ErrorsAndUnwinding",
               "kind": "positive"
+            },
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "subtest": "labeled-loop",
+              "kind": "positive"
             }
           ]
         },
@@ -7921,6 +8350,7 @@
             {
               "file": "tests/source/source_test.go",
               "test": "TestErrors",
+              "subtest": "labeled-block",
               "kind": "negative",
               "diagCode": "cap.unsupported-syntax"
             }
@@ -7946,7 +8376,7 @@
       "name": "ThrowStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -7962,6 +8392,56 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "throw-stmt.error-instance",
+          "form": "throw-error-or-subclass",
+          "context": "抛出内置 Error 及用户子类实例",
+          "status": "supported",
+          "nirRequires": [
+            "throw"
+          ],
+          "nirTypes": [
+            "error"
+          ],
+          "nirFeature": "exceptions",
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/errors_test.go",
+              "test": "TestS71ErrorsAndUnwinding",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "exceptions_try_catch_finally",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "throw-stmt.non-error",
+          "form": "throw-non-error-value",
+          "context": "抛出非 Error 任意值（string/number/普通对象）",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.throw-non-error",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/errors_test.go",
+              "test": "TestS71CapabilityRejectsNonErrorThrow",
+              "subtest": "throw-string",
+              "kind": "negative",
+              "diagCode": "cap.throw-non-error"
+            }
+          ],
+          "notes": "仅允许抛出 Error 及子类实例，非 Error 值报 cap.throw-non-error"
+        }
+      ],
       "sourceLocations": {
         "sema": [
           "compiler/sema/check.go",
@@ -8039,7 +8519,7 @@
       "name": "VariableDeclaration",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -8052,6 +8532,54 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "var-decl.initialized",
+          "form": "initialized-variable-decl",
+          "context": "带初始化表达式的单变量与解构声明",
+          "status": "supported",
+          "nirAlternatives": [
+            "let",
+            "setGlobal"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "subtest": "let",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "subtest": "destructuring",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "var-decl.uninitialized-local",
+          "form": "uninitialized-local-var-decl",
+          "context": "未初始化局部变量声明（let x: T;）",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "subtest": "let-uninitialized",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "未初始化局部变量在能力层显式拒绝"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
@@ -8077,7 +8605,7 @@
       "name": "VariableDeclarationList",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -8086,6 +8614,43 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "var-decl-list.single-and-using",
+          "form": "single-or-multi-using-decl-list",
+          "context": "单声明项 const/let 与多声明项 using/await using",
+          "status": "supported",
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/using_resource_test.go",
+              "test": "TestS186ExplicitResourceManagement",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "var-decl-list.multi-non-using",
+          "form": "multi-non-using-decl-list",
+          "context": "普通语句或 for 初始化中的多声明项（let a = 1, b = 2）",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "subtest": "for-multi",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "除 using 外单语句仅支持一个变量声明项"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
@@ -8142,6 +8707,7 @@
             {
               "file": "tests/source/backend_diff_test.go",
               "test": "TestS103DifferentialGoForkVsC99Backend",
+              "subtest": "arithmetic_and_recursion",
               "kind": "diff-c99"
             }
           ]
@@ -8241,6 +8807,7 @@
             {
               "file": "tests/source/classes_test.go",
               "test": "TestS73ClassSourceAndCapabilityRejects",
+              "subtest": "cap-class-expression",
               "kind": "negative",
               "diagCode": "cap.unsupported-syntax"
             }
@@ -8369,6 +8936,14 @@
             {
               "file": "tests/source/enum_overload_modules_test.go",
               "test": "TestS76NegativeRejects",
+              "subtest": "cap-const-enum",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            },
+            {
+              "file": "tests/source/enum_overload_modules_test.go",
+              "test": "TestS76NegativeRejects",
+              "subtest": "cap-computed-enum-member",
               "kind": "negative",
               "diagCode": "cap.unsupported-syntax"
             }
@@ -8387,6 +8962,7 @@
             {
               "file": "tests/source/enum_overload_modules_test.go",
               "test": "TestS76NegativeRejects",
+              "subtest": "cap-enum-as-runtime-value",
               "kind": "negative",
               "diagCode": "cap.unsupported-syntax"
             }
@@ -8412,7 +8988,7 @@
       "name": "ModuleDeclaration",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -8421,6 +8997,43 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "module-decl.namespace-and-ambient-types",
+          "form": "namespace-and-ambient-type-module",
+          "context": "namespace 与纯类型 declare module/global/namespace",
+          "status": "supported",
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/namespace_test.go",
+              "test": "TestS183SingleFileNamespace",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "module-decl.ambient-value",
+          "form": "non-dts-ambient-value-module",
+          "context": "非 .d.ts 文件中的 declare namespace/module 环境值声明",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-declaration",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/namespace_test.go",
+              "test": "TestS183NamespaceNegativeRejects",
+              "subtest": "ambient-namespace-value",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-declaration"
+            }
+          ],
+          "notes": "非 .d.ts 环境值声明无运行时实现，按 cap.unsupported-declaration 拒绝"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
@@ -8531,7 +9144,7 @@
       "name": "ImportDeclaration",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -8540,6 +9153,42 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "import-decl.esm-and-type",
+          "form": "esm-value-and-type-import",
+          "context": "相对 .ts/.d.ts、@tynel/* 与本地包的命名/默认/命名空间/类型/副作用导入",
+          "status": "supported",
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/enum_overload_modules_test.go",
+              "test": "TestS76DefaultExportAndExportStar",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "import-decl.ambient-dts-value",
+          "form": "ambient-dts-runtime-value-import",
+          "context": "从 .d.ts 声明文件导入运行时值",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.ambient-value-import",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "compiler/capability/ambient_dts_test.go",
+              "test": "TestAmbientDtsTypeOnlyAllowedAndValueImportRejected",
+              "kind": "negative",
+              "diagCode": "cap.ambient-value-import"
+            }
+          ],
+          "notes": ".d.ts 仅提供编译期类型，运行时值导入按 cap.ambient-value-import 拒绝"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/adapter.go",
@@ -8583,7 +9232,7 @@
       "name": "NamespaceImport",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -8592,6 +9241,44 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "namespace-import.static-member",
+          "form": "namespace-static-member-access",
+          "context": "import * as ns 的静态成员访问（ns.member）",
+          "status": "supported",
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "subtest": "stdlib-namespace-usage",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "namespace-import.first-class-value",
+          "form": "namespace-first-class-runtime-value",
+          "context": "命名空间标识符作为一等运行时对象传递",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "subtest": "cap-namespace-value",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "命名空间为编译期模块绑定，禁止作为运行时对象传递"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/adapter.go",
@@ -9364,7 +10051,7 @@
       "name": "EnumMember",
       "group": "parse-tree",
       "section": "Enum",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -9377,6 +10064,47 @@
         "gofork": "supported",
         "c99": "supported"
       },
+      "forms": [
+        {
+          "id": "enum-member.deterministic",
+          "form": "deterministic-enum-member",
+          "context": "确定性数字/字符串字面量枚举成员",
+          "status": "supported",
+          "nirAlternatives": [
+            "number",
+            "string"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/enum_overload_modules_test.go",
+              "test": "TestS76EnumNumericAndString",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "enum-member.computed",
+          "form": "computed-enum-member",
+          "context": "运行时计算表达式初始化的枚举成员",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/enum_overload_modules_test.go",
+              "test": "TestS76NegativeRejects",
+              "subtest": "cap-computed-enum-member",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "非常量计算枚举成员按 cap.unsupported-syntax 拒绝"
+        }
+      ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"

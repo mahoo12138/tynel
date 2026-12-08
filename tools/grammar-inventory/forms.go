@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/backend"
 	"github.com/Mahoo12138/tynel/compiler/nir"
@@ -424,6 +425,182 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Notes: "动态调用点绑定的函数 this 不纳入静态编译模型",
 		},
 	},
+	"TupleType": {
+		{
+			ID: "tuple-type.fixed-and-variadic", Form: "fixed-and-variadic-tuple-type", Context: "非空定长元组与可变参数元组 [A, ...B]",
+			Status: "supported", Lowering: "erased", NIRTypes: []string{nir.TypeKindTuple},
+		},
+		{
+			ID: "tuple-type.empty", Form: "empty-tuple-type", Context: "空元组类型 []",
+			Status: "rejected", BlockingLayer: "capability", DiagCode: "cap.bad-type",
+			Notes: "空元组无可执行布局，按 cap.bad-type 拒绝",
+		},
+	},
+	"LiteralType": {
+		{
+			ID: "literal-type.primitive-and-null", Form: "primitive-and-null-literal-type", Context: "字符串、数字、布尔与 null 字面量类型",
+			Status: "supported", Lowering: "erased",
+		},
+		{
+			ID: "literal-type.bigint", Form: "bigint-literal-type", Context: "BigInt 字面量类型（如 123n）",
+			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.bad-type",
+			Notes: "BigInt 标量与字面量类型暂未实现，按 cap.bad-type 拒绝",
+		},
+	},
+	"YieldExpression": {
+		{
+			ID: "yield-expr.value-and-delegate", Form: "yield-and-yield-star", Context: "同步/异步生成器内的 yield 与 yield* 委托",
+			Status: "supported", NIRRequires: []string{nir.OpObject, nir.OpSetField, nir.OpWhile},
+		},
+		{
+			ID: "yield-expr.next-arg", Form: "generator-next-bidirectional-arg", Context: "Generator.next(arg) 双向传参恢复 yield 值",
+			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.arg-count",
+			Notes: "双向传参 Generator.next(arg) 按 cap.arg-count 拒绝",
+		},
+	},
+	"SatisfiesExpression": {
+		{
+			ID: "satisfies-expr.typed-and-unknown", Form: "satisfies-concrete-or-unknown", Context: "expr satisfies T（具体类型或 unknown 约束）",
+			Status: "supported", Lowering: "erased",
+		},
+		{
+			ID: "satisfies-expr.any", Form: "satisfies-any", Context: "expr satisfies any",
+			Status: "rejected", BlockingLayer: "capability", DiagCode: "cap.any",
+			Notes: "satisfies any 触碰零 any 红线，按 cap.any 拒绝",
+		},
+	},
+	"DoStatement": {
+		{
+			ID: "do-stmt.function-block", Form: "function-or-block-do-while", Context: "函数/块内 do...while 循环",
+			Status: "supported", NIRRequires: []string{nir.OpWhile, nir.OpIf, nir.OpBreak},
+		},
+		{
+			ID: "do-stmt.module-top-level", Form: "module-top-level-do-while", Context: "模块顶层 do...while 语句",
+			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			Notes: "模块顶层控制流限制在函数体与 static 块内",
+		},
+	},
+	"WhileStatement": {
+		{
+			ID: "while-stmt.function-block", Form: "function-or-block-while", Context: "函数/块内 while 循环",
+			Status: "supported", NIRRequires: []string{nir.OpWhile},
+		},
+		{
+			ID: "while-stmt.module-top-level", Form: "module-top-level-while", Context: "模块顶层 while 语句",
+			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			Notes: "模块顶层控制流限制在函数体与 static 块内",
+		},
+	},
+	"ThrowStatement": {
+		{
+			ID: "throw-stmt.error-instance", Form: "throw-error-or-subclass", Context: "抛出内置 Error 及用户子类实例",
+			Status: "supported", NIRRequires: []string{nir.OpThrow}, NIRTypes: []string{nir.TypeKindError}, NIRFeature: "exceptions",
+		},
+		{
+			ID: "throw-stmt.non-error", Form: "throw-non-error-value", Context: "抛出非 Error 任意值（string/number/普通对象）",
+			Status: "rejected", BlockingLayer: "capability", DiagCode: "cap.throw-non-error",
+			Notes: "仅允许抛出 Error 及子类实例，非 Error 值报 cap.throw-non-error",
+		},
+	},
+	"VariableDeclaration": {
+		{
+			ID: "var-decl.initialized", Form: "initialized-variable-decl", Context: "带初始化表达式的单变量与解构声明",
+			Status: "supported", NIRAlternatives: []string{nir.OpLet, nir.OpSetGlobal},
+		},
+		{
+			ID: "var-decl.uninitialized-local", Form: "uninitialized-local-var-decl", Context: "未初始化局部变量声明（let x: T;）",
+			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			Notes: "未初始化局部变量在能力层显式拒绝",
+		},
+	},
+	"VariableDeclarationList": {
+		{
+			ID: "var-decl-list.single-and-using", Form: "single-or-multi-using-decl-list", Context: "单声明项 const/let 与多声明项 using/await using",
+			Status: "supported",
+		},
+		{
+			ID: "var-decl-list.multi-non-using", Form: "multi-non-using-decl-list", Context: "普通语句或 for 初始化中的多声明项（let a = 1, b = 2）",
+			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			Notes: "除 using 外单语句仅支持一个变量声明项",
+		},
+	},
+	"ModuleDeclaration": {
+		{
+			ID: "module-decl.namespace-and-ambient-types", Form: "namespace-and-ambient-type-module", Context: "namespace 与纯类型 declare module/global/namespace",
+			Status: "supported",
+		},
+		{
+			ID: "module-decl.ambient-value", Form: "non-dts-ambient-value-module", Context: "非 .d.ts 文件中的 declare namespace/module 环境值声明",
+			Status: "rejected", BlockingLayer: "capability", DiagCode: "cap.unsupported-declaration",
+			Notes: "非 .d.ts 环境值声明无运行时实现，按 cap.unsupported-declaration 拒绝",
+		},
+	},
+	"ImportDeclaration": {
+		{
+			ID: "import-decl.esm-and-type", Form: "esm-value-and-type-import", Context: "相对 .ts/.d.ts、@tynel/* 与本地包的命名/默认/命名空间/类型/副作用导入",
+			Status: "supported",
+		},
+		{
+			ID: "import-decl.ambient-dts-value", Form: "ambient-dts-runtime-value-import", Context: "从 .d.ts 声明文件导入运行时值",
+			Status: "rejected", BlockingLayer: "capability", DiagCode: "cap.ambient-value-import",
+			Notes: ".d.ts 仅提供编译期类型，运行时值导入按 cap.ambient-value-import 拒绝",
+		},
+	},
+	"NamespaceImport": {
+		{
+			ID: "namespace-import.static-member", Form: "namespace-static-member-access", Context: "import * as ns 的静态成员访问（ns.member）",
+			Status: "supported",
+		},
+		{
+			ID: "namespace-import.first-class-value", Form: "namespace-first-class-runtime-value", Context: "命名空间标识符作为一等运行时对象传递",
+			Status: "rejected", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			Notes: "命名空间为编译期模块绑定，禁止作为运行时对象传递",
+		},
+	},
+	"EnumMember": {
+		{
+			ID: "enum-member.deterministic", Form: "deterministic-enum-member", Context: "确定性数字/字符串字面量枚举成员",
+			Status: "supported", NIRAlternatives: []string{nir.OpNumber, nir.OpString},
+		},
+		{
+			ID: "enum-member.computed", Form: "computed-enum-member", Context: "运行时计算表达式初始化的枚举成员",
+			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			Notes: "非常量计算枚举成员按 cap.unsupported-syntax 拒绝",
+		},
+	},
+	"ObjectKeyword": {
+		{
+			ID: "object-kw.type-space", Form: "type-space-object-constraint", Context: "类型空间非原始类型约束 object",
+			Status: "supported", Lowering: "erased",
+		},
+		{
+			ID: "object-kw.runtime-slot", Form: "unbounded-runtime-object-slot", Context: "无静态形状的运行时 object 值槽位",
+			Status: "rejected", BlockingLayer: "capability", DiagCode: "cap.bad-type",
+			Notes: "运行时对象值槽位需静态具体对象形状，按 cap.bad-type 拒绝",
+		},
+	},
+	"PlusPlusToken": {
+		{
+			ID: "plus-plus.stmt-inc", Form: "statement-or-for-update-plus-plus", Context: "独立语句与 for 更新位置的 ++",
+			Status: "supported", NIRRequires: []string{nir.OpBinary}, NIRAlternatives: []string{nir.OpSet, nir.OpSetField, nir.OpSetIndex},
+		},
+		{
+			ID: "plus-plus.value-inc", Form: "value-position-plus-plus", Context: "表达式值位置的 ++",
+			Status: "rejected", BlockingLayer: "capability", DiagCode: "cap.inc-dec",
+			Notes: "表达式值位置的自增按 cap.inc-dec 拒绝",
+		},
+	},
+	"MinusMinusToken": {
+		{
+			ID: "minus-minus.stmt-dec", Form: "statement-or-for-update-minus-minus", Context: "独立语句与 for 更新位置的 --",
+			Status: "supported", NIRRequires: []string{nir.OpBinary}, NIRAlternatives: []string{nir.OpSet, nir.OpSetField, nir.OpSetIndex},
+		},
+		{
+			ID: "minus-minus.value-dec", Form: "value-position-minus-minus", Context: "表达式值位置的 --",
+			Status: "rejected", BlockingLayer: "capability", DiagCode: "cap.inc-dec",
+			Notes: "表达式值位置的自减按 cap.inc-dec 拒绝",
+		},
+	},
 }
 
 // buildNodeForms 针对多上下文 AST Kind 计算每个具体 Grammar Form 的双后端状态，
@@ -489,4 +666,57 @@ func buildNodeForms(kindName string, baseSpec NodeSpec, gfMatrix, c99Matrix *bac
 		aggStatus = "partial"
 	}
 	return forms, aggStatus, nil
+}
+
+// closureNoteExemptions 标注少量 Notes 中包含“拒绝”字样但属于类型检查语义错误或后端差异
+// （而非语法形态级未拆分限制）的纯 supported 节点。
+var closureNoteExemptions = map[string]bool{
+	"PlusToken":                   true, // “拒绝隐式跨类型拼接”为类型规则而非未拆分语法限制
+	"AwaitExpression":             true, // “C99 后端构建前显式拒绝”为后端能力差异（已由 C99=unsupported 表达）
+	"TemplateExpression":          true, // “C99 后端显式拒绝”为后端能力差异（已由 C99=limited 表达）
+	"AsteriskAsteriskToken":       true, // “C99 后端构建前按 OpNative 显式拒绝”为后端能力差异
+	"AsteriskAsteriskEqualsToken": true, // “C99 后端...显式拒绝”为后端能力差异
+}
+
+// validateFormClosure 执行 GrammarForm 闭包审计，防止已知局部语法限制仍被父级 supported 状态掩盖：
+//  1. 任何父级状态为 supported 且未拆分 GrammarForm 的节点，不得声明 conditional 能力或非空 DiagCode；
+//  2. 任何父级状态为 supported 且未拆分 GrammarForm 的节点（除显式后端/类型规则豁免外），
+//     其 Notes 不得包含未拆分的拒绝/受限标记（cap.、拒绝、未支持、暂不、尚未支持、不能作为、仅支持）；
+//  3. 任何已拆分 GrammarForm 的节点，若同时存在 supported 与非 supported Form，父级状态必须收敛为 partial。
+func validateFormClosure(nodes []NodeEntry) error {
+	restrictionMarkers := []string{"cap.", "拒绝", "未支持", "暂不", "尚未支持", "不能作为", "仅支持"}
+	for _, n := range nodes {
+		if len(n.Forms) > 0 {
+			hasSup, hasNonSup := false, false
+			for _, f := range n.Forms {
+				if f.Status == "supported" {
+					hasSup = true
+				} else {
+					hasNonSup = true
+				}
+			}
+			if hasSup && hasNonSup && n.Status != "partial" {
+				return fmt.Errorf("Form 闭包检查失败：节点 %s 同时包含 supported 与非 supported Form，但父级状态仍为 %q（必须为 partial）", n.Name, n.Status)
+			}
+			continue
+		}
+
+		if n.Status != "supported" {
+			continue
+		}
+		if n.Layers.Capability == "conditional" || n.Layers.DiagCode != "" {
+			return fmt.Errorf("Form 闭包检查失败：supported 节点 %s 声明了 conditional/diagCode（cap=%q, diag=%q），必须拆分 GrammarForm 并收敛为 partial",
+				n.Name, n.Layers.Capability, n.Layers.DiagCode)
+		}
+		if closureNoteExemptions[n.Name] {
+			continue
+		}
+		for _, marker := range restrictionMarkers {
+			if strings.Contains(n.Notes, marker) {
+				return fmt.Errorf("Form 闭包检查失败：supported 节点 %s 未拆分 GrammarForm，但 Notes 包含局部限制标记 %q：%s",
+					n.Name, marker, n.Notes)
+			}
+		}
+	}
+	return nil
 }

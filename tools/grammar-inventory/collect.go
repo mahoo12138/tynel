@@ -156,6 +156,9 @@ func BuildInventory(root string, opts BuildOptions) (*Inventory, UpstreamProvena
 			return nil, UpstreamProvenance{}, fmt.Errorf("kindFormSpecs 包含未知的上游节点 %q", name)
 		}
 	}
+	if err := validateFormClosure(nodes); err != nil {
+		return nil, UpstreamProvenance{}, err
+	}
 	evSummary, err := validateAndAttachEvidence(root, nodes)
 	if err != nil {
 		return nil, UpstreamProvenance{}, err
