@@ -66,8 +66,8 @@ func TestBackendRequiresVsAlternatives(t *testing.T) {
 		wantGoFork string
 		wantC99    string
 	}{
-		{"AsteriskAsteriskToken", "supported", "unsupported"},
-		{"AsteriskAsteriskEqualsToken", "supported", "unsupported"},
+		{"AsteriskAsteriskToken", "supported", "limited"},
+		{"AsteriskAsteriskEqualsToken", "supported", "limited"},
 		{"AwaitExpression", "supported", "supported"},
 		{"TemplateExpression", "supported", "supported"},
 		{"CallExpression", "supported", "limited"},

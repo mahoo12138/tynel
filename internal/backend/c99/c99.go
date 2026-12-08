@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"math"
@@ -107,7 +108,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.OpUnary:             backend.SupportFull,
 			nir.OpFunc:              backend.SupportFull,
 			nir.OpInvoke:            backend.SupportFull,
-			nir.OpNative:            backend.SupportUnsupported,
+			nir.OpNative:            backend.SupportLimited,
 			nir.OpToString:          backend.SupportFull,
 			nir.OpNewError:          backend.SupportFull,
 			nir.OpErrorClassID:      backend.SupportFull,
@@ -131,7 +132,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			"async":             backend.SupportFull,
 			"closures":          backend.SupportFull,
 			"exceptions":        backend.SupportFull,
-			"native-abi":        backend.SupportUnsupported,
+			"native-abi":        backend.SupportLimited,
 			"collections":       backend.SupportUnsupported,
 			"gc":                  backend.SupportUnsupported,
 			"arena-short-lived":   backend.SupportFull,
@@ -432,6 +433,7 @@ type emitter struct {
 	promiseUnboxHelpers   map[int]string
 	promiseAllHelpers     map[int]string
 	promiseSettledHelpers map[int]string
+	usedNatives           bool
 }
 
 func (e *emitter) emit() (string, error) {
@@ -619,6 +621,10 @@ func (e *emitter) emit() (string, error) {
 		}
 		b.WriteByte('\n')
 	}
+	if e.usedNatives {
+		b.WriteString(c99NativeHelpers)
+		b.WriteByte('\n')
+	}
 	if len(e.cloDecls) > 0 {
 		for _, decl := range e.cloDecls {
 			b.WriteString(decl)
@@ -633,7 +639,11 @@ func (e *emitter) emit() (string, error) {
 	if entryFn, ok := e.funcs[e.mod.Entry]; ok && entryFn.Async {
 		entryCall = fmt.Sprintf("tynel_promise_await_void(fn_%s())", mangle(e.mod.Entry))
 	}
-	fmt.Fprintf(&b, "int main(void) {\n#ifdef _WIN32\n  _setmode(_fileno(stdout), _O_BINARY);\n  _setmode(_fileno(stderr), _O_BINARY);\n#endif\n  atexit(tynel_runtime_shutdown);\n  %s;\n  tynel_runtime_shutdown();\n  return 0;\n}\n", entryCall)
+	argInit := "  (void)argc; (void)argv;\n"
+	if e.usedNatives {
+		argInit = "  tynel_argc = argc; tynel_argv = argv;\n"
+	}
+	fmt.Fprintf(&b, "int main(int argc, char** argv) {\n%s#ifdef _WIN32\n  _setmode(_fileno(stdout), _O_BINARY);\n  _setmode(_fileno(stderr), _O_BINARY);\n#endif\n  atexit(tynel_runtime_shutdown);\n  %s;\n  tynel_runtime_shutdown();\n  return 0;\n}\n", argInit, entryCall)
 	return b.String(), nil
 }
 
@@ -1738,6 +1748,8 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 			return "", 0, err
 		}
 		return fmt.Sprintf("((double)(%s)->class_id)", op), nir.TypeNumber, nil
+	case nir.OpNative:
+		return e.emitNativeExpr(ex)
 	case nir.OpToString, nir.OpAwait, nir.OpPromiseResolve, nir.OpPromiseReject, nir.OpPromiseAll, nir.OpPromiseRace, nir.OpPromiseAllSettled:
 		return e.emitPromiseExpr(ex)
 	case nir.OpConstruct:
@@ -1848,6 +1860,70 @@ func checkNIRStmts(backendName string, matrix *backend.FeatureMatrix, stmts []ni
 	return nil
 }
 
+//go:embed c99_natives.h
+var c99NativeHelpers string
+
+func buildC99StdlibMap() map[string]string {
+	m := make(map[string]string, 65)
+	register := func(ns string, names ...string) {
+		for _, n := range names {
+			m["tynel."+ns+"."+n] = "tynel_" + ns + "_" + n
+		}
+	}
+	register("math",
+		"abs", "acos", "asin", "atan", "atan2", "ceil", "cos", "exp",
+		"floor", "hypot", "log", "log10", "log2", "max", "min", "pow",
+		"round", "sign", "sin", "sqrt", "tan", "trunc",
+	)
+	register("io",
+		"write_stdout", "write_stdout_line", "write_stderr", "write_stderr_line",
+	)
+	register("test",
+		"fail", "assert", "assert_true", "assert_false",
+		"assert_equal_number", "assert_not_equal_number", "assert_approx",
+		"assert_equal_string", "assert_not_equal_string", "assert_equal_bool",
+	)
+	register("process", "arg_count", "arg_at", "args", "exit")
+	register("text",
+		"format_bool", "char_at", "char_code_at", "from_char_code",
+		"index_of", "index_of_from", "last_index_of", "last_index_of_from",
+		"includes", "includes_from", "starts_with", "starts_with_at",
+		"ends_with", "ends_with_at", "slice", "slice_from",
+		"substring", "substring_from", "repeat",
+		"trim", "trim_start", "trim_end", "utf8_byte_len", "join",
+	)
+	m["tynel.text.format_number"] = "tynel_number_to_string"
+	return m
+}
+
+var c99NativeFuncMap = buildC99StdlibMap()
+
+func supportsC99Native(id string) bool {
+	_, ok := c99NativeFuncMap[id]
+	return ok
+}
+
+func (e *emitter) emitNativeExpr(ex *nir.Expr) (string, int, error) {
+	fnName, ok := c99NativeFuncMap[ex.Function]
+	if !ok {
+		file, line, col := "", 0, 0
+		if ex.Pos != nil {
+			file, line, col = ex.Pos.File, ex.Pos.Line, ex.Pos.Column
+		}
+		return "", 0, backend.UnsupportedOpDiagnostic(BackendName, "表达式", ex.Op+"("+ex.Function+")", file, line, col)
+	}
+	e.usedNatives = true
+	args := make([]string, len(ex.Args))
+	for i := range ex.Args {
+		a, _, err := e.emitExpr(&ex.Args[i])
+		if err != nil {
+			return "", 0, err
+		}
+		args[i] = a
+	}
+	return fmt.Sprintf("%s(%s)", fnName, strings.Join(args, ", ")), ex.Type, nil
+}
+
 func checkNIRExpr(backendName string, matrix *backend.FeatureMatrix, ex *nir.Expr) error {
 	if ex == nil {
 		return nil
@@ -1858,6 +1934,13 @@ func checkNIRExpr(backendName string, matrix *backend.FeatureMatrix, ex *nir.Exp
 			file, line, col = ex.Pos.File, ex.Pos.Line, ex.Pos.Column
 		}
 		return backend.UnsupportedOpDiagnostic(backendName, "表达式", ex.Op, file, line, col)
+	}
+	if ex.Op == nir.OpNative && !supportsC99Native(ex.Function) {
+		file, line, col := "", 0, 0
+		if ex.Pos != nil {
+			file, line, col = ex.Pos.File, ex.Pos.Line, ex.Pos.Column
+		}
+		return backend.UnsupportedOpDiagnostic(backendName, "表达式", ex.Op+"("+ex.Function+")", file, line, col)
 	}
 	for _, sub := range []*nir.Expr{ex.Callee, ex.Left, ex.Right, ex.Operand} {
 		if err := checkNIRExpr(backendName, matrix, sub); err != nil {
