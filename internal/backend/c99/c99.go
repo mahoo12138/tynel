@@ -421,7 +421,7 @@ type emitter struct {
 func (e *emitter) emit() (string, error) {
 	var b strings.Builder
 	b.WriteString(abi.EmitCHeader())
-	b.WriteString("\n#include <math.h>\n#include <setjmp.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#ifdef _WIN32\n#include <fcntl.h>\n#include <io.h>\n#endif\n\n")
+	b.WriteString("\n#include <math.h>\n#include <setjmp.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#ifdef _WIN32\n#include <fcntl.h>\n#include <io.h>\n#endif\n#if defined(_WIN64) && defined(__MINGW32__)\n#define TYNEL_SETJMP(env) _setjmp((env), NULL)\n#else\n#define TYNEL_SETJMP(env) setjmp((env))\n#endif\n\n")
 	b.WriteString(c99RuntimeHelpers)
 
 	// 1. 前向声明全部复合结构体
@@ -1241,7 +1241,7 @@ func (e *emitter) emitTryCatch(st nir.Stmt, indent string) (string, error) {
 		innerLoops: make(map[int]bool),
 	}
 	e.tryStack = append(e.tryStack, ctx)
-	fmt.Fprintf(&b, "%sif (setjmp(_try_frame_%d.env) == 0) {\n", inner, id)
+	fmt.Fprintf(&b, "%sif (TYNEL_SETJMP(_try_frame_%d.env) == 0) {\n", inner, id)
 	for _, s := range st.Body {
 		code, err := e.emitStmt(s, inner+"  ")
 		if err != nil {
@@ -1317,7 +1317,7 @@ func (e *emitter) emitTryFinally(st nir.Stmt, indent string) (string, error) {
 		innerLoops: make(map[int]bool),
 	}
 	e.tryStack = append(e.tryStack, ctx)
-	fmt.Fprintf(&b, "%sif (setjmp(_try_frame_%d.env) == 0) {\n", inner, id)
+	fmt.Fprintf(&b, "%sif (TYNEL_SETJMP(_try_frame_%d.env) == 0) {\n", inner, id)
 	for _, s := range st.Body {
 		code, err := e.emitStmt(s, inner+"  ")
 		if err != nil {
