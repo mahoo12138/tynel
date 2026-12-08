@@ -601,6 +601,18 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Notes: "表达式值位置的自减按 cap.inc-dec 拒绝",
 		},
 	},
+	"MetaProperty": {
+		{
+			ID: "meta-prop.new-target", Form: "new-target-in-constructor", Context: "类构造器内的 new.target 元属性",
+			Status: "supported", NIRRequires: []string{nir.OpClass}, NIRTypes: []string{nir.TypeKindConstructor},
+			Notes: "Stage 23 落地：类构造器内 new.target 返回实际构造器运行时值（支持派生类继承链透传）",
+		},
+		{
+			ID: "meta-prop.import-meta-or-outside-ctor", Form: "import-meta-or-outside-constructor", Context: "构造器外的 new.target 与 import.meta",
+			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			Notes: "构造器外的 new.target 与 import.meta 仍按 cap.unsupported-syntax 拒绝",
+		},
+	},
 }
 
 // buildNodeForms 针对多上下文 AST Kind 计算每个具体 Grammar Form 的双后端状态，

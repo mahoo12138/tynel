@@ -4,7 +4,7 @@
   "upstreamTag": "typescript/v7.0.2",
   "upstreamCommit": "2bd066d87f5bafd315be9f40889d0a60b9e58e0b",
   "upstreamKindSha256": "71938899d16c732689ba3b650faefbee06615520f315a7aaa84cecfc44deee35",
-  "nirSchema": 6,
+  "nirSchema": 7,
   "summary": {
     "totalUpstreamKinds": 351,
     "byGroup": {
@@ -14,22 +14,22 @@
       "token": 167
     },
     "byStatus": {
-      "deferred": 31,
+      "deferred": 27,
       "erased": 36,
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
-      "partial": 44,
+      "partial": 45,
       "rejected": 7,
-      "supported": 120
+      "supported": 123
     },
     "parseTreeByStatus": {
-      "deferred": 23,
+      "deferred": 19,
       "internal": 2,
       "not-targeted": 5,
-      "partial": 39,
+      "partial": 40,
       "rejected": 3,
-      "supported": 69
+      "supported": 72
     },
     "semanticTokenByStatus": {
       "deferred": 8,
@@ -38,28 +38,28 @@
       "supported": 51
     },
     "forms": {
-      "totalForms": 110,
-      "multiFormKinds": 44,
+      "totalForms": 112,
+      "multiFormKinds": 45,
       "byStatus": {
-        "deferred": 29,
+        "deferred": 30,
         "not-targeted": 1,
         "rejected": 20,
-        "supported": 60
+        "supported": 61
       },
-      "supportedForms": 60,
-      "restrictedForms": 50,
+      "supportedForms": 61,
+      "restrictedForms": 51,
       "evidence": {
-        "totalBindings": 144,
+        "totalBindings": 146,
         "subtestBindings": 61,
-        "formsWithEvidence": 110,
-        "positiveBindings": 74,
-        "negativeBindings": 53,
+        "formsWithEvidence": 112,
+        "positiveBindings": 75,
+        "negativeBindings": 54,
         "diffC99Bindings": 16,
-        "verifiedTestFiles": 28,
-        "verifiedTestFuncs": 49
+        "verifiedTestFiles": 29,
+        "verifiedTestFuncs": 50
       }
     },
-    "gapCount": 31,
+    "gapCount": 27,
     "plannedGaps": null,
     "deferredGaps": [
       "BigIntLiteral",
@@ -72,12 +72,8 @@
       "DeferKeyword",
       "Decorator",
       "CallSignature",
-      "ConstructSignature",
       "IndexSignature",
-      "ConstructorType",
       "ImportType",
-      "ClassExpression",
-      "MetaProperty",
       "DebuggerStatement",
       "JsxElement",
       "JsxSelfClosingElement",
@@ -2138,6 +2134,7 @@
         ],
         "sema": [
           "compiler/sema/check.go",
+          "compiler/sema/constructor_types.go",
           "compiler/sema/flow.go"
         ],
         "capability": [
@@ -2154,6 +2151,7 @@
           "compiler/lower/closures.go",
           "compiler/lower/enum.go",
           "compiler/lower/errors.go",
+          "compiler/lower/first_class_classes.go",
           "compiler/lower/lower.go",
           "compiler/lower/promises.go",
           "compiler/lower/tdz.go"
@@ -2650,7 +2648,11 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "sourceLocations": {},
+      "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ]
+      },
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -4647,7 +4649,11 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "sourceLocations": {},
+      "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ]
+      },
       "notes": "支持类构造器、参数属性、派生类 super(...) 调用与 Error 子类构造器"
     },
     {
@@ -4905,7 +4911,11 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "sourceLocations": {},
+      "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ]
+      },
       "notes": "可调用对象接口签名 { (x: T): R } 尚未在 typeFromNode 中结构化提取，按不可执行对象类型拒绝（Stage 22 缺口）"
     },
     {
@@ -4914,18 +4924,27 @@
       "name": "ConstructSignature",
       "group": "parse-tree",
       "section": "TypeMember",
-      "status": "deferred",
+      "status": "supported",
       "layers": {
-        "parser": "passthrough",
-        "sema": "unhandled",
-        "capability": "rejected",
-        "diagCode": "cap.bad-type",
-        "lowering": "rejected",
-        "gofork": "unsupported",
-        "c99": "unsupported"
+        "parser": "extracted",
+        "sema": "checked",
+        "capability": "allowed",
+        "lowering": "lowered",
+        "nirRequires": [
+          "construct"
+        ],
+        "nirTypes": [
+          "constructor"
+        ],
+        "gofork": "supported",
+        "c99": "supported"
       },
-      "sourceLocations": {},
-      "notes": "构造器类型签名 { new (...): T } 依赖一等类构造器值模型，当前拒绝（Stage 22/RFC 评估项）"
+      "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ]
+      },
+      "notes": "Stage 23 落地：构造器接口签名 { new (...): T } 与重载签名由前端提取、SEMA 校验并降级为 NIR Schema 7 TypeKindConstructor"
     },
     {
       "id": 182,
@@ -5069,18 +5088,27 @@
       "name": "ConstructorType",
       "group": "parse-tree",
       "section": "Type",
-      "status": "deferred",
+      "status": "supported",
       "layers": {
-        "parser": "passthrough",
-        "sema": "unhandled",
-        "capability": "rejected",
-        "diagCode": "cap.bad-type",
-        "lowering": "rejected",
-        "gofork": "unsupported",
-        "c99": "unsupported"
+        "parser": "extracted",
+        "sema": "checked",
+        "capability": "allowed",
+        "lowering": "lowered",
+        "nirRequires": [
+          "construct"
+        ],
+        "nirTypes": [
+          "constructor"
+        ],
+        "gofork": "supported",
+        "c99": "supported"
       },
-      "sourceLocations": {},
-      "notes": "new (...args) => T 构造器函数类型依赖一等类构造器值，当前未支持（Stage 22 缺口）"
+      "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ]
+      },
+      "notes": "Stage 23 落地：一等构造器类型 new (...args) => T 与 abstract new (...args) => T，严格区分于 FunctionType"
     },
     {
       "id": 187,
@@ -5995,6 +6023,7 @@
           "compiler/lower/accessors_generic_base.go",
           "compiler/lower/classes.go",
           "compiler/lower/enum.go",
+          "compiler/lower/first_class_classes.go",
           "compiler/lower/generators_iterators.go",
           "compiler/lower/lower.go",
           "compiler/lower/promises.go",
@@ -6168,6 +6197,7 @@
           "compiler/capability/capability.go"
         ],
         "lowering": [
+          "compiler/lower/first_class_classes.go",
           "compiler/lower/lower.go"
         ]
       },
@@ -6753,6 +6783,7 @@
           "compiler/capability/capability.go"
         ],
         "lowering": [
+          "compiler/lower/first_class_classes.go",
           "compiler/lower/lower.go"
         ]
       },
@@ -6987,22 +7018,36 @@
       "name": "ClassExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "deferred",
+      "status": "supported",
       "layers": {
-        "parser": "passthrough",
-        "sema": "unhandled",
-        "capability": "rejected",
-        "diagCode": "cap.unsupported-syntax",
-        "lowering": "rejected",
-        "gofork": "unsupported",
-        "c99": "unsupported"
+        "parser": "extracted",
+        "sema": "checked",
+        "capability": "allowed",
+        "lowering": "lowered",
+        "nirRequires": [
+          "class",
+          "construct"
+        ],
+        "nirTypes": [
+          "constructor"
+        ],
+        "gofork": "supported",
+        "c99": "supported"
       },
       "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ],
         "capability": [
           "compiler/capability/capability.go"
+        ],
+        "lowering": [
+          "compiler/lower/closures.go",
+          "compiler/lower/first_class_classes.go",
+          "compiler/lower/lower.go"
         ]
       },
-      "notes": "类表达式 const C = class {} 按 cap.unsupported-syntax 拒绝；一等类值架构评估见 RFC docs/decisions/0009-first-class-classes-rfc.md"
+      "notes": "Stage 23 落地：支持表达式位置类定义、闭包捕获（含可变 let 堆装箱）、静态初始化块及循环求值动态唯一类 ID（ADR 0010）"
     },
     {
       "id": 233,
@@ -7150,18 +7195,81 @@
       "name": "MetaProperty",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "deferred",
+      "status": "partial",
       "layers": {
-        "parser": "passthrough",
-        "sema": "unhandled",
-        "capability": "rejected",
+        "parser": "extracted",
+        "sema": "checked",
+        "capability": "conditional",
         "diagCode": "cap.unsupported-syntax",
-        "lowering": "rejected",
-        "gofork": "unsupported",
-        "c99": "unsupported"
+        "lowering": "lowered",
+        "nirRequires": [
+          "class"
+        ],
+        "nirTypes": [
+          "constructor"
+        ],
+        "gofork": "supported",
+        "c99": "supported"
       },
-      "sourceLocations": {},
-      "notes": "import.meta 与 new.target 元属性尚未定义 Tynel 语义，当前按 cap.unsupported-syntax 拒绝"
+      "forms": [
+        {
+          "id": "meta-prop.new-target",
+          "form": "new-target-in-constructor",
+          "context": "类构造器内的 new.target 元属性",
+          "status": "supported",
+          "nirRequires": [
+            "class"
+          ],
+          "nirTypes": [
+            "constructor"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "compiler/sema/constructor_test.go",
+              "test": "TestDynamicNewCallInstanceofAndNewTarget",
+              "kind": "positive"
+            }
+          ],
+          "notes": "Stage 23 落地：类构造器内 new.target 返回实际构造器运行时值（支持派生类继承链透传）"
+        },
+        {
+          "id": "meta-prop.import-meta-or-outside-ctor",
+          "form": "import-meta-or-outside-constructor",
+          "context": "构造器外的 new.target 与 import.meta",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "compiler/sema/constructor_test.go",
+              "test": "TestDynamicNewCallInstanceofAndNewTarget",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "构造器外的 new.target 与 import.meta 仍按 cap.unsupported-syntax 拒绝"
+        }
+      ],
+      "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ],
+        "sema": [
+          "compiler/sema/check.go"
+        ],
+        "capability": [
+          "compiler/capability/capability.go"
+        ],
+        "lowering": [
+          "compiler/lower/first_class_classes.go",
+          "compiler/lower/lower.go"
+        ]
+      },
+      "notes": "Stage 23 落地：支持类构造器内的 new.target 元属性；构造器外 new.target 与 import.meta 仍按 cap.unsupported-syntax 拒绝"
     },
     {
       "id": 238,

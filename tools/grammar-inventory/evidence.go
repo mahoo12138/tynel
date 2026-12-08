@@ -471,6 +471,14 @@ var formEvidence = map[string][]TestEvidence{
 	"minus-minus.value-dec": {
 		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "assign-inc", Kind: "negative", DiagCode: "cap.inc-dec"},
 	},
+
+	// MetaProperty (Stage 23 closure)
+	"meta-prop.new-target": {
+		{File: "compiler/sema/constructor_test.go", Test: "TestDynamicNewCallInstanceofAndNewTarget", Kind: "positive"},
+	},
+	"meta-prop.import-meta-or-outside-ctor": {
+		{File: "compiler/sema/constructor_test.go", Test: "TestDynamicNewCallInstanceofAndNewTarget", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+	},
 }
 
 // parseTestFuncsInFile 使用 go/parser 解析测试文件 AST，返回所有顶层 func Test* 函数名集合。

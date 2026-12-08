@@ -2,7 +2,7 @@
 
 > 本文档由 `go run ./tools/grammar-inventory` 自动生成，严禁手工修改；机器可读真源为 [grammar-inventory-ts702.json](grammar-inventory-ts702.json)。
 > 上游语法基线：`microsoft/typescript-go` 标签 `typescript/v7.0.2`（提交 `2bd066d87f5b`，`kind_generated.go` SHA-256 `71938899d16c7326`）
-> Schema 版本：`v2`（含细粒度 `GrammarForm` 层与可执行测试证据）；编译器契约：NIR Schema 6（`tynel-nir/6`），双后端覆盖由 `gofork.FeatureMatrix()` 与 `c99.FeatureMatrix()` 按 `requires` / `alternatives` 依赖关系实时交叉计算。
+> Schema 版本：`v2`（含细粒度 `GrammarForm` 层与可执行测试证据）；编译器契约：NIR Schema 7（`tynel-nir/7`），双后端覆盖由 `gofork.FeatureMatrix()` 与 `c99.FeatureMatrix()` 按 `requires` / `alternatives` 依赖关系实时交叉计算。
 
 ## 1. 审计总览
 
@@ -13,17 +13,17 @@
 | 词法 Token / 运算符 / 关键字（`token`） | 167 | 含字面量、运算符、赋值、关键字与 Trivia |
 | JSDoc 节点（`jsdoc`） | 36 | 编译期擦除，供 `docgen` / `lsp` 消费 |
 | 上游内部合成节点（`internal`） | 7 | `SyntaxList`、错误恢复与转换器内部节点 |
-| 细粒度 Grammar Form 拆分数 | 110 | 覆盖 44 个多上下文 `ast.Kind`（`60` 项 `supported`、`50` 项受限/拒绝/延期） |
-| 可执行测试证据绑定数 | 144 | 覆盖 110/110 条 Form（`74` 正向、`53` 负向、`16` C99 差分、`61` 条用例级 subtest 绑定；AST 核验 28 个测试文件 / 49 个测试函数） |
+| 细粒度 Grammar Form 拆分数 | 112 | 覆盖 45 个多上下文 `ast.Kind`（`61` 项 `supported`、`51` 项受限/拒绝/延期） |
+| 可执行测试证据绑定数 | 146 | 覆盖 112/112 条 Form（`75` 正向、`54` 负向、`16` C99 差分、`61` 条用例级 subtest 绑定；AST 核验 29 个测试文件 / 50 个测试函数） |
 
 ### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）
 
 | 状态 | 数量 | 含义 |
 | --- | ---: | --- |
-| `supported` | 69 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
-| `partial` | 39 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
+| `supported` | 72 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
+| `partial` | 40 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
 | `planned` | 0 | 已识别的真实语法缺口，纳入当前路线图收敛候选 |
-| `deferred` | 23 | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型） |
+| `deferred` | 19 | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型） |
 | `rejected` | 3 | 明确永久拒绝的安全/静态性红线（`as`、`<T>x`、`x!`） |
 | `not-targeted` | 5 | 永久不纳入目标的 JS/CJS 历史语法（`with`、`delete`、`import = require`、`export as namespace`） |
 | `internal` | 2 | 上游合成或错误恢复占位节点（`SyntheticExpression`、`MissingDeclaration`） |
@@ -48,12 +48,8 @@
 | `DeferKeyword` | `Contextual keywords` | `cap.unsupported-syntax` | TS 5.9/7.0 `import defer * as ns` 延迟求值导入尚未支持 |
 | `Decorator` | `Signature elements` | `cap.unsupported-syntax` | Stage 18 S18.7 评估延期至独立 RFC；类/方法/字段/访问器/参数装饰器均由适配层显式保留并在能力层按 cap.unsupported-syntax 拒绝 |
 | `CallSignature` | `TypeMember` | `cap.bad-type` | 可调用对象接口签名 { (x: T): R } 尚未在 typeFromNode 中结构化提取，按不可执行对象类型拒绝（Stage 22 缺口） |
-| `ConstructSignature` | `TypeMember` | `cap.bad-type` | 构造器类型签名 { new (...): T } 依赖一等类构造器值模型，当前拒绝（Stage 22/RFC 评估项） |
 | `IndexSignature` | `TypeMember` | `cap.bad-type` | 动态索引签名 { [k: string]: V } 与静态对象布局冲突，推荐改用 @tynel/collections 的 Map<K, V> |
-| `ConstructorType` | `Type` | `cap.bad-type` | new (...args) => T 构造器函数类型依赖一等类构造器值，当前未支持（Stage 22 缺口） |
 | `ImportType` | `Type` | `cap.bad-type` | 内联 import("./mod").Foo 类型语法未在 typeFromNode 建模，推荐使用顶层 import type |
-| `ClassExpression` | `Expression` | `cap.unsupported-syntax` | 类表达式 const C = class {} 按 cap.unsupported-syntax 拒绝；一等类值架构评估见 RFC docs/decisions/0009-first-class-classes-rfc.md |
-| `MetaProperty` | `Expression` | `cap.unsupported-syntax` | import.meta 与 new.target 元属性尚未定义 Tynel 语义，当前按 cap.unsupported-syntax 拒绝 |
 | `DebuggerStatement` | `Element` | `cap.unsupported-syntax` | debugger 语句尚未对接 tynel debug 断点，当前按 cap.unsupported-syntax 拒绝 |
 | `JsxElement` | `JSX` | `cap.unsupported-syntax` | JSX/TSX 语法保留给独立 UI/跨端 RFC，当前全量拒绝 |
 | `JsxSelfClosingElement` | `JSX` | `cap.unsupported-syntax` | JSX/TSX 自闭合元素，延期至独立 RFC |
@@ -70,7 +66,7 @@
 | `ImportAttributes` | `Import attributes` | `cap.unsupported-syntax` | Stage 22 S22.0 显式拒绝：适配层保留 ES2025 `with { ... }` / `assert { ... }` 导入属性并在能力层按 cap.unsupported-syntax 报错 |
 | `ImportAttribute` | `Import attributes` | `cap.unsupported-syntax` | ImportAttributes 的单个键值项，随 ImportAttributes 按 cap.unsupported-syntax 显式拒绝 |
 
-## 3. 多上下文 AST Kind 的 Grammar Form 细粒度矩阵（44 个 Kind / 110 条 Form）
+## 3. 多上下文 AST Kind 的 Grammar Form 细粒度矩阵（45 个 Kind / 112 条 Form）
 
 | AST Kind | Form ID | 具体语法形式 | 上下文 | 状态 | 阻塞层 / 诊断码 | GoFork | C99 | 可执行测试证据 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -134,6 +130,8 @@
 | `SpreadElement` | `spread.generic-or-stdlib-call` | `generic-or-stdlib-call-spread` | 泛型函数或标准库原生调用点展开 | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS75NegativeRejects/cap-spread-in-stdlib-call` (negative) |
 | `OmittedExpression` | `omitted.array-destructuring-hole` | `array-destructuring-hole` | 数组解构空槽（const [, b] = arr） | `supported` | — | `supported` | `supported` | `TestPhase3ADestructuringRestAndAssertionsEndToEnd` (positive) |
 | `OmittedExpression` | `omitted.sparse-array-hole` | `sparse-array-literal-hole` | 数组字面量稀疏空槽（[1, , 2]） | `rejected` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS75NegativeRejects` (negative) |
+| `MetaProperty` | `meta-prop.new-target` | `new-target-in-constructor` | 类构造器内的 new.target 元属性 | `supported` | — | `supported` | `supported` | `TestDynamicNewCallInstanceofAndNewTarget` (positive) |
+| `MetaProperty` | `meta-prop.import-meta-or-outside-ctor` | `import-meta-or-outside-constructor` | 构造器外的 new.target 与 import.meta | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestDynamicNewCallInstanceofAndNewTarget` (negative) |
 | `SatisfiesExpression` | `satisfies-expr.typed-and-unknown` | `satisfies-concrete-or-unknown` | expr satisfies T（具体类型或 unknown 约束） | `supported` | — | `erased` | `erased` | `TestSatisfiesAndTypeEscapePolicy` (positive) |
 | `SatisfiesExpression` | `satisfies-expr.any` | `satisfies-any` | expr satisfies any | `rejected` | `capability` (cap.any) | `unsupported` | `unsupported` | `TestSatisfiesAndTypeEscapePolicy` (negative) |
 | `VariableStatement` | `var-stmt.module-const` | `module-const` | 模块顶层 const 声明 | `supported` | — | `supported` | `supported` | `TestModuleConstReadInFunctionAndTDZ` (positive), `TestPrograms/module-const` (positive) |
@@ -203,12 +201,12 @@
 | 178 | `GetAccessor` | TypeMember | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `object` | `supported` | `supported` | 支持类实例/静态 getter 及私有 get #x()；对象字面量 getter 仍按 cap.unsupported-syntax 拒绝 |
 | 179 | `SetAccessor` | TypeMember | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `object` | `supported` | `supported` | 支持类实例/静态 setter 及私有 set #x(v)；无 setter 的只读访问器写入报 cap.assign-immutable |
 | 180 | `CallSignature` | TypeMember | `deferred` | `passthrough` | `unhandled` | `rejected (cap.bad-type)` | `rejected` | — | `unsupported` | `unsupported` | 可调用对象接口签名 { (x: T): R } 尚未在 typeFromNode 中结构化提取，按不可执行对象类型拒绝（Stage 22 缺口） |
-| 181 | `ConstructSignature` | TypeMember | `deferred` | `passthrough` | `unhandled` | `rejected (cap.bad-type)` | `rejected` | — | `unsupported` | `unsupported` | 构造器类型签名 { new (...): T } 依赖一等类构造器值模型，当前拒绝（Stage 22/RFC 评估项） |
+| 181 | `ConstructSignature` | TypeMember | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `construct`, `constructor` | `supported` | `supported` | Stage 23 落地：构造器接口签名 { new (...): T } 与重载签名由前端提取、SEMA 校验并降级为 NIR Schema 7 TypeKindConstructor |
 | 182 | `IndexSignature` | TypeMember | `deferred` | `passthrough` | `unhandled` | `rejected (cap.bad-type)` | `rejected` | — | `unsupported` | `unsupported` | 动态索引签名 { [k: string]: V } 与静态对象布局冲突，推荐改用 @tynel/collections 的 Map<K, V> |
 | 183 | `TypePredicate` | Type | `partial` | `extracted` | `checked` | `conditional (cap.unsupported-syntax)` | `erased` | `erased` | `erased` | `erased` | 支持 x is T、asserts x 与 asserts x is T；asserts this 按 cap.unsupported-syntax 拒绝 |
 | 184 | `TypeReference` | Type | `supported` | `extracted` | `checked` | `erased` | `erased` | `erased` | `erased` | `erased` | 支持命名类型、泛型实例化、递归类型表引用与标准工具类型 |
 | 185 | `FunctionType` | Type | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `function` | `supported` | `supported` | 一等函数类型 (a: T) => R，NIR 映射为 TypeKindFunction |
-| 186 | `ConstructorType` | Type | `deferred` | `passthrough` | `unhandled` | `rejected (cap.bad-type)` | `rejected` | — | `unsupported` | `unsupported` | new (...args) => T 构造器函数类型依赖一等类构造器值，当前未支持（Stage 22 缺口） |
+| 186 | `ConstructorType` | Type | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `construct`, `constructor` | `supported` | `supported` | Stage 23 落地：一等构造器类型 new (...args) => T 与 abstract new (...args) => T，严格区分于 FunctionType |
 | 187 | `TypeQuery` | Type | `supported` | `extracted` | `checked` | `erased` | `erased` | `erased` | `erased` | `erased` | Stage 22 S22.3 落地：typeFromNode 显式解析 typeof x（含常量、函数、跨模块导出与 keyof/ReturnType 等组合），编译期擦除 |
 | 188 | `TypeLiteral` | Type | `supported` | `extracted` | `checked` | `erased` | `erased` | `object` | `supported` | `supported` | 内联静态对象类型 { a: number; b?: string } |
 | 189 | `ArrayType` | Type | `supported` | `extracted` | `checked` | `erased` | `erased` | `array` | `supported` | `supported` | 同质数组类型 T[] |
@@ -254,12 +252,12 @@
 | 229 | `TemplateExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `concat`, `string`, `toString` | `supported` | `limited` | 模板字符串插值，GoFork 全支持；纯字符串插值在 C99 可用，含非字符串插值生成 OpToString 在 C99 后端显式拒绝 |
 | 230 | `YieldExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `setField`, `while` | `supported` | `supported` | 支持同步/异步生成器内的 yield 与 yield* 委托；Generator.next(arg) 双向传参仍按 cap.arg-count 拒绝 |
 | 231 | `SpreadElement` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `array`, `tuple`, `call` | `supported` | `supported` | 支持数组字面量、元组字面量与普通函数调用点展开；泛型函数/标准库原生调用点展开仍拒绝 |
-| 232 | `ClassExpression` | Expression | `deferred` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | 类表达式 const C = class {} 按 cap.unsupported-syntax 拒绝；一等类值架构评估见 RFC docs/decisions/0009-first-class-classes-rfc.md |
+| 232 | `ClassExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `class`, `construct`, `constructor` | `supported` | `supported` | Stage 23 落地：支持表达式位置类定义、闭包捕获（含可变 let 堆装箱）、静态初始化块及循环求值动态唯一类 ID（ADR 0010） |
 | 233 | `OmittedExpression` | Expression | `partial` | `extracted` | `passthrough` | `conditional (cap.unsupported-syntax)` | `lowered` | — | `supported` | `supported` | 数组解构空槽 [, b] 已支持；数组字面量稀疏空槽 [1, , 2] 按 cap.unsupported-syntax 拒绝 |
 | 234 | `ExpressionWithTypeArguments` | Expression | `supported` | `extracted` | `checked` | `allowed` | `erased` | `erased` | `erased` | `erased` | 用于类 extends Base<T> 与 implements Iface<T> 继承子句 |
 | 235 | `AsExpression` | Expression | `rejected` | `passthrough` | `rejected` | `rejected (cap.type-escape)` | `rejected` | — | `unsupported` | `unsupported` | x as T 类型断言永久按 cap.type-escape 拒绝（保持零不安全类型逃逸红线） |
 | 236 | `NonNullExpression` | Expression | `rejected` | `passthrough` | `rejected` | `rejected (cap.type-escape)` | `rejected` | — | `unsupported` | `unsupported` | 非空断言 x! 永久按 cap.type-escape 拒绝，请改用控制流缩窄或 ?? |
-| 237 | `MetaProperty` | Expression | `deferred` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | import.meta 与 new.target 元属性尚未定义 Tynel 语义，当前按 cap.unsupported-syntax 拒绝 |
+| 237 | `MetaProperty` | Expression | `partial` | `extracted` | `checked` | `conditional (cap.unsupported-syntax)` | `lowered` | `class`, `constructor` | `supported` | `supported` | Stage 23 落地：支持类构造器内的 new.target 元属性；构造器外 new.target 与 import.meta 仍按 cap.unsupported-syntax 拒绝 |
 | 238 | `SyntheticExpression` | Expression | `internal` | `internal` | `n/a` | `n/a` | `n/a` | — | `n/a` | `n/a` | 上游 Checker 内部合成表达式，不出现在源码解析树中 |
 | 239 | `SatisfiesExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `erased` | `erased` | `erased` | `erased` | Stage 17 S17.1 落地：SEMA 独立约束校验，保留原精确类型，NIR 零开销擦除；satisfies any 报 cap.any |
 | 240 | `TemplateSpan` | Misc | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `concat` | `supported` | `supported` | TemplateExpression 中的 ${expr}tail 子节点 |
