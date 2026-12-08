@@ -189,7 +189,7 @@
     "goVersion": "go1.27.3",
     "goSourceCommit": "2aae1000ea1d4b28923b96db28acf4e3b99d6aff",
     "goLicense": "BSD-3-Clause",
-    "patchSetSha256": "d4f52b7a3b943d7c583c609f8887470d413bf68c14a240027f053f5f3f37b8d0",
+    "patchSetSha256": "462004ead5decac18f3313b0ad27f8a4d2ba272dbc9956f0398cb1b7274ecfdf",
     "runtimeSha256": "4475daf196693e8533429ff1b4f84b88244391975a283b6cf86f8f49bc2b1529",
     "hostTarget": "darwin/arm64",
     "tier1Targets": [

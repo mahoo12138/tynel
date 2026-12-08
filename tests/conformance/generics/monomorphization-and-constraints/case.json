@@ -1,0 +1,20 @@
+{
+  "id": "generics/monomorphization-and-constraints",
+  "category": "generics",
+  "entry": "main.ts",
+  "description": "验证泛型函数类型实参推导、泛型约束 extends 与泛型类单态化",
+  "specRef": "docs/language/semantics/generics.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "42\nok\n10\n",
+  "expectedEffects": ["42", "ok", "10"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "泛型类型实参在擦除后与 ECMAScript 运行结果一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "backends/gofork-c99-parity",
+  "category": "backends",
+  "entry": "main.ts",
+  "description": "验证同一份 NIR Schema 7 快照在 Go Fork 生产后端与 C99 差分后端产出逐字节一致的运行结果",
+  "specRef": "docs/decisions/0010-nir-schema-7-and-runtime-abi-v3.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "55\n9\nhello 世界\n8\n-0\n+Inf\n30\ntrue\n",
+  "expectedEffects": ["55", "9", "hello 世界", "8", "-0", "+Inf", "30", "true"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "spelling",
+    "reason": "除 +Inf 拼写差异外，算术、字符串、递归、元组、闭包与类行为与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

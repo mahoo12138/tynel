@@ -1,0 +1,20 @@
+{
+  "id": "exceptions/try-catch-finally-order",
+  "category": "exceptions",
+  "entry": "main.ts",
+  "description": "验证 try / catch / finally 栈展开顺序、自定义 Error 子类与跨函数异常传播",
+  "specRef": "docs/language/semantics/errors.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "enter-try\ncaught:AppError:boom\nrun-finally\n500\n",
+  "expectedEffects": ["enter-try", "caught:AppError:boom", "run-finally", "500"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "受控 Error 异常栈展开与 finally 执行顺序与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

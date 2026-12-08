@@ -1,0 +1,20 @@
+{
+  "id": "classes/inheritance-and-first-class",
+  "category": "classes",
+  "entry": "main.ts",
+  "description": "验证类继承、super、#private、static {} 初始化顺序与 Stage 23 一等类表达式（ClassExpression / 构造器值 / instanceof）",
+  "specRef": "docs/decisions/0010-nir-schema-7-and-runtime-abi-v3.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "static-init\nbase:7\nsub:7\ntrue\ntrue\n15\n",
+  "expectedEffects": ["static-init", "base:7", "sub:7", "true", "true", "15"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "类继承、私有字段、静态初始化块与一等类表达式行为与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

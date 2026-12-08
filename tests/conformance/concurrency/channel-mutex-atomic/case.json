@@ -1,0 +1,23 @@
+{
+  "id": "concurrency/channel-mutex-atomic",
+  "category": "concurrency",
+  "entry": "main.ts",
+  "description": "验证 @tynel/sync Channel<T>、AtomicInt 与 @tynel/async TaskGroup 的 happens-before 并发内存契约",
+  "specRef": "docs/language/compatibility.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "recv=10\nrecv=20\nclosed=true\natomic=30\n",
+  "expectedEffects": ["recv=10", "recv=20", "closed=true", "atomic=30"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "unsupported"
+  },
+  "backendRejectDiag": {
+    "c99": "backend.unsupported-nir-"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "@tynel/sync 与 @tynel/async 属于 Tynel Go Runtime 扩展契约，Node.js 无对应内置模块"
+  },
+  "checkerModes": ["default", "sema"]
+}

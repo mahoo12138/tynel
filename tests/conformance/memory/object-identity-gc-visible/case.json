@@ -1,0 +1,21 @@
+{
+  "id": "memory/object-identity-gc-visible",
+  "category": "memory",
+  "entry": "main.ts",
+  "description": "验证对象引用身份 ===、闭包可变堆装箱与激进 GOGC=1 下的指针可见性",
+  "specRef": "docs/reference/runtime-abi.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "true\nfalse\n11\n12\n200\n",
+  "expectedEffects": ["true", "false", "11", "12", "200"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "对象引用身份比较与闭包可变捕获语义与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"],
+  "env": ["GOGC=1", "GOMAXPROCS=1"]
+}

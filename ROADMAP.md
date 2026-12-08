@@ -54,7 +54,7 @@ Native Executable & Self-Hosting Compiler Core
 | 语言规范与语义引擎 | `tynel-lang/0.1`；`compiler/sema` 支持 `default (tsgo + sema)` / `sema (TYNEL_CHECKER=sema)`（结构子类型、递归/条件/映射/模板字面量类型、一等构造器类型与求值预算） |
 | 中间表示与 ABI | NIR Schema 7（`tynel-nir/7`，兼容迁移 Schema `1..7`，Go + 自举 Tynel 双验证器）；Runtime ABI 最新 `tynel-runtime-abi/3`（`gofork`=`tynel-runtime-abi/1` / `c99`=`tynel-runtime-abi/3`） |
 | 标准库与运行时 | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**，摘要 `e7d8ddda93bd`；`tynel-native-abi/1` **333 项**原生绑定），覆盖并发原语、网络/文件/正则/JSON/加密/测试 |
-| 工具链、双后端与平台 | `tynel-toolchain/1`（上游 `go1.27.3`，补丁集 `d4f52b7a3b94`，运行时 `4475daf19669`）；`c99`（differential，`tynel-runtime-abi/3`，Types 7/14、Stmts 28/28、Exprs 24/32）；`gofork`（production，`tynel-runtime-abi/1`，Types 14/14、Stmts 28/28、Exprs 32/32）；CI 实机矩阵：`darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64` |
+| 工具链、双后端与平台 | `tynel-toolchain/1`（上游 `go1.27.3`，补丁集 `462004ead5de`，运行时 `4475daf19669`）；`c99`（differential，`tynel-runtime-abi/3`，Types 7/14、Stmts 28/28、Exprs 24/32）；`gofork`（production，`tynel-runtime-abi/1`，Types 14/14、Stmts 28/28、Exprs 32/32）；CI 实机矩阵：`darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64` |
 | 开发者工具链与验证 | `version`/`init`/`pkg`/`fmt`/`check`/`test`/`doc`/`lsp`/`build`/`run`/`debug`/`profile`/`dump`/`build-ir`/`toolchain` 全命令可用；`130` 份验收报告、`10` 份 ADR（最新 `docs/decisions/0010-nir-schema-7-and-runtime-abi-v3.md`）与统一 Release Manifest 防漂移门禁 |
 <!-- release-manifest:roadmap-baseline-table:end -->
 

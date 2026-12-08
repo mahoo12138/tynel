@@ -111,7 +111,7 @@ Tynel 维护受控的 Go Toolchain Fork（`tynel-toolchain/1`，overlay 模式�
 | TypeScript 语法前端 | `microsoft/typescript-go` `typescript/v7.0.2`（提交 `2bd066d87f5b`，Apache-2.0，351 个 `ast.Kind`） |
 | 中间表示（NIR） | NIR Schema 7（`tynel-nir/7`，演进中；无损迁移 Schema `1..7`；compiler/nir (Go) + internal/backend/nircheck (Self-hosted Tynel)） |
 | Runtime & Native ABI | Runtime ABI 最新 `tynel-runtime-abi/3`（支持 `tynel-runtime-abi/1` / `tynel-runtime-abi/2` / `tynel-runtime-abi/3`）；Native ABI `tynel-native-abi/1`（**333 项**原生绑定，摘要 `89aa7a199ee3`） |
-| Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，提交 `2aae1000ea1d`，补丁集 `d4f52b7a3b94`，运行时 `4475daf19669`） |
+| Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，提交 `2aae1000ea1d`，补丁集 `462004ead5de`，运行时 `4475daf19669`） |
 | 标准库 | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**，摘要 `e7d8ddda93bd`） |
 | 后端与 FeatureMatrix | `c99`（differential，`tynel-runtime-abi/3`，Types 7/14、Stmts 28/28、Exprs 24/32）；`gofork`（production，`tynel-runtime-abi/1`，Types 14/14、Stmts 28/28、Exprs 32/32） |
 | CI 验证目标矩阵 | `darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64`（共 `130` 份验收报告，最新 ADR `docs/decisions/0010-nir-schema-7-and-runtime-abi-v3.md`） |

@@ -1,0 +1,20 @@
+{
+  "id": "exceptions/uncaught-exit-8",
+  "category": "exceptions",
+  "entry": "main.ts",
+  "description": "验证未捕获语言级 Error 异常统一以退出码 8 终止（双后端一致）",
+  "specRef": "docs/reference/release-v1-freeze.md",
+  "compile": "ok",
+  "expectedExitCode": 8,
+  "expectedStdout": "before-throw\n",
+  "expectedEffects": ["before-throw"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "Node.js 未捕获异常退出码为 1；Tynel 规范冻结未捕获语言异常退出码为 8"
+  },
+  "checkerModes": ["default", "sema"]
+}

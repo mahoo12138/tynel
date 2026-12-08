@@ -1,0 +1,23 @@
+{
+  "id": "stdlib/math-text-collections-json",
+  "category": "stdlib",
+  "entry": "main.ts",
+  "description": "验证 @tynel/math、@tynel/text、@tynel/collections 与 @tynel/json 标准库核心契约，并确认 C99 构建前按 OpNative 显式拒绝",
+  "specRef": "docs/language/compatibility.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "math=8\ntext=TYNEL\nlist=2\njson={\"a\":1,\"b\":\"ok\"}\n",
+  "expectedEffects": ["math=8", "text=TYNEL", "list=2", "json={\"a\":1,\"b\":\"ok\"}"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "unsupported"
+  },
+  "backendRejectDiag": {
+    "c99": "backend.unsupported-nir-"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "@tynel/* 属于 Tynel 内置标准库虚拟模块，不依赖 Node.js 宿主 API"
+  },
+  "checkerModes": ["default", "sema"]
+}
