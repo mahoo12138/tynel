@@ -87,9 +87,9 @@
 ## 四、C99 升级为完整独立生产后端的分阶段路线
 
 1. **Phase 1（已完成）**：核心语言语义 100% 双后端一致（含基础类型、控制流、对象/数组/元组/联合、闭包、异常、一等类、模板插值、`async`/`await` 与 `Promise` 组合原语）。
-2. **Phase 2（进行中 — Phase 2a 已完成）**：
-   - **Phase 2a（已完成）**：在 C99 后端落地按绑定 ID 校验的 `OpNative` 分发机制与独立 C99 运行时头文件 `internal/backend/c99/c99_natives.h`，原生实现 **65 项 Native ABI v1 绑定**（覆盖 `@tynel/math` 22/22、`@tynel/io` 4/4 标准流、`@tynel/test` 10/10、`@tynel/process` 4 项参数与退出原语、`@tynel/text` 25 项标量/拼接原语），同步打通幂运算符 `**`/`**=`（`tynel.math.pow`）的 GoFork vs C99 双后端对拍，并保持未支持原生 ID 在构建前按 `backend.unsupported-nir-op` 显式拒绝；新增一致性用例 `tests/conformance/stdlib/math-text-io-parity`。
-   - **Phase 2b（待推进）**：在 `compiler/abi/v4.go` 标准化 `TynelList`/`TynelMap`/`TynelSet`/`TynelBytes`/`TynelStringBuilder` 与 `TynelError.payload`，将独立 C99 运行时扩展至 `@tynel/path`、`@tynel/bytes`、`@tynel/crypto`、`@tynel/encoding`、`@tynel/collections`、`@tynel/json`、`@tynel/fs`、`@tynel/time`。
+2. **Phase 2（已完成 — Phase 2a + 2b）**：
+   - **Phase 2a（已完成）**：在 C99 后端落地按绑定 ID 校验的 `OpNative` 分发机制与独立 C99 运行时头文件 `internal/backend/c99/c99_natives.h`，原生实现 **65 项 Native ABI v1 绑定**（`@tynel/math` 22/22、`@tynel/io` 4/4 标准流、`@tynel/test` 10/10、`@tynel/process` 4 项参数与退出、`@tynel/text` 25 项标量/拼接），同步打通幂运算符 `**`/`**=` 双后端对拍。
+   - **Phase 2b（已完成）**：新增 `compiler/abi/v4.go` 定义 **Runtime ABI v4 (`tynel-runtime-abi/4`)** 标准容器布局（`TynelList`/`TynelMap`/`TynelSet`/`TynelBytes`/`TynelStringBuilder`）与 `TynelError.payload`，将 C99 后端升级至 ABI v4（`c99-abi-v4`），新增 `internal/backend/c99/c99_natives_ext.h` 与泛型集合代码生成，累计覆盖 **136 项 Native ABI v1 绑定**（新增 `@tynel/collections` 38/38、`@tynel/text` StringBuilder 7/7、`@tynel/bytes` 14 项核心原语、`@tynel/crypto` SHA-256 3/3、`@tynel/path` 9 项 POSIX 路径原语）；新增双后端一致性对拍用例 `tests/conformance/stdlib/collections-bytes-crypto-path-parity`。
 3. **Phase 3（生产级内存管理）**：
    - 通过 `TynelAllocator` 抽象接入可插拔 GC（短期可选 Boehm GC 或基于 `TynelObjectHeader` 的精确式标记清扫 GC + shadow-stack），消除 `TynelArena` 在长驻进程与动态类上的内存累积。
 4. **Phase 4（异步事件循环与并发原语）**：

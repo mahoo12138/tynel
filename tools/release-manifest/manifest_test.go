@@ -48,7 +48,7 @@ func TestReleaseManifestCompleteness(t *testing.T) {
 		t.Fatalf("NIR mismatch: got (%d, %s), want (%d, %s)",
 			m.NIR.SchemaVersion, m.NIR.ContractVersion, nir.SchemaVersion, nir.ContractVersion)
 	}
-	if m.RuntimeABI.Latest != abi.VersionV3String() || m.RuntimeABI.NativeBindings <= 0 || m.RuntimeABI.NativeDigest == "" {
+	if m.RuntimeABI.Latest != abi.VersionV4String() || m.RuntimeABI.NativeBindings <= 0 || m.RuntimeABI.NativeDigest == "" {
 		t.Fatalf("unexpected runtimeAbi: %+v", m.RuntimeABI)
 	}
 	if m.StandardLibrary.Version != stdlib.VersionString() || m.StandardLibrary.Digest != stdlib.Digest() || m.StandardLibrary.ModuleCount != len(stdlib.Modules()) {
@@ -71,7 +71,7 @@ func TestReleaseManifestCompleteness(t *testing.T) {
 	if gf := findBackend(m, "gofork"); gf == nil || gf.ABIVersion != abi.VersionString() {
 		t.Fatalf("gofork backend mismatch: %+v", gf)
 	}
-	if cb := findBackend(m, "c99"); cb == nil || cb.ABIVersion != abi.VersionV3String() {
+	if cb := findBackend(m, "c99"); cb == nil || cb.ABIVersion != abi.VersionV4String() {
 		t.Fatalf("c99 backend mismatch: %+v", cb)
 	}
 	if len(m.Validation.CIWorkflows) == 0 || len(m.Validation.AcceptanceReports) == 0 || m.Validation.LatestADR == "" {

@@ -148,11 +148,12 @@ func BuildManifest(root string, opts BuildOptions) (*ReleaseManifest, error) {
 			},
 		},
 		RuntimeABI: RuntimeABIInfo{
-			Latest: abi.VersionV3String(),
+			Latest: abi.VersionV4String(),
 			SupportedVersions: []string{
 				abi.VersionString(),
 				abi.VersionV2String(),
 				abi.VersionV3String(),
+				abi.VersionV4String(),
 			},
 			NativeABI:      natives.VersionString(),
 			NativeBindings: len(natives.All()),
@@ -373,6 +374,7 @@ func parseBackendSource(filePath string) (*backend.FeatureMatrix, string, string
 		"VersionString":   abi.VersionString(),
 		"VersionV2String": abi.VersionV2String(),
 		"VersionV3String": abi.VersionV3String(),
+		"VersionV4String": abi.VersionV4String(),
 	}
 
 	matrix := &backend.FeatureMatrix{

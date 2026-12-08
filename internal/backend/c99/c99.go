@@ -46,11 +46,11 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.TypeKindArray:         backend.SupportFull,
 			nir.TypeKindTuple:         backend.SupportFull,
 			nir.TypeKindUnion:         backend.SupportFull,
-			nir.TypeKindList:          backend.SupportUnsupported,
-			nir.TypeKindMap:           backend.SupportUnsupported,
-			nir.TypeKindSet:           backend.SupportUnsupported,
-			nir.TypeKindStringBuilder: backend.SupportUnsupported,
-			nir.TypeKindBytes:         backend.SupportUnsupported,
+			nir.TypeKindList:          backend.SupportFull,
+			nir.TypeKindMap:           backend.SupportFull,
+			nir.TypeKindSet:           backend.SupportFull,
+			nir.TypeKindStringBuilder: backend.SupportFull,
+			nir.TypeKindBytes:         backend.SupportFull,
 			nir.TypeKindError:         backend.SupportFull,
 			nir.TypeKindPromise:       backend.SupportFull,
 			nir.TypeKindIntersect:     backend.SupportUnsupported,
@@ -133,7 +133,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			"closures":          backend.SupportFull,
 			"exceptions":        backend.SupportFull,
 			"native-abi":        backend.SupportLimited,
-			"collections":       backend.SupportUnsupported,
+			"collections":       backend.SupportFull,
 			"gc":                  backend.SupportUnsupported,
 			"arena-short-lived":   backend.SupportFull,
 			"first-class-classes": backend.SupportFull,
@@ -159,7 +159,7 @@ func Capabilities() backend.Capabilities {
 	}
 	return backend.Capabilities{
 		Name:              BackendName,
-		ABIVersion:        abi.VersionV3String(),
+		ABIVersion:        abi.VersionV4String(),
 		NIRContract:       nir.ContractVersion,
 		RequiresGoRuntime: false,
 		Targets:           append([]string{}, theoreticalTargets...),
@@ -269,12 +269,12 @@ func (b *Backend) Prepare(_ string) (*backend.Prepared, error) {
 	}
 	target := runtime.GOOS + "/" + runtime.GOARCH
 	avail := detectAvailableTargets(ccPath)
-	abiHash := sha256Hex([]byte(abi.EmitCHeaderV3()))
+	abiHash := sha256Hex([]byte(abi.EmitCHeaderV4()))
 	return &backend.Prepared{
 		Backend: BackendName,
 		Config: backend.Config{
 			Target:     target,
-			SupportDir: "c99-inline-abi-v3",
+			SupportDir: "c99-inline-abi-v4",
 			CGOEnabled: "0",
 		},
 		Toolchain: backend.ToolchainIdentity{
@@ -368,7 +368,7 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 	routes.Compile = ccBin
 	routes.Link = ccBin
 	return &backend.Result{
-		BuildTag: "c99-abi-v3",
+		BuildTag: "c99-abi-v4",
 		Routes:   routes,
 	}, nil
 }
@@ -389,6 +389,7 @@ func EmitC99(mod *nir.Module) (string, error) {
 		promiseUnboxHelpers:   make(map[int]string),
 		promiseAllHelpers:     make(map[int]string),
 		promiseSettledHelpers: make(map[int]string),
+		collHelpers:           make(map[string]string),
 	}
 	for i := range mod.Types {
 		e.types[mod.Types[i].ID] = &mod.Types[i]
@@ -433,12 +434,13 @@ type emitter struct {
 	promiseUnboxHelpers   map[int]string
 	promiseAllHelpers     map[int]string
 	promiseSettledHelpers map[int]string
+	collHelpers           map[string]string
 	usedNatives           bool
 }
 
 func (e *emitter) emit() (string, error) {
 	var b strings.Builder
-	b.WriteString(abi.EmitCHeaderV3())
+	b.WriteString(abi.EmitCHeaderV4())
 	b.WriteString("\n#include <math.h>\n#include <setjmp.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#ifdef _WIN32\n#include <fcntl.h>\n#include <io.h>\n#endif\n#if defined(_WIN64) && defined(__MINGW32__)\n#define TYNEL_SETJMP(env) _setjmp((env), NULL)\n#else\n#define TYNEL_SETJMP(env) setjmp((env))\n#endif\n\n")
 	b.WriteString(c99RuntimeHelpers)
 
@@ -493,10 +495,8 @@ func (e *emitter) emit() (string, error) {
 			b.WriteString("  } v;\n};\n")
 		case nir.TypeKindArray:
 			// 使用统一 TynelSlice
-		case nir.TypeKindError:
-			// 使用 Runtime ABI v3 中的 TynelError
-		case nir.TypeKindPromise:
-			// 使用 Runtime ABI v3 中的 TynelPromise
+		case nir.TypeKindError, nir.TypeKindPromise, nir.TypeKindList, nir.TypeKindMap, nir.TypeKindSet, nir.TypeKindBytes, nir.TypeKindStringBuilder:
+			// 使用 Runtime ABI v4 标准结构体布局
 		case nir.TypeKindFunction:
 			// 使用统一 TynelClosure，并为该签名的间接调用生成静态分发辅助函数。
 			retCT, err := e.cType(td.Result)
@@ -624,6 +624,8 @@ func (e *emitter) emit() (string, error) {
 	if e.usedNatives {
 		b.WriteString(c99NativeHelpers)
 		b.WriteByte('\n')
+		b.WriteString(c99NativeExtHelpers)
+		b.WriteByte('\n')
 	}
 	if len(e.cloDecls) > 0 {
 		for _, decl := range e.cloDecls {
@@ -697,6 +699,16 @@ func (e *emitter) cType(id int) (string, error) {
 		return "TynelError*", nil
 	case nir.TypeKindPromise:
 		return "TynelPromise*", nil
+	case nir.TypeKindList:
+		return "TynelList*", nil
+	case nir.TypeKindMap:
+		return "TynelMap*", nil
+	case nir.TypeKindSet:
+		return "TynelSet*", nil
+	case nir.TypeKindBytes:
+		return "TynelBytes*", nil
+	case nir.TypeKindStringBuilder:
+		return "TynelStringBuilder*", nil
 	case nir.TypeKindFunction:
 		return "TynelClosure", nil
 	case nir.TypeKindConstructor:
@@ -1863,8 +1875,11 @@ func checkNIRStmts(backendName string, matrix *backend.FeatureMatrix, stmts []ni
 //go:embed c99_natives.h
 var c99NativeHelpers string
 
+//go:embed c99_natives_ext.h
+var c99NativeExtHelpers string
+
 func buildC99StdlibMap() map[string]string {
-	m := make(map[string]string, 65)
+	m := make(map[string]string, 100)
 	register := func(ns string, names ...string) {
 		for _, n := range names {
 			m["tynel."+ns+"."+n] = "tynel_" + ns + "_" + n
@@ -1891,6 +1906,19 @@ func buildC99StdlibMap() map[string]string {
 		"ends_with", "ends_with_at", "slice", "slice_from",
 		"substring", "substring_from", "repeat",
 		"trim", "trim_start", "trim_end", "utf8_byte_len", "join",
+		"sb_new", "sb_with_capacity", "sb_append", "sb_append_char",
+		"sb_len", "sb_clear", "sb_to_string",
+	)
+	register("bytes",
+		"bytes_new", "bytes_from_utf8", "bytes_to_hex", "bytes_len",
+		"bytes_get", "bytes_set", "bytes_slice", "bytes_append",
+		"bytes_concat", "bytes_equal", "bytes_read_u32_le", "bytes_write_u32_le",
+		"bytes_read_u32_be", "bytes_write_u32_be",
+	)
+	register("crypto", "sha256_bytes", "sha256_hex", "sha256_string_hex")
+	register("path",
+		"is_absolute", "normalize", "join", "join_all",
+		"dirname", "basename", "basename_without_ext", "extname", "resolve_from",
 	)
 	m["tynel.text.format_number"] = "tynel_number_to_string"
 	return m
@@ -1899,11 +1927,16 @@ func buildC99StdlibMap() map[string]string {
 var c99NativeFuncMap = buildC99StdlibMap()
 
 func supportsC99Native(id string) bool {
-	_, ok := c99NativeFuncMap[id]
-	return ok
+	if _, ok := c99NativeFuncMap[id]; ok {
+		return true
+	}
+	return isC99CollectionNative(id)
 }
 
 func (e *emitter) emitNativeExpr(ex *nir.Expr) (string, int, error) {
+	if isC99CollectionNative(ex.Function) {
+		return e.emitCollectionNativeExpr(ex)
+	}
 	fnName, ok := c99NativeFuncMap[ex.Function]
 	if !ok {
 		file, line, col := "", 0, 0
