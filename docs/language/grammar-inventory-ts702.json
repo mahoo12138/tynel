@@ -48,6 +48,12 @@
       },
       "supportedForms": 60,
       "restrictedForms": 50,
+      "productions": {
+        "totalMappings": 111,
+        "formsWithProductions": 110,
+        "uniqueProductions": 111,
+        "verifiedParserFuncs": 41
+      },
       "evidence": {
         "totalBindings": 144,
         "subtestBindings": 61,
@@ -1152,6 +1158,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "UpdateExpression : ++ Operand | Operand ++ (Statement / ForUpdate)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseUpdateExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -1170,6 +1183,13 @@
           "diagCode": "cap.inc-dec",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "UpdateExpression : ++ Operand | Operand ++ (Value Position)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseUpdateExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -1229,6 +1249,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "UpdateExpression : -- Operand | Operand -- (Statement / ForUpdate)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseUpdateExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -1247,6 +1274,13 @@
           "diagCode": "cap.inc-dec",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "UpdateExpression : -- Operand | Operand -- (Value Position)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseUpdateExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -2788,6 +2822,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "PrimaryExpression : this (Class Constructor / Field / Method)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseKeywordExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/classes_test.go",
@@ -2810,6 +2851,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "PrimaryExpression : this (Standalone Function / Dynamic Receiver)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseKeywordExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -3650,6 +3698,13 @@
           "status": "supported",
           "gofork": "erased",
           "c99": "erased",
+          "productions": [
+            {
+              "production": "PredefinedType : object (Type-Space Non-Primitive Constraint)",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseKeywordTypeNode"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/grammar_closure_test.go",
@@ -3668,6 +3723,13 @@
           "diagCode": "cap.bad-type",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "PredefinedType : object (Unbounded Runtime Value Slot)",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseKeywordTypeNode"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/grammar_closure_test.go",
@@ -3862,6 +3924,13 @@
           "status": "supported",
           "gofork": "erased",
           "c99": "erased",
+          "productions": [
+            {
+              "production": "PredefinedType : unknown (Type-Space / Satisfies Constraint)",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseKeywordTypeNode"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/unknown_satisfies_test.go",
@@ -3879,6 +3948,13 @@
           "diagCode": "cap.unknown-runtime",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "PredefinedType : unknown (Unbounded Runtime Value Slot)",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseKeywordTypeNode"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/unknown_satisfies_test.go",
@@ -4081,6 +4157,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ComputedPropertyName : [ AssignmentExpression ] (Well-Known Symbol Protocol)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseComputedPropertyName"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/phase3c_iterators_generators_test.go",
@@ -4104,6 +4187,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ComputedPropertyName : [ AssignmentExpression ] (Dynamic Key)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseComputedPropertyName"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/classes_test.go",
@@ -4184,6 +4274,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "RequiredParameter : BindingIdentifier TypeAnnotation?",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseParameter"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -4209,6 +4306,18 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "OptionalParameter : BindingIdentifier ? TypeAnnotation? | BindingIdentifier TypeAnnotation? Initializer",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseParameter"
+            },
+            {
+              "production": "RestParameter : ... BindingIdentifier TypeAnnotation?",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseParameter"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/phase3a_destructure_asserts_test.go",
@@ -4233,6 +4342,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "RequiredParameter : BindingPattern TypeAnnotation?",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseParameter"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/phase3a_destructure_asserts_test.go",
@@ -4255,6 +4371,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ParameterProperty : AccessibilityModifier? readonly? BindingIdentifierOrPattern TypeAnnotation? Initializer?",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseParameter"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/classes_test.go",
@@ -4272,6 +4395,13 @@
           "diagCode": "cap.unsupported-parameter",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "CallSignature : TypeParameters ( ParameterList[Optional/Default/Rest] )",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseParameter"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -4433,6 +4563,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ClassElement : MethodDefinition (Instance)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseMethodDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/classes_test.go",
@@ -4461,6 +4598,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ClassElement : static MethodDefinition",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseMethodDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/classes_test.go",
@@ -4484,6 +4628,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "MethodDefinition : PrivateIdentifier ( UniqueFormalParameters ) { FunctionBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseMethodDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/s202_contract_diff_test.go",
@@ -4512,6 +4663,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "MethodDeclaration : PropertyName TypeParameters ( ParameterList? ) TypeAnnotation? FunctionBody",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseMethodDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/generics_protocol_test.go",
@@ -4536,6 +4694,13 @@
           "nirFeature": "async",
           "gofork": "supported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "AsyncMethod : async PropertyName ( UniqueFormalParameters ) { AsyncFunctionBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseMethodDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/async_promise_test.go",
@@ -4560,6 +4725,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "GeneratorMethod : * PropertyName ( UniqueFormalParameters ) { GeneratorBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseMethodDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/phase3c_iterators_generators_test.go",
@@ -4577,6 +4749,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "PropertyDefinition : MethodDefinition (ObjectLiteral)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseMethodDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -4685,6 +4864,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ClassElement : get ClassElementName ( ) { FunctionBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseAccessorDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/phase3b_accessors_generic_base_test.go",
@@ -4706,6 +4892,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ClassElement : static get ClassElementName ( ) { FunctionBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseAccessorDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/phase3b_accessors_generic_base_test.go",
@@ -4727,6 +4920,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ClassElement : get PrivateIdentifier ( ) { FunctionBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseAccessorDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/s202_contract_diff_test.go",
@@ -4749,6 +4949,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "PropertyDefinition : get PropertyName ( ) { FunctionBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseAccessorDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -4802,6 +5009,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ClassElement : set ClassElementName ( PropertySetParameterList ) { FunctionBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseAccessorDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/phase3b_accessors_generic_base_test.go",
@@ -4828,6 +5042,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ClassElement : static set ClassElementName ( PropertySetParameterList ) { FunctionBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseAccessorDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/phase3b_accessors_generic_base_test.go",
@@ -4849,6 +5070,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ClassElement : set PrivateIdentifier ( PropertySetParameterList ) { FunctionBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseAccessorDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/s202_contract_diff_test.go",
@@ -4871,6 +5099,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "PropertyDefinition : set PropertyName ( PropertySetParameterList ) { FunctionBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseAccessorDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -4970,6 +5205,13 @@
           "status": "supported",
           "gofork": "erased",
           "c99": "erased",
+          "productions": [
+            {
+              "production": "TypePredicate : Identifier is Type",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseTypeOrTypePredicate"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/type_guards_test.go",
@@ -4985,6 +5227,13 @@
           "status": "supported",
           "gofork": "erased",
           "c99": "erased",
+          "productions": [
+            {
+              "production": "TypePredicate : asserts Identifier (is Type)?",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseAssertsTypePredicate"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/phase3a_destructure_asserts_test.go",
@@ -5002,6 +5251,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "TypePredicate : asserts this (is Type)? | this is Type",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseThisTypePredicate"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/type_guards_test.go",
@@ -5183,6 +5439,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "TupleType : [ TupleElementTypes ]",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseTupleType"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -5206,6 +5469,13 @@
           "diagCode": "cap.bad-type",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "TupleType : [ ]",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseTupleType"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -5433,6 +5703,13 @@
           "status": "supported",
           "gofork": "erased",
           "c99": "erased",
+          "productions": [
+            {
+              "production": "TypeOperator : keyof Type | readonly Type",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseTypeOperator"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/advanced_types_test.go",
@@ -5455,6 +5732,13 @@
           "diagCode": "cap.bad-type",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "TypeOperator : unique symbol",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseTypeOperator"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -5540,6 +5824,13 @@
           "status": "supported",
           "gofork": "erased",
           "c99": "erased",
+          "productions": [
+            {
+              "production": "LiteralType : StringLiteral | NumericLiteral | BooleanLiteral | NullLiteral",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseLiteralTypeNode"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -5558,6 +5849,13 @@
           "diagCode": "cap.bad-type",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "LiteralType : -? BigIntLiteral",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseLiteralTypeNode"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/grammar_closure_test.go",
@@ -5814,6 +6112,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ArrayLiteral : [ ElementList ]",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseArrayLiteralExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/backend_diff_test.go",
@@ -5843,6 +6148,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ArrayLiteral : [ Elision? ElementList , Elision ]",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseArrayLiteralExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/spread_in_test.go",
@@ -5904,6 +6216,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ObjectLiteral : { PropertyDefinitionList? } (IdentifierReference | PropertyName : AssignmentExpression | ... AssignmentExpression)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseObjectLiteralExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/stage22_s220_s221_test.go",
@@ -5931,6 +6250,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ObjectLiteral : { MethodDefinition | get/set Accessor }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseObjectLiteralExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -6036,6 +6362,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "MemberExpression : MemberExpression [ Expression ] | OptionalChain : ?. [ Expression ]",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseElementAccessExpressionRest"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/backend_diff_test.go",
@@ -6060,6 +6393,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "MemberExpression : StringExpression [ NumericExpression ]",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseElementAccessExpressionRest"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -6299,6 +6639,13 @@
           "nirFeature": "closures",
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "FunctionExpression : async? function BindingIdentifier? ( FormalParameters ) { FunctionBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseFunctionExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/backend_diff_test.go",
@@ -6323,6 +6670,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "GeneratorExpression : async? function * BindingIdentifier? ( FormalParameters ) { GeneratorBody }",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseFunctionExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/async_iterators_test.go",
@@ -6546,6 +6900,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "UnaryExpression : (+ | - | ~ | !) UnaryExpression",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parsePrefixUnaryExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/backend_diff_test.go",
@@ -6575,6 +6936,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "UpdateExpression : (++ | --) UnaryExpression (Statement / ForUpdate)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parsePrefixUnaryExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -6593,6 +6961,13 @@
           "diagCode": "cap.inc-dec",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "UpdateExpression : (++ | --) UnaryExpression (Value Position)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parsePrefixUnaryExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -6662,6 +7037,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "UpdateExpression : LeftHandSideExpression (++ | --) (Statement / ForUpdate)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseUpdateExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/backend_diff_test.go",
@@ -6686,6 +7068,13 @@
           "diagCode": "cap.inc-dec",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "UpdateExpression : LeftHandSideExpression (++ | --) (Value Position)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseUpdateExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -6857,6 +7246,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "YieldExpression : yield *? AssignmentExpression?",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseYieldExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/phase3c_iterators_generators_test.go",
@@ -6874,6 +7270,13 @@
           "diagCode": "cap.arg-count",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "YieldExpression : Generator.next(value) Bidirectional Resume",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseYieldExpression"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/async_iterators_test.go",
@@ -6931,6 +7334,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "SpreadElement : ... AssignmentExpression (ArrayLiteral / Arguments)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseSpreadElement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/spread_in_test.go",
@@ -6953,6 +7363,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "Arguments : ( ... AssignmentExpression ) (Generic / Native Callee)",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseSpreadElement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/spread_in_test.go",
@@ -7028,6 +7445,13 @@
           "status": "supported",
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ArrayBindingPattern : [ Elision BindingElementList? ]",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseArrayBindingElement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/phase3a_destructure_asserts_test.go",
@@ -7045,6 +7469,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ElementList : Elision AssignmentExpression",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseArgumentOrArrayLiteralElement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/spread_in_test.go",
@@ -7204,6 +7635,13 @@
           "status": "supported",
           "gofork": "erased",
           "c99": "erased",
+          "productions": [
+            {
+              "production": "SatisfiesExpression : Expression satisfies Type",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseBinaryExpressionRest"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/unknown_satisfies_test.go",
@@ -7221,6 +7659,13 @@
           "diagCode": "cap.any",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "SatisfiesExpression : Expression satisfies any",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseBinaryExpressionRest"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/unknown_satisfies_test.go",
@@ -7385,6 +7830,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "LexicalDeclaration : const BindingList ; (Module Top-Level)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseVariableStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/capability_test.go",
@@ -7409,6 +7861,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "LexicalDeclaration : (const | let | using | await using) BindingList ; (Block)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseVariableStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/capability_test.go",
@@ -7431,6 +7890,13 @@
           "diagCode": "cap.module-let",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "LexicalDeclaration : let BindingList ; (Module Top-Level)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseVariableStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/capability_test.go",
@@ -7457,6 +7923,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "VariableStatement : var VariableDeclarationList ;",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseVariableStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -7477,6 +7950,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "BindingList : LexicalBinding , LexicalBinding",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseVariableStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -7567,6 +8047,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "IfStatement : if ( Expression ) Statement (else Statement)? (Function / Block)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseIfStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/capability_test.go",
@@ -7590,6 +8077,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "IfStatement : if ( Expression ) Statement (Module Top-Level)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseIfStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -7649,6 +8143,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "DoWhileStatement : do Statement while ( Expression ) ; (Function / Block)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseDoStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -7667,6 +8168,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "DoWhileStatement : do Statement while ( Expression ) ; (Module Top-Level)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseDoStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -7722,6 +8230,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "WhileStatement : while ( Expression ) Statement (Function / Block)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseWhileStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -7746,6 +8261,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "WhileStatement : while ( Expression ) Statement (Module Top-Level)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseWhileStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -7805,6 +8327,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ForStatement : for ( LexicalDeclaration Expression ; Expression? ) Statement",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseForOrForInOrForOfStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/backend_diff_test.go",
@@ -7829,6 +8358,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ForStatement : for ( LexicalDeclaration? ; ; Expression? ) Statement",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseForOrForInOrForOfStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -7849,6 +8385,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ForStatement : for ( ... ) Statement (Module Top-Level)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseForOrForInOrForOfStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -7909,6 +8452,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ForInOfStatement : for ( ForDeclaration in Expression ) Statement (Static Object/Class)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseForOrForInOrForOfStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/for_in_decorators_test.go",
@@ -7926,6 +8476,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ForInOfStatement : for ( ForDeclaration in ArrayExpression ) Statement",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseForOrForInOrForOfStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/for_in_decorators_test.go",
@@ -7945,6 +8502,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ForInOfStatement : for ( ForDeclaration in Expression ) Statement (Module Top-Level)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseForOrForInOrForOfStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/for_in_decorators_test.go",
@@ -8005,6 +8569,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ForInOfStatement : for ( ForDeclaration of AssignmentExpression ) Statement",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseForOrForInOrForOfStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/phase3c_iterators_generators_test.go",
@@ -8028,6 +8599,13 @@
           "nirFeature": "async",
           "gofork": "supported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ForInOfStatement : for await ( ForDeclaration of AssignmentExpression ) Statement",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseForOrForInOrForOfStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/async_iterators_test.go",
@@ -8046,6 +8624,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ForDeclaration : LetOrConst BindingPattern (in ForOfStatement)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseForOrForInOrForOfStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/async_iterators_test.go",
@@ -8064,6 +8649,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ForInOfStatement : for await? ( ForDeclaration of AssignmentExpression ) Statement (Module Top-Level)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseForOrForInOrForOfStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/async_iterators_test.go",
@@ -8242,6 +8834,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "SwitchStatement : switch ( Expression ) CaseBlock (Exhaustive / Empty Case Group)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseSwitchStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/errors_test.go",
@@ -8264,6 +8863,13 @@
           "diagCode": "cap.switch-fallthrough",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "CaseClause : case Expression : StatementList (Non-Empty Fallthrough)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseSwitchStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -8323,6 +8929,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "LabelledStatement : LabelIdentifier : (IterationStatement | SwitchStatement)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseExpressionOrLabeledStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/errors_test.go",
@@ -8346,6 +8959,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "LabelledStatement : LabelIdentifier : (BlockStatement | IfStatement)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseExpressionOrLabeledStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -8407,6 +9027,13 @@
           "nirFeature": "exceptions",
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ThrowStatement : throw ErrorExpression ;",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseThrowStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/errors_test.go",
@@ -8430,6 +9057,13 @@
           "diagCode": "cap.throw-non-error",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ThrowStatement : throw NonErrorExpression ;",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseThrowStatement"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/errors_test.go",
@@ -8544,6 +9178,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "LexicalBinding : BindingIdentifierOrPattern TypeAnnotation? Initializer",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseVariableDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -8568,6 +9209,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "LexicalBinding : BindingIdentifier TypeAnnotation? (No Initializer)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseVariableDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -8622,6 +9270,13 @@
           "status": "supported",
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "BindingList : LexicalBinding | UsingDeclarationList",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseVariableDeclarationList"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/using_resource_test.go",
@@ -8639,6 +9294,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "BindingList : BindingList , LexicalBinding (Non-Using)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseVariableDeclarationList"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -8698,6 +9360,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "FunctionDeclaration : async? function *? BindingIdentifier TypeParameters? ( FormalParameters ) TypeAnnotation? { FunctionBody } (Module Top-Level)",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseFunctionDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/enum_overload_modules_test.go",
@@ -8721,6 +9390,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "HoistableDeclaration : FunctionDeclaration (Nested Block)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseFunctionDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/capability_test.go",
@@ -8781,6 +9457,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ClassDeclaration : abstract? class BindingIdentifier TypeParameters? ClassHeritage { ClassBody } (Module Top-Level)",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseClassDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/classes_test.go",
@@ -8803,6 +9486,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "Declaration : ClassDeclaration (Local Block)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseClassDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/classes_test.go",
@@ -8915,6 +9605,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "EnumDeclaration : enum BindingIdentifier { EnumBody? } (Top-Level Deterministic)",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseEnumDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/enum_overload_modules_test.go",
@@ -8932,6 +9629,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "EnumDeclaration : const? enum BindingIdentifier { ComputedEnumMember }",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseEnumDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/enum_overload_modules_test.go",
@@ -8958,6 +9662,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "Statement : EnumDeclaration (Local Block)",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseEnumDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/enum_overload_modules_test.go",
@@ -9005,6 +9716,13 @@
           "status": "supported",
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "NamespaceDeclaration : namespace IdentifierPath { NamespaceBody } | AmbientTypeModuleDeclaration",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseModuleDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/namespace_test.go",
@@ -9022,6 +9740,13 @@
           "diagCode": "cap.unsupported-declaration",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "AmbientModuleDeclaration : declare (namespace | module) ... (Non-.d.ts Value)",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseModuleDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/namespace_test.go",
@@ -9161,6 +9886,13 @@
           "status": "supported",
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ImportDeclaration : import type? ImportClause FromClause ; | import ModuleSpecifier ;",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseImportDeclarationOrImportEqualsDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/enum_overload_modules_test.go",
@@ -9178,6 +9910,13 @@
           "diagCode": "cap.ambient-value-import",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ImportDeclaration : import ValueBinding from AmbientDtsModule ;",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseImportDeclarationOrImportEqualsDeclaration"
+            }
+          ],
           "evidence": [
             {
               "file": "compiler/capability/ambient_dts_test.go",
@@ -9249,6 +9988,13 @@
           "status": "supported",
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "NameSpaceImport : * as ImportedBinding (Static Member Resolution)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseNamespaceImport"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -9267,6 +10013,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "NameSpaceImport : * as ImportedBinding (First-Class Runtime Object)",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseNamespaceImport"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/source_test.go",
@@ -9356,6 +10109,13 @@
           "status": "supported",
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "ExportDeclaration : export default AssignmentExpression ;",
+              "grammarSpec": "ECMA-262",
+              "upstreamParserFunc": "parseExportAssignment"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/enum_overload_modules_test.go",
@@ -9373,6 +10133,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "ExportAssignment : export = Expression ;",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseExportAssignment"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/enum_overload_modules_test.go",
@@ -10076,6 +10843,13 @@
           ],
           "gofork": "supported",
           "c99": "supported",
+          "productions": [
+            {
+              "production": "EnumMember : PropertyName ( = ConstantLiteralExpression )?",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseEnumMember"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/enum_overload_modules_test.go",
@@ -10093,6 +10867,13 @@
           "diagCode": "cap.unsupported-syntax",
           "gofork": "unsupported",
           "c99": "unsupported",
+          "productions": [
+            {
+              "production": "EnumMember : PropertyName = ComputedExpression",
+              "grammarSpec": "TypeScript",
+              "upstreamParserFunc": "parseEnumMember"
+            }
+          ],
           "evidence": [
             {
               "file": "tests/source/enum_overload_modules_test.go",

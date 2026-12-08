@@ -159,10 +159,15 @@ func BuildInventory(root string, opts BuildOptions) (*Inventory, UpstreamProvena
 	if err := validateFormClosure(nodes); err != nil {
 		return nil, UpstreamProvenance{}, err
 	}
+	prodSummary, err := validateAndAttachProductions(root, opts, nodes)
+	if err != nil {
+		return nil, UpstreamProvenance{}, err
+	}
 	evSummary, err := validateAndAttachEvidence(root, nodes)
 	if err != nil {
 		return nil, UpstreamProvenance{}, err
 	}
+	summary.Forms.Productions = prodSummary
 	summary.Forms.Evidence = evSummary
 	summary.GapCount = len(summary.PlannedGaps) + len(summary.DeferredGaps)
 

@@ -33,13 +33,14 @@ func RenderMarkdown(inv *Inventory) []byte {
 	b.WriteString("> 本文档由 `go run ./tools/grammar-inventory` 自动生成，严禁手工修改；机器可读真源为 [grammar-inventory-ts702.json](grammar-inventory-ts702.json)。\n")
 	fmt.Fprintf(&b, "> 上游语法基线：`%s` 标签 `%s`（提交 `%s`，`kind_generated.go` SHA-256 `%s`）\n",
 		inv.UpstreamRepo, inv.UpstreamTag, shortHash(inv.UpstreamCommit, 12), shortHash(inv.UpstreamKindSHA256, 16))
-	fmt.Fprintf(&b, "> Schema 版本：`v%d`（含细粒度 `GrammarForm` 层与可执行测试证据）；编译器契约：NIR Schema %d（`tynel-nir/%d`），双后端覆盖由 `gofork.FeatureMatrix()` 与 `c99.FeatureMatrix()` 按 `requires` / `alternatives` 依赖关系实时交叉计算。\n\n",
+	fmt.Fprintf(&b, "> Schema 版本：`v%d`（含细粒度 `GrammarForm` 层、上游语法产生式映射与可执行测试证据）；编译器契约：NIR Schema %d（`tynel-nir/%d`），双后端覆盖由 `gofork.FeatureMatrix()` 与 `c99.FeatureMatrix()` 按 `requires` / `alternatives` 依赖关系实时交叉计算。\n",
 		inv.SchemaVersion, inv.NIRSchema, inv.NIRSchema)
+	b.WriteString("> **设计原则**：TypeScript 7.0.2 的 351 个 `ast.Kind` 只是上游节点清单，不应成为 Tynel 语法兼容性的最终度量单位；真正可审计的是具体 `GrammarForm`、上下文、语义约束、诊断码、上游语法产生式与双后端执行证据。\n\n")
 
 	b.WriteString("## 1. 审计总览\n\n")
 	b.WriteString("| 统计维度 | 数量 | 说明 |\n")
 	b.WriteString("| --- | ---: | --- |\n")
-	fmt.Fprintf(&b, "| 上游 `ast.Kind` 总数 | %d | `KindUnknown` (0) .. `KindNotEmittedTypeElement` (%d) 全量盘点，零遗漏 |\n",
+	fmt.Fprintf(&b, "| 上游 `ast.Kind` 总数 | %d | `KindUnknown` (0) .. `KindNotEmittedTypeElement` (%d) 全量盘点，零遗漏（上游节点清单，非最终度量单位） |\n",
 		inv.Summary.TotalUpstreamKinds, inv.Summary.TotalUpstreamKinds-1)
 	fmt.Fprintf(&b, "| 语法树 AST 节点（`parse-tree`） | %d | `KindQualifiedName` .. `KindSourceFile`（15 个上游分组） |\n", inv.Summary.ByGroup["parse-tree"])
 	fmt.Fprintf(&b, "| 词法 Token / 运算符 / 关键字（`token`） | %d | 含字面量、运算符、赋值、关键字与 Trivia |\n", inv.Summary.ByGroup["token"])
@@ -47,6 +48,9 @@ func RenderMarkdown(inv *Inventory) []byte {
 	fmt.Fprintf(&b, "| 上游内部合成节点（`internal`） | %d | `SyntaxList`、错误恢复与转换器内部节点 |\n", inv.Summary.ByGroup["internal"])
 	fmt.Fprintf(&b, "| 细粒度 Grammar Form 拆分数 | %d | 覆盖 %d 个多上下文 `ast.Kind`（`%d` 项 `supported`、`%d` 项受限/拒绝/延期） |\n",
 		inv.Summary.Forms.TotalForms, inv.Summary.Forms.MultiFormKinds, inv.Summary.Forms.SupportedForms, inv.Summary.Forms.RestrictedForms)
+	pr := inv.Summary.Forms.Productions
+	fmt.Fprintf(&b, "| 上游语法产生式映射数 | %d | 覆盖 %d/%d 条 Form（`%d` 条规范产生式，AST 核验 `%d` 个 `typescript-go` 解析方法） |\n",
+		pr.TotalMappings, pr.FormsWithProductions, inv.Summary.Forms.TotalForms, pr.UniqueProductions, pr.VerifiedParserFuncs)
 	ev := inv.Summary.Forms.Evidence
 	fmt.Fprintf(&b, "| 可执行测试证据绑定数 | %d | 覆盖 %d/%d 条 Form（`%d` 正向、`%d` 负向、`%d` C99 差分、`%d` 条用例级 subtest 绑定；AST 核验 %d 个测试文件 / %d 个测试函数） |\n\n",
 		ev.TotalBindings, ev.FormsWithEvidence, inv.Summary.Forms.TotalForms, ev.PositiveBindings, ev.NegativeBindings, ev.DiffC99Bindings, ev.SubtestBindings, ev.VerifiedTestFiles, ev.VerifiedTestFuncs)
@@ -95,7 +99,7 @@ func RenderMarkdown(inv *Inventory) []byte {
 
 	fmt.Fprintf(&b, "## 3. 多上下文 AST Kind 的 Grammar Form 细粒度矩阵（%d 个 Kind / %d 条 Form）\n\n",
 		inv.Summary.Forms.MultiFormKinds, inv.Summary.Forms.TotalForms)
-	b.WriteString("| AST Kind | Form ID | 具体语法形式 | 上下文 | 状态 | 阻塞层 / 诊断码 | GoFork | C99 | 可执行测试证据 |\n")
+	b.WriteString("| AST Kind | Form ID | 上游语法产生式（Production / Parser） | 上下文 | 状态 | 阻塞层 / 诊断码 | GoFork | C99 | 可执行测试证据 |\n")
 	b.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	for _, n := range inv.Nodes {
 		for _, f := range n.Forms {
@@ -103,8 +107,8 @@ func RenderMarkdown(inv *Inventory) []byte {
 			if f.BlockingLayer != "" || f.DiagCode != "" {
 				blockCell = fmt.Sprintf("`%s` (%s)", dashIfEmpty(f.BlockingLayer), dashIfEmpty(f.DiagCode))
 			}
-			fmt.Fprintf(&b, "| `%s` | `%s` | `%s` | %s | `%s` | %s | `%s` | `%s` | %s |\n",
-				n.Name, f.ID, f.Form, escapeMDCell(f.Context), f.Status, blockCell, f.GoFork, f.C99, formatEvidenceCell(f.Evidence))
+			fmt.Fprintf(&b, "| `%s` | `%s` | %s | %s | `%s` | %s | `%s` | `%s` | %s |\n",
+				n.Name, f.ID, formatProductionsCell(f.Productions), escapeMDCell(f.Context), f.Status, blockCell, f.GoFork, f.C99, formatEvidenceCell(f.Evidence))
 		}
 	}
 	b.WriteString("\n")
@@ -173,6 +177,22 @@ func formatNIRCell(l LayerCoverage) string {
 		return "`" + strings.Join(parts[:4], "`, `") + "` …"
 	}
 	return "`" + strings.Join(parts, "`, `") + "`"
+}
+
+func formatProductionsCell(prods []GrammarProductionRef) string {
+	if len(prods) == 0 {
+		return "—"
+	}
+	parts := make([]string, 0, len(prods))
+	for _, p := range prods {
+		prod := escapeMDCell(p.Production)
+		if p.UpstreamParserFunc != "" {
+			parts = append(parts, fmt.Sprintf("`%s` (`%s`)", prod, p.UpstreamParserFunc))
+		} else {
+			parts = append(parts, fmt.Sprintf("`%s`", prod))
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 func formatEvidenceCell(evs []TestEvidence) string {

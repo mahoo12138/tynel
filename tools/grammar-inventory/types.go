@@ -62,24 +62,33 @@ type TestEvidence struct {
 	DiagCode string `json:"diagCode,omitempty"`
 }
 
+// GrammarProductionRef 将 Tynel 的 GrammarForm 映射到上游 ECMA-262 / TypeScript 语法产生式
+// 以及 typescript-go internal/parser/parser.go 中的真实解析方法。
+type GrammarProductionRef struct {
+	Production         string `json:"production"`
+	GrammarSpec        string `json:"grammarSpec"` // ECMA-262 | TypeScript
+	UpstreamParserFunc string `json:"upstreamParserFunc,omitempty"`
+}
+
 // GrammarForm 描述单个 AST Kind 在特定语法上下文下的细粒度能力条目（Schema v2）。
 // 同一 AST Kind（如 GetAccessor / MethodDeclaration / Parameter）在不同上下文下可能具有
-// 不同的支持状态、阻塞层、诊断码、双后端能力与可执行测试证据。
+// 不同的支持状态、阻塞层、诊断码、双后端能力、上游产生式映射与可执行测试证据。
 type GrammarForm struct {
-	ID              string         `json:"id"`
-	Form            string         `json:"form"`
-	Context         string         `json:"context"`
-	Status          string         `json:"status"` // supported | planned | deferred | rejected | not-targeted
-	BlockingLayer   string         `json:"blockingLayer,omitempty"`
-	DiagCode        string         `json:"diagCode,omitempty"`
-	NIRRequires     []string       `json:"nirRequires,omitempty"`
-	NIRAlternatives []string       `json:"nirAlternatives,omitempty"`
-	NIRTypes        []string       `json:"nirTypes,omitempty"`
-	NIRFeature      string         `json:"nirFeature,omitempty"`
-	GoFork          string         `json:"gofork"`
-	C99             string         `json:"c99"`
-	Evidence        []TestEvidence `json:"evidence,omitempty"`
-	Notes           string         `json:"notes,omitempty"`
+	ID              string                 `json:"id"`
+	Form            string                 `json:"form"`
+	Context         string                 `json:"context"`
+	Status          string                 `json:"status"` // supported | planned | deferred | rejected | not-targeted
+	BlockingLayer   string                 `json:"blockingLayer,omitempty"`
+	DiagCode        string                 `json:"diagCode,omitempty"`
+	NIRRequires     []string               `json:"nirRequires,omitempty"`
+	NIRAlternatives []string               `json:"nirAlternatives,omitempty"`
+	NIRTypes        []string               `json:"nirTypes,omitempty"`
+	NIRFeature      string                 `json:"nirFeature,omitempty"`
+	GoFork          string                 `json:"gofork"`
+	C99             string                 `json:"c99"`
+	Productions     []GrammarProductionRef `json:"productions,omitempty"`
+	Evidence        []TestEvidence         `json:"evidence,omitempty"`
+	Notes           string                 `json:"notes,omitempty"`
 }
 
 // SourceLocations 记录静态扫描到的各层源码文件定位引用。
@@ -118,14 +127,23 @@ type EvidenceSummary struct {
 	VerifiedTestFuncs int `json:"verifiedTestFuncs"`
 }
 
+// ProductionSummary 汇总上游 TypeScript / ECMA-262 语法产生式与 GrammarForm 的映射统计。
+type ProductionSummary struct {
+	TotalMappings        int `json:"totalMappings"`
+	FormsWithProductions int `json:"formsWithProductions"`
+	UniqueProductions    int `json:"uniqueProductions"`
+	VerifiedParserFuncs  int `json:"verifiedParserFuncs"`
+}
+
 // FormSummary 汇总细粒度 Grammar Form 的覆盖与受限统计。
 type FormSummary struct {
-	TotalForms      int             `json:"totalForms"`
-	MultiFormKinds  int             `json:"multiFormKinds"`
-	ByStatus        map[string]int  `json:"byStatus"`
-	SupportedForms  int             `json:"supportedForms"`
-	RestrictedForms int             `json:"restrictedForms"`
-	Evidence        EvidenceSummary `json:"evidence"`
+	TotalForms      int               `json:"totalForms"`
+	MultiFormKinds  int               `json:"multiFormKinds"`
+	ByStatus        map[string]int    `json:"byStatus"`
+	SupportedForms  int               `json:"supportedForms"`
+	RestrictedForms int               `json:"restrictedForms"`
+	Productions     ProductionSummary `json:"productions"`
+	Evidence        EvidenceSummary   `json:"evidence"`
 }
 
 // Summary 汇总覆盖率与缺口统计。

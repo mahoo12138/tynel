@@ -280,3 +280,32 @@ func TestFormClosureEnforcement(t *testing.T) {
 		t.Fatal("expected validateFormClosure to reject parent supported masking restricted form")
 	}
 }
+
+// TestUpstreamGrammarProductionMapping 验证全部 110 条 GrammarForm 均已建立
+// 上游 ECMA-262 / TypeScript 语法产生式映射，且引用的 typescript-go parser 方法均通过 AST 核验。
+func TestUpstreamGrammarProductionMapping(t *testing.T) {
+	root := repoRoot(t)
+	inv, _, err := BuildInventory(root, BuildOptions{BaselineOnly: false})
+	if err != nil {
+		t.Fatalf("BuildInventory failed: %v", err)
+	}
+	pr := inv.Summary.Forms.Productions
+	if pr.FormsWithProductions != inv.Summary.Forms.TotalForms {
+		t.Fatalf("not all GrammarForms have upstream production mappings: %d/%d", pr.FormsWithProductions, inv.Summary.Forms.TotalForms)
+	}
+	if pr.TotalMappings < inv.Summary.Forms.TotalForms || pr.UniqueProductions < 80 || pr.VerifiedParserFuncs < 30 {
+		t.Fatalf("unexpected production mapping summary: %+v", pr)
+	}
+	for _, n := range inv.Nodes {
+		for _, f := range n.Forms {
+			if len(f.Productions) == 0 {
+				t.Fatalf("GrammarForm %s missing Productions", f.ID)
+			}
+			for _, p := range f.Productions {
+				if p.Production == "" || p.GrammarSpec == "" || p.UpstreamParserFunc == "" {
+					t.Fatalf("GrammarForm %s has incomplete GrammarProductionRef: %+v", f.ID, p)
+				}
+			}
+		}
+	}
+}
