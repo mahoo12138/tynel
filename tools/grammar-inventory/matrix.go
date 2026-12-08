@@ -37,6 +37,21 @@ func resolveSpec(uk UpstreamKind) (NodeSpec, error) {
 	}
 }
 
+func lookupOpLevel(backendName string, m *backend.FeatureMatrix, op string) (backend.SupportLevel, error) {
+	if lvl, ok := m.StmtOps[op]; ok {
+		return lvl, nil
+	}
+	if lvl, ok := m.ExprOps[op]; ok {
+		return lvl, nil
+	}
+	return "", fmt.Errorf("后端 %s FeatureMatrix 未声明 NIR 操作码 %q", backendName, op)
+}
+
+// computeBackendStatus 依据 NIRRequires / NIRAlternatives / NIRTypes / NIRFeature
+// 精确计算后端支持状态，避免将“包含必填不支持操作码的多操作码节点”误判为 limited：
+//   - NIRRequires / NIRTypes / NIRFeature 中任意一项为 unsupported -> 整体 unsupported；
+//   - NIRAlternatives 表示存在不同 lowering 路径：全部 unsupported -> unsupported；
+//     部分 supported/limited 且部分 unsupported（或存在 limited）-> limited；全部 full -> supported。
 func computeBackendStatus(backendName string, m *backend.FeatureMatrix, spec NodeSpec) (string, error) {
 	switch spec.Status {
 	case "lexical", "internal":
@@ -46,59 +61,79 @@ func computeBackendStatus(backendName string, m *backend.FeatureMatrix, spec Nod
 	case "rejected", "planned", "deferred", "not-targeted":
 		return "unsupported", nil
 	}
-	if spec.Lowering == "erased" && len(spec.NIROps) == 0 && len(spec.NIRTypes) == 0 && spec.NIRFeature == "" {
+	noDeps := len(spec.NIRRequires) == 0 && len(spec.NIRAlternatives) == 0 && len(spec.NIRTypes) == 0 && spec.NIRFeature == ""
+	if spec.Lowering == "erased" && noDeps {
 		return "erased", nil
 	}
-	if len(spec.NIROps) == 0 && len(spec.NIRTypes) == 0 && spec.NIRFeature == "" {
+	if noDeps {
 		return "supported", nil
 	}
 
-	hasUnsupported := false
-	hasLimited := false
-	checkKey := func(group map[string]backend.SupportLevel, groupName, key string) error {
-		lvl, ok := group[key]
-		if !ok {
-			return fmt.Errorf("后端 %s FeatureMatrix.%s 缺少键 %q", backendName, groupName, key)
+	reqLimited := false
+	for _, op := range spec.NIRRequires {
+		lvl, err := lookupOpLevel(backendName, m, op)
+		if err != nil {
+			return "", err
 		}
 		if lvl == backend.SupportUnsupported {
-			hasUnsupported = true
-		} else if lvl == backend.SupportLimited {
-			hasLimited = true
+			return "unsupported", nil
 		}
-		return nil
-	}
-
-	for _, op := range spec.NIROps {
-		if _, ok := m.StmtOps[op]; ok {
-			if err := checkKey(m.StmtOps, "StmtOps", op); err != nil {
-				return "", err
-			}
-		} else if _, ok := m.ExprOps[op]; ok {
-			if err := checkKey(m.ExprOps, "ExprOps", op); err != nil {
-				return "", err
-			}
-		} else {
-			return "", fmt.Errorf("后端 %s FeatureMatrix 未声明 NIR 操作码 %q", backendName, op)
+		if lvl == backend.SupportLimited {
+			reqLimited = true
 		}
 	}
 	for _, tk := range spec.NIRTypes {
-		if err := checkKey(m.TypeKinds, "TypeKinds", tk); err != nil {
-			return "", err
+		lvl, ok := m.TypeKinds[tk]
+		if !ok {
+			return "", fmt.Errorf("后端 %s FeatureMatrix.TypeKinds 缺少键 %q", backendName, tk)
+		}
+		if lvl == backend.SupportUnsupported {
+			return "unsupported", nil
+		}
+		if lvl == backend.SupportLimited {
+			reqLimited = true
 		}
 	}
 	if spec.NIRFeature != "" {
-		if err := checkKey(m.Features, "Features", spec.NIRFeature); err != nil {
-			return "", err
+		lvl, ok := m.Features[spec.NIRFeature]
+		if !ok {
+			return "", fmt.Errorf("后端 %s FeatureMatrix.Features 缺少键 %q", backendName, spec.NIRFeature)
+		}
+		if lvl == backend.SupportUnsupported {
+			return "unsupported", nil
+		}
+		if lvl == backend.SupportLimited {
+			reqLimited = true
 		}
 	}
 
-	if hasUnsupported {
-		if len(spec.NIROps)+len(spec.NIRTypes) > 1 && spec.NIRFeature == "" {
+	if len(spec.NIRAlternatives) > 0 {
+		altFull := 0
+		altLimited := 0
+		altUnsupported := 0
+		for _, op := range spec.NIRAlternatives {
+			lvl, err := lookupOpLevel(backendName, m, op)
+			if err != nil {
+				return "", err
+			}
+			switch lvl {
+			case backend.SupportFull:
+				altFull++
+			case backend.SupportLimited:
+				altLimited++
+			case backend.SupportUnsupported:
+				altUnsupported++
+			}
+		}
+		if altFull == 0 && altLimited == 0 {
+			return "unsupported", nil
+		}
+		if altUnsupported > 0 || altLimited > 0 {
 			return "limited", nil
 		}
-		return "unsupported", nil
 	}
-	if hasLimited {
+
+	if reqLimited {
 		return "limited", nil
 	}
 	return "supported", nil

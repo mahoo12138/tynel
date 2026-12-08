@@ -1,8 +1,9 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "upstreamRepo": "microsoft/typescript-go",
   "upstreamTag": "typescript/v7.0.2",
-  "upstreamCommit": "2bd066d87f5b",
+  "upstreamCommit": "2bd066d87f5bafd315be9f40889d0a60b9e58e0b",
+  "upstreamKindSha256": "71938899d16c732689ba3b650faefbee06615520f315a7aaa84cecfc44deee35",
   "nirSchema": 6,
   "summary": {
     "totalUpstreamKinds": 351,
@@ -18,20 +19,44 @@
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
+      "partial": 28,
       "rejected": 7,
-      "supported": 164
+      "supported": 136
     },
     "parseTreeByStatus": {
       "deferred": 23,
       "internal": 2,
       "not-targeted": 5,
+      "partial": 26,
       "rejected": 3,
-      "supported": 108
+      "supported": 82
     },
     "semanticTokenByStatus": {
       "deferred": 8,
+      "partial": 2,
       "rejected": 4,
-      "supported": 56
+      "supported": 54
+    },
+    "forms": {
+      "totalForms": 78,
+      "multiFormKinds": 28,
+      "byStatus": {
+        "deferred": 22,
+        "not-targeted": 1,
+        "rejected": 11,
+        "supported": 44
+      },
+      "supportedForms": 44,
+      "restrictedForms": 34,
+      "evidence": {
+        "totalBindings": 104,
+        "formsWithEvidence": 78,
+        "positiveBindings": 54,
+        "negativeBindings": 34,
+        "diffC99Bindings": 15,
+        "verifiedTestFiles": 25,
+        "verifiedTestFuncs": 42
+      }
     },
     "gapCount": 31,
     "plannedGaps": null,
@@ -101,7 +126,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -123,7 +148,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -141,7 +166,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -159,7 +184,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -177,7 +202,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -195,7 +220,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -213,7 +238,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -231,7 +256,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -246,13 +271,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "number"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -285,7 +310,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "BigInt 字面量 123n 暂未实现，类型枚举已预留 KindBigInt"
     },
     {
@@ -300,13 +325,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "string"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/adapter.go",
           "bridge/tsgo/_adapter/facts.go"
@@ -343,7 +368,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX 文本节点，随 JSX 延期至独立 RFC"
     },
     {
@@ -362,7 +387,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX 空白文本节点，随 JSX 延期至独立 RFC"
     },
     {
@@ -381,7 +406,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "正则字面量 /pat/flags 暂未接入语法层，当前由 @tynel/regex 线性正则引擎提供"
     },
     {
@@ -396,13 +421,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "string"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -437,7 +462,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -465,7 +490,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "capability": [
           "compiler/capability/syntax_modules.go"
         ],
@@ -490,7 +515,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "capability": [
           "compiler/capability/syntax_modules.go"
         ],
@@ -515,7 +540,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -533,7 +558,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -551,7 +576,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -569,7 +594,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -587,7 +612,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -605,7 +630,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -623,7 +648,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -641,7 +666,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -659,7 +684,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -677,7 +702,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -692,14 +717,14 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "select",
           "is"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "可选链 ?. / ?.[] / ?.()"
     },
     {
@@ -714,13 +739,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "compare"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -742,7 +767,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -757,13 +782,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "compare"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -782,13 +807,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "compare"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -807,13 +832,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "compare"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -836,7 +861,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -859,7 +884,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -878,13 +903,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "compare"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -903,13 +928,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "compare"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -931,7 +956,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -946,14 +971,14 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "binary",
           "concat"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -972,14 +997,14 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "binary",
           "unary"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -998,13 +1023,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "binary"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1023,13 +1048,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "native"
         ],
         "gofork": "supported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1048,13 +1073,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "binary"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1073,13 +1098,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "binary"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1099,14 +1124,18 @@
         "capability": "conditional",
         "diagCode": "cap.inc-dec",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
-          "set"
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1126,14 +1155,18 @@
         "capability": "conditional",
         "diagCode": "cap.inc-dec",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
-          "set"
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1152,13 +1185,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "binary"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1177,13 +1210,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "binary"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1202,13 +1235,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "binary"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1227,13 +1260,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "binary"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1252,13 +1285,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "binary"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1277,13 +1310,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "binary"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1302,13 +1335,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "not"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1327,13 +1360,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "unary"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1352,13 +1385,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "short"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1377,13 +1410,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "short"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1405,7 +1438,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -1423,7 +1456,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -1441,7 +1474,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -1456,14 +1489,14 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "select",
           "is"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1485,7 +1518,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -1503,7 +1536,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -1518,7 +1551,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "set",
           "setField",
           "setIndex"
@@ -1526,7 +1559,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1545,15 +1578,17 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "binary",
           "concat",
-          "set"
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1572,14 +1607,18 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
-          "set"
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1598,14 +1637,18 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
-          "set"
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1624,21 +1667,23 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "native",
+        "nirRequires": [
+          "native"
+        ],
+        "nirAlternatives": [
           "set",
           "setField",
           "setIndex"
         ],
         "gofork": "supported",
-        "c99": "limited"
+        "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
       },
-      "notes": "Stage 22 S22.2b 落地：幂复合赋值 `**=` 复用 `tynel.math.pow`（支持局部/闭包/字段/静态字段/数组/访问器/for 更新，零 NIR Schema 6 扩展）；C99 后端构建前显式拒绝"
+      "notes": "Stage 22 S22.2b 落地：幂复合赋值 `**=` 复用 `tynel.math.pow`（支持局部/闭包/字段/静态字段/数组/访问器/for 更新，零 NIR Schema 6 扩展）；C99 后端因不支持必填 OpNative 构建前显式拒绝"
     },
     {
       "id": 68,
@@ -1652,14 +1697,18 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
-          "set"
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1678,14 +1727,18 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
-          "set"
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1704,14 +1757,18 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
-          "set"
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1730,14 +1787,18 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
-          "set"
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1756,14 +1817,18 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
-          "set"
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1782,14 +1847,18 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
-          "set"
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1808,14 +1877,18 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
-          "set"
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1834,9 +1907,11 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "if",
-          "not",
+          "not"
+        ],
+        "nirAlternatives": [
           "set",
           "setField",
           "setIndex"
@@ -1844,7 +1919,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1863,8 +1938,10 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "if",
+        "nirRequires": [
+          "if"
+        ],
+        "nirAlternatives": [
           "set",
           "setField",
           "setIndex"
@@ -1872,7 +1949,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1891,10 +1968,12 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "if",
           "is",
-          "short",
+          "short"
+        ],
+        "nirAlternatives": [
           "set",
           "setField",
           "setIndex"
@@ -1902,7 +1981,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1921,14 +2000,18 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
-          "set"
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
+          "set",
+          "setField",
+          "setIndex"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -1947,7 +2030,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "local",
           "param",
           "global",
@@ -1956,7 +2039,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -1997,7 +2080,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "field",
           "setField",
           "call"
@@ -2005,7 +2088,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -2030,7 +2113,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2048,7 +2131,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2066,7 +2149,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2084,7 +2167,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2102,7 +2185,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2120,7 +2203,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2138,7 +2221,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2156,7 +2239,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2174,7 +2257,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2192,7 +2275,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2210,7 +2293,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2228,7 +2311,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2246,7 +2329,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2264,7 +2347,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2282,7 +2365,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -2301,13 +2384,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "bool"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -2340,7 +2423,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2358,7 +2441,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2376,7 +2459,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2394,7 +2477,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2412,7 +2495,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2430,7 +2513,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -2452,7 +2535,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -2474,7 +2557,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2489,13 +2572,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "null"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -2526,7 +2609,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2541,13 +2624,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "call"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -2580,7 +2663,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2589,19 +2672,63 @@
       "name": "ThisKeyword",
       "group": "token",
       "section": "Reserved words",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "param"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "this.class-member",
+          "form": "class-member-this",
+          "context": "类构造器、字段初始化与方法内 this",
+          "status": "supported",
+          "nirRequires": [
+            "param"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/classes_test.go",
+              "test": "TestS73ClassCoreAndNodeDiff",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage22_s223_test.go",
+              "test": "TestS223IndependentSemaTypes",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "this.outside-class",
+          "form": "standalone-function-this",
+          "context": "类外普通函数中的动态 this",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "动态调用点绑定的函数 this 不纳入静态编译模型"
+        }
+      ],
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go",
           "compiler/sema/flow.go"
@@ -2634,7 +2761,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2649,13 +2776,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "bool"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -2688,7 +2815,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2706,7 +2833,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2725,7 +2852,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "var 声明明确拒绝，仅支持块级作用域 const / let"
     },
     {
@@ -2743,7 +2870,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -2765,7 +2892,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2783,7 +2910,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2801,7 +2928,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2819,7 +2946,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2837,7 +2964,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2855,7 +2982,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2873,7 +3000,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2891,7 +3018,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2909,7 +3036,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2927,7 +3054,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2945,7 +3072,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2963,7 +3090,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -2982,7 +3109,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "TS 4.9 auto-accessor `accessor x: T` 尚未支持"
     },
     {
@@ -3000,7 +3127,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3018,7 +3145,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3036,7 +3163,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3055,7 +3182,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3077,7 +3204,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3095,7 +3222,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3113,7 +3240,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3135,7 +3262,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3153,7 +3280,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3171,7 +3298,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3189,7 +3316,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3207,7 +3334,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3225,7 +3352,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "内置字符串变换类型（Uppercase/Lowercase/Capitalize/Uncapitalize）由 SEMA 独立求值"
     },
     {
@@ -3243,7 +3370,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3261,7 +3388,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3283,7 +3410,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3301,7 +3428,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3319,7 +3446,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3341,7 +3468,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3359,7 +3486,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3381,7 +3508,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3399,7 +3526,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3422,7 +3549,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3444,7 +3571,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3462,7 +3589,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3480,7 +3607,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3503,7 +3630,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3525,7 +3652,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3540,13 +3667,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "undefined"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -3577,7 +3704,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3586,7 +3713,7 @@
       "name": "UnknownKeyword",
       "group": "token",
       "section": "Contextual keywords",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -3596,7 +3723,43 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "unknown.type-space-and-satisfies",
+          "form": "type-space-and-satisfies-unknown",
+          "context": "类型空间约束与 satisfies unknown",
+          "status": "supported",
+          "gofork": "erased",
+          "c99": "erased",
+          "evidence": [
+            {
+              "file": "compiler/capability/unknown_satisfies_test.go",
+              "test": "TestUnknownTypeSpaceAllowedAndRuntimeRejected",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "unknown.runtime-slot",
+          "form": "unbounded-runtime-unknown-slot",
+          "context": "无界运行时值槽位（let x: unknown）",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unknown-runtime",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "compiler/capability/unknown_satisfies_test.go",
+              "test": "TestUnknownTypeSpaceAllowedAndRuntimeRejected",
+              "kind": "negative",
+              "diagCode": "cap.unknown-runtime"
+            }
+          ],
+          "notes": "无界运行时 unknown 需静态具体类型或判别联合承载"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3618,7 +3781,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3636,7 +3799,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3654,7 +3817,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3677,7 +3840,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3699,7 +3862,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3717,7 +3880,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -3736,7 +3899,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "TS 5.9/7.0 `import defer * as ns` 延迟求值导入尚未支持"
     },
     {
@@ -3754,7 +3917,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "命名空间限定类型名（如 A.B.T）由前端解析并在类型空间展开；非命名空间限定值路径按语义规则处理"
     },
     {
@@ -3763,20 +3926,65 @@
       "name": "ComputedPropertyName",
       "group": "parse-tree",
       "section": "Names",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "conditional",
         "diagCode": "cap.unsupported-syntax",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "call"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "computed-prop.well-known-symbol",
+          "form": "well-known-symbol-protocol",
+          "context": "内置协议键 [Symbol.iterator/asyncIterator/dispose/asyncDispose]",
+          "status": "supported",
+          "nirRequires": [
+            "call"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/phase3c_iterators_generators_test.go",
+              "test": "TestPhase3CIteratorsAndGeneratorsEndToEnd",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/using_resource_test.go",
+              "test": "TestS186ExplicitResourceManagement",
+              "kind": "positive"
+            }
+          ],
+          "notes": "类方法与接口协议键静态解析为固定协议槽位"
+        },
+        {
+          "id": "computed-prop.dynamic-key",
+          "form": "dynamic-computed-property",
+          "context": "任意动态计算属性名 [expr]",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/classes_test.go",
+              "test": "TestS73ClassSourceAndCapabilityRejects",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "动态属性名破坏静态对象形状契约，在适配层/能力层显式拒绝"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3798,7 +4006,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -3814,19 +4022,127 @@
       "name": "Parameter",
       "group": "parse-tree",
       "section": "Signature elements",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "param"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "param.required",
+          "form": "required-parameter",
+          "context": "普通必填参数",
+          "status": "supported",
+          "nirRequires": [
+            "param"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "param.optional-default-rest",
+          "form": "optional-default-rest-parameter",
+          "context": "非泛型函数的尾部可选、默认与 ...rest 剩余参数",
+          "status": "supported",
+          "nirRequires": [
+            "param"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/phase3a_destructure_asserts_test.go",
+              "test": "TestPhase3ADestructuringRestAndAssertionsEndToEnd",
+              "kind": "positive"
+            },
+            {
+              "file": "compiler/capability/capability_test.go",
+              "test": "TestDefaultAndOptionalParametersAreChecked",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "param.destructured",
+          "form": "destructured-parameter",
+          "context": "对象/数组解构参数",
+          "status": "supported",
+          "nirRequires": [
+            "param",
+            "let"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/phase3a_destructure_asserts_test.go",
+              "test": "TestPhase3ADestructuringRestAndAssertionsEndToEnd",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "param.ctor-property",
+          "form": "constructor-parameter-property",
+          "context": "类构造器参数属性（public/private/protected/readonly）",
+          "status": "supported",
+          "nirRequires": [
+            "param",
+            "setField"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/classes_test.go",
+              "test": "TestS73ClassCoreAndNodeDiff",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "param.generic-optional-default-rest",
+          "form": "generic-optional-default-rest-parameter",
+          "context": "泛型函数中的可选、默认或剩余参数",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-parameter",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-parameter"
+            }
+          ],
+          "notes": "泛型单态化暂未开放可选/默认/剩余参数组合，按 cap.unsupported-parameter 拒绝"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -3855,7 +4171,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -3880,7 +4196,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3899,7 +4215,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "field",
           "setField",
           "global",
@@ -3911,7 +4227,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3933,7 +4249,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "接口/对象类型中的方法签名按函数属性类型进入 SEMA 与类型表，编译期擦除"
     },
     {
@@ -3942,13 +4258,13 @@
       "name": "MethodDeclaration",
       "group": "parse-tree",
       "section": "TypeMember",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "call",
           "func"
         ],
@@ -3959,7 +4275,178 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "method-decl.class-instance",
+          "form": "class-instance-method",
+          "context": "类实例方法（含重载、abstract、override）",
+          "status": "supported",
+          "nirRequires": [
+            "call",
+            "func"
+          ],
+          "nirTypes": [
+            "object",
+            "function"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/classes_test.go",
+              "test": "TestS73ClassCoreAndNodeDiff",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/inheritance_test.go",
+              "test": "TestS74InheritanceVirtualAndSuperNodeDiff",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "method-decl.class-static",
+          "form": "class-static-method",
+          "context": "类静态方法",
+          "status": "supported",
+          "nirRequires": [
+            "call",
+            "func"
+          ],
+          "nirTypes": [
+            "object",
+            "function"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/classes_test.go",
+              "test": "TestS73ClassCoreAndNodeDiff",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "method-decl.class-private",
+          "form": "class-private-method",
+          "context": "类 #private 私有方法",
+          "status": "supported",
+          "nirRequires": [
+            "call",
+            "func"
+          ],
+          "nirTypes": [
+            "object",
+            "function"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/s202_contract_diff_test.go",
+              "test": "TestS202GoForkVsC99Stage17To18Differential",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/s202_contract_diff_test.go",
+              "test": "TestS202GoForkVsC99Stage17To18Differential",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "method-decl.class-generic",
+          "form": "class-generic-method",
+          "context": "类泛型方法（单态化）",
+          "status": "supported",
+          "nirRequires": [
+            "call",
+            "func"
+          ],
+          "nirTypes": [
+            "object",
+            "function"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/generics_protocol_test.go",
+              "test": "TestGenericsProtocolsAndGenericClassesEndToEnd",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "method-decl.class-async",
+          "form": "class-async-method",
+          "context": "类 async 异步方法",
+          "status": "supported",
+          "nirRequires": [
+            "call",
+            "await"
+          ],
+          "nirTypes": [
+            "object",
+            "promise"
+          ],
+          "nirFeature": "async",
+          "gofork": "supported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/async_promise_test.go",
+              "test": "TestS81AsyncAwaitBasicAndNested",
+              "kind": "positive"
+            }
+          ],
+          "notes": "GoFork 完整支持；C99 后端不支持 async/Promise，构建前显式拒绝"
+        },
+        {
+          "id": "method-decl.class-generator",
+          "form": "class-generator-method",
+          "context": "类同步生成器方法 *m()",
+          "status": "supported",
+          "nirRequires": [
+            "call",
+            "object",
+            "while"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/phase3c_iterators_generators_test.go",
+              "test": "TestPhase3CIteratorsAndGeneratorsEndToEnd",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "method-decl.object-literal",
+          "form": "object-literal-method",
+          "context": "对象字面量方法 { m() {} }",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "对象字面量方法仍按 cap.unsupported-syntax 拒绝（推荐使用字段函数属性或 class）"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -3978,7 +4465,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "setGlobal",
           "call"
         ],
@@ -3988,7 +4475,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4007,7 +4494,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "alloc",
           "call",
           "setField"
@@ -4018,7 +4505,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "支持类构造器、参数属性、派生类 super(...) 调用与 Error 子类构造器"
     },
     {
@@ -4027,13 +4514,13 @@
       "name": "GetAccessor",
       "group": "parse-tree",
       "section": "TypeMember",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "call"
         ],
         "nirTypes": [
@@ -4042,7 +4529,96 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "get-accessor.class-instance",
+          "form": "class-instance-getter",
+          "context": "类实例 getter（get x()）",
+          "status": "supported",
+          "nirRequires": [
+            "call"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/phase3b_accessors_generic_base_test.go",
+              "test": "TestPhase3BAccessorsAndGenericBaseEndToEnd",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "get-accessor.class-static",
+          "form": "class-static-getter",
+          "context": "类静态 getter（static get x()）",
+          "status": "supported",
+          "nirRequires": [
+            "call"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/phase3b_accessors_generic_base_test.go",
+              "test": "TestPhase3BAccessorsAndGenericBaseEndToEnd",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "get-accessor.class-private",
+          "form": "class-private-getter",
+          "context": "类私有 getter（get #x()）",
+          "status": "supported",
+          "nirRequires": [
+            "call"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/s202_contract_diff_test.go",
+              "test": "TestS202GoForkVsC99Stage17To18Differential",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/s202_contract_diff_test.go",
+              "test": "TestS202GoForkVsC99Stage17To18Differential",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "get-accessor.object-literal",
+          "form": "object-literal-getter",
+          "context": "对象字面量 getter（{ get x() {} }）",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "对象字面量 getter 按 cap.unsupported-syntax 拒绝"
+        }
+      ],
+      "sourceLocations": {
         "capability": [
           "compiler/capability/classes.go"
         ]
@@ -4055,13 +4631,13 @@
       "name": "SetAccessor",
       "group": "parse-tree",
       "section": "TypeMember",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "call"
         ],
         "nirTypes": [
@@ -4070,7 +4646,101 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "set-accessor.class-instance",
+          "form": "class-instance-setter",
+          "context": "类实例 setter（set x(v)）",
+          "status": "supported",
+          "nirRequires": [
+            "call"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/phase3b_accessors_generic_base_test.go",
+              "test": "TestPhase3BAccessorsAndGenericBaseEndToEnd",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/phase3b_accessors_generic_base_test.go",
+              "test": "TestPhase3BReadonlyGetterWriteRejected",
+              "kind": "boundary"
+            }
+          ]
+        },
+        {
+          "id": "set-accessor.class-static",
+          "form": "class-static-setter",
+          "context": "类静态 setter（static set x(v)）",
+          "status": "supported",
+          "nirRequires": [
+            "call"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/phase3b_accessors_generic_base_test.go",
+              "test": "TestPhase3BAccessorsAndGenericBaseEndToEnd",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "set-accessor.class-private",
+          "form": "class-private-setter",
+          "context": "类私有 setter（set #x(v)）",
+          "status": "supported",
+          "nirRequires": [
+            "call"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/s202_contract_diff_test.go",
+              "test": "TestS202GoForkVsC99Stage17To18Differential",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/s202_contract_diff_test.go",
+              "test": "TestS202GoForkVsC99Stage17To18Differential",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "set-accessor.object-literal",
+          "form": "object-literal-setter",
+          "context": "对象字面量 setter（{ set x(v) {} }）",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "对象字面量 setter 按 cap.unsupported-syntax 拒绝"
+        }
+      ],
+      "sourceLocations": {
         "capability": [
           "compiler/capability/classes.go"
         ]
@@ -4093,7 +4763,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "可调用对象接口签名 { (x: T): R } 尚未在 typeFromNode 中结构化提取，按不可执行对象类型拒绝（Stage 22 缺口）"
     },
     {
@@ -4112,7 +4782,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "构造器类型签名 { new (...): T } 依赖一等类构造器值模型，当前拒绝（Stage 22/RFC 评估项）"
     },
     {
@@ -4131,7 +4801,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "动态索引签名 { [k: string]: V } 与静态对象布局冲突，推荐改用 @tynel/collections 的 Map<K, V>"
     },
     {
@@ -4140,7 +4810,7 @@
       "name": "TypePredicate",
       "group": "parse-tree",
       "section": "Type",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -4150,7 +4820,58 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "forms": [
+        {
+          "id": "type-predicate.param-is",
+          "form": "param-type-guard",
+          "context": "参数类型守卫（x is T）",
+          "status": "supported",
+          "gofork": "erased",
+          "c99": "erased",
+          "evidence": [
+            {
+              "file": "tests/source/type_guards_test.go",
+              "test": "TestS92TypeGuardsAndNarrowing",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "type-predicate.asserts-param",
+          "form": "asserts-param",
+          "context": "参数断言函数（asserts x / asserts x is T）",
+          "status": "supported",
+          "gofork": "erased",
+          "c99": "erased",
+          "evidence": [
+            {
+              "file": "tests/source/phase3a_destructure_asserts_test.go",
+              "test": "TestPhase3ADestructuringRestAndAssertionsEndToEnd",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "type-predicate.asserts-this",
+          "form": "asserts-this",
+          "context": "接收者类型谓词（asserts this / this is T）",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/type_guards_test.go",
+              "test": "TestS92TypeGuardsAndNarrowing",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "asserts this 与 this is T 尚未支持，按 cap.unsupported-syntax 拒绝"
+        }
+      ],
+      "sourceLocations": {},
       "notes": "支持 x is T、asserts x 与 asserts x is T；asserts this 按 cap.unsupported-syntax 拒绝"
     },
     {
@@ -4168,7 +4889,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4193,7 +4914,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4216,7 +4937,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "new (...args) => T 构造器函数类型依赖一等类构造器值，当前未支持（Stage 22 缺口）"
     },
     {
@@ -4234,7 +4955,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4259,7 +4980,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4284,7 +5005,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4309,7 +5030,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4334,7 +5055,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4356,7 +5077,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4381,7 +5102,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4406,7 +5127,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4428,7 +5149,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4450,7 +5171,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4472,7 +5193,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4494,7 +5215,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4507,7 +5228,7 @@
       "name": "TypeOperator",
       "group": "parse-tree",
       "section": "Type",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -4516,7 +5237,48 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "type-operator.keyof-readonly",
+          "form": "keyof-and-readonly",
+          "context": "keyof T 与 readonly T[]/元组修饰",
+          "status": "supported",
+          "gofork": "erased",
+          "c99": "erased",
+          "evidence": [
+            {
+              "file": "tests/source/advanced_types_test.go",
+              "test": "TestS93AdvancedTypesAndUtilities",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/type_level_programming_test.go",
+              "test": "TestTypeLevelProgrammingEndToEnd",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "type-operator.unique-symbol",
+          "form": "unique-symbol",
+          "context": "unique symbol 类型操作符",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.bad-type",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.bad-type"
+            }
+          ],
+          "notes": "通用 unique symbol 随 SymbolKeyword 延期"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4538,7 +5300,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4560,7 +5322,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4582,7 +5344,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4607,7 +5369,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4629,7 +5391,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4651,7 +5413,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -4674,7 +5436,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "内联 import(\"./mod\").Foo 类型语法未在 typeFromNode 建模，推荐使用顶层 import type"
     },
     {
@@ -4689,7 +5451,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "let",
           "field",
           "object"
@@ -4700,7 +5462,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -4728,7 +5490,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "let",
           "index",
           "array"
@@ -4740,7 +5502,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -4768,13 +5530,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "let"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -4793,13 +5555,13 @@
       "name": "ArrayLiteralExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "array",
           "tuple"
         ],
@@ -4810,7 +5572,61 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "array-lit.homogeneous-and-tuple",
+          "form": "homogeneous-array-and-tuple",
+          "context": "同质数组、定长元组与展开 [...xs]",
+          "status": "supported",
+          "nirAlternatives": [
+            "array",
+            "tuple"
+          ],
+          "nirTypes": [
+            "array",
+            "tuple"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "diff-c99"
+            },
+            {
+              "file": "tests/source/spread_in_test.go",
+              "test": "TestS75ArrayAndTupleSpreadNodeDiff",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "array-lit.sparse-elision",
+          "form": "sparse-array-elision",
+          "context": "稀疏数组空槽（[1, , 2]）",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/spread_in_test.go",
+              "test": "TestS75NegativeRejects",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "稀疏数组空槽破坏连续定型数组语义，显式拒绝"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -4831,13 +5647,13 @@
       "name": "ObjectLiteralExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "object"
         ],
         "nirTypes": [
@@ -4846,7 +5662,59 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "object-lit.static-shorthand-spread",
+          "form": "static-shorthand-spread-object",
+          "context": "静态属性 { a: 1 }、简写属性 { a } 与展开 { ...base }",
+          "status": "supported",
+          "nirRequires": [
+            "object"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/stage22_s220_s221_test.go",
+              "test": "TestS221ShorthandPropertyAssignment",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage22_s220_s221_test.go",
+              "test": "TestS221ShorthandPropertyAssignment",
+              "kind": "diff-c99"
+            },
+            {
+              "file": "tests/source/spread_in_test.go",
+              "test": "TestS75ObjectSpreadNodeDiff",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "object-lit.method-or-accessor",
+          "form": "object-literal-method-or-accessor",
+          "context": "对象字面量内联方法或访问器（{ m() {}, get x() {} }）",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "对象字面量内联方法与访问器按 cap.unsupported-syntax 拒绝"
+        }
+      ],
+      "sourceLocations": {
         "capability": [
           "compiler/capability/capability.go",
           "compiler/capability/classes.go",
@@ -4870,7 +5738,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "field",
           "strlen",
           "len",
@@ -4879,7 +5747,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -4913,13 +5781,13 @@
       "name": "ElementAccessExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "index",
           "setIndex",
           "select"
@@ -4927,7 +5795,53 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "elem-access.array-tuple-optional",
+          "form": "array-tuple-and-optional-index",
+          "context": "数组索引、元组常量索引与可选索引 ?.[]",
+          "status": "supported",
+          "nirAlternatives": [
+            "index",
+            "setIndex",
+            "select"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "elem-access.string-index",
+          "form": "string-index-access",
+          "context": "字符串下标访问（str[i]）",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "字符串下标访问暂拒绝，请使用 @tynel/text 的 charAt/charCodeAt"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -4956,7 +5870,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "call",
           "invoke",
           "native",
@@ -4970,7 +5884,7 @@
         "gofork": "supported",
         "c99": "limited"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5003,7 +5917,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "alloc",
           "call",
           "newError"
@@ -5015,7 +5929,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go",
           "compiler/sema/flow.go"
@@ -5041,7 +5955,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "call",
           "array"
         ],
@@ -5051,7 +5965,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5084,7 +5998,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "capability": [
           "compiler/capability/capability.go"
         ]
@@ -5106,7 +6020,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5122,13 +6036,13 @@
       "name": "FunctionExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "func",
           "closure"
         ],
@@ -5139,7 +6053,56 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "func-expr.standard-and-async",
+          "form": "standard-and-async-function-expr",
+          "context": "普通与 async 函数表达式（含闭包捕获）",
+          "status": "supported",
+          "nirAlternatives": [
+            "func",
+            "closure"
+          ],
+          "nirTypes": [
+            "function"
+          ],
+          "nirFeature": "closures",
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "func-expr.generator",
+          "form": "generator-function-expr",
+          "context": "生成器函数表达式（function*() {}）",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/async_iterators_test.go",
+              "test": "TestS185AsyncIteratorRejections",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "仅支持顶层 function* 声明与类生成器方法，生成器函数表达式拒绝"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5171,7 +6134,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "func",
           "closure"
         ],
@@ -5182,7 +6145,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5218,7 +6181,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "delete obj.prop 破坏静态对象形状契约，不纳入 Tynel 语言目标"
     },
     {
@@ -5233,14 +6196,14 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "is",
           "string"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go"
         ],
@@ -5265,14 +6228,14 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "discard",
           "undefined"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "capability": [
           "compiler/capability/capability.go"
         ],
@@ -5294,7 +6257,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "await"
         ],
         "nirTypes": [
@@ -5304,7 +6267,7 @@
         "gofork": "supported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go",
           "compiler/sema/flow.go"
@@ -5324,13 +6287,13 @@
       "name": "PrefixUnaryExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "unary",
           "not",
           "binary",
@@ -5339,7 +6302,75 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "prefix-unary.value-ops",
+          "form": "logical-numeric-bitwise-unary",
+          "context": "值位置一元运算符（!、-、+、~）",
+          "status": "supported",
+          "nirAlternatives": [
+            "unary",
+            "not"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "positive"
+            },
+            {
+              "file": "compiler/capability/capability_test.go",
+              "test": "TestUnaryNumericOperators",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "prefix-unary.stmt-inc-dec",
+          "form": "statement-or-for-update-inc-dec",
+          "context": "独立语句与 for 更新位置的 ++x / --x",
+          "status": "supported",
+          "nirRequires": [
+            "binary"
+          ],
+          "nirAlternatives": [
+            "set",
+            "setField",
+            "setIndex"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "prefix-unary.value-inc-dec",
+          "form": "value-position-inc-dec",
+          "context": "表达式值位置的 ++x / --x",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.inc-dec",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.inc-dec"
+            }
+          ],
+          "notes": "禁止在表达式求值中混入自增自减副作用"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5362,15 +6393,17 @@
       "name": "PostfixUnaryExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "conditional",
         "diagCode": "cap.inc-dec",
         "lowering": "lowered",
-        "nirOps": [
-          "binary",
+        "nirRequires": [
+          "binary"
+        ],
+        "nirAlternatives": [
           "set",
           "setField",
           "setIndex"
@@ -5378,7 +6411,56 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "postfix-unary.stmt-inc-dec",
+          "form": "statement-or-for-update-inc-dec",
+          "context": "独立语句与 for 更新位置的 x++ / x--",
+          "status": "supported",
+          "nirRequires": [
+            "binary"
+          ],
+          "nirAlternatives": [
+            "set",
+            "setField",
+            "setIndex"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "postfix-unary.value-inc-dec",
+          "form": "value-position-inc-dec",
+          "context": "表达式值位置的 x++ / x--",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.inc-dec",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.inc-dec"
+            }
+          ],
+          "notes": "禁止在表达式求值中混入自增自减副作用"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5407,7 +6489,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "binary",
           "concat",
           "compare",
@@ -5421,7 +6503,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5450,13 +6532,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "select"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go"
         ],
@@ -5481,15 +6563,17 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "concat",
-          "toString",
-          "string"
+        "nirRequires": [
+          "concat"
+        ],
+        "nirAlternatives": [
+          "string",
+          "toString"
         ],
         "gofork": "supported",
         "c99": "limited"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5500,7 +6584,7 @@
           "compiler/lower/lower.go"
         ]
       },
-      "notes": "模板字符串插值，GoFork 全支持；含非字符串插值生成 OpToString，C99 后端显式拒绝 OpToString"
+      "notes": "模板字符串插值，GoFork 全支持；纯字符串插值在 C99 可用，含非字符串插值生成 OpToString 在 C99 后端显式拒绝"
     },
     {
       "id": 230,
@@ -5514,7 +6598,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "object",
           "setField",
           "while"
@@ -5522,7 +6606,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5541,13 +6625,13 @@
       "name": "SpreadElement",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "array",
           "tuple",
           "call"
@@ -5555,7 +6639,53 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "spread.array-tuple-and-call",
+          "form": "array-tuple-and-regular-call-spread",
+          "context": "数组/元组字面量与普通函数调用点展开",
+          "status": "supported",
+          "nirAlternatives": [
+            "array",
+            "tuple",
+            "call"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/spread_in_test.go",
+              "test": "TestS75ArrayAndTupleSpreadNodeDiff",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/spread_in_test.go",
+              "test": "TestS75CallSpreadNodeDiff",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "spread.generic-or-stdlib-call",
+          "form": "generic-or-stdlib-call-spread",
+          "context": "泛型函数或标准库原生调用点展开",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/spread_in_test.go",
+              "test": "TestS75NegativeRejects",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "泛型实参推导与原生 ABI 绑定暂不支持调用点展开"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5587,7 +6717,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "capability": [
           "compiler/capability/capability.go"
         ]
@@ -5600,7 +6730,7 @@
       "name": "OmittedExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "passthrough",
@@ -5610,7 +6740,43 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "omitted.array-destructuring-hole",
+          "form": "array-destructuring-hole",
+          "context": "数组解构空槽（const [, b] = arr）",
+          "status": "supported",
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/phase3a_destructure_asserts_test.go",
+              "test": "TestPhase3ADestructuringRestAndAssertionsEndToEnd",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "omitted.sparse-array-hole",
+          "form": "sparse-array-literal-hole",
+          "context": "数组字面量稀疏空槽（[1, , 2]）",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/spread_in_test.go",
+              "test": "TestS75NegativeRejects",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "稀疏数组字面量空槽显式拒绝"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5642,7 +6808,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -5665,7 +6831,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "capability": [
           "compiler/capability/capability.go"
         ]
@@ -5688,7 +6854,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go"
         ],
@@ -5714,7 +6880,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "import.meta 与 new.target 元属性尚未定义 Tynel 语义，当前按 cap.unsupported-syntax 拒绝"
     },
     {
@@ -5732,7 +6898,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "上游 Checker 内部合成表达式，不出现在源码解析树中"
     },
     {
@@ -5750,7 +6916,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5778,13 +6944,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "concat"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -5806,7 +6972,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -5828,7 +6994,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5863,7 +7029,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "capability": [
           "compiler/capability/capability.go"
         ],
@@ -5879,20 +7045,125 @@
       "name": "VariableStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "let",
           "setGlobal"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "var-stmt.module-const",
+          "form": "module-const",
+          "context": "模块顶层 const 声明",
+          "status": "supported",
+          "nirRequires": [
+            "setGlobal"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "compiler/capability/capability_test.go",
+              "test": "TestModuleConstReadInFunctionAndTDZ",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestPrograms",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "var-stmt.block-const-let-using",
+          "form": "block-const-let-using",
+          "context": "块级 const / let / using / await using 声明",
+          "status": "supported",
+          "nirRequires": [
+            "let"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "compiler/capability/capability_test.go",
+              "test": "TestLocalLetAllowed",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/using_resource_test.go",
+              "test": "TestS186ExplicitResourceManagement",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "var-stmt.module-let",
+          "form": "module-let",
+          "context": "模块顶层可变 let 声明",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.module-let",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "compiler/capability/capability_test.go",
+              "test": "TestModuleLetRejected",
+              "kind": "negative",
+              "diagCode": "cap.module-let"
+            }
+          ],
+          "notes": "禁止模块级可变全局变量，统一报 cap.module-let"
+        },
+        {
+          "id": "var-stmt.var-decl",
+          "form": "var-declaration",
+          "context": "旧式函数作用域 var 声明",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "永久拒绝 var，仅支持块级 const / let"
+        },
+        {
+          "id": "var-stmt.multi-declarator",
+          "form": "multi-declarator-statement",
+          "context": "单语句多变量声明（const a = 1, b = 2）",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "除 using 外普通变量语句一次仅支持一个声明项"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -5918,7 +7189,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "discard",
           "set",
           "setField",
@@ -5928,7 +7199,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "capability": [
           "compiler/capability/capability.go",
           "compiler/capability/tdz.go"
@@ -5947,19 +7218,63 @@
       "name": "IfStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "if"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "if-stmt.function-block",
+          "form": "function-or-block-if",
+          "context": "函数/块内 if / else 语句",
+          "status": "supported",
+          "nirRequires": [
+            "if"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "compiler/capability/capability_test.go",
+              "test": "TestIfAndLocalConst",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "if-stmt.module-top-level",
+          "form": "module-top-level-if",
+          "context": "模块顶层 if 语句",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "模块顶层控制流暂限制在函数体与 static 块内"
+        }
+      ],
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go"
         ],
@@ -5985,7 +7300,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "while",
           "if",
           "break"
@@ -5993,7 +7308,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go",
           "compiler/sema/flow.go"
@@ -6019,13 +7334,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "while"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go",
           "compiler/sema/flow.go"
@@ -6045,13 +7360,13 @@
       "name": "ForStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "while",
           "let",
           "set"
@@ -6059,7 +7374,71 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "for-stmt.bounded-loop",
+          "form": "bounded-for-loop",
+          "context": "函数内带条件的标准 for (init; cond; update)",
+          "status": "supported",
+          "nirRequires": [
+            "while",
+            "let",
+            "set"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "for-stmt.omitted-cond",
+          "form": "for-omitted-condition",
+          "context": "省略条件的无限循环 for (;;)",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "省略条件子句的 for(;;) 暂拒绝（请使用 while (true)）"
+        },
+        {
+          "id": "for-stmt.module-top-level",
+          "form": "module-top-level-for",
+          "context": "模块顶层 for 循环",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ]
+        }
+      ],
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go",
           "compiler/sema/flow.go"
@@ -6079,13 +7458,13 @@
       "name": "ForInStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "while",
           "array",
           "index",
@@ -6094,7 +7473,67 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "for-in.static-object-class",
+          "form": "static-object-or-class-for-in",
+          "context": "函数内静态对象/接口/交叉对象/类实例 for...in",
+          "status": "supported",
+          "nirRequires": [
+            "while",
+            "array",
+            "index",
+            "string"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/for_in_decorators_test.go",
+              "test": "TestS187ForInAndDecorators",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "for-in.array",
+          "form": "array-for-in",
+          "context": "数组上的 for...in",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/for_in_decorators_test.go",
+              "test": "TestS187ForInAndDecorators",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "数组遍历请使用 for...of 或下标循环"
+        },
+        {
+          "id": "for-in.module-top-level",
+          "form": "module-top-level-for-in",
+          "context": "模块顶层 for...in",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/for_in_decorators_test.go",
+              "test": "TestS187ForInAndDecorators",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ]
+        }
+      ],
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go"
         ],
@@ -6113,21 +7552,107 @@
       "name": "ForOfStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
-          "while",
+        "nirRequires": [
+          "while"
+        ],
+        "nirAlternatives": [
           "index",
           "call"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "for-of.sync-iterable",
+          "form": "sync-iterable-for-of",
+          "context": "函数内数组、Generator 与 [Symbol.iterator]() 类",
+          "status": "supported",
+          "nirRequires": [
+            "while"
+          ],
+          "nirAlternatives": [
+            "index",
+            "call"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/phase3c_iterators_generators_test.go",
+              "test": "TestPhase3CIteratorsAndGeneratorsEndToEnd",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "for-of.async-iterable",
+          "form": "for-await-of",
+          "context": "async 函数内 for await...of（AsyncGenerator/[Symbol.asyncIterator]()/Promise[]）",
+          "status": "supported",
+          "nirRequires": [
+            "while",
+            "await"
+          ],
+          "nirTypes": [
+            "promise"
+          ],
+          "nirFeature": "async",
+          "gofork": "supported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/async_iterators_test.go",
+              "test": "TestS185AsyncIteratorsAndGeneratorsEndToEnd",
+              "kind": "positive"
+            }
+          ],
+          "notes": "GoFork 完整支持；C99 不支持 async/Promise，构建前显式拒绝"
+        },
+        {
+          "id": "for-of.destructured-target",
+          "form": "destructured-loop-variable-for-of",
+          "context": "解构循环变量 for (const [k, v] of ...)",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/async_iterators_test.go",
+              "test": "TestS185AsyncIteratorRejections",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ]
+        },
+        {
+          "id": "for-of.module-top-level",
+          "form": "module-top-level-for-of",
+          "context": "模块顶层 for...of",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/async_iterators_test.go",
+              "test": "TestS185AsyncIteratorRejections",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ]
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -6156,13 +7681,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "continue"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go"
         ],
@@ -6188,13 +7713,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "break"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go",
           "compiler/sema/flow.go"
@@ -6221,13 +7746,13 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "return"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go"
         ],
@@ -6257,7 +7782,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JavaScript 非严格模式 with 语句永久不纳入目标"
     },
     {
@@ -6266,13 +7791,13 @@
       "name": "SwitchStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "if",
           "compare",
           "while",
@@ -6281,7 +7806,54 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "switch-stmt.exhaustive-and-empty-group",
+          "form": "exhaustive-and-empty-case-group",
+          "context": "判别联合/枚举穷尽检查与空 case 合并",
+          "status": "supported",
+          "nirRequires": [
+            "if",
+            "compare",
+            "while",
+            "break"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/errors_test.go",
+              "test": "TestS72BuiltinErrorSubtypesAndSwitch",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/backend_diff_extended_test.go",
+              "test": "TestS132ExtendedBackendDiffGoForkVsC99",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "switch-stmt.non-empty-fallthrough",
+          "form": "non-empty-case-fallthrough",
+          "context": "非空 case 隐式穿透",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.switch-fallthrough",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.switch-fallthrough"
+            }
+          ],
+          "notes": "禁止非空 case 隐式穿透，统一报 cap.switch-fallthrough"
+        }
+      ],
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go",
           "compiler/sema/flow.go"
@@ -6301,13 +7873,13 @@
       "name": "LabeledStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "while",
           "break",
           "continue"
@@ -6315,7 +7887,47 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "labeled-stmt.loop-or-switch",
+          "form": "loop-and-switch-label",
+          "context": "循环与 switch 语句标签",
+          "status": "supported",
+          "nirRequires": [
+            "while",
+            "break",
+            "continue"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/errors_test.go",
+              "test": "TestS71ErrorsAndUnwinding",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "labeled-stmt.block-or-if",
+          "form": "block-or-if-label",
+          "context": "普通语句块或 if 标签",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/source_test.go",
+              "test": "TestErrors",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ]
+        }
+      ],
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go"
         ],
@@ -6340,7 +7952,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "throw"
         ],
         "nirTypes": [
@@ -6350,7 +7962,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "sema": [
           "compiler/sema/check.go",
           "compiler/sema/flow.go"
@@ -6376,7 +7988,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "try"
         ],
         "nirTypes": [
@@ -6386,7 +7998,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -6418,7 +8030,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "debugger 语句尚未对接 tynel debug 断点，当前按 cap.unsupported-syntax 拒绝"
     },
     {
@@ -6433,14 +8045,14 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "let",
           "setGlobal"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -6474,7 +8086,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -6496,20 +8108,65 @@
       "name": "FunctionDeclaration",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "call",
           "return"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "func-decl.top-level",
+          "form": "top-level-function-decl",
+          "context": "模块顶层具名函数（含泛型、重载、async、function*）",
+          "status": "supported",
+          "nirRequires": [
+            "call",
+            "return"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/enum_overload_modules_test.go",
+              "test": "TestS76FunctionAndMethodOverloads",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/backend_diff_test.go",
+              "test": "TestS103DifferentialGoForkVsC99Backend",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "func-decl.nested",
+          "form": "nested-function-decl",
+          "context": "块内嵌套 function 声明",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "compiler/capability/capability_test.go",
+              "test": "TestFunctionDeclarationSkeletonRejected",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "块内局部函数请使用箭头函数或函数表达式"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -6525,13 +8182,13 @@
       "name": "ClassDeclaration",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "alloc",
           "object",
           "call"
@@ -6542,7 +8199,56 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "class-decl.top-level",
+          "form": "top-level-class-decl",
+          "context": "模块顶层类声明（含泛型、继承、抽象类、访问器、#private、static 块）",
+          "status": "supported",
+          "nirRequires": [
+            "alloc",
+            "object",
+            "call"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/classes_test.go",
+              "test": "TestS73ClassCoreAndNodeDiff",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage22_s224_test.go",
+              "test": "TestS224ExpressionsAndStaticBlocks",
+              "kind": "diff-c99"
+            }
+          ]
+        },
+        {
+          "id": "class-decl.local-block",
+          "form": "local-block-class-decl",
+          "context": "函数/块内局部 class 声明",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/classes_test.go",
+              "test": "TestS73ClassSourceAndCapabilityRejects",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "局部类声明随 RFC 0009 一等类值模型统筹评估"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -6570,7 +8276,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -6598,7 +8304,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -6617,20 +8323,77 @@
       "name": "EnumDeclaration",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "number",
           "string"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "enum-decl.top-level-deterministic",
+          "form": "top-level-deterministic-enum",
+          "context": "顶层确定性数字/字符串 enum",
+          "status": "supported",
+          "nirAlternatives": [
+            "number",
+            "string"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/enum_overload_modules_test.go",
+              "test": "TestS76EnumNumericAndString",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "enum-decl.const-or-computed",
+          "form": "const-enum-or-computed-member",
+          "context": "const enum、运行时计算成员或数字反向映射",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/enum_overload_modules_test.go",
+              "test": "TestS76NegativeRejects",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ]
+        },
+        {
+          "id": "enum-decl.local-block",
+          "form": "local-block-enum",
+          "context": "函数/块内局部 enum 声明",
+          "status": "deferred",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/enum_overload_modules_test.go",
+              "test": "TestS76NegativeRejects",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ]
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -6658,7 +8421,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -6686,7 +8449,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -6708,7 +8471,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -6740,7 +8503,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "UMD 全局导出 `export as namespace Foo` 属于浏览器脚本全局形态，不纳入目标"
     },
     {
@@ -6759,7 +8522,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "CommonJS `import x = require(...)` 与旧式命名空间别名不纳入目标，请使用 ESM import"
     },
     {
@@ -6777,7 +8540,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/adapter.go",
           "bridge/tsgo/_adapter/facts.go"
@@ -6806,7 +8569,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/adapter.go",
           "bridge/tsgo/_adapter/facts.go"
@@ -6829,7 +8592,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/adapter.go",
           "bridge/tsgo/_adapter/facts.go"
@@ -6852,7 +8615,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/adapter.go",
           "bridge/tsgo/_adapter/facts.go"
@@ -6875,7 +8638,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -6888,7 +8651,7 @@
       "name": "ExportAssignment",
       "group": "parse-tree",
       "section": "Element",
-      "status": "supported",
+      "status": "partial",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -6898,7 +8661,43 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "forms": [
+        {
+          "id": "export-assign.esm-default",
+          "form": "esm-export-default",
+          "context": "ESM 默认导出（export default expr）",
+          "status": "supported",
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/source/enum_overload_modules_test.go",
+              "test": "TestS76DefaultExportAndExportStar",
+              "kind": "positive"
+            }
+          ]
+        },
+        {
+          "id": "export-assign.cjs-equals",
+          "form": "cjs-export-equals",
+          "context": "CommonJS 导出赋值（export = expr）",
+          "status": "not-targeted",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-syntax",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/source/enum_overload_modules_test.go",
+              "test": "TestS76NegativeRejects",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-syntax"
+            }
+          ],
+          "notes": "CommonJS 导出语法永久不纳入目标"
+        }
+      ],
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -6926,7 +8725,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/adapter.go",
           "bridge/tsgo/_adapter/facts.go"
@@ -6955,7 +8754,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/adapter.go",
           "bridge/tsgo/_adapter/facts.go"
@@ -6978,7 +8777,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -7000,7 +8799,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -7022,7 +8821,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "上游语法错误恢复占位节点，语法阶段已报源码错误"
     },
     {
@@ -7041,7 +8840,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "仅用于 CommonJS import x = require(\"...\")，不纳入目标"
     },
     {
@@ -7060,7 +8859,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX/TSX 语法保留给独立 UI/跨端 RFC，当前全量拒绝"
     },
     {
@@ -7079,7 +8878,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX/TSX 自闭合元素，延期至独立 RFC"
     },
     {
@@ -7098,7 +8897,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX/TSX 开始标签，延期至独立 RFC"
     },
     {
@@ -7117,7 +8916,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX/TSX 闭合标签，延期至独立 RFC"
     },
     {
@@ -7136,7 +8935,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX/TSX Fragment <>...</>，延期至独立 RFC"
     },
     {
@@ -7155,7 +8954,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX/TSX Fragment 开始标记，延期至独立 RFC"
     },
     {
@@ -7174,7 +8973,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX/TSX Fragment 闭合标记，延期至独立 RFC"
     },
     {
@@ -7193,7 +8992,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX/TSX 属性节点，延期至独立 RFC"
     },
     {
@@ -7212,7 +9011,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX/TSX 属性列表，延期至独立 RFC"
     },
     {
@@ -7231,7 +9030,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX/TSX 展开属性 {...props}，延期至独立 RFC"
     },
     {
@@ -7250,7 +9049,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX/TSX 内嵌表达式 {expr}，延期至独立 RFC"
     },
     {
@@ -7269,7 +9068,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSX/TSX 命名空间标签 ns:tag，延期至独立 RFC"
     },
     {
@@ -7284,14 +9083,14 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "if",
           "compare"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -7322,7 +9121,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -7353,7 +9152,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -7375,7 +9174,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "try"
         ],
         "nirTypes": [
@@ -7385,7 +9184,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -7417,7 +9216,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -7443,7 +9242,7 @@
         "gofork": "unsupported",
         "c99": "unsupported"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "ImportAttributes 的单个键值项，随 ImportAttributes 按 cap.unsupported-syntax 显式拒绝"
     },
     {
@@ -7458,7 +9257,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "object"
         ],
         "nirTypes": [
@@ -7467,7 +9266,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -7496,7 +9295,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "object"
         ],
         "nirTypes": [
@@ -7505,7 +9304,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -7534,7 +9333,7 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirRequires": [
           "object",
           "field"
         ],
@@ -7544,7 +9343,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
@@ -7571,14 +9370,14 @@
         "sema": "checked",
         "capability": "allowed",
         "lowering": "lowered",
-        "nirOps": [
+        "nirAlternatives": [
           "number",
           "string"
         ],
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
@@ -7600,7 +9399,7 @@
         "gofork": "supported",
         "c99": "supported"
       },
-      "refs": {
+      "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/lsp.go"
         ]
@@ -7622,7 +9421,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7640,7 +9439,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7658,7 +9457,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7676,7 +9475,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7694,7 +9493,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7712,7 +9511,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7730,7 +9529,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7748,7 +9547,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7766,7 +9565,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7784,7 +9583,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7802,7 +9601,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7820,7 +9619,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7838,7 +9637,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7856,7 +9655,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7874,7 +9673,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7892,7 +9691,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7910,7 +9709,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7928,7 +9727,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7946,7 +9745,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7964,7 +9763,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -7982,7 +9781,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8000,7 +9799,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8018,7 +9817,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8036,7 +9835,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8054,7 +9853,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8072,7 +9871,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8090,7 +9889,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8108,7 +9907,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8126,7 +9925,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8144,7 +9943,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8162,7 +9961,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8180,7 +9979,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8198,7 +9997,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8216,7 +10015,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8234,7 +10033,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8252,7 +10051,7 @@
         "gofork": "erased",
         "c99": "erased"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "JSDoc 注释节点由前端解析供 docgen/LSP 消费，不参与运行时编译"
     },
     {
@@ -8270,7 +10069,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "上游解析器/转换器内部合成节点，不出现在标准 TypeScript 源码 AST 中"
     },
     {
@@ -8288,7 +10087,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "上游解析器/转换器内部合成节点，不出现在标准 TypeScript 源码 AST 中"
     },
     {
@@ -8306,7 +10105,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "上游解析器/转换器内部合成节点，不出现在标准 TypeScript 源码 AST 中"
     },
     {
@@ -8324,7 +10123,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "上游解析器/转换器内部合成节点，不出现在标准 TypeScript 源码 AST 中"
     },
     {
@@ -8342,7 +10141,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "上游解析器/转换器内部合成节点，不出现在标准 TypeScript 源码 AST 中"
     },
     {
@@ -8360,7 +10159,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "上游解析器/转换器内部合成节点，不出现在标准 TypeScript 源码 AST 中"
     },
     {
@@ -8378,7 +10177,7 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "refs": {},
+      "sourceLocations": {},
       "notes": "上游解析器/转换器内部合成节点，不出现在标准 TypeScript 源码 AST 中"
     }
   ]

@@ -19,13 +19,22 @@ func FormatJSON(inv *Inventory) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+func shortHash(h string, n int) string {
+	if len(h) <= n {
+		return h
+	}
+	return h[:n]
+}
+
 // RenderMarkdown 由 Inventory 确定性生成完整 Markdown 审计报告。
 func RenderMarkdown(inv *Inventory) []byte {
 	var b strings.Builder
 	b.WriteString("# TypeScript 7.0.2 Grammar Inventory（机器可审计六层覆盖矩阵）\n\n")
 	b.WriteString("> 本文档由 `go run ./tools/grammar-inventory` 自动生成，严禁手工修改；机器可读真源为 [grammar-inventory-ts702.json](grammar-inventory-ts702.json)。\n")
-	fmt.Fprintf(&b, "> 上游语法基线：`%s` 标签 `%s`（提交 `%s`）\n", inv.UpstreamRepo, inv.UpstreamTag, inv.UpstreamCommit)
-	fmt.Fprintf(&b, "> 编译器契约：NIR Schema %d（`tynel-nir/%d`），双后端覆盖由 `gofork.FeatureMatrix()` 与 `c99.FeatureMatrix()` 实时交叉计算。\n\n", inv.NIRSchema, inv.NIRSchema)
+	fmt.Fprintf(&b, "> 上游语法基线：`%s` 标签 `%s`（提交 `%s`，`kind_generated.go` SHA-256 `%s`）\n",
+		inv.UpstreamRepo, inv.UpstreamTag, shortHash(inv.UpstreamCommit, 12), shortHash(inv.UpstreamKindSHA256, 16))
+	fmt.Fprintf(&b, "> Schema 版本：`v%d`（含细粒度 `GrammarForm` 层与可执行测试证据）；编译器契约：NIR Schema %d（`tynel-nir/%d`），双后端覆盖由 `gofork.FeatureMatrix()` 与 `c99.FeatureMatrix()` 按 `requires` / `alternatives` 依赖关系实时交叉计算。\n\n",
+		inv.SchemaVersion, inv.NIRSchema, inv.NIRSchema)
 
 	b.WriteString("## 1. 审计总览\n\n")
 	b.WriteString("| 统计维度 | 数量 | 说明 |\n")
@@ -35,14 +44,20 @@ func RenderMarkdown(inv *Inventory) []byte {
 	fmt.Fprintf(&b, "| 语法树 AST 节点（`parse-tree`） | %d | `KindQualifiedName` .. `KindSourceFile`（15 个上游分组） |\n", inv.Summary.ByGroup["parse-tree"])
 	fmt.Fprintf(&b, "| 词法 Token / 运算符 / 关键字（`token`） | %d | 含字面量、运算符、赋值、关键字与 Trivia |\n", inv.Summary.ByGroup["token"])
 	fmt.Fprintf(&b, "| JSDoc 节点（`jsdoc`） | %d | 编译期擦除，供 `docgen` / `lsp` 消费 |\n", inv.Summary.ByGroup["jsdoc"])
-	fmt.Fprintf(&b, "| 上游内部合成节点（`internal`） | %d | `SyntaxList`、错误恢复与转换器内部节点 |\n\n", inv.Summary.ByGroup["internal"])
+	fmt.Fprintf(&b, "| 上游内部合成节点（`internal`） | %d | `SyntaxList`、错误恢复与转换器内部节点 |\n", inv.Summary.ByGroup["internal"])
+	fmt.Fprintf(&b, "| 细粒度 Grammar Form 拆分数 | %d | 覆盖 %d 个多上下文 `ast.Kind`（`%d` 项 `supported`、`%d` 项受限/拒绝/延期） |\n",
+		inv.Summary.Forms.TotalForms, inv.Summary.Forms.MultiFormKinds, inv.Summary.Forms.SupportedForms, inv.Summary.Forms.RestrictedForms)
+	ev := inv.Summary.Forms.Evidence
+	fmt.Fprintf(&b, "| 可执行测试证据绑定数 | %d | 覆盖 %d/%d 条 Form（`%d` 正向、`%d` 负向、`%d` C99 差分；AST 核验 %d 个测试文件 / %d 个测试函数） |\n\n",
+		ev.TotalBindings, ev.FormsWithEvidence, inv.Summary.Forms.TotalForms, ev.PositiveBindings, ev.NegativeBindings, ev.DiffC99Bindings, ev.VerifiedTestFiles, ev.VerifiedTestFuncs)
 
 	b.WriteString("### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）\n\n")
 	b.WriteString("| 状态 | 数量 | 含义 |\n")
 	b.WriteString("| --- | ---: | --- |\n")
 	for _, row := range []struct{ key, desc string }{
-		{"supported", "Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 均打通（子边界见备注）"},
-		{"planned", "已识别的真实语法缺口，纳入下一阶段（Stage 22）系统性收敛候选"},
+		{"supported", "Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制"},
+		{"partial", "多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式"},
+		{"planned", "已识别的真实语法缺口，纳入当前路线图收敛候选"},
 		{"deferred", "技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型）"},
 		{"rejected", "明确永久拒绝的安全/静态性红线（`as`、`<T>x`、`x!`）"},
 		{"not-targeted", "永久不纳入目标的 JS/CJS 历史语法（`with`、`delete`、`import = require`、`export as namespace`）"},
@@ -53,15 +68,19 @@ func RenderMarkdown(inv *Inventory) []byte {
 	b.WriteString("\n")
 
 	b.WriteString("## 2. 已审计的真实缺口台账（Planned & Deferred）\n\n")
-	b.WriteString("### 2.1 Planned 缺口（Stage 22 优先收敛候选）\n\n")
-	b.WriteString("| AST Kind | 分组 | 当前阻塞层 | 诊断码 | 边界说明 |\n")
-	b.WriteString("| --- | --- | --- | --- | --- |\n")
-	for _, n := range inv.Nodes {
-		if n.Status != "planned" {
-			continue
+	b.WriteString("### 2.1 Planned 缺口\n\n")
+	if len(inv.Summary.PlannedGaps) == 0 {
+		b.WriteString("当前 `planned` 缺口已清零（0 项）。\n")
+	} else {
+		b.WriteString("| AST Kind | 分组 | 当前阻塞层 | 诊断码 | 边界说明 |\n")
+		b.WriteString("| --- | --- | --- | --- | --- |\n")
+		for _, n := range inv.Nodes {
+			if n.Status != "planned" {
+				continue
+			}
+			fmt.Fprintf(&b, "| `%s` | `%s` | Parser=`%s` / SEMA=`%s` / Cap=`%s` | `%s` | %s |\n",
+				n.Name, n.Section, n.Layers.Parser, n.Layers.SEMA, n.Layers.Capability, dashIfEmpty(n.Layers.DiagCode), escapeMDCell(n.Notes))
 		}
-		fmt.Fprintf(&b, "| `%s` | `%s` | Parser=`%s` / SEMA=`%s` / Cap=`%s` | `%s` | %s |\n",
-			n.Name, n.Section, n.Layers.Parser, n.Layers.SEMA, n.Layers.Capability, dashIfEmpty(n.Layers.DiagCode), escapeMDCell(n.Notes))
 	}
 	b.WriteString("\n### 2.2 Deferred 节点（待独立 RFC）\n\n")
 	b.WriteString("| AST Kind | 分组 | 诊断码 | 说明 |\n")
@@ -74,7 +93,23 @@ func RenderMarkdown(inv *Inventory) []byte {
 	}
 	b.WriteString("\n")
 
-	b.WriteString("## 3. 完整语法树 AST 节点六层覆盖矩阵（141 项）\n\n")
+	fmt.Fprintf(&b, "## 3. 多上下文 AST Kind 的 Grammar Form 细粒度矩阵（%d 个 Kind / %d 条 Form）\n\n",
+		inv.Summary.Forms.MultiFormKinds, inv.Summary.Forms.TotalForms)
+	b.WriteString("| AST Kind | Form ID | 具体语法形式 | 上下文 | 状态 | 阻塞层 / 诊断码 | GoFork | C99 | 可执行测试证据 |\n")
+	b.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	for _, n := range inv.Nodes {
+		for _, f := range n.Forms {
+			blockCell := "—"
+			if f.BlockingLayer != "" || f.DiagCode != "" {
+				blockCell = fmt.Sprintf("`%s` (%s)", dashIfEmpty(f.BlockingLayer), dashIfEmpty(f.DiagCode))
+			}
+			fmt.Fprintf(&b, "| `%s` | `%s` | `%s` | %s | `%s` | %s | `%s` | `%s` | %s |\n",
+				n.Name, f.ID, f.Form, escapeMDCell(f.Context), f.Status, blockCell, f.GoFork, f.C99, formatEvidenceCell(f.Evidence))
+		}
+	}
+	b.WriteString("\n")
+
+	b.WriteString("## 4. 完整语法树 AST 节点六层覆盖矩阵（141 项）\n\n")
 	b.WriteString("| ID | AST Node | 分组 | 状态 | Parser | SEMA | Capability | Lowering | NIR | GoFork | C99 | 边界说明 |\n")
 	b.WriteString("| ---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	for _, n := range inv.Nodes {
@@ -88,7 +123,7 @@ func RenderMarkdown(inv *Inventory) []byte {
 	}
 	b.WriteString("\n")
 
-	b.WriteString("## 4. 具独立语义的 Token / 运算符 / 关键字覆盖矩阵\n\n")
+	b.WriteString("## 5. 具独立语义的 Token / 运算符 / 关键字覆盖矩阵\n\n")
 	b.WriteString("| ID | Token Kind | 分组 | 状态 | Parser | SEMA | Capability | Lowering | NIR | GoFork | C99 | 边界说明 |\n")
 	b.WriteString("| ---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	for _, n := range inv.Nodes {
@@ -105,7 +140,7 @@ func RenderMarkdown(inv *Inventory) []byte {
 	}
 	b.WriteString("\n")
 
-	b.WriteString("## 5. 其余词法 Token、JSDoc 与内部节点统计\n\n")
+	b.WriteString("## 6. 其余词法 Token、JSDoc 与内部节点统计\n\n")
 	fmt.Fprintf(&b, "- **纯词法分隔符 / Trivia / 上下文关键字**：共 %d 项，统一标记为 `lexical`，由上游词法器与语法器消费，不构成独立语义节点；完整清单见 [grammar-inventory-ts702.json](grammar-inventory-ts702.json)。\n",
 		inv.Summary.ByStatus["lexical"])
 	fmt.Fprintf(&b, "- **JSDoc 节点**：共 %d 项（`KindJSDocTypeExpression` .. `KindJSDocImportTag`），统一标记为 `erased`，供 `tynel doc` 与 `tynel lsp` 消费。\n",
@@ -125,7 +160,8 @@ func formatCapCell(l LayerCoverage) string {
 
 func formatNIRCell(l LayerCoverage) string {
 	var parts []string
-	parts = append(parts, l.NIROps...)
+	parts = append(parts, l.NIRRequires...)
+	parts = append(parts, l.NIRAlternatives...)
 	parts = append(parts, l.NIRTypes...)
 	if len(parts) == 0 {
 		if l.Lowering == "erased" {
@@ -139,6 +175,17 @@ func formatNIRCell(l LayerCoverage) string {
 	return "`" + strings.Join(parts, "`, `") + "`"
 }
 
+func formatEvidenceCell(evs []TestEvidence) string {
+	if len(evs) == 0 {
+		return "—"
+	}
+	parts := make([]string, 0, len(evs))
+	for _, e := range evs {
+		parts = append(parts, fmt.Sprintf("`%s` (%s)", e.Test, e.Kind))
+	}
+	return strings.Join(parts, ", ")
+}
+
 func dashIfEmpty(s string) string {
 	if s == "" {
 		return "—"
@@ -149,4 +196,3 @@ func dashIfEmpty(s string) string {
 func escapeMDCell(s string) string {
 	return strings.ReplaceAll(s, "|", `\|`)
 }
-

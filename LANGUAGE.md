@@ -118,7 +118,8 @@ Tynel 维护受控的 Go Toolchain Fork（`tynel-toolchain/1`，overlay 模式�
 
 | 状态 | 含义 |
 | --- | --- |
-| `supported` | Parser、SEMA、Capability、Lowering、NIR 与 Go Fork 后端均打通并通过正/负/边界/组合测试（若个别子写法受限，必须在备注或对应 Token 条目中显式列出） |
+| `supported` | Parser、SEMA、Capability、Lowering、NIR 与 Go Fork 后端完整打通并通过正/负/边界/组合测试，无未拆分上下文限制 |
+| `partial` | 多上下文 AST Kind：已在 Grammar Inventory v2 中拆分为独立 `GrammarForm`，同时包含 `supported` 形式与显式 `rejected`/`deferred`/`not-targeted` 形式（严禁不拆分而含糊标注） |
 | `planned` | 已确认的真实语言/语法缺口，纳入路线图待系统性收敛，当前有明确阻塞层记录 |
 | `rejected` | 属于明确的语言安全或静态性红线，当前与长期均稳定拒绝并给出固定错误码（如 `any`、`as`、`<T>x`、`x!`、`==`、`!=`、`var`） |
 | `deferred` | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、`bigint`、正则字面量、构造器类型、动态索引签名） |
@@ -177,7 +178,7 @@ Tynel 维护受控的 Go Toolchain Fork（`tynel-toolchain/1`，overlay 模式�
 
 截至 2026-12-07（基线提交 `16d31c4`），Tynel 已完成 Stage 0–20 全部主线及 Stage 21 稳定化与多平台 CI 适配，并建立了覆盖上游 TypeScript 7.0.2 全部 **351 个 `ast.Kind`** 的机器可审计六层矩阵：
 
-- **语法树 AST 覆盖（141 项 `parse-tree` 节点）**：`98` 项 `supported`、`11` 项 `planned` 缺口、`22` 项 `deferred`、`3` 项永久 `rejected`（类型逃逸红线）、`5` 项 `not-targeted`、`2` 项上游内部占位；
+- <!-- grammar-inventory:language-stats:start -->**语法树 AST 覆盖（141 项 `parse-tree` 节点，Schema v2）**：`82` 项 `supported`、`26` 项 `partial`（多上下文节点已拆分为独立 `GrammarForm`）、`0` 项 `planned` 缺口、`23` 项 `deferred`、`3` 项永久 `rejected`（类型逃逸红线）、`5` 项 `not-targeted`、`2` 项上游内部占位；具独立语义 Token 中 `54` 项 `supported`、`2` 项 `partial`、`0` 项 `planned`、`8` 项 `deferred`、`4` 项 `rejected`；共拆出 `78` 条 `GrammarForm`（`44` `supported` / `34` 受限）<!-- grammar-inventory:language-stats:end -->；
 - **独立语义与类型系统**：`compiler/sema` 支持结构子类型、递归类型、判别联合、交叉类型、`keyof`、索引访问、条件类型/`infer`（含 S21-C 型变感知交集合并）、映射类型、模板字面量类型、可变参数元组、`unknown`、`satisfies`、泛型上下文推导、类型求值缓存与步数预算；
 - **运行时与标准库**：17 个 `@tynel/*` 模块、322 项 Native ABI 绑定，覆盖任务/通道/多路选择/同步原语/顺序一致原子操作/定时器/网络/文件/正则/JSON/加密/测试，含 Stage 21 句柄销毁与资源回收加固；
 - **双后端与多平台**：Go Fork 生产后端（ABI v1）与 C99 差分后端（ABI v2），配套 `init`/`pkg`/`fmt`/`check`/`test`/`doc`/`lsp`/`build`/`run`/`debug`/`profile` 完整工具链与编译器核心自举闭环。

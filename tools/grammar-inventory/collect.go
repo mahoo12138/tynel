@@ -13,35 +13,35 @@ import (
 )
 
 // BuildInventory 扫描上游 kind_generated.go 以及 Tynel 六层源码与后端 FeatureMatrix，构造完整覆盖矩阵。
-func BuildInventory(root string) (*Inventory, error) {
-	kinds, err := loadUpstreamKinds(root)
+func BuildInventory(root string, opts BuildOptions) (*Inventory, UpstreamProvenance, error) {
+	kinds, prov, err := loadUpstreamKinds(root, opts)
 	if err != nil {
-		return nil, err
+		return nil, UpstreamProvenance{}, err
 	}
 	adapterFiles, err := loadGoSources(root, filepath.Join("bridge", "tsgo", "_adapter"))
 	if err != nil {
-		return nil, err
+		return nil, UpstreamProvenance{}, err
 	}
 	semaFiles, err := loadGoSources(root, filepath.Join("compiler", "sema"))
 	if err != nil {
-		return nil, err
+		return nil, UpstreamProvenance{}, err
 	}
 	capFiles, err := loadGoSources(root, filepath.Join("compiler", "capability"))
 	if err != nil {
-		return nil, err
+		return nil, UpstreamProvenance{}, err
 	}
 	lowerFiles, err := loadGoSources(root, filepath.Join("compiler", "lower"))
 	if err != nil {
-		return nil, err
+		return nil, UpstreamProvenance{}, err
 	}
 
 	gfMatrix, err := parseFeatureMatrix(filepath.Join(root, "internal", "backend", "gofork", "gofork.go"))
 	if err != nil {
-		return nil, err
+		return nil, UpstreamProvenance{}, err
 	}
 	c99Matrix, err := parseFeatureMatrix(filepath.Join(root, "internal", "backend", "c99", "c99.go"))
 	if err != nil {
-		return nil, err
+		return nil, UpstreamProvenance{}, err
 	}
 
 	summary := Summary{
@@ -50,16 +50,21 @@ func BuildInventory(root string) (*Inventory, error) {
 		ByStatus:           make(map[string]int),
 		ParseTreeByStatus:  make(map[string]int),
 		SemanticTokStatus:  make(map[string]int),
+		Forms: FormSummary{
+			ByStatus: make(map[string]int),
+		},
 	}
 
 	nodes := make([]NodeEntry, 0, len(kinds))
+	seenKinds := make(map[string]bool, len(kinds))
 	seenParseTree := make(map[string]bool)
 
 	for _, item := range kinds {
+		seenKinds[item.Name] = true
 		summary.ByGroup[item.Group]++
 		spec, err := resolveSpec(item)
 		if err != nil {
-			return nil, err
+			return nil, UpstreamProvenance{}, err
 		}
 		if item.Group == "parse-tree" {
 			seenParseTree[item.Name] = true
@@ -67,11 +72,28 @@ func BuildInventory(root string) (*Inventory, error) {
 
 		gfStatus, err := computeBackendStatus("gofork", gfMatrix, spec)
 		if err != nil {
-			return nil, fmt.Errorf("节点 %s: %w", item.Name, err)
+			return nil, UpstreamProvenance{}, fmt.Errorf("节点 %s: %w", item.Name, err)
 		}
 		c99Status, err := computeBackendStatus("c99", c99Matrix, spec)
 		if err != nil {
-			return nil, fmt.Errorf("节点 %s: %w", item.Name, err)
+			return nil, UpstreamProvenance{}, fmt.Errorf("节点 %s: %w", item.Name, err)
+		}
+
+		forms, aggStatus, err := buildNodeForms(item.Name, spec, gfMatrix, c99Matrix)
+		if err != nil {
+			return nil, UpstreamProvenance{}, fmt.Errorf("节点 %s: %w", item.Name, err)
+		}
+		if len(forms) > 0 {
+			summary.Forms.MultiFormKinds++
+			summary.Forms.TotalForms += len(forms)
+			for _, f := range forms {
+				summary.Forms.ByStatus[f.Status]++
+				if f.Status == "supported" {
+					summary.Forms.SupportedForms++
+				} else {
+					summary.Forms.RestrictedForms++
+				}
+			}
 		}
 
 		entry := NodeEntry{
@@ -80,20 +102,22 @@ func BuildInventory(root string) (*Inventory, error) {
 			Name:    item.Name,
 			Group:   item.Group,
 			Section: item.Section,
-			Status:  spec.Status,
+			Status:  aggStatus,
 			Layers: LayerCoverage{
-				Parser:     spec.Parser,
-				SEMA:       spec.SEMA,
-				Capability: spec.Capability,
-				DiagCode:   spec.DiagCode,
-				Lowering:   spec.Lowering,
-				NIROps:     spec.NIROps,
-				NIRTypes:   spec.NIRTypes,
-				NIRFeature: spec.NIRFeature,
-				GoFork:     gfStatus,
-				C99:        c99Status,
+				Parser:          spec.Parser,
+				SEMA:            spec.SEMA,
+				Capability:      spec.Capability,
+				DiagCode:        spec.DiagCode,
+				Lowering:        spec.Lowering,
+				NIRRequires:     spec.NIRRequires,
+				NIRAlternatives: spec.NIRAlternatives,
+				NIRTypes:        spec.NIRTypes,
+				NIRFeature:      spec.NIRFeature,
+				GoFork:          gfStatus,
+				C99:             c99Status,
 			},
-			Refs: CodeRefs{
+			Forms: forms,
+			SourceLocations: SourceLocations{
 				Adapter:    scanAdapterRefs(adapterFiles, item.Kind, item.Name),
 				SEMA:       scanQuotedRefs(semaFiles, item.Name),
 				Capability: scanQuotedRefs(capFiles, item.Name),
@@ -124,20 +148,31 @@ func BuildInventory(root string) (*Inventory, error) {
 
 	for name := range parseTreeSpecs {
 		if !seenParseTree[name] {
-			return nil, fmt.Errorf("parseTreeSpecs 包含未知或非 parse-tree 节点 %q", name)
+			return nil, UpstreamProvenance{}, fmt.Errorf("parseTreeSpecs 包含未知或非 parse-tree 节点 %q", name)
 		}
 	}
+	for name := range kindFormSpecs {
+		if !seenKinds[name] {
+			return nil, UpstreamProvenance{}, fmt.Errorf("kindFormSpecs 包含未知的上游节点 %q", name)
+		}
+	}
+	evSummary, err := validateAndAttachEvidence(root, nodes)
+	if err != nil {
+		return nil, UpstreamProvenance{}, err
+	}
+	summary.Forms.Evidence = evSummary
 	summary.GapCount = len(summary.PlannedGaps) + len(summary.DeferredGaps)
 
 	return &Inventory{
-		SchemaVersion:  inventorySchema,
-		UpstreamRepo:   upstreamRepo,
-		UpstreamTag:    upstreamTag,
-		UpstreamCommit: upstreamCommit,
-		NIRSchema:      nir.SchemaVersion,
-		Summary:        summary,
-		Nodes:          nodes,
-	}, nil
+		SchemaVersion:      inventorySchema,
+		UpstreamRepo:       prov.Repo,
+		UpstreamTag:        prov.Tag,
+		UpstreamCommit:     prov.Commit,
+		UpstreamKindSHA256: prov.KindSHA256,
+		NIRSchema:          nir.SchemaVersion,
+		Summary:            summary,
+		Nodes:              nodes,
+	}, prov, nil
 }
 
 // parseFeatureMatrix 使用标准库 go/parser 从后端源码中精确解析 FeatureMatrix() 返回值。

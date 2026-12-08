@@ -46,7 +46,7 @@ Native Executable & Self-Hosting Compiler Core
 
 | 维度 | 当前实测基线 |
 | --- | --- |
-| 语法基线与覆盖率 | `microsoft/typescript-go` `typescript/v7.0.2`（`2bd066d87f5b`），全量 **351** 个 `ast.Kind` 已机器盘点：`parse-tree` 141 项中 **105** 项 `supported`、**4** 项 `planned` 缺口、**22** 项 `deferred`、**3** 项 `rejected`、**5** 项 `not-targeted`、**2** 项 `internal`；语义 Token 中 **54** 项 `supported`、**2** 项 `planned` 运算符缺口（Stage 22 Wave A/B、`S22.2a`、Wave D 已完成） |
+| 语法基线与覆盖率 | <!-- grammar-inventory:roadmap-stats:start -->`microsoft/typescript-go` `typescript/v7.0.2`（`2bd066d87f5b`），全量 **351** 个 `ast.Kind` 已按 Schema v2 机器盘点：`parse-tree` 141 项中 **82** 项 `supported`、**26** 项 `partial`（已拆分为细粒度 `GrammarForm`）、**0** 项 `planned`、**23** 项 `deferred`、**3** 项 `rejected`、**5** 项 `not-targeted`、**2** 项 `internal`；语义 Token 中 **54** 项 `supported`、**2** 项 `partial`、**0** 项 `planned`、**8** 项 `deferred`、**4** 项 `rejected`；多上下文节点共拆出 **78** 条 `GrammarForm`（44 `supported` / 34 受限）<!-- grammar-inventory:roadmap-stats:end -->（Stage 22 Wave A–E 已全部完成，`planned` 缺口清零） |
 | 独立语义引擎 | `compiler/sema`（`TYNEL_CHECKER=sema` 独立模式）：结构子类型、递归类型、判别联合、交叉类型、`keyof`、索引访问、条件类型/`infer`（含 S21-C 型变感知交集合并）、映射类型、模板字面量类型、可变参数元组、`unknown`、`satisfies`、泛型上下文推导、类型求值缓存（4096）与步数预算（10,000） |
 | 中间表示与 ABI | NIR Schema 6（`tynel-nir/6`，冻结，Go `nir.Verify` + 纯 Tynel `nir-checker` 双重校验）；Runtime ABI v1（Go Fork）与 v2（C99） |
 | 标准库与运行时 | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**，**322 项** Native ABI 绑定），涵盖 `Task`/`TaskGroup`、`Channel<T>`、零 `reflect` `Select`、6 类同步原语、`AtomicInt`/`AtomicBool` 与 happens-before 内存模型、`Timer`/`Ticker`、网络/文件/正则/JSON/加密/测试；18 个 `runtime/*` 包纯 Go `CGO_ENABLED=0` 五平台可编译 |
