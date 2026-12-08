@@ -49,6 +49,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.TypeKindUnion:         backend.SupportFull,
 			nir.TypeKindIntersect:     backend.SupportLimited,
 			nir.TypeKindFunction:      backend.SupportFull,
+			nir.TypeKindConstructor:   backend.SupportFull,
 		},
 		StmtOps: map[string]backend.SupportLevel{
 			nir.OpReturn:       backend.SupportFull,
@@ -78,6 +79,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.OpErrorAttach:  backend.SupportFull,
 			nir.OpErrorSetName: backend.SupportFull,
 			nir.OpErrorUnwrap:  backend.SupportFull,
+			nir.OpClass:        backend.SupportFull,
 		},
 		ExprOps: map[string]backend.SupportLevel{
 			nir.OpNumber:            backend.SupportFull,
@@ -110,6 +112,8 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.OpPromiseAll:        backend.SupportFull,
 			nir.OpPromiseRace:       backend.SupportFull,
 			nir.OpPromiseAllSettled: backend.SupportFull,
+			nir.OpConstruct:         backend.SupportFull,
+			nir.OpInstanceOf:        backend.SupportFull,
 		},
 		Features: map[string]backend.SupportLevel{
 			"basic-types":  backend.SupportFull,
@@ -123,7 +127,9 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			"closures":     backend.SupportFull,
 			"exceptions":   backend.SupportFull,
 			"native-abi":   backend.SupportFull,
-			"collections":  backend.SupportFull,
+			"collections":         backend.SupportFull,
+			"first-class-classes": backend.SupportFull,
+			"dynamic-class-gc":    backend.SupportFull,
 		},
 	}
 }

@@ -54,6 +54,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.TypeKindPromise:       backend.SupportUnsupported,
 			nir.TypeKindIntersect:     backend.SupportUnsupported,
 			nir.TypeKindFunction:      backend.SupportFull,
+			nir.TypeKindConstructor:   backend.SupportFull,
 		},
 		StmtOps: map[string]backend.SupportLevel{
 			nir.OpReturn:       backend.SupportFull,
@@ -83,6 +84,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.OpErrorAttach:  backend.SupportFull,
 			nir.OpErrorSetName: backend.SupportFull,
 			nir.OpErrorUnwrap:  backend.SupportFull,
+			nir.OpClass:        backend.SupportFull,
 		},
 		ExprOps: map[string]backend.SupportLevel{
 			nir.OpNumber:            backend.SupportFull,
@@ -115,6 +117,8 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.OpPromiseAll:        backend.SupportUnsupported,
 			nir.OpPromiseRace:       backend.SupportUnsupported,
 			nir.OpPromiseAllSettled: backend.SupportUnsupported,
+			nir.OpConstruct:         backend.SupportFull,
+			nir.OpInstanceOf:        backend.SupportFull,
 		},
 		Features: map[string]backend.SupportLevel{
 			"basic-types":  backend.SupportFull,
@@ -129,8 +133,10 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			"exceptions":        backend.SupportFull,
 			"native-abi":        backend.SupportUnsupported,
 			"collections":       backend.SupportUnsupported,
-			"gc":                backend.SupportUnsupported,
-			"arena-short-lived": backend.SupportFull,
+			"gc":                  backend.SupportUnsupported,
+			"arena-short-lived":   backend.SupportFull,
+			"first-class-classes": backend.SupportFull,
+			"dynamic-class-gc":    backend.SupportLimited,
 		},
 	}
 }
@@ -1712,7 +1718,7 @@ func checkNIRStmts(backendName string, matrix *backend.FeatureMatrix, stmts []ni
 			}
 			return backend.UnsupportedOpDiagnostic(backendName, "语句", st.Op, file, line, col)
 		}
-		for _, ex := range []*nir.Expr{st.Object, st.Value, st.Cond, st.Left, st.ThenValue, st.ElseValue, st.Index} {
+		for _, ex := range []*nir.Expr{st.Parent, st.Object, st.Value, st.Cond, st.Left, st.ThenValue, st.ElseValue, st.Index} {
 			if err := checkNIRExpr(backendName, matrix, ex); err != nil {
 				return err
 			}

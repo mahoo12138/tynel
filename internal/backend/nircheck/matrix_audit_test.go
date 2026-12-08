@@ -27,6 +27,7 @@ var canonicalTypeKinds = []string{
 	nir.TypeKindUnion,
 	nir.TypeKindIntersect,
 	nir.TypeKindFunction,
+	nir.TypeKindConstructor,
 }
 
 var canonicalStmtOps = []string{
@@ -57,6 +58,7 @@ var canonicalStmtOps = []string{
 	nir.OpErrorAttach,
 	nir.OpErrorSetName,
 	nir.OpErrorUnwrap,
+	nir.OpClass,
 }
 
 var canonicalExprOps = []string{
@@ -90,6 +92,8 @@ var canonicalExprOps = []string{
 	nir.OpPromiseAll,
 	nir.OpPromiseRace,
 	nir.OpPromiseAllSettled,
+	nir.OpConstruct,
+	nir.OpInstanceOf,
 }
 
 var canonicalCoreFeatures = []string{
