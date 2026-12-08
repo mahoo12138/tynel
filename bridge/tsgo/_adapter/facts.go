@@ -47,8 +47,18 @@ type factType struct {
 	NameType      *factType      `json:"nameType,omitempty"`
 	ReadonlyMod   string         `json:"readonlyMod,omitempty"`
 	OptionalMod   string         `json:"optionalMod,omitempty"`
-	TemplateTexts []string       `json:"templateTexts,omitempty"`
-	TemplateTypes []factType     `json:"templateTypes,omitempty"`
+	TemplateTexts       []string        `json:"templateTexts,omitempty"`
+	TemplateTypes       []factType      `json:"templateTypes,omitempty"`
+	ConstructSignatures []factSignature `json:"constructSignatures,omitempty"`
+	CallSignatures      []factSignature `json:"callSignatures,omitempty"`
+}
+
+// factSignature 描述构造签名（new (...) => T / abstract new）或调用签名。
+type factSignature struct {
+	Abstract   bool        `json:"abstract,omitempty"`
+	TypeParams []string    `json:"typeParams,omitempty"`
+	Params     []factField `json:"params,omitempty"`
+	Result     *factType   `json:"result,omitempty"`
 }
 
 type factTypeEntry struct {
@@ -1571,6 +1581,262 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 	return clsIdx, items
 }
 
+// declareClassExpression 登记表达式位置出现的类表达式（ClassExpression），将其声明、成员与
+// 继承关系直接物化到 Declarations 表并返回唯一类 ID，供能力检查、SEMA 与 Lowering 统一处理。
+func (b *factBuilder) declareClassExpression(node *ast.Node) int {
+	if id := b.classIDByNode[node]; id != 0 {
+		return id
+	}
+	cls := node.AsClassExpression()
+	name := cls.Name()
+	var sym *ast.Symbol
+	var classID int
+	className := ""
+	if name != nil {
+		sym = b.checker.GetSymbolAtLocation(name)
+		classID = b.declare(sym)
+		className = name.Text()
+		b.declNameNodes[name] = true
+	} else {
+		sym = b.checker.GetSymbolAtLocation(node)
+		if sym != nil {
+			classID = b.declare(sym)
+		} else {
+			b.nextID++
+			classID = b.nextID
+		}
+		className = fmt.Sprintf("$cls_expr_%d", classID)
+	}
+	b.classIDByNode[node] = classID
+
+	var instType factType
+	if sym != nil {
+		instType = b.typeOf(b.checker.GetDeclaredTypeOfSymbol(sym))
+	} else {
+		ctorType := b.checker.GetTypeAtLocation(node)
+		if sigs := b.checker.GetSignaturesOfType(ctorType, checker.SignatureKindConstruct); len(sigs) > 0 {
+			instType = b.typeOf(b.checker.GetReturnTypeOfSignature(sigs[0]))
+		} else {
+			instType = factType{Kind: "other"}
+		}
+	}
+
+	clsTypeParams, clsVariances := extractTypeParams(node)
+	clsIdx := len(b.payload.Declarations)
+	b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
+		ID:                 classID,
+		Module:             b.file.FileName(),
+		Kind:               "class",
+		Name:               className,
+		Start:              b.startOf(node),
+		Length:             node.End() - b.startOf(node),
+		TypeParams:         clsTypeParams,
+		TypeParamVariances: clsVariances,
+		Type:               &instType,
+	})
+
+	if cls.HeritageClauses != nil {
+		for _, hcNode := range cls.HeritageClauses.Nodes {
+			hc := hcNode.AsHeritageClause()
+			if hc.Token != ast.KindExtendsKeyword || hc.Types == nil || len(hc.Types.Nodes) != 1 {
+				continue
+			}
+			ext := hc.Types.Nodes[0].AsExpressionWithTypeArguments()
+			if ext.Expression != nil && ast.IsIdentifier(ext.Expression) {
+				bsym := b.checker.GetSymbolAtLocation(ext.Expression)
+				b.payload.Declarations[clsIdx].BaseClass = b.lookup(bsym)
+				b.payload.Declarations[clsIdx].BaseModule, b.payload.Declarations[clsIdx].BaseName = b.target(bsym)
+				if b.payload.Declarations[clsIdx].BaseName == "" {
+					b.payload.Declarations[clsIdx].BaseName = ext.Expression.Text()
+				}
+			}
+		}
+	}
+
+	if cls.Members != nil {
+		for _, m := range cls.Members.Nodes {
+			switch {
+			case ast.IsPropertyDeclaration(m):
+				prop := m.AsPropertyDeclaration()
+				pNameNode := prop.Name()
+				if pNameNode == nil || pNameNode.Kind == ast.KindComputedPropertyName {
+					continue
+				}
+				pName := propertyName(pNameNode)
+				if pNameNode.Kind == ast.KindPrivateIdentifier {
+					pName = privateMemberName(classID, pNameNode.Text())
+				}
+				if pName == "" {
+					continue
+				}
+				isStatic := ast.HasSyntacticModifier(m, ast.ModifierFlagsStatic)
+				isReadonly := ast.HasSyntacticModifier(m, ast.ModifierFlagsReadonly)
+				pID := b.declare(b.checker.GetSymbolAtLocation(pNameNode))
+				b.declNameNodes[pNameNode] = true
+				pType := b.typeOf(b.checker.GetTypeAtLocation(m))
+				dKind := "field"
+				if isStatic {
+					dKind = "static-field"
+				}
+				idx := len(b.payload.Declarations)
+				b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
+					ID:      pID,
+					Module:  b.file.FileName(),
+					Owner:   classID,
+					Static:  isStatic,
+					Kind:    dKind,
+					Name:    pName,
+					Start:   b.startOf(m),
+					Length:  m.End() - b.startOf(m),
+					Type:    &pType,
+					Mutable: !isReadonly,
+				})
+				if prop.Initializer != nil {
+					b.declareLocals(prop.Initializer)
+					b.payload.Declarations[idx].Body = b.bodyNode(prop.Initializer)
+					b.walk(prop.Initializer)
+				}
+			case ast.IsConstructorDeclaration(m):
+				b.nextID++
+				ctorID := b.nextID
+				retCopy := instType
+				ctorDecl := factDeclaration{
+					ID:     ctorID,
+					Module: b.file.FileName(),
+					Owner:  classID,
+					Kind:   "constructor",
+					Name:   "constructor",
+					Start:  b.startOf(m),
+					Length: m.End() - b.startOf(m),
+					Result: &retCopy,
+				}
+				var params []factDeclaration
+				for idx, param := range m.Parameters() {
+					paramName := param.Name()
+					sig := param.AsParameterDeclaration()
+					var id int
+					var pName string
+					if ast.IsBindingPattern(paramName) {
+						b.nextID++
+						id = b.nextID
+						pName = fmt.Sprintf("$p%d", idx)
+					} else {
+						id = b.declare(b.checker.GetSymbolAtLocation(paramName))
+						b.declByNode[param] = id
+						b.declByNode[paramName] = id
+						pName = paramName.Text()
+						b.declNameNodes[paramName] = true
+					}
+					ctorDecl.Parameters = append(ctorDecl.Parameters, id)
+					typ := b.typeOf(b.checker.GetTypeAtLocation(paramName))
+					params = append(params, factDeclaration{
+						ID:            id,
+						Module:        b.file.FileName(),
+						Kind:          "parameter",
+						Name:          pName,
+						Start:         b.startOf(param),
+						Length:        param.End() - b.startOf(param),
+						Type:          &typ,
+						Optional:      sig.QuestionToken != nil,
+						HasDefault:    sig.Initializer != nil,
+						Rest:          sig.DotDotDotToken != nil,
+						ParamProperty: ast.HasSyntacticModifier(param, ast.ModifierFlagsParameterPropertyModifier),
+					})
+				}
+				ctorIdx := len(b.payload.Declarations)
+				b.payload.Declarations = append(b.payload.Declarations, ctorDecl)
+				b.payload.Declarations = append(b.payload.Declarations, params...)
+				b.fillFunction(pending{index: ctorIdx, node: m, isFunc: true})
+			case ast.IsMethodDeclaration(m):
+				meth := m.AsMethodDeclaration()
+				mNameNode := meth.Name()
+				if mNameNode == nil || mNameNode.Kind == ast.KindComputedPropertyName {
+					continue
+				}
+				mName := propertyName(mNameNode)
+				if mNameNode.Kind == ast.KindPrivateIdentifier {
+					mName = privateMemberName(classID, mNameNode.Text())
+				}
+				if mName == "" {
+					continue
+				}
+				mID := b.declare(b.checker.GetSymbolAtLocation(mNameNode))
+				b.declNameNodes[mNameNode] = true
+				mDecl := factDeclaration{
+					ID:        mID,
+					Module:    b.file.FileName(),
+					Owner:     classID,
+					Static:    ast.HasSyntacticModifier(m, ast.ModifierFlagsStatic),
+					Async:     ast.HasSyntacticModifier(m, ast.ModifierFlagsAsync),
+					Generator: meth.AsteriskToken != nil,
+					Kind:      "method",
+					Name:      mName,
+					Start:     b.startOf(m),
+					Length:    m.End() - b.startOf(m),
+				}
+				if sig := b.checker.GetSignatureFromDeclaration(m); sig != nil {
+					result := b.typeOf(b.checker.GetReturnTypeOfSignature(sig))
+					mDecl.Result = &result
+				} else {
+					other := factType{Kind: "other"}
+					mDecl.Result = &other
+				}
+				var params []factDeclaration
+				for idx, param := range m.Parameters() {
+					paramName := param.Name()
+					sig := param.AsParameterDeclaration()
+					var id int
+					var pName string
+					if ast.IsBindingPattern(paramName) {
+						b.nextID++
+						id = b.nextID
+						pName = fmt.Sprintf("$p%d", idx)
+					} else {
+						id = b.declare(b.checker.GetSymbolAtLocation(paramName))
+						pName = paramName.Text()
+						b.declNameNodes[paramName] = true
+					}
+					mDecl.Parameters = append(mDecl.Parameters, id)
+					typ := b.typeOf(b.checker.GetTypeAtLocation(paramName))
+					params = append(params, factDeclaration{
+						ID:         id,
+						Module:     b.file.FileName(),
+						Kind:       "parameter",
+						Name:       pName,
+						Start:      b.startOf(param),
+						Length:     param.End() - b.startOf(param),
+						Type:       &typ,
+						Optional:   sig.QuestionToken != nil,
+						HasDefault: sig.Initializer != nil,
+						Rest:       sig.DotDotDotToken != nil,
+					})
+				}
+				methIdx := len(b.payload.Declarations)
+				b.payload.Declarations = append(b.payload.Declarations, mDecl)
+				b.payload.Declarations = append(b.payload.Declarations, params...)
+				b.fillFunction(pending{index: methIdx, node: m, isFunc: true})
+			case m.Kind == ast.KindClassStaticBlockDeclaration:
+				b.nextID++
+				sbID := b.nextID
+				sbStart := b.startOf(m)
+				sbIdx := len(b.payload.Declarations)
+				b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
+					ID:     sbID,
+					Module: b.file.FileName(),
+					Owner:  classID,
+					Static: true,
+					Kind:   "static-block",
+					Name:   fmt.Sprintf("$static_block_%d", sbID),
+					Start:  sbStart,
+					Length: m.End() - sbStart,
+				})
+				b.fillFunction(pending{index: sbIdx, node: m, isFunc: true})
+			}
+		}
+	}
+	return classID
+}
+
 func (b *factBuilder) fillClass(item pending) {
 	cls := item.node.AsClassDeclaration()
 	if cls.HeritageClauses == nil {
@@ -2993,34 +3259,137 @@ func (b *factBuilder) typeFromNode(node *ast.Node, typeParams map[string]bool, d
 			res = factType{Kind: "void"}
 		}
 		return factType{Kind: "function", Params: params, Result: &res}
-	case ast.KindTypeLiteral:
-		tl := node.AsTypeLiteralNode()
-		var props []factProperty
-		if tl.Members != nil {
-			for _, m := range tl.Members.Nodes {
-				if m.Kind != ast.KindPropertySignature {
-					continue
-				}
-				ps := m.AsPropertySignatureDeclaration()
-				pName := propertyName(ps.Name())
-				if pName == "" {
-					continue
+	case ast.KindConstructorType:
+		ct := node.AsConstructorTypeNode()
+		sigTPs, _ := extractTypeParams(node)
+		innerTPs := typeParams
+		if len(sigTPs) > 0 {
+			innerTPs = make(map[string]bool, len(typeParams)+len(sigTPs))
+			for k, v := range typeParams {
+				innerTPs[k] = v
+			}
+			for _, tp := range sigTPs {
+				innerTPs[tp] = true
+			}
+		}
+		var params []factField
+		if ct.Parameters != nil {
+			for _, p := range ct.Parameters.Nodes {
+				pd := p.AsParameterDeclaration()
+				pName := ""
+				if p.Name() != nil {
+					pName = p.Name().Text()
 				}
 				var pType factType
-				if ps.Type != nil {
-					pType = b.typeFromNode(ps.Type, typeParams, depth+1)
+				if pd.Type != nil {
+					pType = b.typeFromNode(pd.Type, innerTPs, depth+1)
 				} else {
 					pType = factType{Kind: "any"}
 				}
-				props = append(props, factProperty{
-					Name:     pName,
-					Optional: ps.QuestionToken != nil,
-					Readonly: ast.HasSyntacticModifier(m, ast.ModifierFlagsReadonly),
-					Type:     pType,
+				params = append(params, factField{
+					Name:       pName,
+					Optional:   pd.QuestionToken != nil,
+					HasDefault: pd.Initializer != nil,
+					Rest:       pd.DotDotDotToken != nil,
+					Type:       pType,
 				})
 			}
 		}
-		return factType{Kind: "object", Properties: props}
+		var res factType
+		if ct.Type != nil {
+			res = b.typeFromNode(ct.Type, innerTPs, depth+1)
+		} else {
+			res = factType{Kind: "any"}
+		}
+		return factType{
+			Kind: "constructor",
+			ConstructSignatures: []factSignature{{
+				Abstract:   ast.HasSyntacticModifier(node, ast.ModifierFlagsAbstract),
+				TypeParams: sigTPs,
+				Params:     params,
+				Result:     &res,
+			}},
+		}
+	case ast.KindTypeLiteral:
+		tl := node.AsTypeLiteralNode()
+		var props []factProperty
+		var constructSigs []factSignature
+		var callSigs []factSignature
+		if tl.Members != nil {
+			for _, m := range tl.Members.Nodes {
+				switch m.Kind {
+				case ast.KindPropertySignature:
+					ps := m.AsPropertySignatureDeclaration()
+					pName := propertyName(ps.Name())
+					if pName == "" {
+						continue
+					}
+					var pType factType
+					if ps.Type != nil {
+						pType = b.typeFromNode(ps.Type, typeParams, depth+1)
+					} else {
+						pType = factType{Kind: "any"}
+					}
+					props = append(props, factProperty{
+						Name:     pName,
+						Optional: ps.QuestionToken != nil,
+						Readonly: ast.HasSyntacticModifier(m, ast.ModifierFlagsReadonly),
+						Type:     pType,
+					})
+				case ast.KindConstructSignature, ast.KindCallSignature:
+					sigTPs, _ := extractTypeParams(m)
+					innerTPs := typeParams
+					if len(sigTPs) > 0 {
+						innerTPs = make(map[string]bool, len(typeParams)+len(sigTPs))
+						for k, v := range typeParams {
+							innerTPs[k] = v
+						}
+						for _, tp := range sigTPs {
+							innerTPs[tp] = true
+						}
+					}
+					var params []factField
+					for _, p := range m.Parameters() {
+						pd := p.AsParameterDeclaration()
+						pName := ""
+						if p.Name() != nil {
+							pName = p.Name().Text()
+						}
+						var pType factType
+						if pd.Type != nil {
+							pType = b.typeFromNode(pd.Type, innerTPs, depth+1)
+						} else {
+							pType = factType{Kind: "any"}
+						}
+						params = append(params, factField{
+							Name:       pName,
+							Optional:   pd.QuestionToken != nil,
+							HasDefault: pd.Initializer != nil,
+							Rest:       pd.DotDotDotToken != nil,
+							Type:       pType,
+						})
+					}
+					var res factType
+					if retNode := m.Type(); retNode != nil {
+						res = b.typeFromNode(retNode, innerTPs, depth+1)
+					} else {
+						res = factType{Kind: "any"}
+					}
+					sig := factSignature{
+						Abstract:   ast.HasSyntacticModifier(m, ast.ModifierFlagsAbstract),
+						TypeParams: sigTPs,
+						Params:     params,
+						Result:     &res,
+					}
+					if m.Kind == ast.KindConstructSignature {
+						constructSigs = append(constructSigs, sig)
+					} else {
+						callSigs = append(callSigs, sig)
+					}
+				}
+			}
+		}
+		return factType{Kind: "object", Properties: props, ConstructSignatures: constructSigs, CallSignatures: callSigs}
 	default:
 		return b.typeOf(b.checker.GetTypeAtLocation(node))
 	}
@@ -3076,9 +3445,66 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 		element := b.build(args[0], depth+1)
 		return factType{Kind: "array", Element: &element}
 	}
-	if signatures := b.checker.GetSignaturesOfType(t, checker.SignatureKindCall); len(signatures) > 0 {
+	callSigs := b.checker.GetSignaturesOfType(t, checker.SignatureKindCall)
+	constructSigs := b.checker.GetSignaturesOfType(t, checker.SignatureKindConstruct)
+	if len(callSigs) > 0 && len(constructSigs) == 0 {
 		out := factType{Kind: "function"}
-		out.Params, out.Result = b.signature(signatures[0], depth+1)
+		out.Params, out.Result = b.signature(callSigs[0], depth+1)
+		return out
+	}
+	if len(constructSigs) > 0 && !isBuiltinErrorType(t) && !isBundledTypeName(t, "ErrorConstructor", "TypeErrorConstructor", "RangeErrorConstructor", "SyntaxErrorConstructor", "ReferenceErrorConstructor", "PromiseConstructor", "ArrayConstructor", "MapConstructor", "SetConstructor", "ObjectConstructor", "FunctionConstructor") {
+		out := factType{Kind: "constructor", Name: b.symbolName(t)}
+		for _, cs := range constructSigs {
+			params, res := b.signature(cs, depth+1)
+			isAbs := false
+			if cs.Declaration() != nil {
+				isAbs = ast.HasSyntacticModifier(cs.Declaration(), ast.ModifierFlagsAbstract)
+			}
+			out.ConstructSignatures = append(out.ConstructSignatures, factSignature{
+				Abstract: isAbs,
+				Params:   params,
+				Result:   res,
+			})
+		}
+		for _, cs := range callSigs {
+			params, res := b.signature(cs, depth+1)
+			out.CallSignatures = append(out.CallSignatures, factSignature{
+				Params: params,
+				Result: res,
+			})
+		}
+		for _, prop := range b.checker.GetPropertiesOfType(t) {
+			if prop.Name == "prototype" || isBundledSymbol(prop) {
+				continue
+			}
+			propName := prop.Name
+			if ownerID, raw, isPriv := b.parent.privateOwnerClassID(prop); isPriv && ownerID > 0 {
+				propName = privateMemberName(ownerID, raw)
+			}
+			if prop.Flags&ast.SymbolFlagsMethod != 0 {
+				if depth <= 2 && len(out.Methods) < maxFactTypeProperties {
+					mType := b.build(b.checker.GetTypeOfSymbol(prop), depth+1)
+					if mType.Kind == "function" {
+						out.Methods = append(out.Methods, factProperty{
+							Name:     propName,
+							Optional: prop.Flags&ast.SymbolFlagsOptional != 0,
+							Type:     mType,
+						})
+					}
+				}
+				continue
+			}
+			if len(out.Properties) >= maxFactTypeProperties {
+				break
+			}
+			propType := b.build(b.checker.GetTypeOfSymbol(prop), depth+1)
+			out.Properties = append(out.Properties, factProperty{
+				Name:     propName,
+				Optional: prop.Flags&ast.SymbolFlagsOptional != 0,
+				Readonly: prop.CheckFlags&ast.CheckFlagsReadonly != 0,
+				Type:     propType,
+			})
+		}
 		return out
 	}
 	if isBuiltinErrorType(t) {
@@ -3804,6 +4230,20 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 				}
 				out.Children = append(out.Children, pNode)
 			}
+		}
+		return out
+	case node.Kind == ast.KindMetaProperty:
+		mp := node.AsMetaProperty()
+		if mp.KeywordToken == ast.KindNewKeyword && mp.Name() != nil && mp.Name().Text() == "target" {
+			out.Name = "new.target"
+			out.Op = "new.target"
+		}
+		return out
+	case ast.IsClassExpression(node):
+		clsID := b.declareClassExpression(node)
+		out.Decl = clsID
+		if node.Name() != nil {
+			out.Name = node.Name().Text()
 		}
 		return out
 	case ast.IsIdentifier(node):
