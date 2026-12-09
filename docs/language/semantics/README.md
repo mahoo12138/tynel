@@ -3,7 +3,7 @@
 > 文档版本：1.0（Stage 16 基线对齐）
 > 修订日期：2026-12-04
 > 当前里程碑：Stage 16（Language Baseline）已完成（代码审计基线 `490f5f7`，NIR Schema `6`，独立 SEMA，`tynel-stdlib/1` 16 模块 / 249 项 Native ABI 绑定，详见 [Stage 16 综合审计报告](../../validation/stage-16-language-baseline.md)）；后续演进进入 **Stage 17–20（类型系统完备化、TypeScript 语言补齐、Go Runtime 并发能力扩展与全链路集成）**
-> 关联文档：[语言宪章](../../../LANGUAGE.md)、[兼容性矩阵](../compatibility.md)、[长期路线图](../../../ROADMAP.md)、[v1 版本冻结规范](../../reference/release-v1-freeze.md)
+> 关联文档：[语言宪章](../../../LANGUAGE.md)、[兼容性矩阵](../compatibility.md)、[版本与兼容性政策](../versioning-policy.md)、[长期路线图](../../../ROADMAP.md)、[v1 版本冻结规范](../../reference/release-v1-freeze.md)
 
 ## 1. 作用
 
