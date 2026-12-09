@@ -57,7 +57,7 @@
 | 上游内部合成节点（`internal`） | 7 | — | — | — | — | — | — | 7（`internal`） |
 | **合计** | **351** | **123** | **46** | **0** | **26** | **7** | **5** | **144** |
 
-> 细粒度 Grammar Form（Schema v2）：已为 **46** 个多上下文 `ast.Kind` 拆出 **114** 条独立 `GrammarForm`（`62` 条 `supported`、`52` 条显式受限/拒绝/延期），全部 **114/114** 条 Form 均已绑定并经 AST 核验可执行测试证据（共 **149** 条绑定，覆盖 `30` 个测试文件 / `51` 个测试函数），详见 [grammar-inventory-ts702.md](grammar-inventory-ts702.md#3-多上下文-ast-kind-的-grammar-form-细粒度矩阵)。
+> 细粒度 Grammar Form（Schema v2）：已为 **46** 个多上下文 `ast.Kind` 拆出 **114** 条独立 `GrammarForm`（`63` 条 `supported`、`51` 条显式受限/拒绝/延期），全部 **114/114** 条 Form 均已绑定并经 AST 核验可执行测试证据（共 **152** 条绑定，覆盖 `30` 个测试文件 / `51` 个测试函数），详见 [grammar-inventory-ts702.md](grammar-inventory-ts702.md#3-多上下文-ast-kind-的-grammar-form-细粒度矩阵)。
 <!-- grammar-inventory:compatibility-summary:end -->
 
 ### 3.2 Stage 22 `planned` 缺口清零结论（0 项剩余）

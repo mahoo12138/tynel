@@ -48,7 +48,7 @@ Native Executable & Self-Hosting Compiler Core
 
 | 维度 | 当前实测基线 |
 | --- | --- |
-| 语法基线与覆盖率 | <!-- grammar-inventory:roadmap-stats:start -->`microsoft/typescript-go` `typescript/v7.0.2`（`2bd066d87f5b`），全量 **351** 个 `ast.Kind` 已按 Schema v2 机器盘点：`parse-tree` 141 项中 **72** 项 `supported`、**40** 项 `partial`（已拆分为细粒度 `GrammarForm`）、**0** 项 `planned`、**19** 项 `deferred`、**3** 项 `rejected`、**5** 项 `not-targeted`、**2** 项 `internal`；语义 Token 中 **51** 项 `supported`、**6** 项 `partial`、**0** 项 `planned`、**7** 项 `deferred`、**4** 项 `rejected`；多上下文节点共拆出 **114** 条 `GrammarForm`（62 `supported` / 52 受限）<!-- grammar-inventory:roadmap-stats:end -->（Stage 22 Wave A–E 已全部完成，`planned` 缺口清零） |
+| 语法基线与覆盖率 | <!-- grammar-inventory:roadmap-stats:start -->`microsoft/typescript-go` `typescript/v7.0.2`（`2bd066d87f5b`），全量 **351** 个 `ast.Kind` 已按 Schema v2 机器盘点：`parse-tree` 141 项中 **72** 项 `supported`、**40** 项 `partial`（已拆分为细粒度 `GrammarForm`）、**0** 项 `planned`、**19** 项 `deferred`、**3** 项 `rejected`、**5** 项 `not-targeted`、**2** 项 `internal`；语义 Token 中 **51** 项 `supported`、**6** 项 `partial`、**0** 项 `planned`、**7** 项 `deferred`、**4** 项 `rejected`；多上下文节点共拆出 **114** 条 `GrammarForm`（63 `supported` / 51 受限）<!-- grammar-inventory:roadmap-stats:end -->（Stage 22 Wave A–E 已全部完成，`planned` 缺口清零） |
 <!-- release-manifest:roadmap-baseline-table:start -->
 | 编译器与阶段 | `tynel 0.1.0`（**Stage 24**：核心语言语义、NIR Schema 7 与 Runtime ABI v4 正式冻结，基线提交 `96a4179`） |
 | 语言规范与语义引擎 | `tynel-lang/1.0`；`compiler/sema` 支持 `default (tsgo + sema)` / `sema (TYNEL_CHECKER=sema)`（结构子类型、递归/条件/映射/模板字面量类型、一等构造器类型与求值预算） |

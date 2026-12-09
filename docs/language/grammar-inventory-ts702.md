@@ -13,8 +13,8 @@
 | 词法 Token / 运算符 / 关键字（`token`） | 167 | 含字面量、运算符、赋值、关键字与 Trivia |
 | JSDoc 节点（`jsdoc`） | 36 | 编译期擦除，供 `docgen` / `lsp` 消费 |
 | 上游内部合成节点（`internal`） | 7 | `SyntaxList`、错误恢复与转换器内部节点 |
-| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`62` 项 `supported`、`52` 项受限/拒绝/延期） |
-| 可执行测试证据绑定数 | 149 | 覆盖 114/114 条 Form（`76` 正向、`55` 负向、`17` C99 差分、`64` 条用例级 subtest 绑定；AST 核验 30 个测试文件 / 51 个测试函数） |
+| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`63` 项 `supported`、`51` 项受限/拒绝/延期） |
+| 可执行测试证据绑定数 | 152 | 覆盖 114/114 条 Form（`78` 正向、`54` 负向、`19` C99 差分、`68` 条用例级 subtest 绑定；AST 核验 30 个测试文件 / 51 个测试函数） |
 
 ### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）
 
@@ -154,7 +154,7 @@
 | `ForInStatement` | `for-in.module-top-level` | `module-top-level-for-in` | 模块顶层 for...in | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS187ForInAndDecorators` (negative) |
 | `ForOfStatement` | `for-of.sync-iterable` | `sync-iterable-for-of` | 函数内数组、Generator 与 [Symbol.iterator]() 类 | `supported` | — | `supported` | `supported` | `TestPhase3CIteratorsAndGeneratorsEndToEnd` (positive) |
 | `ForOfStatement` | `for-of.async-iterable` | `for-await-of` | async 函数内 for await...of（AsyncGenerator/[Symbol.asyncIterator]()/Promise[]） | `supported` | — | `supported` | `supported` | `TestS185AsyncIteratorsAndGeneratorsEndToEnd` (positive) |
-| `ForOfStatement` | `for-of.destructured-target` | `destructured-loop-variable-for-of` | 解构循环变量 for (const [k, v] of ...) | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS185AsyncIteratorRejections` (negative) |
+| `ForOfStatement` | `for-of.destructured-target` | `destructured-loop-variable-for-of` | 解构循环变量 for (const [k, v] of ...) / for (const { a, b } of ...) 及 for await...of 解构 | `supported` | — | `supported` | `supported` | `TestConformanceSuite/control-flow/for-of-destructuring` (positive), `TestConformanceSuite/control-flow/for-of-destructuring` (diff-c99), `TestConformanceSuite/async/for-await-of-destructuring` (positive), `TestConformanceSuite/async/for-await-of-destructuring` (diff-c99) |
 | `ForOfStatement` | `for-of.module-top-level` | `module-top-level-for-of` | 模块顶层 for...of | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS185AsyncIteratorRejections` (negative) |
 | `SwitchStatement` | `switch-stmt.exhaustive-and-empty-group` | `exhaustive-and-empty-case-group` | 判别联合/枚举穷尽检查与空 case 合并 | `supported` | — | `supported` | `supported` | `TestS72BuiltinErrorSubtypesAndSwitch` (positive), `TestS132ExtendedBackendDiffGoForkVsC99` (diff-c99) |
 | `SwitchStatement` | `switch-stmt.non-empty-fallthrough` | `non-empty-case-fallthrough` | 非空 case 隐式穿透 | `rejected` | `capability` (cap.switch-fallthrough) | `unsupported` | `unsupported` | `TestErrors/cap-switch-fallthrough` (negative) |

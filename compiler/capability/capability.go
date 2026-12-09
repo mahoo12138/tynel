@@ -1640,9 +1640,9 @@ func (c *checker) forStatement(n *frontend.Node) {
 	c.loopDepth--
 }
 
-// forOfStatement 检查 for (const x of xs)。可迭代对象只支持同质数组，
-// 循环变量必须是单个 const 或 let，元素类型与声明类型一致；循环体按普通
-// 语句检查，break / continue 仍由 loopDepth 约束。
+// forOfStatement 检查 for (const x of xs) 以及解构循环变量 for (const [k, v] of pairs)。
+// 可迭代对象支持数组、Generator、AsyncGenerator 及实现 [Symbol.iterator]/[Symbol.asyncIterator] 的类；
+// 循环变量必须是单个 const/let 标识符或对象/数组解构模式；循环体按普通语句检查。
 func (c *checker) forOfStatement(n *frontend.Node) {
 	isForAwait := n.Op == "await"
 	if !c.inFunction {
@@ -1663,14 +1663,20 @@ func (c *checker) forOfStatement(n *frontend.Node) {
 		return
 	}
 	declNode := &list.Children[0]
-	if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
-		c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量缺少局部声明；解构与 var 不在本阶段子集内")
-		return
-	}
-	decl, ok := c.facts.Declaration(declNode.Decl)
-	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
-		c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量必须是 const 或 let")
-		return
+	isDestructured := declNode.Kind == "VariableDeclaration" && declNode.Decl == 0 && len(declNode.Children) == 1 &&
+		(declNode.Children[0].Kind == "ObjectBindingPattern" || declNode.Children[0].Kind == "ArrayBindingPattern")
+	var decl *frontend.Declaration
+	if !isDestructured {
+		if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
+			c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量缺少局部声明；var 不在本阶段子集内")
+			return
+		}
+		var ok bool
+		decl, ok = c.facts.Declaration(declNode.Decl)
+		if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
+			c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量必须是 const 或 let")
+			return
+		}
 	}
 	if iterable.Type == nil {
 		c.report(iterable.Start, "cap.bad-type", "for...of 的可迭代对象缺少类型摘要")
@@ -1678,6 +1684,7 @@ func (c *checker) forOfStatement(n *frontend.Node) {
 	}
 	typ := c.facts.ResolveType(iterable.Type)
 	var elemType *frontend.Type
+	var ok bool
 	if isForAwait {
 		elemType, ok = c.asyncIterableElementType(typ)
 		if !ok || elemType == nil {
@@ -1691,7 +1698,9 @@ func (c *checker) forOfStatement(n *frontend.Node) {
 			return
 		}
 	}
-	if decl.Type == nil || !c.facts.SameType(c.facts.ResolveType(decl.Type), c.facts.ResolveType(elemType)) {
+	if isDestructured {
+		c.bindingPattern(&declNode.Children[0], elemType, "for...of 循环变量")
+	} else if decl.Type == nil || !c.facts.SameType(c.facts.ResolveType(decl.Type), c.facts.ResolveType(elemType)) {
 		c.report(declNode.Start, "cap.bad-type", "for...of 的循环变量类型 %s 与可迭代元素类型 %s 不一致", describeType(decl.Type), describeType(elemType))
 		return
 	}

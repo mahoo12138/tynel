@@ -1,0 +1,20 @@
+{
+  "id": "async/for-await-of-destructuring",
+  "category": "async",
+  "entry": "main.ts",
+  "description": "验证 async 函数内 for await...of 解构目标（AsyncGenerator 与 Promise<T>[]）",
+  "specRef": "docs/language/compatibility.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "agen=k1:10,k2:20\npromises=p1:3,p2:4\n",
+  "expectedEffects": ["agen=k1:10,k2:20", "promises=p1:3,p2:4"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "for await...of 在 AsyncGenerator 与 Promise 数组上的解构语义与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

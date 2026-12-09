@@ -327,8 +327,9 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Notes: "GoFork 完整支持；C99 不支持 async/Promise，构建前显式拒绝",
 		},
 		{
-			ID: "for-of.destructured-target", Form: "destructured-loop-variable-for-of", Context: "解构循环变量 for (const [k, v] of ...)",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			ID: "for-of.destructured-target", Form: "destructured-loop-variable-for-of", Context: "解构循环变量 for (const [k, v] of ...) / for (const { a, b } of ...) 及 for await...of 解构",
+			Status: "supported", NIRRequires: []string{nir.OpWhile, nir.OpLet}, NIRAlternatives: []string{nir.OpIndex, nir.OpField, nir.OpCall},
+			Notes: "Stage 25.3 落地：零 NIR/ABI 改动支持数组、Generator、AsyncGenerator 与自定义迭代协议的解构循环变量（含 let 闭包捕获、嵌套、默认值与 rest）",
 		},
 		{
 			ID: "for-of.module-top-level", Form: "module-top-level-for-of", Context: "模块顶层 for...of",

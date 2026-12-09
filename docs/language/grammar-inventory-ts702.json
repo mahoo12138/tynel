@@ -41,20 +41,20 @@
       "totalForms": 114,
       "multiFormKinds": 46,
       "byStatus": {
-        "deferred": 30,
+        "deferred": 29,
         "not-targeted": 1,
         "rejected": 21,
-        "supported": 62
+        "supported": 63
       },
-      "supportedForms": 62,
-      "restrictedForms": 52,
+      "supportedForms": 63,
+      "restrictedForms": 51,
       "evidence": {
-        "totalBindings": 149,
-        "subtestBindings": 64,
+        "totalBindings": 152,
+        "subtestBindings": 68,
         "formsWithEvidence": 114,
-        "positiveBindings": 76,
-        "negativeBindings": 55,
-        "diffC99Bindings": 17,
+        "positiveBindings": 78,
+        "negativeBindings": 54,
+        "diffC99Bindings": 19,
         "verifiedTestFiles": 30,
         "verifiedTestFuncs": 51
       }
@@ -5856,6 +5856,9 @@
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
+        "sema": [
+          "compiler/sema/flow.go"
+        ],
         "capability": [
           "compiler/capability/syntax_modules.go"
         ],
@@ -8211,20 +8214,46 @@
         {
           "id": "for-of.destructured-target",
           "form": "destructured-loop-variable-for-of",
-          "context": "解构循环变量 for (const [k, v] of ...)",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "context": "解构循环变量 for (const [k, v] of ...) / for (const { a, b } of ...) 及 for await...of 解构",
+          "status": "supported",
+          "nirRequires": [
+            "while",
+            "let"
+          ],
+          "nirAlternatives": [
+            "index",
+            "field",
+            "call"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "evidence": [
             {
-              "file": "tests/source/async_iterators_test.go",
-              "test": "TestS185AsyncIteratorRejections",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/conformance/runner_test.go",
+              "test": "TestConformanceSuite",
+              "subtest": "control-flow/for-of-destructuring",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/conformance/runner_test.go",
+              "test": "TestConformanceSuite",
+              "subtest": "control-flow/for-of-destructuring",
+              "kind": "diff-c99"
+            },
+            {
+              "file": "tests/conformance/runner_test.go",
+              "test": "TestConformanceSuite",
+              "subtest": "async/for-await-of-destructuring",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/conformance/runner_test.go",
+              "test": "TestConformanceSuite",
+              "subtest": "async/for-await-of-destructuring",
+              "kind": "diff-c99"
             }
-          ]
+          ],
+          "notes": "Stage 25.3 落地：零 NIR/ABI 改动支持数组、Generator、AsyncGenerator 与自定义迭代协议的解构循环变量（含 let 闭包捕获、嵌套、默认值与 rest）"
         },
         {
           "id": "for-of.module-top-level",

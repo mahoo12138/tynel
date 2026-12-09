@@ -261,7 +261,10 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/async_iterators_test.go", Test: "TestS185AsyncIteratorsAndGeneratorsEndToEnd", Kind: "positive"},
 	},
 	"for-of.destructured-target": {
-		{File: "tests/source/async_iterators_test.go", Test: "TestS185AsyncIteratorRejections", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "control-flow/for-of-destructuring", Kind: "positive"},
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "control-flow/for-of-destructuring", Kind: "diff-c99"},
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "async/for-await-of-destructuring", Kind: "positive"},
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "async/for-await-of-destructuring", Kind: "diff-c99"},
 	},
 	"for-of.module-top-level": {
 		{File: "tests/source/async_iterators_test.go", Test: "TestS185AsyncIteratorRejections", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
