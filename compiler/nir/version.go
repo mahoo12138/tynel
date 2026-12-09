@@ -4,17 +4,16 @@ package nir
 // 时递增，旧文件必须显式迁移或被拒绝，不能靠缺省值猜测。版本规则集中在
 // 本文件，解码器和编码器不各自维护一份判断。
 //
-// 自 Stage 9（S9.5）起，NIR Schema 6 正式进入长期稳定契约冻结状态：
-// 现有字段语义、内置类型 ID 1..7、30 个表达式操作码与 27 个语句操作码保持
-// 向后兼容，任何破坏性变更均须升级至 SchemaVersion >= 7 并提供显式迁移路径。
+// 自 Stage 23（ADR 0010）起，NIR 升级至 Schema 7（tynel-nir/7），在保留 Schema 1..6
+// 无损读取与迁移兼容的前提下，新增一等类值类型 constructor 及 class/construct/instanceof 原语。
 
 const (
-	// ContractVersion 标识冻结后的 NIR 契约版本。
-	ContractVersion = "tynel-nir/6-frozen"
-	// Frozen 表明当前 SchemaVersion 已进入长期契约冻结状态。
+	// ContractVersion 标识当前 NIR 契约版本。
+	ContractVersion = "tynel-nir/7"
+	// Frozen 表明当前 SchemaVersion 是否处于长期冻结状态（Stage 24 正式冻结 Schema 7）。
 	Frozen = true
-	// FrozenSchemaVersion 锁定冻结时的协议版本号。
-	FrozenSchemaVersion = 6
+	// FrozenSchemaVersion 记录当前长期冻结的契约版本号。
+	FrozenSchemaVersion = SchemaVersion
 	// MinReadableSchemaVersion 是解码器承诺兼容迁移的最低历史版本。
 	MinReadableSchemaVersion = 1
 )
@@ -23,7 +22,7 @@ const (
 // 版本，要么有明确的迁移规则。
 func CanRead(version int) bool {
 	switch version {
-	case 1, 2, 3, 4, 5, SchemaVersion:
+	case 1, 2, 3, 4, 5, 6, SchemaVersion:
 		return true
 	}
 	return false
@@ -32,7 +31,7 @@ func CanRead(version int) bool {
 // Migrate 把已解码的模块迁移到当前 SchemaVersion。
 //
 // 它必须在格式检查和语义验证之前调用。版本 1 没有调试段，迁移时清空调试段；
-// 版本 2 的字符串类型字段由 legacy.go 在解码时换成类型 ID；版本 3/4/5 已使用整数
+// 版本 2 的字符串类型字段由 legacy.go 在解码时换成类型 ID；版本 3..6 已使用整数
 // 类型 ID，这里补齐非 nil 类型表并把版本号升至当前 SchemaVersion。
 func Migrate(module *Module) error {
 	if module == nil {
@@ -68,6 +67,12 @@ func Migrate(module *Module) error {
 		}
 		fallthrough
 	case 5:
+		module.SchemaVersion = 6
+		if module.Types == nil {
+			module.Types = []TypeDef{}
+		}
+		fallthrough
+	case 6:
 		module.SchemaVersion = SchemaVersion
 		if module.Types == nil {
 			module.Types = []TypeDef{}

@@ -59,6 +59,18 @@ func (f *Facts) TypeParametersOf(d *Declaration) []string {
 			collect(&t.Params[i].Type)
 		}
 		collect(t.Result)
+		for i := range t.ConstructSignatures {
+			for j := range t.ConstructSignatures[i].Params {
+				collect(&t.ConstructSignatures[i].Params[j].Type)
+			}
+			collect(t.ConstructSignatures[i].Result)
+		}
+		for i := range t.CallSignatures {
+			for j := range t.CallSignatures[i].Params {
+				collect(&t.CallSignatures[i].Params[j].Type)
+			}
+			collect(t.CallSignatures[i].Result)
+		}
 		collect(t.Constraint)
 		collect(t.CheckType)
 		collect(t.ExtendsType)
@@ -135,6 +147,18 @@ func (f *Facts) TypeParametersInType(t *Type) []string {
 			collect(&cur.Params[i].Type)
 		}
 		collect(cur.Result)
+		for i := range cur.ConstructSignatures {
+			for j := range cur.ConstructSignatures[i].Params {
+				collect(&cur.ConstructSignatures[i].Params[j].Type)
+			}
+			collect(cur.ConstructSignatures[i].Result)
+		}
+		for i := range cur.CallSignatures {
+			for j := range cur.CallSignatures[i].Params {
+				collect(&cur.CallSignatures[i].Params[j].Type)
+			}
+			collect(cur.CallSignatures[i].Result)
+		}
 		collect(cur.Constraint)
 		collect(cur.CheckType)
 		collect(cur.ExtendsType)
@@ -236,6 +260,37 @@ func (f *Facts) unifyType(param, actual *Type, subst map[string]Type, seen map[s
 		}
 		return true
 	case KindFunction:
+		if len(up.Params) != len(ua.Params) {
+			return false
+		}
+		for i := range up.Params {
+			if !f.unifyType(&up.Params[i].Type, &ua.Params[i].Type, subst, seen, depth+1) {
+				return false
+			}
+		}
+		return f.unifyType(up.Result, ua.Result, subst, seen, depth+1)
+	case KindConstructor:
+		if len(up.ConstructSignatures) > 0 || len(ua.ConstructSignatures) > 0 {
+			if len(up.ConstructSignatures) != len(ua.ConstructSignatures) {
+				return false
+			}
+			for i := range up.ConstructSignatures {
+				sp := &up.ConstructSignatures[i]
+				sa := &ua.ConstructSignatures[i]
+				if len(sp.Params) != len(sa.Params) {
+					return false
+				}
+				for j := range sp.Params {
+					if !f.unifyType(&sp.Params[j].Type, &sa.Params[j].Type, subst, seen, depth+1) {
+						return false
+					}
+				}
+				if !f.unifyType(sp.Result, sa.Result, subst, seen, depth+1) {
+					return false
+				}
+			}
+			return true
+		}
 		if len(up.Params) != len(ua.Params) {
 			return false
 		}
@@ -391,6 +446,26 @@ func substituteType(t *Type, subst map[string]Type, depth int) (*Type, error) {
 			return nil, err
 		}
 	}
+	if len(t.ConstructSignatures) > 0 {
+		out.ConstructSignatures = make([]Signature, len(t.ConstructSignatures))
+		for i := range t.ConstructSignatures {
+			sig, err := substituteSignature(&t.ConstructSignatures[i], subst, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out.ConstructSignatures[i] = sig
+		}
+	}
+	if len(t.CallSignatures) > 0 {
+		out.CallSignatures = make([]Signature, len(t.CallSignatures))
+		for i := range t.CallSignatures {
+			sig, err := substituteSignature(&t.CallSignatures[i], subst, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out.CallSignatures[i] = sig
+		}
+	}
 	if t.Constraint != nil {
 		if out.Constraint, err = substituteType(t.Constraint, subst, depth+1); err != nil {
 			return nil, err
@@ -432,6 +507,43 @@ func substituteType(t *Type, subst map[string]Type, depth int) (*Type, error) {
 		}
 	}
 	return &out, nil
+}
+
+func substituteSignature(sig *Signature, subst map[string]Type, depth int) (Signature, error) {
+	out := *sig
+	effSubst := subst
+	if len(sig.TypeParams) > 0 && len(subst) > 0 {
+		filtered := make(map[string]Type, len(subst))
+		shadow := make(map[string]bool, len(sig.TypeParams))
+		for _, tp := range sig.TypeParams {
+			shadow[tp] = true
+		}
+		for k, v := range subst {
+			if !shadow[k] {
+				filtered[k] = v
+			}
+		}
+		effSubst = filtered
+	}
+	if len(sig.Params) > 0 {
+		out.Params = make([]Field, len(sig.Params))
+		for i := range sig.Params {
+			v, err := substituteType(&sig.Params[i].Type, effSubst, depth+1)
+			if err != nil {
+				return Signature{}, err
+			}
+			out.Params[i] = sig.Params[i]
+			out.Params[i].Type = *v
+		}
+	}
+	if sig.Result != nil {
+		v, err := substituteType(sig.Result, effSubst, depth+1)
+		if err != nil {
+			return Signature{}, err
+		}
+		out.Result = v
+	}
+	return out, nil
 }
 
 // ContainsTypeParameter 报告一个类型摘要是否含未实例化的类型参数（无 TypeTable 上下文版本）。
@@ -494,6 +606,26 @@ func (f *Facts) containsTypeParameter(t *Type, seenRef map[int]bool) bool {
 	}
 	for i := range t.Params {
 		if f.containsTypeParameter(&t.Params[i].Type, seenRef) {
+			return true
+		}
+	}
+	for i := range t.ConstructSignatures {
+		for j := range t.ConstructSignatures[i].Params {
+			if f.containsTypeParameter(&t.ConstructSignatures[i].Params[j].Type, seenRef) {
+				return true
+			}
+		}
+		if f.containsTypeParameter(t.ConstructSignatures[i].Result, seenRef) {
+			return true
+		}
+	}
+	for i := range t.CallSignatures {
+		for j := range t.CallSignatures[i].Params {
+			if f.containsTypeParameter(&t.CallSignatures[i].Params[j].Type, seenRef) {
+				return true
+			}
+		}
+		if f.containsTypeParameter(t.CallSignatures[i].Result, seenRef) {
 			return true
 		}
 	}

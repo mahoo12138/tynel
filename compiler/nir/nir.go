@@ -26,8 +26,13 @@ import (
 // 不能靠缺省值兼容。版本 2 增加可选的 debug 段；版本 3 把类型字段从类型名
 // 改成模块级类型表里的整数 ID；版本 4 增加对象字段/数组元素写入等 Stage 6B 节点；
 // 版本 5 增加内置错误类型与 newError/throw/try 异常控制流节点；
-// 版本 6 增加 Promise<T>、async 函数标记、await 与 Promise 组合原语。
-const SchemaVersion = 6
+// 版本 6 增加 Promise<T>、async 函数标记、await 与 Promise 组合原语；
+// 版本 7（ADR 0010）增加一等类值类型 constructor 及 class/construct/instanceof 最小原语。
+const SchemaVersion = 7
+
+// MaxStaticClassID 是静态类与单态化泛型类 ID 的上界（< 2^32）；
+// 运行时动态 ClassExpression 的 class_id 严格从 2^32 (0x1_0000_0000) 起步，两域永不碰撞。
+const MaxStaticClassID = 0xFFFFFFFF
 
 // 内置类型 ID。它们由格式保留，不需要在 types 表里重复声明，也不能被覆盖。
 // 复合类型从 FirstComposite 开始由模块的 types 表定义。
@@ -75,6 +80,8 @@ const (
 	OpPromiseAll        = "promiseAll"
 	OpPromiseRace       = "promiseRace"
 	OpPromiseAllSettled = "promiseAllSettled"
+	OpConstruct         = "construct"
+	OpInstanceOf        = "instanceof"
 )
 
 // IsBuiltinErrorName 报告 name 是否为受支持的内置 Error 及其标准子类构造器名。
@@ -123,6 +130,7 @@ const (
 	OpErrorAttach  = "errorAttach"
 	OpErrorSetName = "errorSetName"
 	OpErrorUnwrap  = "errorUnwrap"
+	OpClass        = "class"
 )
 
 // BinaryOperators 是允许的数值二元运算符（算术、取余与 32 位位运算），顺序用于报错提示。
@@ -195,24 +203,26 @@ type Pos struct {
 // select，是两条分支准备完之后各自的结果。Items 属于 array/tuple 字面量，
 // Index 与 Value 属于 index 语句。
 type Stmt struct {
-	Op        string        `json:"op"`
-	Name      string        `json:"name,omitempty"`     // let、short、select、object、array、tuple、index、closure 的结果名，或 setField 的字段名
-	Function  string        `json:"function,omitempty"` // 仅 closure 使用：底层提升函数名
-	Object    *Expr         `json:"object,omitempty"` // 仅 setField 或 setIndex 使用：写入目标对象或数组
-	Value     *Expr         `json:"value,omitempty"`
-	Cond      *Expr         `json:"cond,omitempty"` // if 或 select 使用
-	Then      []Stmt        `json:"then,omitempty"`
-	Else      []Stmt        `json:"else,omitempty"`
-	Operator  string        `json:"operator,omitempty"`  // 仅 short 使用
-	Left      *Expr         `json:"left,omitempty"`      // 仅 short 使用
-	Right     []Stmt        `json:"right,omitempty"`     // 仅 short 使用
-	ThenValue *Expr         `json:"thenValue,omitempty"` // 仅 select 使用
-	ElseValue *Expr         `json:"elseValue,omitempty"` // 仅 select 使用
-	Type      int           `json:"type,omitempty"`      // select、object、array、tuple 或 index 使用：结果类型 ID
-	Fields    []ObjectField `json:"fields,omitempty"`    // 仅 object 使用，按源码顺序求值
-	Items     []Expr        `json:"items,omitempty"`     // 仅 array/tuple 使用，按源码顺序求值
-	Index     *Expr         `json:"index,omitempty"`     // 仅 index 使用
-	Mutable   bool          `json:"mutable,omitempty"`   // 仅 let 使用：是否为可变的 let
+	Op         string        `json:"op"`
+	Name       string        `json:"name,omitempty"`       // let、short、select、object、array、tuple、index、closure、class 的结果名，或 setField 的字段名
+	Function   string        `json:"function,omitempty"`   // closure 或 class 使用：底层提升函数名
+	StaticInit string        `json:"staticInit,omitempty"` // 仅 class 使用：静态字段与 static {} 初始化函数名
+	Parent     *Expr         `json:"parent,omitempty"`     // 仅 class 使用：可选基类构造器表达式
+	Object     *Expr         `json:"object,omitempty"`     // 仅 setField 或 setIndex 使用：写入目标对象或数组
+	Value      *Expr         `json:"value,omitempty"`
+	Cond       *Expr         `json:"cond,omitempty"`       // if 或 select 使用
+	Then       []Stmt        `json:"then,omitempty"`
+	Else       []Stmt        `json:"else,omitempty"`
+	Operator   string        `json:"operator,omitempty"`   // 仅 short 使用
+	Left       *Expr         `json:"left,omitempty"`       // 仅 short 使用
+	Right      []Stmt        `json:"right,omitempty"`      // 仅 short 使用
+	ThenValue  *Expr         `json:"thenValue,omitempty"`  // 仅 select 使用
+	ElseValue  *Expr         `json:"elseValue,omitempty"`  // 仅 select 使用
+	Type       int           `json:"type,omitempty"`       // select、object、array、tuple、index、closure 或 class 使用：结果类型 ID
+	Fields     []ObjectField `json:"fields,omitempty"`     // 仅 object 使用，按源码顺序求值
+	Items      []Expr        `json:"items,omitempty"`      // array、tuple、closure 或 class 使用，按源码顺序求值
+	Index      *Expr         `json:"index,omitempty"`      // 仅 index 使用
+	Mutable    bool          `json:"mutable,omitempty"`    // 仅 let 使用：是否为可变的 let
 	CondPre    []Stmt        `json:"condPre,omitempty"`    // 仅 while 使用：每轮条件准备
 	Body       []Stmt        `json:"body,omitempty"`       // while 循环体或 try 主体
 	HasCatch   bool          `json:"hasCatch,omitempty"`   // 仅 try 使用：是否存在 catch 子句
@@ -220,7 +230,7 @@ type Stmt struct {
 	Catch      []Stmt        `json:"catch,omitempty"`      // 仅 try 使用：catch 语句块
 	HasFinally bool          `json:"hasFinally,omitempty"` // 仅 try 使用：是否存在 finally 子句
 	Finally    []Stmt        `json:"finally,omitempty"`    // 仅 try 使用：finally 语句块
-	ID         int           `json:"id,omitempty"`         // 仅 while 使用：循环身份
+	ID         int           `json:"id,omitempty"`         // while 循环身份、errorAttach 类 ID 或 class 静态类 ID（0 表示动态分配）
 	Target     int           `json:"target,omitempty"`     // 仅 break / continue 使用
 	Pos        *Pos          `json:"pos,omitempty"`
 }
@@ -239,20 +249,21 @@ type ObjectField struct {
 // 同样是一个存在的值。用 RawMessage 而不是某个具体类型的指针，是因为同一个
 // 字段名要承载两种 JSON 类型，而它们的合法性由 op 决定。
 type Expr struct {
-	Op       string          `json:"op"`
-	Bits     string          `json:"bits,omitempty"`
-	Value    json.RawMessage `json:"value,omitempty"`
-	Name     string          `json:"name,omitempty"`
-	Function string          `json:"function,omitempty"`
-	Args     []Expr          `json:"args,omitempty"`
-	TypeArgs []int           `json:"typeArgs,omitempty"` // 仅多态 OpNative 使用：实例化的类型实参 ID
-	Callee   *Expr           `json:"callee,omitempty"`
-	Operator string          `json:"operator,omitempty"`
-	Left     *Expr           `json:"left,omitempty"`
-	Right    *Expr           `json:"right,omitempty"`
-	Operand  *Expr           `json:"operand,omitempty"`
-	Type     int             `json:"type,omitempty"` // 仅 is、func、invoke 或 native 使用：目标成员、函数类型或结果类型 ID
-	Pos      *Pos            `json:"pos,omitempty"`
+	Op        string          `json:"op"`
+	Bits      string          `json:"bits,omitempty"`
+	Value     json.RawMessage `json:"value,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Function  string          `json:"function,omitempty"`
+	Args      []Expr          `json:"args,omitempty"`
+	TypeArgs  []int           `json:"typeArgs,omitempty"`  // 仅多态 OpNative 使用：实例化的类型实参 ID
+	Callee    *Expr           `json:"callee,omitempty"`
+	Signature int             `json:"signature,omitempty"` // 仅 OpConstruct 使用：选中的构造重载签名索引
+	Operator  string          `json:"operator,omitempty"`
+	Left      *Expr           `json:"left,omitempty"`
+	Right     *Expr           `json:"right,omitempty"`
+	Operand   *Expr           `json:"operand,omitempty"`
+	Type      int             `json:"type,omitempty"` // is、func、invoke、construct 或 native 使用：目标成员、函数类型或结果类型 ID
+	Pos       *Pos            `json:"pos,omitempty"`
 }
 
 // BitsOf 返回 f 的 binary64 位模式，格式与文件中的 bits 字段一致。

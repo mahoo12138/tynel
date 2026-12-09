@@ -1,0 +1,20 @@
+{
+  "id": "memory/array-oob-exit-6",
+  "category": "memory",
+  "entry": "main.ts",
+  "description": "验证数组越界访问按运行时数据错误以退出码 6 终止（GoFork 与 C99 一致，有意偏离 JavaScript 返回 undefined）",
+  "specRef": "docs/language/semantics/objects-arrays.md",
+  "compile": "ok",
+  "expectedExitCode": 6,
+  "expectedStdout": "ok:20\n",
+  "expectedEffects": ["ok:20"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "JavaScript 数组越界返回 undefined；Tynel 规范要求越界以运行时数据错误退出码 6 终止"
+  },
+  "checkerModes": ["default", "sema"]
+}

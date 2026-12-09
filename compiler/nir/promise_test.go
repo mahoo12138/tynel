@@ -89,14 +89,14 @@ func TestSchema6PromiseAsyncAwaitVerifyAndRoundTrip(t *testing.T) {
 		t.Fatalf("往返后 Verify 失败：%v", err)
 	}
 
-	// 验证 v5 → v6 自动迁移
+	// 验证 v5 → 当前 SchemaVersion 自动迁移
 	v5 := &Module{
 		SchemaVersion: 5,
 		Types:         []TypeDef{},
 		Entry:         "main",
 		Functions:     []Function{{Name: "main", Result: TypeVoid, Body: []Stmt{{Op: OpReturn}}}},
 	}
-	if err := Migrate(v5); err != nil || v5.SchemaVersion != 6 || v5.OriginalSchemaVersion != 5 {
+	if err := Migrate(v5); err != nil || v5.SchemaVersion != SchemaVersion || v5.OriginalSchemaVersion != 5 {
 		t.Fatalf("v5 迁移失败：err=%v schema=%d orig=%d", err, v5.SchemaVersion, v5.OriginalSchemaVersion)
 	}
 

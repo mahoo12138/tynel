@@ -126,8 +126,8 @@ run();
 	if err != nil {
 		t.Fatalf("c99 构建失败：%v", err)
 	}
-	if cRec.RuntimeABI != abi.VersionV2String() {
-		t.Fatalf("c99 RuntimeABI=%q，期望 %q", cRec.RuntimeABI, abi.VersionV2String())
+	if cRec.RuntimeABI != abi.VersionV4String() {
+		t.Fatalf("c99 RuntimeABI=%q，期望 %q", cRec.RuntimeABI, abi.VersionV4String())
 	}
 
 	goOut, goErr, goCode := runArtifactStreams(t, goRec.Output.Path)
@@ -153,68 +153,80 @@ run();
 	}
 }
 
-// TestS202C99ExplicitRejectionOfStage19Concurrency 验证 Stage 19 异步与 @tynel/sync
-// 并发原语在 C99 差分后端按受控能力诊断显式拒绝，杜绝静默误编译。
+// TestS202C99ExplicitRejectionOfStage19Concurrency 验证 C99 后端对未知/未实现 NIR 操作仍显式拒绝，
+// 同时验证 @tynel/net 已在 C99 后端具备完整异步能力（不再被拒绝）。
 func TestS202C99ExplicitRejectionOfStage19Concurrency(t *testing.T) {
 	root := repoRoot(t)
 	h := ensureHost(t, root)
 	srcDir := t.TempDir()
 	outDir := t.TempDir()
 
-	cases := []struct {
-		name     string
-		src      string
-		wantCode string
-	}{
-		{
-			name: "sync-native-abi",
-			src: `import { atomicIntLoad, atomicIntNew } from "@tynel/sync";
-const a = atomicIntNew(1);
-console.log(atomicIntLoad(a));
-`,
-			wantCode: "backend.unsupported-nir-op",
-		},
-		{
-			name: "async-await",
-			src: `async function f(): Promise<number> {
-  return await Promise.resolve(42);
+	// 1. 验证 @tynel/net 现已在 C99 后端正常构建运行（Phase 4b-3 已完成 333/333 Native ABI v1 覆盖）
+	netSrc := `import { dnsLookup } from "@tynel/net";
+async function run(): Promise<void> {
+  const r = await dnsLookup("localhost");
+  console.log(r.ok);
 }
-console.log(await f());
-export {};
-`,
-			wantCode: "backend.unsupported-nir-type",
-		},
+run();
+`
+	netPath := filepath.Join(srcDir, "net_ok.ts")
+	if err := os.WriteFile(netPath, []byte(netSrc), 0o600); err != nil {
+		t.Fatalf("写入源码失败：%v", err)
+	}
+	res, err := h.Analyze(netPath, "build", toolchain.Exec{})
+	if err != nil {
+		t.Fatalf("前端分析失败：%v", err)
+	}
+	if code := res.ExitCode(); code != 0 {
+		t.Fatalf("分析阶段期望退出 0，实际 %d：diag=%+v cap=%+v", code, res.Diagnostics, res.Capability)
+	}
+	nirBytes, err := nir.EncodeBytes(res.NIR)
+	if err != nil {
+		t.Fatalf("NIR 编码失败：%v", err)
+	}
+	cRec, err := build.Run(build.Options{
+		Root:        root,
+		InputData:   nirBytes,
+		Output:      toolchain.HostBinaryRelPath(filepath.Join(outDir, "net_ok_c99")),
+		BackendName: "c99",
+	}, toolchain.Exec{})
+	if err != nil {
+		t.Fatalf("C99 后端构建 @tynel/net 失败：%v", err)
+	}
+	cOut, cErr, cCode := runArtifactStreams(t, cRec.Output.Path)
+	if cCode != 0 || cErr != "" || cOut != "true\n" {
+		t.Fatalf("C99 @tynel/net 运行结果不符：code=%d stdout=%q stderr=%q", cCode, cOut, cErr)
 	}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			srcPath := filepath.Join(srcDir, tc.name+".ts")
-			if err := os.WriteFile(srcPath, []byte(tc.src), 0o600); err != nil {
-				t.Fatalf("写入源码失败：%v", err)
-			}
-			res, err := h.Analyze(srcPath, "build", toolchain.Exec{})
-			if err != nil {
-				t.Fatalf("前端分析失败：%v", err)
-			}
-			if code := res.ExitCode(); code != 0 {
-				t.Fatalf("分析阶段期望退出 0，实际 %d：diag=%+v cap=%+v", code, res.Diagnostics, res.Capability)
-			}
-			nirBytes, err := nir.EncodeBytes(res.NIR)
-			if err != nil {
-				t.Fatalf("NIR 编码失败：%v", err)
-			}
-			_, err = build.Run(build.Options{
-				Root:        root,
-				InputData:   nirBytes,
-				Output:      toolchain.HostBinaryRelPath(filepath.Join(outDir, tc.name+"_c99")),
-				BackendName: "c99",
-			}, toolchain.Exec{})
-			if err == nil {
-				t.Fatalf("C99 后端应对 %s 显式拒绝，但构建成功了", tc.name)
-			}
-			if !strings.Contains(err.Error(), tc.wantCode) {
-				t.Fatalf("期望错误包含 %s，实际：%v", tc.wantCode, err)
-			}
-		})
+	// 2. 验证 C99 仍未支持的 NIR 类型（TypeKindIntersect）在构建前被显式拒绝（backend.unsupported-nir-type）
+	badMod := &nir.Module{
+		SchemaVersion: nir.SchemaVersion,
+		Types: []nir.TypeDef{
+			{ID: 8, Kind: nir.TypeKindObject, Name: "A", Properties: []nir.TypeProperty{{Name: "a", Type: nir.TypeNumber}}},
+			{ID: 9, Kind: nir.TypeKindObject, Name: "B", Properties: []nir.TypeProperty{{Name: "b", Type: nir.TypeString}}},
+			{ID: 10, Kind: nir.TypeKindIntersect, Members: []int{8, 9}},
+		},
+		Entry: "main",
+		Functions: []nir.Function{{
+			Name:   "main",
+			Params: []nir.Param{},
+			Result: nir.TypeVoid,
+			Body: []nir.Stmt{
+				{Op: nir.OpReturn},
+			},
+		}},
+	}
+	badBytes, err := nir.EncodeBytes(badMod)
+	if err != nil {
+		t.Fatalf("badMod 编码失败：%v", err)
+	}
+	_, err = build.Run(build.Options{
+		Root:        root,
+		InputData:   badBytes,
+		Output:      toolchain.HostBinaryRelPath(filepath.Join(outDir, "bad_type_c99")),
+		BackendName: "c99",
+	}, toolchain.Exec{})
+	if err == nil || !strings.Contains(err.Error(), "backend.unsupported-nir-type") {
+		t.Fatalf("期望错误包含 backend.unsupported-nir-type，实际：%v", err)
 	}
 }

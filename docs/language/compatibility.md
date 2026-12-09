@@ -1,10 +1,12 @@
 # TypeScript 兼容性与运行时能力矩阵
 
-> 文档版本：2.0（2026-12-07 修订：全面接入 TypeScript 7.0.2 机器可审计 Grammar Inventory）
-> 当前基线：Stage 20 验收 + Stage 21 稳定化与多平台 CI 加固（提交 `16d31c4`）
-> 语法覆盖唯一真源：[grammar-inventory-ts702.json](grammar-inventory-ts702.json) ｜ [逐节点六层覆盖矩阵（Markdown）](grammar-inventory-ts702.md)
-> 上游语法基线：`microsoft/typescript-go` 标签 `typescript/v7.0.2`，提交 `2bd066d87f5b`（共 **351** 个 `ast.Kind`）
-> 关联文档：[语言宪章](../../LANGUAGE.md)、[长期路线图](../../ROADMAP.md)、[v1 版本冻结规范](../reference/release-v1-freeze.md)、[操作支持表](../reference/support.md)、[语义索引](semantics/README.md)
+<!-- release-manifest:compatibility-header:start -->
+> 文档版本：2.1（接入统一 Release Manifest 与 Grammar Inventory 双真源自动同步）  
+> 当前基线：**Stage 25**（全仓加固、RE2 正则字面量与 for-of 解构循环变量（冻结 NIR Schema 7 / Runtime ABI v4），`tynel 0.1.0`，基线提交 `96a4179`，NIR Schema 7 / `tynel-nir/7` / `tynel-runtime-abi/4`）  
+> 统一发布清单：[release-manifest.json](../release-manifest.json) ｜ 语法覆盖唯一真源：[grammar-inventory-ts702.json](grammar-inventory-ts702.json) ｜ [逐节点六层覆盖矩阵（Markdown）](grammar-inventory-ts702.md)  
+> 上游语法基线：`microsoft/typescript-go` 标签 `typescript/v7.0.2`，提交 `2bd066d87f5b`（共 **351** 个 `ast.Kind`）  
+> 关联文档：[语言宪章](../../LANGUAGE.md)、[长期路线图](../../ROADMAP.md)、[版本冻结与契约规范](../reference/release-v1-freeze.md)、[操作支持表](../reference/support.md)、[语义索引](semantics/README.md)
+<!-- release-manifest:compatibility-header:end -->
 
 ## 1. 审计机制与六层覆盖模型
 
@@ -16,24 +18,26 @@
 | 2. SEMA | `compiler/sema/*.go` | Tynel 独立语义层是否对该节点执行类型/控制流/效果检查 |
 | 3. Capability | `compiler/capability/*.go` | 能力层是放行、按条件放行还是按稳定错误码拒绝 |
 | 4. Lowering | `compiler/lower/*.go` | 是否降低为 NIR、编译期擦除还是拒绝 |
-| 5. NIR | `compiler/nir/*.go`（Schema 6） | 映射到哪些 NIR 语句/表达式操作码与复合类型 |
+| 5. NIR | `compiler/nir/*.go`（Schema 7） | 映射到哪些 NIR 语句/表达式操作码与复合类型 |
 | 6. Backend | `internal/backend/gofork/gofork.go` + `internal/backend/c99/c99.go`（`FeatureMatrix`） | Go Fork 生产后端与 C99 差分后端的实际支持/显式拒绝状态 |
 
 统一状态词汇沿用[语言宪章](../../LANGUAGE.md)：`supported`、`planned`、`rejected`、`deferred`、`not-targeted`、`erased`、`lexical`、`internal`。
 
 ## 2. 工程与版本基线（实测）
 
-| 项目 | 当前基线值 |
+<!-- release-manifest:compatibility-baseline-table:start -->
+| 项目 | 当前基线（由 `docs/release-manifest.json` 生成） |
 | --- | --- |
-| 编译器版本 | `tynel 0.1.0`（Stage 20 收口 + Stage 21 稳定化，基线提交 `16d31c4`） |
+| 编译器版本 | `tynel 0.1.0`（Stage 25，基线提交 `96a4179`） |
+| 语言规范版本 | `tynel-lang/1.0`（独立语义检查器 `compiler/sema`，支持 `default (tsgo + sema)` / `sema (TYNEL_CHECKER=sema)`） |
 | TypeScript 语法前端 | `microsoft/typescript-go` `typescript/v7.0.2`（提交 `2bd066d87f5b`，Apache-2.0，351 个 `ast.Kind`） |
-| 独立语义检查器 | `compiler/sema`（支持 `TYNEL_CHECKER=sema`，零依赖 `bridge/tsgo` Checker 诊断） |
-| 中间表示 | NIR Schema 6（`tynel-nir/6`，冻结，Go `nir.Verify` + 纯 Tynel `nir-checker` 双重验证） |
-| Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，overlay 模式，零 `src/runtime` / `cmd/link` / `cmd/asm` 补丁） |
-| 后端体系 | `gofork`（生产后端，Runtime ABI v1）；`c99`（差分与解耦验证后端，Runtime ABI v2，零 Go Runtime） |
-| 标准库与 Native ABI | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**）；`tynel-native-abi/1`（**322 项原生绑定**） |
-| 平台验证状态 | `darwin/arm64`（Tier 1 本地与 CI 实机验证）；`linux/amd64`、`windows/amd64`（CI 端到端回归已打通）；`linux/arm64`、`darwin/amd64`（纯 Go `CGO_ENABLED=0` 交叉编译验证） |
-| 用户与开发命令 | `version`、`init`、`pkg`、`fmt`、`check`、`test`、`doc`、`lsp`、`build`、`run`、`debug`、`profile`、`dump`、`build-ir`、`toolchain` |
+| 中间表示（NIR） | NIR Schema 7（`tynel-nir/7`，冻结；无损迁移 Schema `1..7`；compiler/nir (Go) + internal/backend/nircheck (Self-hosted Tynel)） |
+| Runtime & Native ABI | Runtime ABI 最新 `tynel-runtime-abi/4`（支持 `tynel-runtime-abi/1` / `tynel-runtime-abi/2` / `tynel-runtime-abi/3` / `tynel-runtime-abi/4`）；Native ABI `tynel-native-abi/1`（**333 项**原生绑定，摘要 `89aa7a199ee3`） |
+| Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，提交 `2aae1000ea1d`，补丁集 `462004ead5de`，运行时 `4475daf19669`） |
+| 标准库 | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**，摘要 `e7d8ddda93bd`） |
+| 后端与 FeatureMatrix | `c99`（differential，`tynel-runtime-abi/4`，Types 13/14、Stmts 28/28、Exprs 32/32）；`gofork`（production，`tynel-runtime-abi/4`，Types 14/14、Stmts 28/28、Exprs 32/32） |
+| CI 验证目标矩阵 | `darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64`（共 `130` 份验收报告，最新 ADR `docs/decisions/0011-stage-24-language-and-abi-stabilization.md`） |
+<!-- release-manifest:compatibility-baseline-table:end -->
 
 ---
 
@@ -46,14 +50,14 @@
 <!-- grammar-inventory:compatibility-summary:start -->
 | 分组 | 数量 | `supported` | `partial` | `planned` | `deferred` | `rejected` | `not-targeted` | `erased` / `lexical` / `internal` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 语法树 AST 节点（`parse-tree`） | 141 | 69 | 39 | 0 | 23 | 3 | 5 | 2（`internal`） |
-| 具独立语义的 Token / 运算符 / 关键字 | 68 | 51 | 5 | 0 | 8 | 4 | 0 | 0 |
+| 语法树 AST 节点（`parse-tree`） | 141 | 72 | 40 | 0 | 19 | 3 | 5 | 2（`internal`） |
+| 具独立语义的 Token / 运算符 / 关键字 | 68 | 51 | 6 | 0 | 7 | 4 | 0 | 0 |
 | 纯词法分隔符 / Trivia / 上下文关键字 | 99 | — | — | — | — | — | — | 99（`lexical`） |
 | JSDoc 节点（`jsdoc`） | 36 | — | — | — | — | — | — | 36（`erased`） |
 | 上游内部合成节点（`internal`） | 7 | — | — | — | — | — | — | 7（`internal`） |
-| **合计** | **351** | **120** | **44** | **0** | **31** | **7** | **5** | **144** |
+| **合计** | **351** | **123** | **46** | **0** | **26** | **7** | **5** | **144** |
 
-> 细粒度 Grammar Form（Schema v2）：已为 **44** 个多上下文 `ast.Kind` 拆出 **110** 条独立 `GrammarForm`（`60` 条 `supported`、`50` 条显式受限/拒绝/延期），全部 **110/110** 条 Form 均已绑定并经 AST 核验可执行测试证据（共 **144** 条绑定，覆盖 `28` 个测试文件 / `49` 个测试函数），详见 [grammar-inventory-ts702.md](grammar-inventory-ts702.md#3-多上下文-ast-kind-的-grammar-form-细粒度矩阵)。
+> 细粒度 Grammar Form（Schema v2）：已为 **46** 个多上下文 `ast.Kind` 拆出 **114** 条独立 `GrammarForm`（`63` 条 `supported`、`51` 条显式受限/拒绝/延期），全部 **114/114** 条 Form 均已绑定并经 AST 核验可执行测试证据（共 **152** 条绑定，覆盖 `30` 个测试文件 / `51` 个测试函数），详见 [grammar-inventory-ts702.md](grammar-inventory-ts702.md#3-多上下文-ast-kind-的-grammar-form-细粒度矩阵)。
 <!-- grammar-inventory:compatibility-summary:end -->
 
 ### 3.2 Stage 22 `planned` 缺口清零结论（0 项剩余）
@@ -132,8 +136,8 @@ Stage 22 Wave A–E（`S22.0`、`S22.1`、`S22.2a/b`、`S22.3`、`S22.4`）已�
 | --- | --- | --- |
 | CLI 核心（`version`/`check`/`build`/`run`/`build-ir`/`dump`） | `supported` | 退出码 `0`–`8` 与 `--diagnostics=json` 稳定；`run`/`build` 默认目标自动匹配当前宿主平台 |
 | 开发工具链（`init`/`pkg`/`fmt`/`test`/`doc`/`lsp`/`debug`/`profile`） | `supported` | 已完成 Stage 17–21 语法与 17 个标准库模块全量回归适配（含 Windows 大小写不敏感 LSP VFS） |
-| `gofork` 生产后端 | `supported` | 覆盖全部 NIR Schema 6 操作码与 17 个 `@tynel/*` 模块（`TypeKindIntersect` 在 SEMA/Lower 展平） |
-| `c99` 差分后端 | `supported`（受控子集） | 支持基础类型、控制流、对象/数组/元组/联合、字符串、闭包、异常（Arena 内存模型）；对 `async`/`Promise`、`OpNative`、`OpToString` 与集合句柄通过 `FeatureMatrix` 构建前显式拒绝 |
+| `gofork` 生产后端 | `supported` | 覆盖全部 NIR Schema 7 操作码（含一等类 `OpClass`/`OpConstruct`/`OpInstanceOf`）与 17 个 `@tynel/*` 模块（`TypeKindIntersect` 在 SEMA/Lower 展平） |
+| `c99` 差分后端 | `supported`（受控子集） | 遵循 Runtime ABI v3，支持基础类型、控制流、对象/数组/元组/联合、字符串、闭包、异常与一等类值（Arena 内存模型）；对 `async`/`Promise`、`OpNative`、`OpToString` 与集合句柄通过 `FeatureMatrix` 构建前显式拒绝 |
 | `darwin/arm64` | `supported` | Tier 1（本地与 CI 实机编译运行全量验证） |
 | `linux/amd64`、`windows/amd64` | `supported`（CI 实机） | Stage 21 已打通 Linux ELF 与 Windows 原生测试/C99/自举 CI 门禁 |
 | `linux/arm64`、`darwin/amd64` | `planned` | 纯 Go `CGO_ENABLED=0` 交叉编译通过，晋升 Tier 1 需补齐持续实机运行门禁 |

@@ -1,9 +1,11 @@
 # Tynel 语言宪章
 
-> 文档版本：1.1（2026-12-07 修订：纳入机器可审计 TypeScript 7.0.2 Grammar Inventory 治理）  
-> 状态：Stage 21 稳定化与多平台 CI 收口基线，确立 Grammar Inventory 为兼容性唯一事实来源  
-> 适用基线：Tynel v0.1.0（Stage 20 验收 + Stage 21 稳定化与 Windows/Linux CI 加固，仓库基线 `16d31c4`，2026-12-07）  
+<!-- release-manifest:language-header:start -->
+> 文档版本：1.2（接入统一 Release Manifest 自动同步）  
+> 状态：Stage 25（全仓加固、RE2 正则字面量与 for-of 解构循环变量（冻结 NIR Schema 7 / Runtime ABI v4）），以 [Release Manifest](docs/release-manifest.json) 与 [Grammar Inventory](docs/language/grammar-inventory-ts702.json) 为机器可读唯一真源  
+> 适用基线：`tynel 0.1.0`（NIR Schema 7 / `tynel-nir/7` / `tynel-runtime-abi/4` / `tynel-lang/1.0`，基线提交 `96a4179`）  
 > 长期路线：[ROADMAP.md](ROADMAP.md)
+<!-- release-manifest:language-header:end -->
 
 ## 1. 目的
 
@@ -22,7 +24,7 @@ TypeScript 语法
 Tynel 独立语义层（SEMA）与能力层（Capability）
       │
       ▼
-Tynel NIR（Schema 6，与前端/后端解耦）
+Tynel NIR（Schema 7，与前端/后端解耦）
       │
       ▼
 Tynel 维护的工具链（Go Fork 生产后端 / C99 差分后端）
@@ -50,7 +52,7 @@ Tynel 持续以 TypeScript 语法作为开发者编写程序的主要方式。�
 | 语法兼容 | 识别锁定 TypeScript 版本（当前 `7.0.2`）的词法、AST 语法树与类型语法 | 以机器可审计的 Grammar Inventory 盘点全部 351 个上游 `ast.Kind`，系统性收敛缺口 |
 | 类型系统兼容 | 在 `compiler/sema` 中对结构类型、泛型、联合/交叉、条件/映射/模板字面量类型与控制流缩窄给出健全检查 | 以 Tynel 语言规范与健全性测试为准，不复刻 TypeScript Checker 全部内部启发式规则 |
 | 运行时语义兼容 | 数值（binary64）、UTF-16 字符串、对象引用、异常、异步与并发内存模型行为 | 逐项定义明确的 Tynel 运行时契约，明确与 JavaScript 一致和有意不同的行为 |
-| 后端与平台兼容 | NIR Schema 6 在 Go Fork 生产后端、C99 差分后端及多目标平台上的支持边界 | 由后端 `FeatureMatrix` 与多平台 CI 门禁实时校验 |
+| 后端与平台兼容 | NIR Schema 7（兼容迁移 Schema 1..6）在 Go Fork 生产后端、C99 差分后端及多目标平台上的支持边界 | 由后端 `FeatureMatrix`、统一 Release Manifest 与多平台 CI 门禁实时校验 |
 
 ### 3.3 Tynel 拥有自己的语言语义
 
@@ -80,6 +82,7 @@ Tynel 维护受控的 Go Toolchain Fork（`tynel-toolchain/1`，overlay 模式�
 
 | 文档 | 职责 | 性质 |
 | --- | --- | --- |
+| [release-manifest.json](docs/release-manifest.json) | 编译器、语言规范、前端、NIR、Runtime ABI、标准库、工具链、后端 FeatureMatrix 与验证记录的统一清单 | **版本与工程基线唯一真源**（由 `tools/release-manifest` 自动生成并驱动受管文档同步） |
 | [grammar-inventory-ts702.json](docs/language/grammar-inventory-ts702.json) 与 [Markdown 视图](docs/language/grammar-inventory-ts702.md) | 上游 TS 7.0.2 全部 351 个 `ast.Kind` 的六层机器可审计覆盖矩阵 | **语法覆盖唯一真源**（由 `tools/grammar-inventory` 自动生成与防漂移测试守护） |
 | [兼容性与运行时能力矩阵](docs/language/compatibility.md) | 语法汇总、类型系统、Go/Tynel Runtime 能力、后端与并发内存模型总览 | 状态索引（语法部分引用 Grammar Inventory） |
 | [ROADMAP.md](ROADMAP.md) | 历史里程碑、当前基线与下一阶段系统性推进框架 | 规划，不承诺日期 |
@@ -100,15 +103,19 @@ Tynel 维护受控的 Go Toolchain Fork（`tynel-toolchain/1`，overlay 模式�
 
 ### 5.1 版本基线（实测）
 
-| 项目 | 当前基线 |
+<!-- release-manifest:language-baseline-table:start -->
+| 项目 | 当前基线（由 `docs/release-manifest.json` 生成） |
 | --- | --- |
-| 编译器版本 | `tynel 0.1.0`（Stage 20 收口 + Stage 21 稳定化，基线提交 `16d31c4`） |
-| TypeScript 语法前端 | `microsoft/typescript-go` 标签 `typescript/v7.0.2`，提交 `2bd066d87f5b`（351 个上游 `ast.Kind`） |
-| 独立语义层 | `compiler/sema`（支持 `TYNEL_CHECKER=sema` 独立模式，含类型计算步数与缓存预算） |
-| 中间表示与 ABI | NIR Schema 6（`tynel-nir/6`，冻结）、`tynel-runtime-abi/1` & `2`、`tynel-native-abi/1`（322 项绑定） |
-| Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，overlay 模式，零 `src/runtime` 补丁） |
-| 标准库 | `tynel-stdlib/1`（17 个 `@tynel/*` 模块） |
-| 原生目标 | Tier 1 实机/CI 验证：`darwin/arm64`（本地与 CI）；`linux/amd64`、`windows/amd64` 已接入 CI 端到端测试；`linux/arm64`、`darwin/amd64` 支持纯 Go `CGO_ENABLED=0` 交叉编译 |
+| 编译器版本 | `tynel 0.1.0`（Stage 25，基线提交 `96a4179`） |
+| 语言规范版本 | `tynel-lang/1.0`（独立语义检查器 `compiler/sema`，支持 `default (tsgo + sema)` / `sema (TYNEL_CHECKER=sema)`） |
+| TypeScript 语法前端 | `microsoft/typescript-go` `typescript/v7.0.2`（提交 `2bd066d87f5b`，Apache-2.0，351 个 `ast.Kind`） |
+| 中间表示（NIR） | NIR Schema 7（`tynel-nir/7`，冻结；无损迁移 Schema `1..7`；compiler/nir (Go) + internal/backend/nircheck (Self-hosted Tynel)） |
+| Runtime & Native ABI | Runtime ABI 最新 `tynel-runtime-abi/4`（支持 `tynel-runtime-abi/1` / `tynel-runtime-abi/2` / `tynel-runtime-abi/3` / `tynel-runtime-abi/4`）；Native ABI `tynel-native-abi/1`（**333 项**原生绑定，摘要 `89aa7a199ee3`） |
+| Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，提交 `2aae1000ea1d`，补丁集 `462004ead5de`，运行时 `4475daf19669`） |
+| 标准库 | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**，摘要 `e7d8ddda93bd`） |
+| 后端与 FeatureMatrix | `c99`（differential，`tynel-runtime-abi/4`，Types 13/14、Stmts 28/28、Exprs 32/32）；`gofork`（production，`tynel-runtime-abi/4`，Types 14/14、Stmts 28/28、Exprs 32/32） |
+| CI 验证目标矩阵 | `darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64`（共 `130` 份验收报告，最新 ADR `docs/decisions/0011-stage-24-language-and-abi-stabilization.md`） |
+<!-- release-manifest:language-baseline-table:end -->
 
 `typescript/v7.0.2` 是语法与 AST 盘点的参考基线，不等于承诺 TypeScript 7.0 全部类型启发式规则或完整 JavaScript 运行时行为。升级上游版本时，必须先运行 `go run ./tools/grammar-inventory --check` 捕获全部新增/变更 `ast.Kind`，逐项完成六层登记与回归测试后再合入。
 
@@ -148,8 +155,8 @@ Tynel 维护受控的 Go Toolchain Fork（`tynel-toolchain/1`，overlay 模式�
 | --- | --- |
 | Language Version | 语言语法、类型规则与运行时语义版本 |
 | Compiler Version | 编译器实现与 CLI 版本 |
-| NIR Schema Version | 中间表示协议版本（当前冻结为 `tynel-nir/6`） |
-| Runtime ABI Version | 用户程序与 Runtime 契约版本（Go Fork v1 / C99 v2） |
+| NIR Schema Version | 中间表示协议版本（当前为 `tynel-nir/7`，无损迁移 Schema `1..6`） |
+| Runtime ABI Version | 用户程序与 Runtime 契约版本（最新 `tynel-runtime-abi/3`，Go Fork v1 / C99 v3） |
 | Standard Library Version | `@tynel/*` 公共 API 版本（当前 `tynel-stdlib/1`） |
 | Toolchain Version | Go Fork、补丁清单与工具路由组合版本（当前 `tynel-toolchain/1`） |
 
@@ -174,14 +181,14 @@ Tynel 维护受控的 Go Toolchain Fork（`tynel-toolchain/1`，overlay 模式�
 
 沿用 [ADR 0001](docs/decisions/0001-target-darwin-arm64.md) 结构（背景、选项、决定、影响、代价与风险、复评条件）。落地后同步更新 `tools/grammar-inventory`、`docs/language/compatibility.md`、语义文档与 `docs/validation/` 实测证据。
 
-## 8. 当前工程基线（Stage 21 收口 + TS 7.0.2 Grammar Inventory）
+## 8. 当前工程基线（由 Release Manifest 与 Grammar Inventory 联合守护）
 
-截至 2026-12-07（基线提交 `16d31c4`），Tynel 已完成 Stage 0–20 全部主线及 Stage 21 稳定化与多平台 CI 适配，并建立了覆盖上游 TypeScript 7.0.2 全部 **351 个 `ast.Kind`** 的机器可审计六层矩阵：
+当前工程基线以 [`docs/release-manifest.json`](docs/release-manifest.json) 与 [`docs/language/grammar-inventory-ts702.json`](docs/language/grammar-inventory-ts702.json) 为机器可读真源，已进入 Stage 23（一等类值与构造器模型、NIR Schema 7、Runtime ABI v3），并覆盖上游 TypeScript 7.0.2 全部 **351 个 `ast.Kind`**：
 
-- <!-- grammar-inventory:language-stats:start -->**语法树 AST 覆盖（141 项 `parse-tree` 节点，Schema v2）**：`69` 项 `supported`、`39` 项 `partial`（多上下文节点已拆分为独立 `GrammarForm`）、`0` 项 `planned` 缺口、`23` 项 `deferred`、`3` 项永久 `rejected`（类型逃逸红线）、`5` 项 `not-targeted`、`2` 项上游内部占位；具独立语义 Token 中 `51` 项 `supported`、`5` 项 `partial`、`0` 项 `planned`、`8` 项 `deferred`、`4` 项 `rejected`；共拆出 `110` 条 `GrammarForm`（`60` `supported` / `50` 受限）<!-- grammar-inventory:language-stats:end -->；
+- <!-- grammar-inventory:language-stats:start -->**语法树 AST 覆盖（141 项 `parse-tree` 节点，Schema v2）**：`72` 项 `supported`、`40` 项 `partial`（多上下文节点已拆分为独立 `GrammarForm`）、`0` 项 `planned` 缺口、`19` 项 `deferred`、`3` 项永久 `rejected`（类型逃逸红线）、`5` 项 `not-targeted`、`2` 项上游内部占位；具独立语义 Token 中 `51` 项 `supported`、`6` 项 `partial`、`0` 项 `planned`、`7` 项 `deferred`、`4` 项 `rejected`；共拆出 `114` 条 `GrammarForm`（`63` `supported` / `51` 受限）<!-- grammar-inventory:language-stats:end -->；
 - **独立语义与类型系统**：`compiler/sema` 支持结构子类型、递归类型、判别联合、交叉类型、`keyof`、索引访问、条件类型/`infer`（含 S21-C 型变感知交集合并）、映射类型、模板字面量类型、可变参数元组、`unknown`、`satisfies`、泛型上下文推导、类型求值缓存与步数预算；
 - **运行时与标准库**：17 个 `@tynel/*` 模块、322 项 Native ABI 绑定，覆盖任务/通道/多路选择/同步原语/顺序一致原子操作/定时器/网络/文件/正则/JSON/加密/测试，含 Stage 21 句柄销毁与资源回收加固；
-- **双后端与多平台**：Go Fork 生产后端（ABI v1）与 C99 差分后端（ABI v2），配套 `init`/`pkg`/`fmt`/`check`/`test`/`doc`/`lsp`/`build`/`run`/`debug`/`profile` 完整工具链与编译器核心自举闭环。
+- **双后端与多平台**：Go Fork 生产后端（`tynel-runtime-abi/1` + `tynelrt.NextClassID` 一等类支持）与 C99 差分后端（`tynel-runtime-abi/3`），配套 `init`/`pkg`/`fmt`/`check`/`test`/`doc`/`lsp`/`build`/`run`/`debug`/`profile` 完整工具链与编译器核心自举闭环。
 
 ## 9. 明确不承诺的事项
 
@@ -196,7 +203,7 @@ Tynel 维护受控的 Go Toolchain Fork（`tynel-toolchain/1`，overlay 模式�
 出现以下任一情况时重新评估本文：
 
 - 升级上游 `typescript-go`（超过 `typescript/v7.0.2`）或 Go 工具链基线（超过 `go1.27.3`）；
-- 解冻 NIR Schema 6（升级至 NIR Schema 7）或重构 Runtime ABI；
+- 冻结或升级 NIR Schema 7（至 Schema 8）或重构 Runtime ABI；
 - 某项 `deferred` 特性（如装饰器、JSX、一等类构造器、`bigint`）启动正式 RFC；
 - 新增非 Go 生产后端或调整 C99 后端的差分定位；
 - 自动化审计发现实现细节正在未经记录地决定用户可见语义。

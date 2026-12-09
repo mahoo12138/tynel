@@ -838,3 +838,118 @@ func (l *lowerer) uniqueRawParamName(base string) string {
 	l.reserved[candidate] = true
 	return candidate
 }
+
+// lowerRegexLiteral 将已通过 RE2 与标志校验的正则字面量降低为
+// tynel.regex.compile_with_flags(pattern, flags).value，零 NIR/ABI 改动桥接 @tynel/regex。
+func (l *lowerer) lowerRegexLiteral(n *frontend.Node, sc *scope) (*nir.Expr, []nir.Stmt, error) {
+	pattern, flags, errCode, errMsg := frontend.ParseRegexLiteral(n.Name)
+	if errCode != "" {
+		return nil, nil, l.fail(n.Start, errCode, "%s", errMsg)
+	}
+	regexFT := &frontend.Type{
+		Kind: frontend.KindObject,
+		Name: "RegExp",
+		Properties: []frontend.Property{
+			{Name: "_pattern", Readonly: true, Type: frontend.Type{Kind: frontend.KindString}},
+			{Name: "_regexBrand", Readonly: true, Type: frontend.Type{Kind: frontend.KindString}},
+		},
+	}
+	resultFT := &frontend.Type{
+		Kind: frontend.KindObject,
+		Properties: []frontend.Property{
+			{Name: "error", Type: frontend.Type{Kind: frontend.KindString}},
+			{Name: "ok", Type: frontend.Type{Kind: frontend.KindBoolean}},
+			{Name: "value", Type: *regexFT},
+		},
+	}
+	resID, err := l.types.id(resultFT)
+	if err != nil {
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "注册 RegExp 编译结果类型失败：%v", err)
+	}
+	pos := l.pos(n.Start)
+	patLit := nir.String(pattern)
+	patLit.Pos = pos
+	flagsLit := nir.String(flags)
+	flagsLit.Pos = pos
+	compileExpr := &nir.Expr{
+		Op:       nir.OpNative,
+		Function: "tynel.regex.compile_with_flags",
+		Args:     []nir.Expr{patLit, flagsLit},
+		Type:     resID,
+		Pos:      pos,
+	}
+	resTmp := l.tempName()
+	pre := []nir.Stmt{l.emitTemp(sc, resTmp, compileExpr, pos, resID)}
+	valExpr := &nir.Expr{
+		Op:      nir.OpField,
+		Name:    "value",
+		Operand: localExpr(resTmp, pos),
+		Pos:     pos,
+	}
+	return valExpr, pre, nil
+}
+
+// tryRegexPropertyRead 将 RegExp.source 降低为 tynel.regex.pattern(re)。
+func (l *lowerer) tryRegexPropertyRead(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, bool, error) {
+	if n.Kind != "PropertyAccessExpression" || n.Op == "?." || len(n.Children) != 1 || n.Name != "source" {
+		return nil, nil, false, nil
+	}
+	base := &n.Children[0]
+	resolvedBase := l.resolvedBaseTypeForNode(base)
+	if !frontend.IsRegExpObjectType(resolvedBase) {
+		return nil, nil, false, nil
+	}
+	recvExpr, pre, err := l.expr(base, sc, depth+1)
+	if err != nil {
+		return nil, nil, true, err
+	}
+	return &nir.Expr{
+		Op:       nir.OpNative,
+		Function: "tynel.regex.pattern",
+		Args:     []nir.Expr{*recvExpr},
+		Type:     nir.TypeString,
+		Pos:      l.pos(n.Start),
+	}, pre, true, nil
+}
+
+// tryRegexMethodCall 将 RegExp.test(input) 降低为 tynel.regex.test(re, input)。
+func (l *lowerer) tryRegexMethodCall(n, callee *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, bool, error) {
+	if callee.Kind != "PropertyAccessExpression" || callee.Op == "?." || len(callee.Children) != 1 || callee.Name != "test" {
+		return nil, nil, false, nil
+	}
+	base := &callee.Children[0]
+	resolvedBase := l.resolvedBaseTypeForNode(base)
+	if !frontend.IsRegExpObjectType(resolvedBase) {
+		return nil, nil, false, nil
+	}
+	args := n.Children[1:]
+	if len(args) != 1 {
+		return nil, nil, true, l.fail(n.Start, "lower.bad-arity", "RegExp.test 需要 1 个参数，收到 %d 个", len(args))
+	}
+	pos := l.pos(n.Start)
+	recvExpr, pre, err := l.expr(base, sc, depth+1)
+	if err != nil {
+		return nil, nil, true, err
+	}
+	argExpr, argPre, err := l.valueAs(&args[0], nir.TypeString, "RegExp.test 参数", sc, depth+1)
+	if err != nil {
+		return nil, nil, true, err
+	}
+	if len(argPre) > 0 {
+		recvTypeID, err := l.types.id(resolvedBase)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		tmp := l.tempName()
+		pre = append(pre, l.emitTemp(sc, tmp, recvExpr, pos, recvTypeID))
+		recvExpr = localExpr(tmp, pos)
+		pre = append(pre, argPre...)
+	}
+	return &nir.Expr{
+		Op:       nir.OpNative,
+		Function: "tynel.regex.test",
+		Args:     []nir.Expr{*recvExpr, *argExpr},
+		Type:     nir.TypeBool,
+		Pos:      pos,
+	}, pre, true, nil
+}

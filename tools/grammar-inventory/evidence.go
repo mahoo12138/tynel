@@ -261,7 +261,10 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/async_iterators_test.go", Test: "TestS185AsyncIteratorsAndGeneratorsEndToEnd", Kind: "positive"},
 	},
 	"for-of.destructured-target": {
-		{File: "tests/source/async_iterators_test.go", Test: "TestS185AsyncIteratorRejections", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "control-flow/for-of-destructuring", Kind: "positive"},
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "control-flow/for-of-destructuring", Kind: "diff-c99"},
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "async/for-await-of-destructuring", Kind: "positive"},
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "async/for-await-of-destructuring", Kind: "diff-c99"},
 	},
 	"for-of.module-top-level": {
 		{File: "tests/source/async_iterators_test.go", Test: "TestS185AsyncIteratorRejections", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
@@ -470,6 +473,23 @@ var formEvidence = map[string][]TestEvidence{
 	},
 	"minus-minus.value-dec": {
 		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "assign-inc", Kind: "negative", DiagCode: "cap.inc-dec"},
+	},
+
+	// MetaProperty (Stage 23 closure)
+	"meta-prop.new-target": {
+		{File: "compiler/sema/constructor_test.go", Test: "TestDynamicNewCallInstanceofAndNewTarget", Kind: "positive"},
+	},
+	"meta-prop.import-meta-or-outside-ctor": {
+		{File: "compiler/sema/constructor_test.go", Test: "TestDynamicNewCallInstanceofAndNewTarget", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+	},
+
+	// RegularExpressionLiteral (Stage 25.2 closure)
+	"regex-literal.re2-flags": {
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "lexical/regex-literal-bridge", Kind: "positive"},
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "lexical/regex-literal-bridge", Kind: "diff-c99"},
+	},
+	"regex-literal.unsupported-flags": {
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "lexical/regex-literal-reject-flags", Kind: "negative", DiagCode: "cap.unsupported-regex-flag"},
 	},
 }
 

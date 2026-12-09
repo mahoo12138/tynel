@@ -1,0 +1,20 @@
+{
+  "id": "types/discriminated-union-and-satisfies",
+  "category": "types",
+  "entry": "main.ts",
+  "description": "验证判别联合控制流缩窄、in 缩窄与 satisfies 静态类型检查",
+  "specRef": "docs/language/semantics/unions-null.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "25\n12\n200\n",
+  "expectedEffects": ["25", "12", "200"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "判别联合缩窄与 satisfies 擦除后运行时行为与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

@@ -209,8 +209,8 @@ func (c *checker) collectCandidates(
 			}
 		}
 		return true
-	case frontend.KindFunction:
-		// TypeScript 回调允许实参函数省略尾部未使用的参数（如 xs.map(x => x + 1) 忽略 index 参数），
+	case frontend.KindFunction, frontend.KindConstructor:
+		// TypeScript 回调与构造签名允许实参省略尾部未使用的参数（如 xs.map(x => x + 1) 忽略 index 参数），
 		// 但实参函数的必填参数个数不能超过形参函数提供的参数个数。
 		minActualParams := 0
 		for _, p := range ua.Params {

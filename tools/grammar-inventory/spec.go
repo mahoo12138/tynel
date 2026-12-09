@@ -97,8 +97,9 @@ var parseTreeSpecs = map[string]NodeSpec{
 		Notes: "可调用对象接口签名 { (x: T): R } 尚未在 typeFromNode 中结构化提取，按不可执行对象类型拒绝（Stage 22 缺口）",
 	},
 	"ConstructSignature": {
-		Status: "deferred", Parser: "passthrough", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.bad-type", Lowering: "rejected",
-		Notes: "构造器类型签名 { new (...): T } 依赖一等类构造器值模型，当前拒绝（Stage 22/RFC 评估项）",
+		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
+		NIRRequires: []string{nir.OpConstruct}, NIRTypes: []string{nir.TypeKindConstructor},
+		Notes: "Stage 23 落地：构造器接口签名 { new (...): T } 与重载签名由前端提取、SEMA 校验并降级为 NIR Schema 7 TypeKindConstructor",
 	},
 	"IndexSignature": {
 		Status: "deferred", Parser: "passthrough", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.bad-type", Lowering: "rejected",
@@ -120,8 +121,9 @@ var parseTreeSpecs = map[string]NodeSpec{
 		Notes:    "一等函数类型 (a: T) => R，NIR 映射为 TypeKindFunction",
 	},
 	"ConstructorType": {
-		Status: "deferred", Parser: "passthrough", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.bad-type", Lowering: "rejected",
-		Notes: "new (...args) => T 构造器函数类型依赖一等类构造器值，当前未支持（Stage 22 缺口）",
+		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
+		NIRRequires: []string{nir.OpConstruct}, NIRTypes: []string{nir.TypeKindConstructor},
+		Notes: "Stage 23 落地：一等构造器类型 new (...args) => T 与 abstract new (...args) => T，严格区分于 FunctionType",
 	},
 	"TypeQuery": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "erased", Lowering: "erased",
@@ -337,8 +339,9 @@ var parseTreeSpecs = map[string]NodeSpec{
 		Notes:           "支持数组字面量、元组字面量与普通函数调用点展开；泛型函数/标准库原生调用点展开仍拒绝",
 	},
 	"ClassExpression": {
-		Status: "deferred", Parser: "passthrough", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.unsupported-syntax", Lowering: "rejected",
-		Notes: "类表达式 const C = class {} 按 cap.unsupported-syntax 拒绝；一等类值架构评估见 RFC docs/decisions/0009-first-class-classes-rfc.md",
+		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
+		NIRRequires: []string{nir.OpClass, nir.OpConstruct}, NIRTypes: []string{nir.TypeKindConstructor},
+		Notes: "Stage 23 落地：支持表达式位置类定义、闭包捕获（含可变 let 堆装箱）、静态初始化块及循环求值动态唯一类 ID（ADR 0010）",
 	},
 	"OmittedExpression": {
 		Status: "supported", Parser: "extracted", SEMA: "passthrough", Capability: "conditional", DiagCode: "cap.unsupported-syntax", Lowering: "lowered",
@@ -357,8 +360,9 @@ var parseTreeSpecs = map[string]NodeSpec{
 		Notes: "非空断言 x! 永久按 cap.type-escape 拒绝，请改用控制流缩窄或 ??",
 	},
 	"MetaProperty": {
-		Status: "deferred", Parser: "passthrough", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.unsupported-syntax", Lowering: "rejected",
-		Notes: "import.meta 与 new.target 元属性尚未定义 Tynel 语义，当前按 cap.unsupported-syntax 拒绝",
+		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "conditional", DiagCode: "cap.unsupported-syntax", Lowering: "lowered",
+		NIRRequires: []string{nir.OpClass}, NIRTypes: []string{nir.TypeKindConstructor},
+		Notes: "Stage 23 落地：支持类构造器内的 new.target 元属性；构造器外 new.target 与 import.meta 仍按 cap.unsupported-syntax 拒绝",
 	},
 	"SyntheticExpression": {
 		Status: "internal", Parser: "internal", SEMA: "n/a", Capability: "n/a", Lowering: "n/a",
@@ -703,8 +707,9 @@ var semanticTokenSpecs = map[string]NodeSpec{
 		NIRRequires: []string{nir.OpString}, Notes: "UTF-16 code unit 字符串字面量",
 	},
 	"RegularExpressionLiteral": {
-		Status: "deferred", Parser: "passthrough", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.unsupported-syntax", Lowering: "rejected",
-		Notes: "正则字面量 /pat/flags 暂未接入语法层，当前由 @tynel/regex 线性正则引擎提供",
+		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "conditional", DiagCode: "cap.unsupported-regex-flag", Lowering: "lowered",
+		NIRRequires: []string{nir.OpNative, nir.OpField},
+		Notes:       "Stage 25.2 落地：线性时间 RE2 正则字面量 /pattern/flags（支持无状态 i/m/s 标志、.test()、.source 与 RegExp 参数传递，零 NIR/ABI 改动桥接 @tynel/regex）；非 RE2 标志（如 g/y/u/v/d）与非法语法在能力层按 cap.unsupported-regex-flag / cap.invalid-regex 拒绝",
 	},
 	"NoSubstitutionTemplateLiteral": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",

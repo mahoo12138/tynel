@@ -1,0 +1,20 @@
+{
+  "id": "expressions/eval-order-and-short-circuit",
+  "category": "expressions",
+  "entry": "main.ts",
+  "description": "验证函数实参、二元操作数、对象字段从左到右求值顺序，以及 && / || / ?? / 三元式 / 逻辑赋值的短路不求值语义",
+  "specRef": "docs/language/semantics/README.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "arg1\narg2\narg3\n6\nleft-and\nfalse\nleft-or\ntrue\ncond\nthen-branch\n10\nfallback\n42\n",
+  "expectedEffects": ["arg1", "arg2", "arg3", "left-and", "left-or", "cond", "then-branch", "fallback"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "表达式求值顺序与短路语义与 ECMAScript 严格一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

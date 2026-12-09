@@ -1,0 +1,29 @@
+{
+  "id": "stdlib/phase4a-sys-stdlib-parity",
+  "category": "stdlib",
+  "entry": "main.ts",
+  "description": "验证 Phase 4a 补齐的 @tynel/text、@tynel/bytes、@tynel/path、@tynel/encoding、@tynel/time、@tynel/fs、@tynel/process 与 @tynel/json 在 GoFork 与 C99 双后端完全一致",
+  "specRef": "docs/language/compatibility.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "text=00042|hi!!|baz bar foo|baz bar baz|abc|ABC|3:2:b|true:255|true:3.5|true:5|true:3\nbytes=true:true:Hi\npath=../c/d|/a/b|c.ts|.ts|c|/a/b/c.ts\nenc=aGkh|hi!|a+b/|4142|AB|a%20b%26c|a b&c|a+b|a b|k1=v+1&k2=2\ntime=true|true|true:2026-1-2|true|2026-01-02T03:04:05.123Z\nfs=true|hello world|bin|true:false|true|true|true\nproc=true|true|true|true:0:ok_exec:false\njson=true:{\"k\":[null,true,42,\"hi\"]}|true|true|true\n",
+  "expectedEffects": [
+    "text=00042|hi!!|baz bar foo|baz bar baz|abc|ABC|3:2:b|true:255|true:3.5|true:5|true:3",
+    "bytes=true:true:Hi",
+    "path=../c/d|/a/b|c.ts|.ts|c|/a/b/c.ts",
+    "enc=aGkh|hi!|a+b/|4142|AB|a%20b%26c|a b&c|a+b|a b|k1=v+1&k2=2",
+    "time=true|true|true:2026-1-2|true|2026-01-02T03:04:05.123Z",
+    "fs=true|hello world|bin|true:false|true|true|true",
+    "proc=true|true|true|true:0:ok_exec:false",
+    "json=true:{\"k\":[null,true,42,\"hi\"]}|true|true|true"
+  ],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "使用 Tynel 内置 @tynel/* 系统标准库与确定性错误码契约，无 Node.js 等价宿主模块"
+  },
+  "checkerModes": ["default", "sema"]
+}

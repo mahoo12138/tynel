@@ -28,8 +28,10 @@ type versionJSON struct {
 	ToolchainVersion string   `json:"toolchainVersion,omitempty"`
 	BuildMode        string   `json:"buildMode,omitempty"`
 	NIRSchema        int      `json:"nirSchema"`
+	NIRContract      string   `json:"nirContract"`
 	RuntimeABI       string   `json:"runtimeABI"`
 	RuntimeABIV2     string   `json:"runtimeABIV2"`
+	RuntimeABIV3     string   `json:"runtimeABIV3"`
 	NativeABI        string   `json:"nativeABI"`
 	StdlibVersion    string   `json:"stdlibVersion"`
 	StdlibModules    int      `json:"stdlibModules"`
@@ -52,8 +54,10 @@ func (a *app) version(args []string) error {
 			Version:       version,
 			Commit:        commit,
 			NIRSchema:     nir.SchemaVersion,
+			NIRContract:   nir.ContractVersion,
 			RuntimeABI:    abi.VersionString(),
 			RuntimeABIV2:  abi.VersionV2String(),
+			RuntimeABIV3:  abi.VersionV3String(),
 			NativeABI:     natives.VersionString(),
 			StdlibVersion: stdlib.VersionString(),
 			StdlibModules: len(stdlib.Modules()),

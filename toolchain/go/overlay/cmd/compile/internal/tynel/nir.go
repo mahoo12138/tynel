@@ -40,8 +40,8 @@ func decodeModule(data []byte) (*module, error) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, err
 	}
-	if m.SchemaVersion < 1 || m.SchemaVersion > 6 {
-		return nil, fmt.Errorf("NIR schemaVersion 为 %d，只接受 1..6", m.SchemaVersion)
+	if m.SchemaVersion < 1 || m.SchemaVersion > 7 {
+		return nil, fmt.Errorf("NIR schemaVersion 为 %d，只接受 1..7", m.SchemaVersion)
 	}
 	if len(m.Functions) == 0 {
 		return nil, fmt.Errorf("NIR 没有函数")
@@ -89,17 +89,33 @@ type debugScope struct {
 	End    *nirPos `json:"end"`
 }
 
+type constructorParam struct {
+	Type       typeID `json:"type"`
+	Optional   bool   `json:"optional,omitempty"`
+	HasDefault bool   `json:"hasDefault,omitempty"`
+	Rest       bool   `json:"rest,omitempty"`
+}
+
+type constructorSignature struct {
+	Abstract   bool               `json:"abstract,omitempty"`
+	TypeParams []typeID           `json:"typeParams,omitempty"`
+	Params     []constructorParam `json:"params,omitempty"`
+	Result     typeID             `json:"result"`
+}
+
 type typeDef struct {
-	ID         int            `json:"id"`
-	Kind       string         `json:"kind"`
-	Name       string         `json:"name"`
-	Properties []typeProperty `json:"properties"`
-	Key        typeID         `json:"key"`
-	Element    typeID         `json:"element"`
-	Elements   []typeID       `json:"elements"`
-	Members    []typeID       `json:"members"`
-	Params     []typeID       `json:"params"`
-	Result     typeID         `json:"result"`
+	ID         int                    `json:"id"`
+	Kind       string                 `json:"kind"`
+	Name       string                 `json:"name"`
+	Properties []typeProperty         `json:"properties"`
+	Key        typeID                 `json:"key"`
+	Element    typeID                 `json:"element"`
+	Elements   []typeID               `json:"elements"`
+	Members    []typeID               `json:"members"`
+	Params     []typeID               `json:"params"`
+	Result     typeID                 `json:"result"`
+	Signatures []constructorSignature `json:"signatures,omitempty"`
+	Statics    typeID                 `json:"statics,omitempty"`
 }
 
 type typeProperty struct {
@@ -149,10 +165,12 @@ type param struct {
 }
 
 type stmt struct {
-	Op        string        `json:"op"`
-	Name      string        `json:"name,omitempty"`
-	Function  string        `json:"function,omitempty"`
-	Object    *expr         `json:"object"`
+	Op         string        `json:"op"`
+	Name       string        `json:"name,omitempty"`
+	Function   string        `json:"function,omitempty"`
+	StaticInit string        `json:"staticInit,omitempty"`
+	Parent     *expr         `json:"parent"`
+	Object     *expr         `json:"object"`
 	Value     *expr         `json:"value"`
 	Cond      *expr         `json:"cond"`
 	Then      []stmt        `json:"then"`
@@ -185,15 +203,16 @@ type objectField struct {
 }
 
 type expr struct {
-	Op       string          `json:"op"`
-	Bits     string          `json:"bits"`
-	Value    json.RawMessage `json:"value"`
-	Name     string          `json:"name"`
-	Function string          `json:"function"`
-	Args     []expr          `json:"args"`
-	TypeArgs []typeID        `json:"typeArgs"`
-	Callee   *expr           `json:"callee"`
-	Operator string          `json:"operator"`
+	Op        string          `json:"op"`
+	Bits      string          `json:"bits"`
+	Value     json.RawMessage `json:"value"`
+	Name      string          `json:"name"`
+	Function  string          `json:"function"`
+	Args      []expr          `json:"args"`
+	TypeArgs  []typeID        `json:"typeArgs"`
+	Callee    *expr           `json:"callee"`
+	Signature int             `json:"signature,omitempty"`
+	Operator  string          `json:"operator"`
 	Left     *expr           `json:"left"`
 	Right    *expr           `json:"right"`
 	Operand  *expr           `json:"operand"`

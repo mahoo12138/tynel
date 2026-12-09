@@ -2,7 +2,6 @@ package lower
 
 import (
 	"encoding/json"
-	"fmt"
 
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 	"github.com/Mahoo12138/tynel/compiler/nir"
@@ -667,8 +666,6 @@ func (l *lowerer) forOfGenerator(stmt, declNode *frontend.Node, decl *frontend.D
 	id := l.nextLoop + 1
 	l.nextLoop = id
 	bodyScope := l.childScope(sc, nir.DebugScopeLoop, bodyNode)
-	l.nextFor++
-	name := fmt.Sprintf("%s$for%d", decl.Name, l.nextFor)
 	elementName := l.tempName()
 	l.addTempBinding(bodyScope, elementName, elemID, l.pos(declNode.Start))
 
@@ -719,17 +716,11 @@ func (l *lowerer) forOfGenerator(stmt, declNode *frontend.Node, decl *frontend.D
 		}
 	}
 
-	if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
-		boxStmts, err := l.emitBoxedDecl(bodyScope, decl, name, bindExpr, declID, declNode.Start, false)
-		if err != nil {
-			return nil, err
-		}
-		body = append(body, boxStmts...)
-	} else {
-		l.reserved[name] = true
-		bodyScope.define(decl.ID, name, decl.Kind == frontend.DeclLet)
-		body = append(body, l.emitLet(bodyScope, name, bindExpr, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, declID, decl.Kind == frontend.DeclLet))
+	bindStmts, err := l.bindForOfTarget(declNode, decl, bindExpr, declID, bodyScope)
+	if err != nil {
+		return nil, err
 	}
+	body = append(body, bindStmts...)
 
 	l.loops = append(l.loops, loopFrame{id: id, labels: labels})
 	userBody, err := l.branchStmts(bodyNode, bodyScope)
@@ -762,7 +753,16 @@ func (l *lowerer) forOfCustomIterable(stmt, declNode *frontend.Node, decl *front
 		return nil, err
 	}
 	if elemID, ok := l.types.generatorElemID(iterRetID); ok {
-		return l.forOfGenerator(stmt, declNode, decl, iterable, bodyNode, iterExpr, pre, iterRetID, elemID, declID, sc, labels)
+		targetID := declID
+		if targetID == 0 {
+			targetID = elemID
+			if stmt.Op == "await" {
+				if pDef := l.types.promiseDef(elemID); pDef != nil {
+					targetID = pDef.Element
+				}
+			}
+		}
+		return l.forOfGenerator(stmt, declNode, decl, iterable, bodyNode, iterExpr, pre, iterRetID, elemID, targetID, sc, labels)
 	}
 
 	pos := l.pos(stmt.Start)
@@ -773,12 +773,18 @@ func (l *lowerer) forOfCustomIterable(stmt, declNode *frontend.Node, decl *front
 	if err != nil {
 		return nil, err
 	}
+	if declID == 0 {
+		declID = valFieldType
+		if uDef := l.types.unionDef(valFieldType); uDef != nil {
+			if payloadID, nullishID, ok := nullishMembers(uDef); ok && nullishID == nir.TypeUndefined {
+				declID = payloadID
+			}
+		}
+	}
 
 	id := l.nextLoop + 1
 	l.nextLoop = id
 	bodyScope := l.childScope(sc, nir.DebugScopeLoop, bodyNode)
-	l.nextFor++
-	name := fmt.Sprintf("%s$for%d", decl.Name, l.nextFor)
 
 	stepName := l.tempName()
 	stepStmt := l.emitTemp(bodyScope, stepName, &nir.Expr{
@@ -806,17 +812,11 @@ func (l *lowerer) forOfCustomIterable(stmt, declNode *frontend.Node, decl *front
 		valExpr = valField
 	}
 
-	if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
-		boxStmts, err := l.emitBoxedDecl(bodyScope, decl, name, valExpr, declID, declNode.Start, false)
-		if err != nil {
-			return nil, err
-		}
-		body = append(body, boxStmts...)
-	} else {
-		l.reserved[name] = true
-		bodyScope.define(decl.ID, name, decl.Kind == frontend.DeclLet)
-		body = append(body, l.emitLet(bodyScope, name, valExpr, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, declID, decl.Kind == frontend.DeclLet))
+	bindStmts, err := l.bindForOfTarget(declNode, decl, valExpr, declID, bodyScope)
+	if err != nil {
+		return nil, err
 	}
+	body = append(body, bindStmts...)
 
 	l.loops = append(l.loops, loopFrame{id: id, labels: labels})
 	userBody, err := l.branchStmts(bodyNode, bodyScope)
@@ -844,8 +844,15 @@ func (l *lowerer) forAwaitCustomAsyncIterable(stmt, declNode *frontend.Node, dec
 	}
 	pos := l.pos(stmt.Start)
 	if genObjID, elemID, ok := l.types.asyncGeneratorElemID(iterRetID); ok {
+		targetID := declID
+		if targetID == 0 {
+			targetID = elemID
+			if pDef := l.types.promiseDef(elemID); pDef != nil {
+				targetID = pDef.Element
+			}
+		}
 		awaitedGen := &nir.Expr{Op: nir.OpAwait, Type: genObjID, Operand: iterExpr, Pos: pos}
-		return l.forOfGenerator(stmt, declNode, decl, iterable, bodyNode, awaitedGen, pre, genObjID, elemID, declID, sc, labels)
+		return l.forOfGenerator(stmt, declNode, decl, iterable, bodyNode, awaitedGen, pre, genObjID, elemID, targetID, sc, labels)
 	}
 
 	iterName := l.tempName()
@@ -855,12 +862,18 @@ func (l *lowerer) forAwaitCustomAsyncIterable(stmt, declNode *frontend.Node, dec
 	if err != nil {
 		return nil, err
 	}
+	if declID == 0 {
+		declID = valFieldType
+		if uDef := l.types.unionDef(valFieldType); uDef != nil {
+			if payloadID, nullishID, ok := nullishMembers(uDef); ok && nullishID == nir.TypeUndefined {
+				declID = payloadID
+			}
+		}
+	}
 
 	id := l.nextLoop + 1
 	l.nextLoop = id
 	bodyScope := l.childScope(sc, nir.DebugScopeLoop, bodyNode)
-	l.nextFor++
-	name := fmt.Sprintf("%s$for%d", decl.Name, l.nextFor)
 
 	stepName := l.tempName()
 	nextCall := &nir.Expr{
@@ -895,17 +908,11 @@ func (l *lowerer) forAwaitCustomAsyncIterable(stmt, declNode *frontend.Node, dec
 		valExpr = valField
 	}
 
-	if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
-		boxStmts, err := l.emitBoxedDecl(bodyScope, decl, name, valExpr, declID, declNode.Start, false)
-		if err != nil {
-			return nil, err
-		}
-		body = append(body, boxStmts...)
-	} else {
-		l.reserved[name] = true
-		bodyScope.define(decl.ID, name, decl.Kind == frontend.DeclLet)
-		body = append(body, l.emitLet(bodyScope, name, valExpr, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, declID, decl.Kind == frontend.DeclLet))
+	bindStmts, err := l.bindForOfTarget(declNode, decl, valExpr, declID, bodyScope)
+	if err != nil {
+		return nil, err
 	}
+	body = append(body, bindStmts...)
 
 	l.loops = append(l.loops, loopFrame{id: id, labels: labels})
 	userBody, err := l.branchStmts(bodyNode, bodyScope)

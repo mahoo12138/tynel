@@ -1,0 +1,28 @@
+{
+  "id": "stdlib/collections-bytes-crypto-path-parity",
+  "category": "stdlib",
+  "entry": "main.ts",
+  "description": "验证 @tynel/collections（List/Map/Set/array）、@tynel/text StringBuilder、@tynel/bytes、@tynel/crypto（SHA-256）与 @tynel/path 在 GoFork 与 C99 双后端完全一致",
+  "specRef": "docs/language/compatibility.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "list=1,2,3\nmap=20,none\nset=2,true\nsb=hi!\nbytes=deadbeef,3.735928559e+09\nsha256=2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\npath=/a/c/file.ts|file|.ts\n",
+  "expectedEffects": [
+    "list=1,2,3",
+    "map=20,none",
+    "set=2,true",
+    "sb=hi!",
+    "bytes=deadbeef,3.735928559e+09",
+    "sha256=2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+    "path=/a/c/file.ts|file|.ts"
+  ],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "使用 Tynel 内置 @tynel/* 标准库模块与 ABI v4 容器句柄，无 Node.js 等价宿主环境"
+  },
+  "checkerModes": ["default", "sema"]
+}

@@ -1,0 +1,30 @@
+{
+  "id": "control-flow/for-of-destructuring",
+  "category": "control-flow",
+  "entry": "main.ts",
+  "description": "验证 for...of 解构循环变量（数组/元组/对象/嵌套/默认值/剩余元素/let 可变与闭包捕获/Generator/自定义 Symbol.iterator）",
+  "specRef": "docs/language/compatibility.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "pairs=a:1,b:2,c:3\nobjs=x:11,y:25\nmut=10,20\nclosures=11,22\nnested=p:7,q:9\nrest=1:2,4:1\nshadow=outer|a:1\ngen=g1:10,g2:20\ncustom=c1:5,c2:8\n",
+  "expectedEffects": [
+    "pairs=a:1,b:2,c:3",
+    "objs=x:11,y:25",
+    "mut=10,20",
+    "closures=11,22",
+    "nested=p:7,q:9",
+    "rest=1:2,4:1",
+    "shadow=outer|a:1",
+    "gen=g1:10,g2:20",
+    "custom=c1:5,c2:8"
+  ],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "for...of 解构绑定、默认值、剩余元素、let 块级闭包捕获、生成器与 Symbol.iterator 语义与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

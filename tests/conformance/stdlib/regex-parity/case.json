@@ -1,0 +1,26 @@
+{
+  "id": "stdlib/regex-parity",
+  "category": "stdlib",
+  "entry": "main.ts",
+  "description": "验证 Phase 4b-1 补齐的 @tynel/regex 全部 10 个原生绑定（compile、flags、UTF-16 偏移、捕获组、findAll、replace/replaceAll、split、escape）在 GoFork 与 C99 双后端完全一致",
+  "specRef": "docs/language/compatibility.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "find=true|(\\w+)=(\\d+)|true|true|a=12|3:7|a:12\nfindall=3|2|0|c=3\nreplace=1:a:$ b=2|1:a 2:b\nflags=true|true|false|false\nsplit=3:x/y/z|2:y,  z|a\\.b\\+c\\(d\\)\\?\n",
+  "expectedEffects": [
+    "find=true|(\\w+)=(\\d+)|true|true|a=12|3:7|a:12",
+    "findall=3|2|0|c=3",
+    "replace=1:a:$ b=2|1:a 2:b",
+    "flags=true|true|false|false",
+    "split=3:x/y/z|2:y,  z|a\\.b\\+c\\(d\\)\\?"
+  ],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "使用 Tynel 内置 @tynel/regex RE2 线性时间标准库，无 Node.js 等价宿主模块"
+  },
+  "checkerModes": ["default", "sema"]
+}

@@ -53,6 +53,9 @@ type tynelPromiseSettledItem = tynelrt.PromiseSettledItem
 // tynelChannelRecvItem 与 rtasync.ChannelRecvItem 共享同一 GC 可见结构体物理布局。
 type tynelChannelRecvItem = rtasync.ChannelRecvItem
 
+// tynelClassMeta 与 tynelrt.ClassMeta 共享同一 Runtime ABI v3 不可变类身份描述符布局。
+type tynelClassMeta = tynelrt.ClassMeta
+
 // 核心字符串、数值与边界检查支持（runtime/tynelrt）。
 func tynelStringFromUTF8(v string) tynelString       { return tynelrt.StringFromUTF8(v) }
 func tynelStringConcat(a, b tynelString) tynelString { return tynelrt.StringConcat(a, b) }
@@ -94,6 +97,15 @@ func tynelErrorRunTry(body func(), hasCatch bool, catchFn func(*tynelError), has
 	tynelrt.ErrorRunTry(body, hasCatch, catchFn, hasFinally, finallyFn)
 }
 func tynelErrorRunMain(entry func()) { tynelrt.ErrorRunMain(entry) }
+
+// 一等类描述符与动态 instanceof 支持（Runtime ABI v3，runtime/tynelrt）。
+func tynelClassNewMeta(staticID uint64, parent *tynelClassMeta, flags uint32) *tynelClassMeta {
+	return tynelrt.ClassNewMeta(staticID, parent, flags)
+}
+func tynelClassInstanceOf(inst, target *tynelClassMeta) bool {
+	return tynelrt.ClassInstanceOf(inst, target)
+}
+func tynelClassAbstractError() { tynelrt.ClassAbstractError() }
 
 // 语言级 Promise 与 async/await 支持（runtime/tynelrt）。
 func tynelPromiseGo(fn func() any) *tynelPromise             { return tynelrt.PromiseGo(fn) }

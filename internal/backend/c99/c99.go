@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"math"
@@ -45,15 +46,16 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.TypeKindArray:         backend.SupportFull,
 			nir.TypeKindTuple:         backend.SupportFull,
 			nir.TypeKindUnion:         backend.SupportFull,
-			nir.TypeKindList:          backend.SupportUnsupported,
-			nir.TypeKindMap:           backend.SupportUnsupported,
-			nir.TypeKindSet:           backend.SupportUnsupported,
-			nir.TypeKindStringBuilder: backend.SupportUnsupported,
-			nir.TypeKindBytes:         backend.SupportUnsupported,
+			nir.TypeKindList:          backend.SupportFull,
+			nir.TypeKindMap:           backend.SupportFull,
+			nir.TypeKindSet:           backend.SupportFull,
+			nir.TypeKindStringBuilder: backend.SupportFull,
+			nir.TypeKindBytes:         backend.SupportFull,
 			nir.TypeKindError:         backend.SupportFull,
-			nir.TypeKindPromise:       backend.SupportUnsupported,
+			nir.TypeKindPromise:       backend.SupportFull,
 			nir.TypeKindIntersect:     backend.SupportUnsupported,
 			nir.TypeKindFunction:      backend.SupportFull,
+			nir.TypeKindConstructor:   backend.SupportFull,
 		},
 		StmtOps: map[string]backend.SupportLevel{
 			nir.OpReturn:       backend.SupportFull,
@@ -83,6 +85,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.OpErrorAttach:  backend.SupportFull,
 			nir.OpErrorSetName: backend.SupportFull,
 			nir.OpErrorUnwrap:  backend.SupportFull,
+			nir.OpClass:        backend.SupportFull,
 		},
 		ExprOps: map[string]backend.SupportLevel{
 			nir.OpNumber:            backend.SupportFull,
@@ -105,16 +108,18 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.OpUnary:             backend.SupportFull,
 			nir.OpFunc:              backend.SupportFull,
 			nir.OpInvoke:            backend.SupportFull,
-			nir.OpNative:            backend.SupportUnsupported,
-			nir.OpToString:          backend.SupportUnsupported,
+			nir.OpNative:            backend.SupportFull,
+			nir.OpToString:          backend.SupportFull,
 			nir.OpNewError:          backend.SupportFull,
 			nir.OpErrorClassID:      backend.SupportFull,
-			nir.OpAwait:             backend.SupportUnsupported,
-			nir.OpPromiseResolve:    backend.SupportUnsupported,
-			nir.OpPromiseReject:     backend.SupportUnsupported,
-			nir.OpPromiseAll:        backend.SupportUnsupported,
-			nir.OpPromiseRace:       backend.SupportUnsupported,
-			nir.OpPromiseAllSettled: backend.SupportUnsupported,
+			nir.OpAwait:             backend.SupportFull,
+			nir.OpPromiseResolve:    backend.SupportFull,
+			nir.OpPromiseReject:     backend.SupportFull,
+			nir.OpPromiseAll:        backend.SupportFull,
+			nir.OpPromiseRace:       backend.SupportFull,
+			nir.OpPromiseAllSettled: backend.SupportFull,
+			nir.OpConstruct:         backend.SupportFull,
+			nir.OpInstanceOf:        backend.SupportFull,
 		},
 		Features: map[string]backend.SupportLevel{
 			"basic-types":  backend.SupportFull,
@@ -124,13 +129,15 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			"tuples":       backend.SupportFull,
 			"unions":       backend.SupportFull,
 			"strings":      backend.SupportFull,
-			"async":             backend.SupportUnsupported,
+			"async":             backend.SupportFull,
 			"closures":          backend.SupportFull,
 			"exceptions":        backend.SupportFull,
-			"native-abi":        backend.SupportUnsupported,
-			"collections":       backend.SupportUnsupported,
-			"gc":                backend.SupportUnsupported,
-			"arena-short-lived": backend.SupportFull,
+			"native-abi":        backend.SupportFull,
+			"collections":       backend.SupportFull,
+			"gc":                  backend.SupportFull,
+			"arena-short-lived":   backend.SupportFull,
+			"first-class-classes": backend.SupportFull,
+			"dynamic-class-gc":    backend.SupportFull,
 		},
 	}
 }
@@ -152,7 +159,7 @@ func Capabilities() backend.Capabilities {
 	}
 	return backend.Capabilities{
 		Name:              BackendName,
-		ABIVersion:        abi.VersionV2String(),
+		ABIVersion:        abi.VersionV4String(),
 		NIRContract:       nir.ContractVersion,
 		RequiresGoRuntime: false,
 		Targets:           append([]string{}, theoreticalTargets...),
@@ -262,12 +269,12 @@ func (b *Backend) Prepare(_ string) (*backend.Prepared, error) {
 	}
 	target := runtime.GOOS + "/" + runtime.GOARCH
 	avail := detectAvailableTargets(ccPath)
-	abiHash := sha256Hex([]byte(abi.EmitCHeader()))
+	abiHash := sha256Hex([]byte(abi.EmitCHeaderV4()))
 	return &backend.Prepared{
 		Backend: BackendName,
 		Config: backend.Config{
 			Target:     target,
-			SupportDir: "c99-inline-abi-v2",
+			SupportDir: "c99-inline-abi-v4",
 			CGOEnabled: "0",
 		},
 		Toolchain: backend.ToolchainIdentity{
@@ -349,6 +356,9 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 		ctx = context.Background()
 	}
 	args := []string{"-std=c99", "-pedantic-errors", "-O2"}
+	if !strings.HasPrefix(reqTarget, "windows/") {
+		args = append(args, "-pthread")
+	}
 	args = append(args, extraFlags...)
 	args = append(args, "-o", req.OutputPath, srcFile, "-lm")
 	cmd := exec.CommandContext(ctx, ccBin, args...)
@@ -361,7 +371,7 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 	routes.Compile = ccBin
 	routes.Link = ccBin
 	return &backend.Result{
-		BuildTag: "c99-abi-v2",
+		BuildTag: "c99-abi-v4",
 		Routes:   routes,
 	}, nil
 }
@@ -372,12 +382,17 @@ func EmitC99(mod *nir.Module) (string, error) {
 		return "", err
 	}
 	e := &emitter{
-		mod:        mod,
-		types:      make(map[int]*nir.TypeDef, len(mod.Types)),
-		funcs:      make(map[string]*nir.Function, len(mod.Functions)),
-		globals:    make(map[string]int, len(mod.Globals)),
-		strPool:    make(map[string]string),
-		funcThunks: make(map[string]string),
+		mod:                   mod,
+		types:                 make(map[int]*nir.TypeDef, len(mod.Types)),
+		funcs:                 make(map[string]*nir.Function, len(mod.Functions)),
+		globals:               make(map[string]int, len(mod.Globals)),
+		strPool:               make(map[string]string),
+		funcThunks:            make(map[string]string),
+		promiseBoxHelpers:     make(map[int]string),
+		promiseUnboxHelpers:   make(map[int]string),
+		promiseAllHelpers:     make(map[int]string),
+		promiseSettledHelpers: make(map[int]string),
+		collHelpers:           make(map[string]string),
 	}
 	for i := range mod.Types {
 		e.types[mod.Types[i].ID] = &mod.Types[i]
@@ -401,27 +416,38 @@ type c99TryCtx struct {
 }
 
 type emitter struct {
-	mod           *nir.Module
-	types         map[int]*nir.TypeDef
-	funcs         map[string]*nir.Function
-	globals       map[string]int
-	locals        map[string]int
-	params        map[string]int
-	tmpIdx        int
-	cloIdx        int
-	tryIdx        int
-	curFuncResult int
-	tryStack      []*c99TryCtx
-	strPool       map[string]string
-	strDecls      []string
-	funcThunks    map[string]string
-	cloDecls      []string
+	mod                   *nir.Module
+	types                 map[int]*nir.TypeDef
+	funcs                 map[string]*nir.Function
+	globals               map[string]int
+	locals                map[string]int
+	params                map[string]int
+	tmpIdx                int
+	cloIdx                int
+	tryIdx                int
+	curFuncResult         int
+	curFuncAsync          bool
+	curFuncPromiseType    int
+	tryStack              []*c99TryCtx
+	strPool               map[string]string
+	strDecls              []string
+	funcThunks            map[string]string
+	cloDecls              []string
+	promiseBoxHelpers     map[int]string
+	promiseUnboxHelpers   map[int]string
+	promiseAllHelpers     map[int]string
+	promiseSettledHelpers map[int]string
+	collHelpers           map[string]string
+	usedNatives           bool
 }
 
 func (e *emitter) emit() (string, error) {
 	var b strings.Builder
-	b.WriteString(abi.EmitCHeader())
+	b.WriteString("#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n")
+	b.WriteString(abi.EmitCHeaderV4())
 	b.WriteString("\n#include <math.h>\n#include <setjmp.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#ifdef _WIN32\n#include <fcntl.h>\n#include <io.h>\n#endif\n#if defined(_WIN64) && defined(__MINGW32__)\n#define TYNEL_SETJMP(env) _setjmp((env), NULL)\n#else\n#define TYNEL_SETJMP(env) setjmp((env))\n#endif\n\n")
+	b.WriteString(c99GCHelpers)
+	b.WriteString("\n")
 	b.WriteString(c99RuntimeHelpers)
 
 	// 1. 前向声明全部复合结构体
@@ -475,8 +501,8 @@ func (e *emitter) emit() (string, error) {
 			b.WriteString("  } v;\n};\n")
 		case nir.TypeKindArray:
 			// 使用统一 TynelSlice
-		case nir.TypeKindError:
-			// 使用 Runtime ABI v2 中的 TynelError
+		case nir.TypeKindError, nir.TypeKindPromise, nir.TypeKindList, nir.TypeKindMap, nir.TypeKindSet, nir.TypeKindBytes, nir.TypeKindStringBuilder:
+			// 使用 Runtime ABI v4 标准结构体布局
 		case nir.TypeKindFunction:
 			// 使用统一 TynelClosure，并为该签名的间接调用生成静态分发辅助函数。
 			retCT, err := e.cType(td.Result)
@@ -503,6 +529,10 @@ func (e *emitter) emit() (string, error) {
 			} else {
 				fmt.Fprintf(&b, "  return ((%s)_clo.code)(%s);\n}\n", fnPtrType, strings.Join(callArgs, ", "))
 			}
+		case nir.TypeKindConstructor:
+			if err := e.emitConstructorHelpers(&b, td); err != nil {
+				return "", err
+			}
 		default:
 			return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-type", "C99 后端原型暂不支持复合类型 %q", td.Kind)
 		}
@@ -524,9 +554,6 @@ func (e *emitter) emit() (string, error) {
 	// 4. 函数前向声明
 	for i := range e.mod.Functions {
 		fn := &e.mod.Functions[i]
-		if fn.Async {
-			return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-async", "C99 后端原型暂不支持 async 函数 %q", fn.Name)
-		}
 		sig, err := e.funcSig(fn)
 		if err != nil {
 			return "", err
@@ -546,20 +573,65 @@ func (e *emitter) emit() (string, error) {
 		}
 		e.locals = make(map[string]int)
 		e.params = make(map[string]int, len(fn.Params))
-		e.curFuncResult = fn.Result
 		e.tryStack = nil
 		for _, p := range fn.Params {
 			e.params[p.Name] = p.Type
 		}
-		funcBuf.WriteString(sig + " {\n")
-		for _, st := range fn.Body {
-			code, err := e.emitStmt(st, "  ")
-			if err != nil {
-				return "", err
+		if fn.Async {
+			pDef, ok := e.types[fn.Result]
+			if !ok || pDef.Kind != nir.TypeKindPromise {
+				return "", diagnostic.New(diagnostic.Internal, "c99.bad-async-result", "async 函数 %q 的返回类型 %d 不是 promise", fn.Name, fn.Result)
 			}
-			funcBuf.WriteString(code)
+			e.curFuncAsync = true
+			e.curFuncPromiseType = fn.Result
+			e.curFuncResult = pDef.Element
+			funcBuf.WriteString(sig + " {\n")
+			funcBuf.WriteString("  TynelGCRootNode* _gc_fn_base = tynel_gc_root_top;\n  (void)_gc_fn_base;\n")
+			for _, p := range fn.Params {
+				funcBuf.WriteString(e.emitGCRootReg("p_"+mangle(p.Name), p.Type, "  "))
+			}
+			funcBuf.WriteString("  TynelTryFrame _async_frame;\n")
+			funcBuf.WriteString("  _async_frame.prev = tynel_try_top;\n")
+			funcBuf.WriteString("  _async_frame.caught = NULL;\n")
+			funcBuf.WriteString("  _async_frame.gc_root_top = tynel_gc_root_top;\n")
+			funcBuf.WriteString("  tynel_try_top = &_async_frame;\n")
+			funcBuf.WriteString("  if (TYNEL_SETJMP(_async_frame.env) == 0) {\n")
+			for _, st := range fn.Body {
+				code, err := e.emitStmt(st, "    ")
+				if err != nil {
+					return "", err
+				}
+				funcBuf.WriteString(code)
+			}
+			funcBuf.WriteString("    if (tynel_try_top == &_async_frame) tynel_try_top = _async_frame.prev;\n")
+			funcBuf.WriteString("    tynel_gc_root_top = _gc_fn_base;\n")
+			fmt.Fprintf(&funcBuf, "    return tynel_promise_resolved(%d, NULL);\n", fn.Result)
+			funcBuf.WriteString("  } else {\n")
+			funcBuf.WriteString("    if (tynel_try_top == &_async_frame) tynel_try_top = _async_frame.prev;\n")
+			funcBuf.WriteString("    tynel_gc_root_top = _gc_fn_base;\n")
+			fmt.Fprintf(&funcBuf, "    return tynel_promise_rejected(%d, _async_frame.caught);\n", fn.Result)
+			funcBuf.WriteString("  }\n}\n\n")
+		} else {
+			e.curFuncAsync = false
+			e.curFuncPromiseType = 0
+			e.curFuncResult = fn.Result
+			funcBuf.WriteString(sig + " {\n")
+			funcBuf.WriteString("  TynelGCRootNode* _gc_fn_base = tynel_gc_root_top;\n  (void)_gc_fn_base;\n")
+			for _, p := range fn.Params {
+				funcBuf.WriteString(e.emitGCRootReg("p_"+mangle(p.Name), p.Type, "  "))
+			}
+			for _, st := range fn.Body {
+				code, err := e.emitStmt(st, "  ")
+				if err != nil {
+					return "", err
+				}
+				funcBuf.WriteString(code)
+			}
+			if fn.Result == nir.TypeVoid {
+				funcBuf.WriteString("  tynel_gc_root_top = _gc_fn_base;\n")
+			}
+			funcBuf.WriteString("}\n\n")
 		}
-		funcBuf.WriteString("}\n\n")
 	}
 
 	if len(e.strDecls) > 0 {
@@ -567,6 +639,22 @@ func (e *emitter) emit() (string, error) {
 			b.WriteString(decl)
 			b.WriteByte('\n')
 		}
+		b.WriteByte('\n')
+	}
+	if e.usedNatives {
+		b.WriteString(c99NativeHelpers)
+		b.WriteByte('\n')
+		b.WriteString(c99NativeExtHelpers)
+		b.WriteByte('\n')
+		b.WriteString(c99NativeP4Helpers)
+		b.WriteByte('\n')
+		b.WriteString(c99NativeSysHelpers)
+		b.WriteByte('\n')
+		b.WriteString(c99RegexHelpers)
+		b.WriteByte('\n')
+		b.WriteString(c99AsyncSyncHelpers)
+		b.WriteByte('\n')
+		b.WriteString(c99NetHelpers)
 		b.WriteByte('\n')
 	}
 	if len(e.cloDecls) > 0 {
@@ -578,8 +666,23 @@ func (e *emitter) emit() (string, error) {
 	}
 	b.WriteString(funcBuf.String())
 
-	// 6. C 入口 main：注册退出清理钩子并调用 NIR Entry，退出前显式释放进程 Arena。
-	fmt.Fprintf(&b, "int main(void) {\n#ifdef _WIN32\n  _setmode(_fileno(stdout), _O_BINARY);\n  _setmode(_fileno(stderr), _O_BINARY);\n#endif\n  atexit(tynel_runtime_shutdown);\n  fn_%s();\n  tynel_runtime_shutdown();\n  return 0;\n}\n", mangle(e.mod.Entry))
+	// 6. C 入口 main：注册退出清理钩子、登记全局 GC 根并调用 NIR Entry，退出前释放全部 GC 堆块。
+	entryCall := fmt.Sprintf("fn_%s()", mangle(e.mod.Entry))
+	if entryFn, ok := e.funcs[e.mod.Entry]; ok && entryFn.Async {
+		entryCall = fmt.Sprintf("tynel_promise_await_void(fn_%s())", mangle(e.mod.Entry))
+	}
+	argInit := "  (void)argc; (void)argv;\n"
+	if e.usedNatives {
+		argInit = "  tynel_argc = argc; tynel_argv = argv;\n"
+	}
+	var globalRegs strings.Builder
+	for _, g := range e.mod.Globals {
+		if isGCPointerType(g.Type) {
+			gn := "g_" + mangle(g.Name)
+			fmt.Fprintf(&globalRegs, "  tynel_gc_add_global((void*)&%s, sizeof(%s));\n", gn, gn)
+		}
+	}
+	fmt.Fprintf(&b, "int main(int argc, char** argv) {\n%s#ifdef _WIN32\n  _setmode(_fileno(stdout), _O_BINARY);\n  _setmode(_fileno(stderr), _O_BINARY);\n#endif\n  atexit(tynel_runtime_shutdown);\n%s  %s;\n  tynel_runtime_shutdown();\n  return 0;\n}\n", argInit, globalRegs.String(), entryCall)
 	return b.String(), nil
 }
 
@@ -631,8 +734,22 @@ func (e *emitter) cType(id int) (string, error) {
 		return "TynelSlice", nil
 	case nir.TypeKindError:
 		return "TynelError*", nil
+	case nir.TypeKindPromise:
+		return "TynelPromise*", nil
+	case nir.TypeKindList:
+		return "TynelList*", nil
+	case nir.TypeKindMap:
+		return "TynelMap*", nil
+	case nir.TypeKindSet:
+		return "TynelSet*", nil
+	case nir.TypeKindBytes:
+		return "TynelBytes*", nil
+	case nir.TypeKindStringBuilder:
+		return "TynelStringBuilder*", nil
 	case nir.TypeKindFunction:
 		return "TynelClosure", nil
+	case nir.TypeKindConstructor:
+		return "TynelConstructor", nil
 	default:
 		return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-type", "C99 后端原型暂不支持类型 %q", td.Kind)
 	}
@@ -643,14 +760,22 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 	switch st.Op {
 	case nir.OpReturn:
 		if st.Value == nil {
-			b.WriteString(e.emitReturnAction("", indent))
+			code, err := e.emitReturnAction("", indent)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(code)
 			return b.String(), nil
 		}
 		expr, _, err := e.emitExpr(st.Value)
 		if err != nil {
 			return "", err
 		}
-		b.WriteString(e.emitReturnAction(expr, indent))
+		code, err := e.emitReturnAction(expr, indent)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(code)
 	case nir.OpPrint:
 		expr, typ, err := e.emitExpr(st.Value)
 		if err != nil {
@@ -687,6 +812,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		}
 		e.locals[st.Name] = typ
 		fmt.Fprintf(&b, "%s%s l_%s = %s;\n", indent, ct, mangle(st.Name), expr)
+		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), typ, indent))
 	case nir.OpSet:
 		expr, _, err := e.emitExpr(st.Value)
 		if err != nil {
@@ -700,7 +826,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		}
 		fmt.Fprintf(&b, "%sg_%s = %s;\n", indent, mangle(st.Name), expr)
 	case nir.OpSetField:
-		obj, _, err := e.emitExpr(st.Object)
+		obj, objType, err := e.emitExpr(st.Object)
 		if err != nil {
 			return "", err
 		}
@@ -708,7 +834,11 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "%s(%s)->f_%s = %s;\n", indent, obj, mangle(st.Name), val)
+		if td, ok := e.types[objType]; ok && td.Kind == nir.TypeKindConstructor && td.Statics != 0 {
+			fmt.Fprintf(&b, "%s((TynelObj_%d*)(%s).statics)->f_%s = %s;\n", indent, td.Statics, obj, mangle(st.Name), val)
+		} else {
+			fmt.Fprintf(&b, "%s(%s)->f_%s = %s;\n", indent, obj, mangle(st.Name), val)
+		}
 	case nir.OpSetIndex:
 		arr, arrType, err := e.emitExpr(st.Object)
 		if err != nil {
@@ -740,6 +870,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		e.locals[st.Name] = st.Type
 		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
 			indent, ct, mangle(st.Name), ct, st.Type, st.Type)
+		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
 	case nir.OpObject:
 		ct, err := e.cType(st.Type)
 		if err != nil {
@@ -748,6 +879,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		e.locals[st.Name] = st.Type
 		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
 			indent, ct, mangle(st.Name), ct, st.Type, st.Type)
+		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
 		for _, f := range st.Fields {
 			val, _, err := e.emitExpr(&f.Value)
 			if err != nil {
@@ -832,6 +964,13 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			envPtrExpr = fmt.Sprintf("(void*)%s", envVar)
 		}
 		fmt.Fprintf(&b, "%sTynelClosure l_%s = { (TynelFnPtr)%s, %s };\n", indent, mangle(st.Name), thunkName, envPtrExpr)
+		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
+	case nir.OpClass:
+		code, err := e.emitClassStmt(st, indent)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(code)
 	case nir.OpTuple:
 		ct, err := e.cType(st.Type)
 		if err != nil {
@@ -840,6 +979,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		e.locals[st.Name] = st.Type
 		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_alloc(sizeof(TynelTup_%d), %d);\n",
 			indent, ct, mangle(st.Name), ct, st.Type, st.Type)
+		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
 		for i := range st.Items {
 			val, _, err := e.emitExpr(&st.Items[i])
 			if err != nil {
@@ -856,6 +996,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		e.locals[st.Name] = st.Type
 		n := len(st.Items)
 		fmt.Fprintf(&b, "%sTynelSlice l_%s = { NULL, %d, %d };\n", indent, mangle(st.Name), n, n)
+		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
 		if n > 0 {
 			fmt.Fprintf(&b, "%sl_%s.data = tynel_alloc((size_t)%d * sizeof(%s), %d);\n", indent, mangle(st.Name), n, elemCT, st.Type)
 			for i := range st.Items {
@@ -894,6 +1035,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			fmt.Fprintf(&b, "%s%s l_%s = ((%s*)%s.data)[tynel_check_index(%s, %s.length)];\n",
 				indent, resCT, mangle(st.Name), resCT, tArr, idx, tArr)
 		}
+		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
 	case nir.OpWrap:
 		ct, err := e.cType(st.Type)
 		if err != nil {
@@ -906,6 +1048,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		e.locals[st.Name] = st.Type
 		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_alloc(sizeof(TynelUnion_%d), %d);\n",
 			indent, ct, mangle(st.Name), ct, st.Type, st.Type)
+		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
 		fmt.Fprintf(&b, "%sl_%s->tag = %d;\n", indent, mangle(st.Name), valType)
 		if valType != nir.TypeNull && valType != nir.TypeUndefined {
 			fmt.Fprintf(&b, "%sl_%s->v.m_%d = %s;\n", indent, mangle(st.Name), valType, val)
@@ -929,11 +1072,15 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		fmt.Fprintf(&b, "%s%s l_%s;\n", indent, ct, mangle(st.Name))
 		fmt.Fprintf(&b, "%s{ %s %s = %s; if (%s->tag != %d) tynel_data_error(); l_%s = %s->v.m_%d; }\n",
 			indent, uCT, tU, uExpr, tU, st.Type, mangle(st.Name), tU, st.Type)
+		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
 	case nir.OpIf:
 		cond, _, err := e.emitExpr(st.Cond)
 		if err != nil {
 			return "", err
 		}
+		e.tmpIdx++
+		gcSave := fmt.Sprintf("_gc_if_%d", e.tmpIdx)
+		fmt.Fprintf(&b, "%sTynelGCRootNode* %s = tynel_gc_root_top;\n", indent, gcSave)
 		fmt.Fprintf(&b, "%sif (%s) {\n", indent, cond)
 		for _, s := range st.Then {
 			code, err := e.emitStmt(s, indent+"  ")
@@ -952,14 +1099,17 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 				b.WriteString(code)
 			}
 		}
-		fmt.Fprintf(&b, "%s}\n", indent)
+		fmt.Fprintf(&b, "%s}\n%stynel_gc_root_top = %s;\n", indent, indent, gcSave)
 	case nir.OpShort:
 		left, _, err := e.emitExpr(st.Left)
 		if err != nil {
 			return "", err
 		}
 		e.locals[st.Name] = nir.TypeBool
+		e.tmpIdx++
+		gcSave := fmt.Sprintf("_gc_sh_%d", e.tmpIdx)
 		fmt.Fprintf(&b, "%suint8_t l_%s = (%s);\n", indent, mangle(st.Name), left)
+		fmt.Fprintf(&b, "%sTynelGCRootNode* %s = tynel_gc_root_top;\n", indent, gcSave)
 		if st.Operator == "&&" {
 			fmt.Fprintf(&b, "%sif (l_%s) {\n", indent, mangle(st.Name))
 		} else {
@@ -976,7 +1126,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "%s  l_%s = (%s);\n%s}\n", indent, mangle(st.Name), rightVal, indent)
+		fmt.Fprintf(&b, "%s  l_%s = (%s);\n%s}\n%stynel_gc_root_top = %s;\n", indent, mangle(st.Name), rightVal, indent, indent, gcSave)
 	case nir.OpSelect:
 		ct, err := e.cType(st.Type)
 		if err != nil {
@@ -987,7 +1137,10 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			return "", err
 		}
 		e.locals[st.Name] = st.Type
+		e.tmpIdx++
+		gcSave := fmt.Sprintf("_gc_sel_%d", e.tmpIdx)
 		fmt.Fprintf(&b, "%s%s l_%s;\n", indent, ct, mangle(st.Name))
+		fmt.Fprintf(&b, "%sTynelGCRootNode* %s = tynel_gc_root_top;\n", indent, gcSave)
 		fmt.Fprintf(&b, "%sif (%s) {\n", indent, cond)
 		for _, s := range st.Then {
 			code, err := e.emitStmt(s, indent+"  ")
@@ -1012,13 +1165,16 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "%s  l_%s = %s;\n%s}\n", indent, mangle(st.Name), ev, indent)
+		fmt.Fprintf(&b, "%s  l_%s = %s;\n%s}\n%stynel_gc_root_top = %s;\n", indent, mangle(st.Name), ev, indent, indent, gcSave)
+		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
 	case nir.OpWhile:
 		if len(e.tryStack) > 0 {
 			e.tryStack[len(e.tryStack)-1].innerLoops[st.ID] = true
 		}
+		fmt.Fprintf(&b, "%sTynelGCRootNode* _gc_loop_%d = tynel_gc_root_top;\n", indent, st.ID)
 		fmt.Fprintf(&b, "%swhile (1) {\n", indent)
 		fmt.Fprintf(&b, "%s_cont_%d:\n", indent, st.ID)
+		fmt.Fprintf(&b, "%s  tynel_gc_root_top = _gc_loop_%d;\n%s  tynel_gc_safepoint();\n", indent, st.ID, indent)
 		for _, s := range st.CondPre {
 			code, err := e.emitStmt(s, indent+"  ")
 			if err != nil {
@@ -1038,7 +1194,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			}
 			b.WriteString(code)
 		}
-		fmt.Fprintf(&b, "%s}\n%s_break_%d: ;\n", indent, indent, st.ID)
+		fmt.Fprintf(&b, "%s}\n%s_break_%d: ;\n%stynel_gc_root_top = _gc_loop_%d;\n", indent, indent, st.ID, indent, st.ID)
 	case nir.OpBreak:
 		b.WriteString(e.emitBranchAction("break", st.Target, indent))
 	case nir.OpContinue:
@@ -1080,6 +1236,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		}
 		e.locals[st.Name] = st.Type
 		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_error_unwrap(%s);\n", indent, ct, mangle(st.Name), ct, val)
+		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
 	case nir.OpTry:
 		code, err := e.emitTry(st, indent)
 		if err != nil {
@@ -1092,12 +1249,21 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 	return b.String(), nil
 }
 
-func (e *emitter) emitReturnAction(expr, indent string) string {
+func (e *emitter) emitReturnAction(expr, indent string) (string, error) {
 	if len(e.tryStack) == 0 {
-		if e.curFuncResult == nir.TypeVoid || expr == "" {
-			return indent + "return;\n"
+		if e.curFuncAsync {
+			return e.emitAsyncReturnAction(expr, indent)
 		}
-		return fmt.Sprintf("%sreturn %s;\n", indent, expr)
+		if e.curFuncResult == nir.TypeVoid || expr == "" {
+			return indent + "tynel_gc_root_top = _gc_fn_base;\n" + indent + "return;\n", nil
+		}
+		retCT, err := e.cType(e.curFuncResult)
+		if err != nil {
+			return "", err
+		}
+		e.tmpIdx++
+		rv := fmt.Sprintf("_rret_%d", e.tmpIdx)
+		return fmt.Sprintf("%s{ %s %s = %s; tynel_gc_root_top = _gc_fn_base; return %s; }\n", indent, retCT, rv, expr, rv), nil
 	}
 	tc := e.tryStack[len(e.tryStack)-1]
 	var b strings.Builder
@@ -1106,7 +1272,7 @@ func (e *emitter) emitReturnAction(expr, indent string) string {
 	}
 	fmt.Fprintf(&b, "%s%s = 1;\n", indent, tc.actVar)
 	fmt.Fprintf(&b, "%sgoto %s;\n", indent, tc.endLabel)
-	return b.String()
+	return b.String(), nil
 }
 
 func (e *emitter) emitBranchAction(op string, target int, indent string) string {
@@ -1168,6 +1334,7 @@ func (e *emitter) emitTry(st nir.Stmt, indent string) (string, error) {
 func (e *emitter) emitTryPrologue(b *strings.Builder, indent string, id int, actVar, tgtVar, retVar, errVar string) error {
 	fmt.Fprintf(b, "%s{\n", indent)
 	inner := indent + "  "
+	fmt.Fprintf(b, "%sTynelGCRootNode* _gc_try_outer_%d = tynel_gc_root_top;\n", inner, id)
 	fmt.Fprintf(b, "%svolatile int %s = 0;\n", inner, actVar)
 	fmt.Fprintf(b, "%svolatile int %s = 0;\n", inner, tgtVar)
 	if e.curFuncResult != nir.TypeVoid {
@@ -1175,21 +1342,29 @@ func (e *emitter) emitTryPrologue(b *strings.Builder, indent string, id int, act
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(b, "%s%s %s;\n", inner, retCT, retVar)
+		fmt.Fprintf(b, "%s%s %s;\n%smemset(&%s, 0, sizeof(%s));\n", inner, retCT, retVar, inner, retVar, retVar)
+		b.WriteString(e.emitGCRootReg(retVar, e.curFuncResult, inner))
 	}
 	if errVar != "" {
 		fmt.Fprintf(b, "%sTynelError* volatile %s = NULL;\n", inner, errVar)
+		e.tmpIdx++
+		fmt.Fprintf(b, "%sTynelGCRootNode _gcr_%d = { tynel_gc_root_top, (void*)(uintptr_t)&%s, sizeof(%s) }; tynel_gc_root_top = &_gcr_%d;\n", inner, e.tmpIdx, errVar, errVar, e.tmpIdx)
 	}
 	fmt.Fprintf(b, "%sTynelTryFrame _try_frame_%d;\n", inner, id)
 	fmt.Fprintf(b, "%s_try_frame_%d.prev = tynel_try_top;\n", inner, id)
 	fmt.Fprintf(b, "%s_try_frame_%d.caught = NULL;\n", inner, id)
+	fmt.Fprintf(b, "%s_try_frame_%d.gc_root_top = tynel_gc_root_top;\n", inner, id)
 	fmt.Fprintf(b, "%stynel_try_top = &_try_frame_%d;\n", inner, id)
 	return nil
 }
 
-func (e *emitter) emitTryActionDispatch(b *strings.Builder, inner, actVar, tgtVar, retVar string, outerBreaks, outerContinues map[int]bool) {
+func (e *emitter) emitTryActionDispatch(b *strings.Builder, inner, actVar, tgtVar, retVar string, outerBreaks, outerContinues map[int]bool) error {
 	fmt.Fprintf(b, "%sif (%s == 1) {\n", inner, actVar)
-	b.WriteString(e.emitReturnAction(retVar, inner+"  "))
+	retCode, err := e.emitReturnAction(retVar, inner+"  ")
+	if err != nil {
+		return err
+	}
+	b.WriteString(retCode)
 	fmt.Fprintf(b, "%s}\n", inner)
 	if len(outerBreaks) > 0 {
 		fmt.Fprintf(b, "%sif (%s == 2) {\n", inner, actVar)
@@ -1209,6 +1384,7 @@ func (e *emitter) emitTryActionDispatch(b *strings.Builder, inner, actVar, tgtVa
 		}
 		fmt.Fprintf(b, "%s}\n", inner)
 	}
+	return nil
 }
 
 func (e *emitter) emitTryCatch(st nir.Stmt, indent string) (string, error) {
@@ -1257,6 +1433,7 @@ func (e *emitter) emitTryCatch(st nir.Stmt, indent string) (string, error) {
 		prevType, hadPrev := e.locals[st.CatchName]
 		e.locals[st.CatchName] = st.Type
 		fmt.Fprintf(&b, "%s  TynelError* l_%s = _try_frame_%d.caught;\n", inner, mangle(st.CatchName), id)
+		b.WriteString(e.emitGCRootReg("l_"+mangle(st.CatchName), st.Type, inner+"  "))
 		for _, s := range st.Catch {
 			code, err := e.emitStmt(s, inner+"  ")
 			if err != nil {
@@ -1280,8 +1457,12 @@ func (e *emitter) emitTryCatch(st nir.Stmt, indent string) (string, error) {
 	}
 	fmt.Fprintf(&b, "%s}\n", inner)
 	fmt.Fprintf(&b, "%s%s: ;\n", inner, endLabel)
+	fmt.Fprintf(&b, "%stynel_gc_root_top = _try_frame_%d.gc_root_top;\n", inner, id)
 	fmt.Fprintf(&b, "%sif (tynel_try_top == &_try_frame_%d) tynel_try_top = _try_frame_%d.prev;\n", inner, id, id)
-	e.emitTryActionDispatch(&b, inner, actVar, tgtVar, retVar, outerBreaks, outerContinues)
+	if err := e.emitTryActionDispatch(&b, inner, actVar, tgtVar, retVar, outerBreaks, outerContinues); err != nil {
+		return "", err
+	}
+	fmt.Fprintf(&b, "%stynel_gc_root_top = _gc_try_outer_%d;\n", inner, id)
 	fmt.Fprintf(&b, "%s}\n", indent)
 	return b.String(), nil
 }
@@ -1333,6 +1514,7 @@ func (e *emitter) emitTryFinally(st nir.Stmt, indent string) (string, error) {
 	fmt.Fprintf(&b, "%s  %s = 4;\n", inner, actVar)
 	fmt.Fprintf(&b, "%s}\n", inner)
 	fmt.Fprintf(&b, "%s%s: ;\n", inner, endLabel)
+	fmt.Fprintf(&b, "%stynel_gc_root_top = _try_frame_%d.gc_root_top;\n", inner, id)
 	fmt.Fprintf(&b, "%sif (tynel_try_top == &_try_frame_%d) tynel_try_top = _try_frame_%d.prev;\n", inner, id, id)
 
 	for _, s := range st.Finally {
@@ -1344,7 +1526,10 @@ func (e *emitter) emitTryFinally(st nir.Stmt, indent string) (string, error) {
 	}
 
 	fmt.Fprintf(&b, "%sif (%s == 4) tynel_throw(%s);\n", inner, actVar, errVar)
-	e.emitTryActionDispatch(&b, inner, actVar, tgtVar, retVar, outerBreaks, outerContinues)
+	if err := e.emitTryActionDispatch(&b, inner, actVar, tgtVar, retVar, outerBreaks, outerContinues); err != nil {
+		return "", err
+	}
+	fmt.Fprintf(&b, "%stynel_gc_root_top = _gc_try_outer_%d;\n", inner, id)
 	fmt.Fprintf(&b, "%s}\n", indent)
 	return b.String(), nil
 }
@@ -1545,6 +1730,13 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 			}
 			return fmt.Sprintf("((uint8_t)(!tynel_str_eq(%s, %s)))", l, r), nir.TypeBool, nil
 		}
+		if ltd, ok := e.types[lt]; ok && ltd.Kind == nir.TypeKindConstructor {
+			cOp := "=="
+			if ex.Operator == "!==" {
+				cOp = "!="
+			}
+			return fmt.Sprintf("((uint8_t)((%s).meta %s (%s).meta))", l, cOp, r), nir.TypeBool, nil
+		}
 		cOp := ex.Operator
 		if cOp == "===" {
 			cOp = "=="
@@ -1585,6 +1777,17 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 			case "name", "message", "stack":
 				return fmt.Sprintf("((%s)->%s)", obj, ex.Name), nir.TypeString, nil
 			}
+		}
+		if td.Kind == nir.TypeKindConstructor && td.Statics != 0 {
+			std := e.types[td.Statics]
+			propType := 0
+			for _, p := range std.Properties {
+				if p.Name == ex.Name {
+					propType = p.Type
+					break
+				}
+			}
+			return fmt.Sprintf("(((TynelObj_%d*)(%s).statics)->f_%s)", td.Statics, obj, mangle(ex.Name)), propType, nil
 		}
 		propType := 0
 		for _, p := range td.Properties {
@@ -1632,6 +1835,14 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 			return "", 0, err
 		}
 		return fmt.Sprintf("((double)(%s)->class_id)", op), nir.TypeNumber, nil
+	case nir.OpNative:
+		return e.emitNativeExpr(ex)
+	case nir.OpToString, nir.OpAwait, nir.OpPromiseResolve, nir.OpPromiseReject, nir.OpPromiseAll, nir.OpPromiseRace, nir.OpPromiseAllSettled:
+		return e.emitPromiseExpr(ex)
+	case nir.OpConstruct:
+		return e.emitConstructExpr(ex)
+	case nir.OpInstanceOf:
+		return e.emitInstanceOfExpr(ex)
 	default:
 		return "", 0, diagnostic.New(diagnostic.Capability, "c99.unsupported-expr", "C99 后端原型暂不支持表达式操作码 %q", ex.Op)
 	}
@@ -1712,7 +1923,7 @@ func checkNIRStmts(backendName string, matrix *backend.FeatureMatrix, stmts []ni
 			}
 			return backend.UnsupportedOpDiagnostic(backendName, "语句", st.Op, file, line, col)
 		}
-		for _, ex := range []*nir.Expr{st.Object, st.Value, st.Cond, st.Left, st.ThenValue, st.ElseValue, st.Index} {
+		for _, ex := range []*nir.Expr{st.Parent, st.Object, st.Value, st.Cond, st.Left, st.ThenValue, st.ElseValue, st.Index} {
 			if err := checkNIRExpr(backendName, matrix, ex); err != nil {
 				return err
 			}
@@ -1736,6 +1947,147 @@ func checkNIRStmts(backendName string, matrix *backend.FeatureMatrix, stmts []ni
 	return nil
 }
 
+//go:embed c99_gc.h
+var c99GCHelpers string
+
+//go:embed c99_natives.h
+var c99NativeHelpers string
+
+//go:embed c99_natives_ext.h
+var c99NativeExtHelpers string
+
+//go:embed c99_natives_p4.h
+var c99NativeP4Helpers string
+
+//go:embed c99_natives_sys.h
+var c99NativeSysHelpers string
+
+//go:embed c99_regex.h
+var c99RegexHelpers string
+
+//go:embed c99_async_sync.h
+var c99AsyncSyncHelpers string
+
+//go:embed c99_net.h
+var c99NetHelpers string
+
+func isGCPointerType(typeID int) bool {
+	switch typeID {
+	case nir.TypeNumber, nir.TypeBool, nir.TypeVoid, nir.TypeNull, nir.TypeUndefined:
+		return false
+	default:
+		return true
+	}
+}
+
+func (e *emitter) emitGCRootReg(varName string, typeID int, indent string) string {
+	if !isGCPointerType(typeID) {
+		return ""
+	}
+	e.tmpIdx++
+	return fmt.Sprintf("%sTynelGCRootNode _gcr_%d = { tynel_gc_root_top, (void*)&%s, sizeof(%s) }; tynel_gc_root_top = &_gcr_%d;\n",
+		indent, e.tmpIdx, varName, varName, e.tmpIdx)
+}
+
+func buildC99StdlibMap() map[string]string {
+	m := make(map[string]string, 100)
+	register := func(ns string, names ...string) {
+		for _, n := range names {
+			m["tynel."+ns+"."+n] = "tynel_" + ns + "_" + n
+		}
+	}
+	register("math",
+		"abs", "acos", "asin", "atan", "atan2", "ceil", "cos", "exp",
+		"floor", "hypot", "log", "log10", "log2", "max", "min", "pow",
+		"round", "sign", "sin", "sqrt", "tan", "trunc",
+	)
+	register("io",
+		"write_stdout", "write_stdout_line", "write_stderr", "write_stderr_line",
+	)
+	register("test",
+		"fail", "assert", "assert_true", "assert_false",
+		"assert_equal_number", "assert_not_equal_number", "assert_approx",
+		"assert_equal_string", "assert_not_equal_string", "assert_equal_bool",
+	)
+	register("process", "arg_count", "arg_at", "args", "exit", "env_keys")
+	register("text",
+		"format_bool", "char_at", "char_code_at", "from_char_code",
+		"index_of", "index_of_from", "last_index_of", "last_index_of_from",
+		"includes", "includes_from", "starts_with", "starts_with_at",
+		"ends_with", "ends_with_at", "slice", "slice_from",
+		"substring", "substring_from", "repeat",
+		"trim", "trim_start", "trim_end", "utf8_byte_len", "join",
+		"pad_start", "pad_end", "replace", "replace_all",
+		"to_lower_case", "to_upper_case", "split", "split_n",
+		"sb_new", "sb_with_capacity", "sb_append", "sb_append_char",
+		"sb_len", "sb_clear", "sb_to_string",
+	)
+	register("bytes",
+		"bytes_new", "bytes_from_utf8", "bytes_to_hex", "bytes_len",
+		"bytes_get", "bytes_set", "bytes_slice", "bytes_append",
+		"bytes_concat", "bytes_equal", "bytes_read_u32_le", "bytes_write_u32_le",
+		"bytes_read_u32_be", "bytes_write_u32_be",
+	)
+	register("crypto", "sha256_bytes", "sha256_hex", "sha256_string_hex")
+	register("path",
+		"is_absolute", "normalize", "join", "join_all",
+		"dirname", "basename", "basename_without_ext", "extname", "resolve_from", "relative",
+	)
+	register("encoding",
+		"base64_encode", "base64_url_encode", "hex_encode", "utf8_encode",
+		"url_encode_component", "url_encode_query",
+	)
+	register("time",
+		"monotonic_ns", "monotonic_ms", "now_unix_ms", "now_unix_sec", "sleep_ms",
+	)
+	register("regex", "escape")
+	m["tynel.text.format_number"] = "tynel_number_to_string"
+	m["tynel.async.runtime_gc"] = "tynel_async_runtime_gc"
+	return m
+}
+
+var c99NativeFuncMap = buildC99StdlibMap()
+
+func supportsC99Native(id string) bool {
+	if _, ok := c99NativeFuncMap[id]; ok {
+		return true
+	}
+	return isC99CollectionNative(id) || isC99Phase4ObjectNative(id) || isC99AsyncSyncNative(id) || isC99NetNative(id)
+}
+
+func (e *emitter) emitNativeExpr(ex *nir.Expr) (string, int, error) {
+	if isC99CollectionNative(ex.Function) {
+		return e.emitCollectionNativeExpr(ex)
+	}
+	if isC99Phase4ObjectNative(ex.Function) {
+		return e.emitPhase4ObjectNativeExpr(ex)
+	}
+	if isC99AsyncSyncNative(ex.Function) {
+		return e.emitAsyncSyncNativeExpr(ex)
+	}
+	if isC99NetNative(ex.Function) {
+		return e.emitNetNativeExpr(ex)
+	}
+	fnName, ok := c99NativeFuncMap[ex.Function]
+	if !ok {
+		file, line, col := "", 0, 0
+		if ex.Pos != nil {
+			file, line, col = ex.Pos.File, ex.Pos.Line, ex.Pos.Column
+		}
+		return "", 0, backend.UnsupportedOpDiagnostic(BackendName, "表达式", ex.Op+"("+ex.Function+")", file, line, col)
+	}
+	e.usedNatives = true
+	args := make([]string, len(ex.Args))
+	for i := range ex.Args {
+		a, _, err := e.emitExpr(&ex.Args[i])
+		if err != nil {
+			return "", 0, err
+		}
+		args[i] = a
+	}
+	return fmt.Sprintf("%s(%s)", fnName, strings.Join(args, ", ")), ex.Type, nil
+}
+
 func checkNIRExpr(backendName string, matrix *backend.FeatureMatrix, ex *nir.Expr) error {
 	if ex == nil {
 		return nil
@@ -1746,6 +2098,13 @@ func checkNIRExpr(backendName string, matrix *backend.FeatureMatrix, ex *nir.Exp
 			file, line, col = ex.Pos.File, ex.Pos.Line, ex.Pos.Column
 		}
 		return backend.UnsupportedOpDiagnostic(backendName, "表达式", ex.Op, file, line, col)
+	}
+	if ex.Op == nir.OpNative && !supportsC99Native(ex.Function) {
+		file, line, col := "", 0, 0
+		if ex.Pos != nil {
+			file, line, col = ex.Pos.File, ex.Pos.Line, ex.Pos.Column
+		}
+		return backend.UnsupportedOpDiagnostic(backendName, "表达式", ex.Op+"("+ex.Function+")", file, line, col)
 	}
 	for _, sub := range []*nir.Expr{ex.Callee, ex.Left, ex.Right, ex.Operand} {
 		if err := checkNIRExpr(backendName, matrix, sub); err != nil {
@@ -1763,119 +2122,75 @@ func checkNIRExpr(backendName string, matrix *backend.FeatureMatrix, ex *nir.Exp
 // 防止未使用的 math 导入在部分平台上报错。
 var _ = math.IsNaN
 
-const c99RuntimeHelpers = `typedef struct TynelArenaChunk {
-  struct TynelArenaChunk* next;
-  size_t used;
-  size_t cap;
-  unsigned char data[];
-} TynelArenaChunk;
-
-typedef struct TynelArena {
-  TynelArenaChunk* head;
-  size_t total_allocated;
-} TynelArena;
-
-static TynelArena tynel_global_arena = { NULL, 0 };
-
-static size_t tynel_align16(size_t n) {
-  return (n + 15u) & ~(size_t)15u;
-}
-
-static void* tynel_arena_alloc(void* ctx, size_t size) {
-  TynelArena* arena = (TynelArena*)ctx;
-  if (!arena) arena = &tynel_global_arena;
-  size_t req = tynel_align16(size == 0 ? 1 : size);
-  TynelArenaChunk* cur = arena->head;
-  if (!cur || cur->used + req > cur->cap) {
-    size_t chunk_cap = 65536u;
-    if (req > chunk_cap) chunk_cap = req;
-    TynelArenaChunk* next = (TynelArenaChunk*)malloc(sizeof(TynelArenaChunk) + chunk_cap);
-    if (!next) exit(5);
-    next->next = cur;
-    next->used = 0;
-    next->cap = chunk_cap;
-    arena->head = next;
-    cur = next;
-  }
-  void* p = cur->data + cur->used;
-  memset(p, 0, req);
-  cur->used += req;
-  arena->total_allocated += req;
-  return p;
-}
-
-static void* tynel_arena_alloc_obj(void* ctx, size_t size, uint32_t type_id) {
-  void* p = tynel_arena_alloc(ctx, size);
-  if (size >= sizeof(TynelObjectHeader)) {
-    TynelObjectHeader* h = (TynelObjectHeader*)p;
-    h->type_id = type_id;
-    h->gc_flags = 0;
-  }
-  return p;
-}
-
-static void tynel_arena_destroy(void* ctx) {
-  TynelArena* arena = (TynelArena*)ctx;
-  if (!arena) return;
-  TynelArenaChunk* cur = arena->head;
-  while (cur) {
-    TynelArenaChunk* next = cur->next;
-    free(cur);
-    cur = next;
-  }
-  arena->head = NULL;
-  arena->total_allocated = 0;
-}
-
-static void tynel_runtime_shutdown(void) {
-  tynel_arena_destroy(&tynel_global_arena);
-}
-
-static TynelAllocator tynel_default_allocator(void) {
-  TynelAllocator a;
-  a.ctx = &tynel_global_arena;
-  a.alloc_obj = tynel_arena_alloc_obj;
-  a.alloc_raw = tynel_arena_alloc;
-  a.destroy = tynel_arena_destroy;
-  return a;
-}
-
-static void* tynel_alloc(size_t size, uint32_t type_id) {
-  return tynel_arena_alloc_obj(&tynel_global_arena, size, type_id);
-}
+const c99RuntimeHelpers = `static void* tynel_global_arena = NULL;
 
 static void tynel_data_error(void) {
   exit(TYNEL_EXIT_DATA_ERROR);
 }
 
-typedef struct TynelErrorBox {
-  TynelError err;
-  void* payload;
-} TynelErrorBox;
+static uint64_t tynel_dyn_class_id = 0x100000000ULL;
 
-typedef struct TynelTryFrame {
+static uint64_t tynel_next_class_id(void) {
+  return tynel_dyn_class_id++;
+}
+
+static const TynelClassMeta* tynel_new_class_meta(uint64_t static_id, const TynelClassMeta* parent, uint32_t flags) {
+  TynelClassMeta* m = (TynelClassMeta*)tynel_alloc(sizeof(TynelClassMeta), 0);
+  if (static_id == 0) {
+    m->class_id = tynel_next_class_id();
+    flags |= TYNEL_CLASS_FLAG_DYNAMIC;
+  } else {
+    m->class_id = static_id;
+  }
+  m->parent = parent;
+  m->flags = flags;
+  return m;
+}
+
+static uint8_t tynel_instanceof(const TynelClassMeta* inst, const TynelClassMeta* target) {
+  if (!inst || !target) return 0;
+  const TynelClassMeta* cur = inst;
+  while (cur) {
+    if (cur == target) return 1;
+    cur = cur->parent;
+  }
+  return 0;
+}
+
+struct TynelTryFrame {
   jmp_buf env;
   struct TynelTryFrame* prev;
   TynelError* caught;
-} TynelTryFrame;
+  TynelGCRootNode* gc_root_top;
+};
 
-static TynelTryFrame* tynel_try_top = NULL;
+static void tynel_gc_mark_try_frames_for(
+    TynelTryFrame* head,
+    TynelGCBlock** sorted,
+    size_t nblocks,
+    TynelGCBlock** worklist,
+    size_t* wl_len) {
+  for (TynelTryFrame* tf = head; tf; tf = tf->prev) {
+    if (tf->caught) {
+      tynel_gc_mark_range(&tf->caught, sizeof(tf->caught), sorted, nblocks, worklist, wl_len);
+    }
+  }
+}
 
 static TynelError* tynel_new_error(uint32_t type_id, int32_t class_id, TynelString name, TynelString message) {
-  TynelErrorBox* box = (TynelErrorBox*)tynel_alloc(sizeof(TynelErrorBox), type_id);
-  box->err.class_id = class_id;
-  box->err.name = name;
-  box->err.message = message;
-  box->err.stack = (TynelString){ NULL, 0 };
-  box->payload = NULL;
-  return &box->err;
+  TynelError* err = (TynelError*)tynel_alloc(sizeof(TynelError), type_id);
+  err->class_id = class_id;
+  err->name = name;
+  err->message = message;
+  err->stack = (TynelString){ NULL, 0 };
+  err->payload = NULL;
+  return err;
 }
 
 static void tynel_error_attach(TynelError* err, void* payload, int32_t class_id) {
   if (!err) tynel_data_error();
-  TynelErrorBox* box = (TynelErrorBox*)err;
-  box->err.class_id = class_id;
-  box->payload = payload;
+  err->class_id = class_id;
+  err->payload = payload;
 }
 
 static void tynel_error_set_name(TynelError* err, TynelString name) {
@@ -1885,9 +2200,8 @@ static void tynel_error_set_name(TynelError* err, TynelString name) {
 
 static void* tynel_error_unwrap(TynelError* err) {
   if (!err) tynel_data_error();
-  TynelErrorBox* box = (TynelErrorBox*)err;
-  if (!box->payload) tynel_data_error();
-  return box->payload;
+  if (!err->payload) tynel_data_error();
+  return err->payload;
 }
 
 static void tynel_fprint_utf16(FILE* out, TynelString s) {
@@ -1923,6 +2237,7 @@ static void tynel_throw(TynelError* err) {
     TynelTryFrame* top = tynel_try_top;
     top->caught = err;
     tynel_try_top = top->prev;
+    tynel_gc_root_top = top->gc_root_top;
     longjmp(top->env, 1);
   }
   fputs("Uncaught ", stderr);
@@ -1980,11 +2295,17 @@ static TynelString tynel_concat(TynelString a, TynelString b) {
   return (TynelString){ buf, total };
 }
 
-static void tynel_print_number(double v) {
-  if (isnan(v)) { puts("NaN"); return; }
-  if (isinf(v)) { puts(signbit(v) ? "-Inf" : "+Inf"); return; }
-  if (v == 0.0) { puts(signbit(v) ? "-0" : "0"); return; }
+static TynelString tynel_ascii_to_string(const char* s) {
+  if (!s || !s[0]) return (TynelString){ NULL, 0 };
+  int32_t len = (int32_t)strlen(s);
+  uint16_t* buf = (uint16_t*)tynel_arena_alloc(&tynel_global_arena, (size_t)len * sizeof(uint16_t));
+  for (int32_t i = 0; i < len; i++) {
+    buf[i] = (uint16_t)(unsigned char)s[i];
+  }
+  return (TynelString){ buf, len };
+}
 
+static void tynel_format_finite_number(double v, char* out, size_t cap) {
   int neg = signbit(v) ? 1 : 0;
   double av = neg ? -v : v;
   uint64_t want_bits = 0;
@@ -2024,34 +2345,257 @@ static void tynel_print_number(double v) {
   }
   digits[nd] = '\0';
 
-  if (neg) putchar('-');
+  size_t pos = 0;
+  if (neg && pos + 1 < cap) out[pos++] = '-';
   if (exp10 < -4 || exp10 >= 6) {
-    putchar(digits[0]);
+    if (pos + 1 < cap) out[pos++] = digits[0];
     if (nd > 1) {
-      putchar('.');
-      fputs(digits + 1, stdout);
+      if (pos + 1 < cap) out[pos++] = '.';
+      for (int i = 1; i < nd && pos + 1 < cap; i++) out[pos++] = digits[i];
     }
-    printf("e%+03d\n", exp10);
+    snprintf(out + pos, cap - pos, "e%+03d", exp10);
     return;
   }
   if (exp10 < 0) {
-    fputs("0.", stdout);
-    for (int i = 0; i < -exp10 - 1; i++) putchar('0');
-    fputs(digits, stdout);
-    putchar('\n');
+    if (pos + 2 < cap) { out[pos++] = '0'; out[pos++] = '.'; }
+    for (int i = 0; i < -exp10 - 1 && pos + 1 < cap; i++) out[pos++] = '0';
+    for (int i = 0; i < nd && pos + 1 < cap; i++) out[pos++] = digits[i];
+    out[pos] = '\0';
     return;
   }
   int int_digits = exp10 + 1;
   if (int_digits >= nd) {
-    fputs(digits, stdout);
-    for (int i = nd; i < int_digits; i++) putchar('0');
-    putchar('\n');
+    for (int i = 0; i < nd && pos + 1 < cap; i++) out[pos++] = digits[i];
+    for (int i = nd; i < int_digits && pos + 1 < cap; i++) out[pos++] = '0';
+    out[pos] = '\0';
     return;
   }
-  fwrite(digits, 1, (size_t)int_digits, stdout);
-  putchar('.');
-  fputs(digits + int_digits, stdout);
-  putchar('\n');
+  for (int i = 0; i < int_digits && pos + 1 < cap; i++) out[pos++] = digits[i];
+  if (pos + 1 < cap) out[pos++] = '.';
+  for (int i = int_digits; i < nd && pos + 1 < cap; i++) out[pos++] = digits[i];
+  out[pos] = '\0';
+}
+
+static TynelString tynel_number_to_string(double v) {
+  if (isnan(v)) return tynel_ascii_to_string("NaN");
+  if (isinf(v)) return tynel_ascii_to_string(signbit(v) ? "-Infinity" : "Infinity");
+  if (v == 0.0) return tynel_ascii_to_string("0");
+  char out[64];
+  tynel_format_finite_number(v, out, sizeof(out));
+  return tynel_ascii_to_string(out);
+}
+
+static void tynel_print_number(double v) {
+  if (isnan(v)) { puts("NaN"); return; }
+  if (isinf(v)) { puts(signbit(v) ? "-Inf" : "+Inf"); return; }
+  if (v == 0.0) { puts(signbit(v) ? "-0" : "0"); return; }
+  char out[64];
+  tynel_format_finite_number(v, out, sizeof(out));
+  puts(out);
+}
+
+#ifndef _WIN32
+static pthread_mutex_t tynel_promise_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t tynel_promise_cv = PTHREAD_COND_INITIALIZER;
+#endif
+
+static TynelPromise* tynel_promise_new_pending(uint32_t type_id) {
+  TynelPromise* p = (TynelPromise*)tynel_alloc(sizeof(TynelPromise), type_id);
+  p->state = 0;
+  p->value = NULL;
+  p->err = NULL;
+  return p;
+}
+
+static void tynel_promise_settle_resolve(TynelPromise* p, void* boxed_val) {
+  if (!p) return;
+#ifndef _WIN32
+  pthread_mutex_lock(&tynel_promise_mu);
+#endif
+  if (p->state == 0) {
+    p->value = boxed_val;
+    p->err = NULL;
+    p->state = 1;
+#ifndef _WIN32
+    pthread_cond_broadcast(&tynel_promise_cv);
+#endif
+  }
+#ifndef _WIN32
+  pthread_mutex_unlock(&tynel_promise_mu);
+#endif
+}
+
+static void tynel_promise_settle_reject(TynelPromise* p, TynelError* err) {
+  if (!p) return;
+  if (!err) {
+    err = tynel_new_error(0, 0, tynel_ascii_to_string("Error"), (TynelString){ NULL, 0 });
+  }
+#ifndef _WIN32
+  pthread_mutex_lock(&tynel_promise_mu);
+#endif
+  if (p->state == 0) {
+    p->value = NULL;
+    p->err = err;
+    p->state = 2;
+#ifndef _WIN32
+    pthread_cond_broadcast(&tynel_promise_cv);
+#endif
+  }
+#ifndef _WIN32
+  pthread_mutex_unlock(&tynel_promise_mu);
+#endif
+}
+
+static int32_t tynel_promise_state_load(TynelPromise* p) {
+  if (!p) return 0;
+#ifndef _WIN32
+  pthread_mutex_lock(&tynel_promise_mu);
+  int32_t st = p->state;
+  pthread_mutex_unlock(&tynel_promise_mu);
+  return st;
+#else
+  return p->state;
+#endif
+}
+
+static void tynel_promise_wait_settled(TynelPromise* p) {
+  if (!p) return;
+#ifndef _WIN32
+  pthread_mutex_lock(&tynel_promise_mu);
+  while (p->state == 0) {
+    pthread_cond_wait(&tynel_promise_cv, &tynel_promise_mu);
+  }
+  pthread_mutex_unlock(&tynel_promise_mu);
+#endif
+}
+
+static TynelPromise* tynel_promise_resolved(uint32_t type_id, void* boxed_val) {
+  TynelPromise* p = (TynelPromise*)tynel_alloc(sizeof(TynelPromise), type_id);
+  p->state = 1;
+  p->value = boxed_val;
+  p->err = NULL;
+  return p;
+}
+
+static TynelPromise* tynel_promise_rejected(uint32_t type_id, TynelError* err) {
+  TynelPromise* p = (TynelPromise*)tynel_alloc(sizeof(TynelPromise), type_id);
+  p->state = 2;
+  p->value = NULL;
+  if (!err) {
+    err = tynel_new_error(0, 0, tynel_ascii_to_string("Error"), (TynelString){ NULL, 0 });
+  }
+  p->err = err;
+  return p;
+}
+
+static void* tynel_promise_await_raw(TynelPromise* p) {
+  if (!p) {
+    tynel_throw(tynel_new_error(0, 1, tynel_ascii_to_string("TypeError"), tynel_ascii_to_string("cannot await nil Promise")));
+  }
+  tynel_promise_wait_settled(p);
+  if (p->state == 2) {
+    tynel_throw(p->err);
+  }
+  if (p->state != 1) {
+    tynel_data_error();
+  }
+  return p->value;
+}
+
+static void tynel_promise_await_void(TynelPromise* p) {
+  (void)tynel_promise_await_raw(p);
+}
+
+#ifndef _WIN32
+typedef struct TynelRaceArgs {
+  TynelPromise* out;
+  TynelPromise** items;
+  int32_t count;
+} TynelRaceArgs;
+
+static void* tynel_promise_race_worker(void* raw) {
+  TynelRaceArgs* a = (TynelRaceArgs*)raw;
+  TynelPromise* out = a->out;
+  TynelPromise** items = a->items;
+  int32_t count = a->count;
+  free(a);
+  (void)tynel_thread_state();
+  pthread_mutex_lock(&tynel_promise_mu);
+  while (out->state == 0) {
+    int found = 0;
+    for (int32_t i = 0; i < count; i++) {
+      TynelPromise* p = items[i];
+      if (!p) {
+        out->err = tynel_new_error(0, 1, tynel_ascii_to_string("TypeError"), tynel_ascii_to_string("nil Promise in Promise.race"));
+        out->state = 2;
+        pthread_cond_broadcast(&tynel_promise_cv);
+        found = 1;
+        break;
+      }
+      if (p->state == 1) {
+        out->value = p->value;
+        out->state = 1;
+        pthread_cond_broadcast(&tynel_promise_cv);
+        found = 1;
+        break;
+      }
+      if (p->state == 2) {
+        out->err = p->err;
+        out->state = 2;
+        pthread_cond_broadcast(&tynel_promise_cv);
+        found = 1;
+        break;
+      }
+    }
+    if (found) break;
+    pthread_cond_wait(&tynel_promise_cv, &tynel_promise_mu);
+  }
+  pthread_mutex_unlock(&tynel_promise_mu);
+  free(items);
+  tynel_thread_state_deactivate();
+  tynel_gc_task_leave();
+  return NULL;
+}
+#endif
+
+static TynelPromise* tynel_promise_race(uint32_t type_id, TynelSlice items) {
+  if (items.length == 0) {
+    return tynel_promise_new_pending(type_id);
+  }
+  TynelPromise** arr = (TynelPromise**)items.data;
+  for (int32_t i = 0; i < items.length; i++) {
+    TynelPromise* p = arr[i];
+    if (!p) {
+      return tynel_promise_rejected(type_id, tynel_new_error(0, 1, tynel_ascii_to_string("TypeError"), tynel_ascii_to_string("nil Promise in Promise.race")));
+    }
+    int32_t st = tynel_promise_state_load(p);
+    if (st == 2) return tynel_promise_rejected(type_id, p->err);
+    if (st == 1) return tynel_promise_resolved(type_id, p->value);
+  }
+  TynelPromise* out = tynel_promise_new_pending(type_id);
+#ifndef _WIN32
+  TynelRaceArgs* a = (TynelRaceArgs*)malloc(sizeof(TynelRaceArgs));
+  TynelPromise** copy = (TynelPromise**)malloc((size_t)items.length * sizeof(TynelPromise*));
+  if (!a || !copy) tynel_data_error();
+  memcpy(copy, arr, (size_t)items.length * sizeof(TynelPromise*));
+  a->out = out;
+  a->items = copy;
+  a->count = items.length;
+  tynel_gc_task_enter();
+  pthread_t tid;
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  if (pthread_create(&tid, &attr, tynel_promise_race_worker, a) != 0) {
+    pthread_attr_destroy(&attr);
+    free(copy);
+    free(a);
+    tynel_gc_task_leave();
+    tynel_data_error();
+  }
+  pthread_attr_destroy(&attr);
+#endif
+  return out;
 }
 
 static void tynel_print_bool(uint8_t v) {

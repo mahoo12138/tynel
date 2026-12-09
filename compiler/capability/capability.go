@@ -156,6 +156,10 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 			if reason := c.functionProblem(alias.Type, 0); reason != "" {
 				c.report(alias.Start, "cap.bad-type", "函数类型 %q 的%s", alias.Name, reason)
 			}
+		case frontend.KindConstructor:
+			if reason := c.constructorProblem(alias.Type, 0); reason != "" {
+				c.report(alias.Start, "cap.bad-type", "构造器类型 %q 的%s", alias.Name, reason)
+			}
 		case "interface":
 			if alias.Type == nil {
 				c.report(alias.Start, "cap.interface", "接口 %q 没有可读取的结构摘要", alias.Name)
@@ -409,7 +413,7 @@ func (c *checker) declaration(d *frontend.Declaration) {
 			c.report(d.Start, "cap.unsupported-syntax", "asserts this 类型谓词 %q 不在当前子集内", d.Name)
 			return
 		}
-		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
+		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindConstructor, frontend.KindVoid)
 	case frontend.DeclParameter:
 		if d.HasDefault && c.genericParams[d.ID] {
 			c.report(d.Start, "cap.unsupported-parameter", "泛型函数的默认参数 %q 本阶段不支持", d.Name)
@@ -439,19 +443,19 @@ func (c *checker) declaration(d *frontend.Declaration) {
 				return
 			}
 		}
-		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindConstructor)
 	case frontend.DeclConst:
 		if d.Body == nil {
 			// declare const 只有类型声明，没有初始化表达式；入口降低需要值。
 			c.report(d.Start, "cap.unsupported-declaration", "常量 %q 没有初始化表达式（ambient 声明），本阶段不支持", d.Name)
 			return
 		}
-		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindConstructor)
 		if d.Body.Type != nil && d.Body.Type.Kind == frontend.KindVoid {
 			c.report(d.Body.Start, "cap.void-value", "常量 %q 的初始值是 void 调用，没有可用的值", d.Name)
 		}
 	case frontend.DeclLocal, frontend.DeclLet:
-		c.declaredType(d.Type, d.Start, "局部值 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "局部值 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindConstructor)
 	case frontend.DeclModuleLet:
 		c.report(d.Start, "cap.module-let", "模块级 let %q 不在本阶段子集内；模块体只接受 const", d.Name)
 	case frontend.DeclVar:
@@ -471,9 +475,9 @@ func (c *checker) declaration(d *frontend.Declaration) {
 			c.report(d.Start, "cap.unsupported-syntax", "asserts this 类型谓词 %q 不在当前子集内", d.Name)
 			return
 		}
-		c.declaredType(d.Result, d.Start, "方法 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindVoid)
+		c.declaredType(d.Result, d.Start, "方法 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindConstructor, frontend.KindVoid)
 	case frontend.DeclField, frontend.DeclStaticField:
-		c.declaredType(d.Type, d.Start, "字段 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction)
+		c.declaredType(d.Type, d.Start, "字段 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindConstructor)
 	case frontend.DeclStaticBlock:
 		if d.Body == nil {
 			c.report(d.Start, "cap.unsupported-syntax", "静态代码块缺少方法体")
@@ -858,7 +862,7 @@ func (c *checker) node(n *frontend.Node) {
 				c.report(n.Start, "cap.bad-type", "严格相等 %q 需要两侧同类型，实际为 %s 与 %s", n.Op, describeType(leftType), describeType(rightType))
 				return
 			}
-			if !isValueKind(leftType.Kind) && leftType.Kind != frontend.KindObject && leftType.Kind != frontend.KindList && leftType.Kind != frontend.KindMap && leftType.Kind != frontend.KindSet && leftType.Kind != frontend.KindStringBuilder && leftType.Kind != frontend.KindBytes && leftType.Kind != frontend.KindError && leftType.Kind != frontend.KindPromise {
+			if !isValueKind(leftType.Kind) && leftType.Kind != frontend.KindObject && leftType.Kind != frontend.KindList && leftType.Kind != frontend.KindMap && leftType.Kind != frontend.KindSet && leftType.Kind != frontend.KindStringBuilder && leftType.Kind != frontend.KindBytes && leftType.Kind != frontend.KindError && leftType.Kind != frontend.KindPromise && leftType.Kind != frontend.KindConstructor {
 				c.report(n.Start, "cap.bad-type", "严格相等 %q 只支持标量、对象引用或集合引用；数组和元组尚未实现身份比较，实际为 %s", n.Op, describeType(leftType))
 				return
 			}
@@ -950,6 +954,10 @@ func (c *checker) node(n *frontend.Node) {
 			return
 		}
 		base := baseNode(n)
+		if n.Name == "source" && base != nil && base.Type != nil && frontend.IsRegExpObjectType(c.facts.ResolveType(base.Type)) {
+			c.valueNode(base, "RegExp.source 的接收者")
+			return
+		}
 		if n.Name == "length" && base != nil && base.Type != nil {
 			switch c.facts.ResolveType(base.Type).Kind {
 			case frontend.KindString:
@@ -988,6 +996,11 @@ func (c *checker) node(n *frontend.Node) {
 		return
 	case "StringLiteral", "NoSubstitutionTemplateLiteral":
 		return
+	case "RegularExpressionLiteral":
+		if _, _, errCode, errMsg := frontend.ParseRegexLiteral(n.Name); errCode != "" {
+			c.report(n.Start, errCode, "%s", errMsg)
+		}
+		return
 	case "TemplateExpression":
 		c.templateExpression(n)
 	case "TypeOfExpression":
@@ -1015,7 +1028,15 @@ func (c *checker) node(n *frontend.Node) {
 	case "ArrowFunction", "FunctionExpression":
 		c.anonymousFunction(n)
 	case "ClassExpression":
-		c.report(n.Start, "cap.unsupported-syntax", "类表达式不在本阶段子集内")
+		c.classExpression(n)
+	case "MetaProperty":
+		if n.Name == "new.target" || n.Op == "new.target" {
+			if !c.inConstructor {
+				c.report(n.Start, "cap.unsupported-syntax", "new.target 只能在类构造器内部使用")
+			}
+			return
+		}
+		c.report(n.Start, "cap.unsupported-syntax", "元属性 %s 不在当前子集内", n.Name)
 	case "FunctionDeclaration":
 		// 顶层具名函数已被前端提取成声明；骨架里的函数声明是匿名、默认导出或嵌套声明。
 		c.report(n.Start, "cap.unsupported-syntax", "函数声明不在本阶段子集内；只支持顶层具名函数声明")
@@ -1619,9 +1640,9 @@ func (c *checker) forStatement(n *frontend.Node) {
 	c.loopDepth--
 }
 
-// forOfStatement 检查 for (const x of xs)。可迭代对象只支持同质数组，
-// 循环变量必须是单个 const 或 let，元素类型与声明类型一致；循环体按普通
-// 语句检查，break / continue 仍由 loopDepth 约束。
+// forOfStatement 检查 for (const x of xs) 以及解构循环变量 for (const [k, v] of pairs)。
+// 可迭代对象支持数组、Generator、AsyncGenerator 及实现 [Symbol.iterator]/[Symbol.asyncIterator] 的类；
+// 循环变量必须是单个 const/let 标识符或对象/数组解构模式；循环体按普通语句检查。
 func (c *checker) forOfStatement(n *frontend.Node) {
 	isForAwait := n.Op == "await"
 	if !c.inFunction {
@@ -1642,14 +1663,20 @@ func (c *checker) forOfStatement(n *frontend.Node) {
 		return
 	}
 	declNode := &list.Children[0]
-	if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
-		c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量缺少局部声明；解构与 var 不在本阶段子集内")
-		return
-	}
-	decl, ok := c.facts.Declaration(declNode.Decl)
-	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
-		c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量必须是 const 或 let")
-		return
+	isDestructured := declNode.Kind == "VariableDeclaration" && declNode.Decl == 0 && len(declNode.Children) == 1 &&
+		(declNode.Children[0].Kind == "ObjectBindingPattern" || declNode.Children[0].Kind == "ArrayBindingPattern")
+	var decl *frontend.Declaration
+	if !isDestructured {
+		if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
+			c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量缺少局部声明；var 不在本阶段子集内")
+			return
+		}
+		var ok bool
+		decl, ok = c.facts.Declaration(declNode.Decl)
+		if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
+			c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量必须是 const 或 let")
+			return
+		}
 	}
 	if iterable.Type == nil {
 		c.report(iterable.Start, "cap.bad-type", "for...of 的可迭代对象缺少类型摘要")
@@ -1657,6 +1684,7 @@ func (c *checker) forOfStatement(n *frontend.Node) {
 	}
 	typ := c.facts.ResolveType(iterable.Type)
 	var elemType *frontend.Type
+	var ok bool
 	if isForAwait {
 		elemType, ok = c.asyncIterableElementType(typ)
 		if !ok || elemType == nil {
@@ -1670,7 +1698,9 @@ func (c *checker) forOfStatement(n *frontend.Node) {
 			return
 		}
 	}
-	if decl.Type == nil || !c.facts.SameType(c.facts.ResolveType(decl.Type), c.facts.ResolveType(elemType)) {
+	if isDestructured {
+		c.bindingPattern(&declNode.Children[0], elemType, "for...of 循环变量")
+	} else if decl.Type == nil || !c.facts.SameType(c.facts.ResolveType(decl.Type), c.facts.ResolveType(elemType)) {
 		c.report(declNode.Start, "cap.bad-type", "for...of 的循环变量类型 %s 与可迭代元素类型 %s 不一致", describeType(decl.Type), describeType(elemType))
 		return
 	}
@@ -1790,7 +1820,7 @@ func (c *checker) identifier(n *frontend.Node) {
 		// 局部 const 与已初始化的 let 可以在当前块及其子块里读取；越界读取
 		// 由 TypeScript 报「找不到名称」，能力检查不重复做作用域分析。
 	case frontend.DeclClass:
-		c.report(n.Start, "cap.unsupported-syntax", "类 %q 不能作为一等值传递，请通过 new %s(...) 或 %s.静态成员 使用", decl.Name, decl.Name, decl.Name)
+		// Stage 23: 类作为一等构造器值可赋值给变量、作为参数传递或由函数返回。
 	case frontend.DeclEnum:
 		c.report(n.Start, "cap.unsupported-syntax", "枚举 %q 不能作为运行时对象值使用，请通过 %s.成员 访问", decl.Name, decl.Name)
 	}
@@ -2029,6 +2059,9 @@ func (c *checker) call(n *frontend.Node) {
 			return
 		}
 		if c.generatorCall(n, callee, args) {
+			return
+		}
+		if c.regexMethodCall(n, callee, args) {
 			return
 		}
 		if c.namespaceCall(n, callee, args) {
@@ -2887,6 +2920,8 @@ func (c *checker) checkValue(t *frontend.Type, st *typeCheckState) string {
 		return c.checkUnion(resolved, st)
 	case frontend.KindFunction:
 		return c.checkFunction(resolved, st)
+	case frontend.KindConstructor:
+		return c.checkConstructor(resolved, st)
 	case frontend.KindTypeParameter:
 		if resolved.Name != "" && c.typeParams[resolved.Name] {
 			return ""
@@ -3573,4 +3608,26 @@ func variableList(n *frontend.Node) *frontend.Node {
 		}
 	}
 	return nil
+}
+
+// regexMethodCall 检查桥接至 @tynel/regex 的内置 RegExp 实例方法调用。
+func (c *checker) regexMethodCall(n, callee *frontend.Node, args []frontend.Node) bool {
+	if callee.Kind != "PropertyAccessExpression" || callee.Op == "?." || len(callee.Children) != 1 {
+		return false
+	}
+	base := &callee.Children[0]
+	if base.Type == nil || !frontend.IsRegExpObjectType(c.facts.ResolveType(base.Type)) {
+		return false
+	}
+	if callee.Name != "test" {
+		c.report(n.Start, "cap.unsupported-syntax", "RegExp 当前只支持 .test(input) 与 .source（如需 find/replace/split 请使用 @tynel/regex），不支持 .%s", callee.Name)
+		return true
+	}
+	if len(args) != 1 {
+		c.report(n.Start, "cap.arg-count", "RegExp.test 需要 1 个 string 参数，收到 %d 个", len(args))
+		return true
+	}
+	c.valueNode(base, "RegExp.test() 的接收者")
+	c.typedValue(&args[0], &frontend.Type{Kind: frontend.KindString}, "RegExp.test() 的输入字符串")
+	return true
 }

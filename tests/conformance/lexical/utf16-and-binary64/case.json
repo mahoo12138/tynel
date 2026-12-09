@@ -1,0 +1,20 @@
+{
+  "id": "lexical/utf16-and-binary64",
+  "category": "lexical",
+  "entry": "main.ts",
+  "description": "验证 UTF-16 码元长度（含代理对 emoji）、字符串严格相等与 IEEE 754 binary64 特殊值（-0、NaN、+Inf、-Inf）输出拼写",
+  "specRef": "docs/language/semantics/strings.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "2\n7\ntrue\n-0\nNaN\n+Inf\n-Inf\n",
+  "expectedEffects": ["2", "7", "true", "-0", "NaN", "+Inf", "-Inf"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "spelling",
+    "reason": "Tynel 规范将无穷拼写固定为 +Inf / -Inf，其余 UTF-16 与 binary64 行为与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

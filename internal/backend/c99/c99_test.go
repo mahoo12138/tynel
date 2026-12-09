@@ -27,7 +27,7 @@ func TestC99BackendBuildsZeroGoNativeBinary(t *testing.T) {
 	}
 
 	caps, ok := backend.Describe(BackendName)
-	if !ok || caps.RequiresGoRuntime || caps.ABIVersion != abi.VersionV2String() {
+	if !ok || caps.RequiresGoRuntime || caps.ABIVersion != abi.VersionV4String() {
 		t.Fatalf("unexpected c99 capabilities: (%+v, %v)", caps, ok)
 	}
 
@@ -122,8 +122,8 @@ func TestC99BackendBuildsZeroGoNativeBinary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build failed: %v", err)
 	}
-	if res.BuildTag != "c99-abi-v2" {
-		t.Fatalf("BuildTag = %q, want c99-abi-v2", res.BuildTag)
+	if res.BuildTag != "c99-abi-v4" {
+		t.Fatalf("BuildTag = %q, want c99-abi-v4", res.BuildTag)
 	}
 	if err := be.VerifyPostBuild(prep); err != nil {
 		t.Fatalf("VerifyPostBuild failed: %v", err)
@@ -153,8 +153,8 @@ func TestC99BackendBuildsZeroGoNativeBinary(t *testing.T) {
 
 func TestC99003ArenaAllocationAndReleaseLoop(t *testing.T) {
 	caps := Capabilities()
-	if caps.Features.Features["gc"] != backend.SupportUnsupported {
-		t.Fatalf("c99 should explicitly declare gc as unsupported, got %q", caps.Features.Features["gc"])
+	if caps.Features.Features["gc"] != backend.SupportFull {
+		t.Fatalf("c99 should declare gc as supported, got %q", caps.Features.Features["gc"])
 	}
 	if caps.Features.Features["arena-short-lived"] != backend.SupportFull {
 		t.Fatalf("c99 should explicitly declare arena-short-lived as supported, got %q", caps.Features.Features["arena-short-lived"])

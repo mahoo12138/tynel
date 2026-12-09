@@ -1,0 +1,20 @@
+{
+  "id": "control-flow/loops-labels-and-switch",
+  "category": "control-flow",
+  "entry": "main.ts",
+  "description": "验证 while / do...while / for / for...of、带标签 break/continue、switch 与提前返回路径",
+  "specRef": "docs/reference/jumps.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "0:0\n0:1\n1:0\nsum=15\ndo=3\nswitch=two\n",
+  "expectedEffects": ["0:0", "0:1", "1:0", "sum=15", "do=3", "switch=two"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "结构化控制流、循环标签与 switch 语义与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

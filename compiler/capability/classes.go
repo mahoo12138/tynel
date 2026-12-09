@@ -503,7 +503,81 @@ func (c *checker) classNewExpression(n *frontend.Node) {
 		return
 	}
 
-	c.report(n.Start, "cap.unsupported-syntax", "new 表达式只支持内置 Error 构造器与受支持的类声明")
+	// Stage 23: 动态构造器值（变量、参数、工厂返回值或带 ConstructSignatures 的构造接口）
+	if callee.Type != nil {
+		ct := c.facts.ResolveType(callee.Type)
+		if ct.Kind == frontend.KindConstructor || (ct.Kind == frontend.KindObject && len(ct.ConstructSignatures) > 0) {
+			c.valueNode(callee, "new 构造器")
+			for i := range args {
+				c.valueNode(&args[i], "动态构造器实参")
+			}
+			return
+		}
+	}
+	c.report(n.Start, "cap.unsupported-syntax", "new 表达式只支持内置 Error 构造器、类声明或构造器类型值")
+}
+
+// constructorProblem 检查构造器类型（含多构造签名与静态属性约束）。
+func (c *checker) constructorProblem(t *frontend.Type, _ int) string {
+	return c.checkConstructor(t, newTypeCheckState())
+}
+
+func (c *checker) checkConstructor(t *frontend.Type, st *typeCheckState) string {
+	if t == nil {
+		return "缺少类型摘要"
+	}
+	if t.Kind == frontend.KindRef {
+		return c.checkRef(t, st, frontend.KindConstructor)
+	}
+	resolved := c.facts.ResolveType(t)
+	if resolved.Kind != frontend.KindConstructor {
+		return "不是构造器类型"
+	}
+	st.guardedDepth++
+	defer func() { st.guardedDepth-- }()
+	for si := range resolved.ConstructSignatures {
+		sig := &resolved.ConstructSignatures[si]
+		for pi := range sig.Params {
+			st.depth++
+			reason := c.checkValue(&sig.Params[pi].Type, st)
+			st.depth--
+			if reason != "" {
+				return reason
+			}
+		}
+		if sig.Result != nil {
+			st.depth++
+			reason := c.checkValue(sig.Result, st)
+			st.depth--
+			if reason != "" {
+				return reason
+			}
+		}
+	}
+	for pi := range resolved.Properties {
+		st.depth++
+		reason := c.checkValue(&resolved.Properties[pi].Type, st)
+		st.depth--
+		if reason != "" {
+			return reason
+		}
+	}
+	return ""
+}
+
+// classExpression 检查 Stage 23 类表达式节点。
+func (c *checker) classExpression(n *frontend.Node) {
+	if n.Decl != 0 {
+		if cls, ok := c.classesByID[n.Decl]; ok {
+			c.checkClassDecl(cls)
+			return
+		}
+	}
+	if n.Type != nil {
+		if reason := c.valueProblem(n.Type, 0); reason != "" {
+			c.report(n.Start, "cap.bad-type", "类表达式的%s", reason)
+		}
+	}
 }
 
 // superCall 检查派生类构造器中的 super(...) 调用。
@@ -606,7 +680,15 @@ func (c *checker) instanceofExpr(n *frontend.Node) {
 	if c.isCrossModuleNamespaceRef(right) {
 		return
 	}
-	c.report(right.Start, "cap.unsupported-syntax", "instanceof 右侧只支持类声明或内置 Error 构造器")
+	// Stage 23: 允许动态构造器值参与 instanceof
+	if right.Type != nil {
+		rt := c.facts.ResolveType(right.Type)
+		if rt.Kind == frontend.KindConstructor || (rt.Kind == frontend.KindObject && len(rt.ConstructSignatures) > 0) {
+			c.valueNode(right, "instanceof 的右操作数")
+			return
+		}
+	}
+	c.report(right.Start, "cap.unsupported-syntax", "instanceof 右侧只支持类声明、构造器值或内置 Error 构造器")
 }
 
 // checkCallableArgs 按声明参数表（含可选、默认与剩余参数）核对构造器或方法调用的实参。
@@ -1021,9 +1103,22 @@ func (c *checker) classPropertyRead(n *frontend.Node) bool {
 		return true
 	}
 
-	// 2. 实例对象上读取非字段的方法名 → 未绑定 this 逃逸守卫
+	// 2. Stage 24: 构造器类型值（typeof Foo / ClassExpression）上的静态字段读取
 	if base.Type != nil {
 		baseType := c.facts.ResolveType(base.Type)
+		if baseType.Kind == frontend.KindConstructor {
+			if prop := propertyNamed(baseType, n.Name); prop != nil {
+				if reason := c.valueProblem(&prop.Type, 0); reason != "" {
+					c.report(n.Start, "cap.bad-type", "静态字段 %q 的%s", n.Name, reason)
+					return true
+				}
+				c.valueNode(base, "构造器值")
+				return true
+			}
+			c.report(n.Start, "cap.unknown-field", "构造器类型 %s 没有静态字段 %q", describeType(baseType), n.Name)
+			return true
+		}
+		// 3. 实例对象上读取非字段的方法名 → 未绑定 this 逃逸守卫
 		if baseType.Kind == frontend.KindObject && propertyNamed(baseType, n.Name) == nil {
 			isMethod := false
 			if base.Kind == "ThisKeyword" && c.currentClass != 0 && !c.inStaticMethod {
@@ -1046,7 +1141,7 @@ func (c *checker) classPropertyRead(n *frontend.Node) bool {
 	return false
 }
 
-// classStaticFieldWriteTarget 检查静态字段写入目标（Foo.x = v 或静态方法内 this.x = v）。
+// classStaticFieldWriteTarget 检查静态字段写入目标（Foo.x = v、静态方法内 this.x = v 或构造器值 Ctor.x = v）。
 // 返回 (字段类型, 已命中且合法, 是否已处理)。
 func (c *checker) classStaticFieldWriteTarget(target *frontend.Node) (*frontend.Type, bool, bool) {
 	if target.Kind != "PropertyAccessExpression" || target.Op == "?." || target.Name == "" || len(target.Children) != 1 {
@@ -1055,6 +1150,22 @@ func (c *checker) classStaticFieldWriteTarget(target *frontend.Node) (*frontend.
 	base := &target.Children[0]
 	classID, isCross, ok := c.isClassRef(base)
 	if !ok {
+		if base.Type != nil {
+			baseType := c.facts.ResolveType(base.Type)
+			if baseType.Kind == frontend.KindConstructor {
+				prop := propertyNamed(baseType, target.Name)
+				if prop == nil {
+					c.report(target.Start, "cap.unknown-field", "构造器类型 %s 没有静态字段 %q", describeType(baseType), target.Name)
+					return nil, false, true
+				}
+				if prop.Readonly {
+					c.report(target.Start, "cap.assign-immutable", "只读静态字段 %q 不能被写入", target.Name)
+					return nil, false, true
+				}
+				c.valueNode(base, "构造器值")
+				return &prop.Type, true, true
+			}
+		}
 		return nil, false, false
 	}
 	if !isCross {

@@ -1,0 +1,20 @@
+{
+  "id": "modules/init-order-and-reexport",
+  "category": "modules",
+  "entry": "main.ts",
+  "description": "验证多文件模块深度优先初始化顺序、共享依赖仅初始化一次、import type 零运行时副作用与命名空间聚合再导出",
+  "specRef": "docs/reference/init-order.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "init:shared\ninit:b\ninit:a\ninit:main\n42\n",
+  "expectedEffects": ["init:shared", "init:b", "init:a", "init:main", "42"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "静态 ESM 模块拓扑初始化顺序与纯类型导入擦除与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

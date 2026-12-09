@@ -473,6 +473,8 @@ func (b *bodyBuilder) stmt(s stmt, sc *localScope) (irNode, error) {
 		return irNewBlock(spos, body), nil
 	case "closure":
 		return b.closureStmt(s, sc, spos)
+	case "class":
+		return b.classStmt(s, sc, spos)
 	case "discard":
 		v, err := b.expr(s.Value, sc, spos)
 		if err != nil {
@@ -642,6 +644,26 @@ func (b *bodyBuilder) stmt(s stmt, sc *localScope) (irNode, error) {
 		baseType, err := b.exprType(s.Object, sc)
 		if err != nil {
 			return nil, errAt(spos, err)
+		}
+		if cinfo, ok := b.support.ctorByPtr[baseType]; ok && cinfo.staticsID != 0 {
+			sinfo, err := b.support.object(cinfo.staticsID)
+			if err != nil {
+				return nil, errAt(spos, err)
+			}
+			sym, ok := sinfo.fields[s.Name]
+			if !ok {
+				return nil, errAtf(spos, "构造器类型 id %d 没有静态字段 %q", cinfo.id, s.Name)
+			}
+			base, err := b.expr(s.Object, sc, spos)
+			if err != nil {
+				return nil, errAt(spos, err)
+			}
+			value, err := b.expr(s.Value, sc, spos)
+			if err != nil {
+				return nil, errAt(spos, err)
+			}
+			staticsSel := irNewSelector(spos, base, cinfo.staticsField)
+			return irNewAssign(spos, irNewSelector(spos, staticsSel, sym), value), nil
 		}
 		info, ok := b.support.byPointer[baseType]
 		if !ok {
@@ -979,6 +1001,21 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 				return nil, errAt(epos, err)
 			}
 			return b.errorFieldExpr(base, e.Name, epos)
+		}
+		if cinfo, ok := b.support.ctorByPtr[baseType]; ok && cinfo.staticsID != 0 {
+			sinfo, err := b.support.object(cinfo.staticsID)
+			if err != nil {
+				return nil, errAt(epos, err)
+			}
+			sym, ok := sinfo.fields[e.Name]
+			if !ok {
+				return nil, errAtf(epos, "构造器类型 id %d 没有静态字段 %q", cinfo.id, e.Name)
+			}
+			base, err := b.expr(e.Operand, sc, epos)
+			if err != nil {
+				return nil, errAt(epos, err)
+			}
+			return irNewSelector(epos, irNewSelector(epos, base, cinfo.staticsField), sym), nil
 		}
 		info, ok := b.support.byPointer[baseType]
 		if !ok {
@@ -1478,6 +1515,10 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 			return nil, errAtf(epos, "不支持的运算符 %q", e.Operator)
 		}
 		return irNewCall(epos, helper, []irNode{x, y}), nil
+	case "construct":
+		return b.constructExpr(e, sc, epos)
+	case "instanceof":
+		return b.instanceOfExpr(e, sc, epos)
 	case "compare":
 		leftType, err := b.exprType(e.Left, sc)
 		if err != nil {
@@ -1503,6 +1544,13 @@ func (b *bodyBuilder) expr(e *expr, sc *localScope, fallback irPos) (irNode, err
 			}
 			return equal, nil
 		}
+		if cinfo, ok := b.support.ctorByPtr[leftType]; ok {
+			op, ok := compareOps[e.Operator]
+			if !ok {
+				return nil, errAtf(epos, "构造器不支持比较运算符 %q", e.Operator)
+			}
+			return irNewBinary(epos, op, irNewSelector(epos, x, cinfo.metaField), irNewSelector(epos, y, cinfo.metaField)), nil
+		}
 		op, ok := compareOps[e.Operator]
 		if !ok {
 			return nil, errAtf(epos, "不支持的比较运算符 %q", e.Operator)
@@ -1526,7 +1574,7 @@ func (b *bodyBuilder) exprType(e *expr, sc *localScope) (*irType, error) {
 		return b.support.stringType, nil
 	case "len":
 		return irTypeFloat64(), nil
-	case "is":
+	case "is", "instanceof":
 		return irTypeBool(), nil
 	case "newError":
 		return b.support.errorPtrType, nil
@@ -1551,6 +1599,17 @@ func (b *bodyBuilder) exprType(e *expr, sc *localScope) (*irType, error) {
 			default:
 				return nil, fmt.Errorf("Error 不支持字段 %q", e.Name)
 			}
+		}
+		if cinfo, ok := b.support.ctorByPtr[baseType]; ok && cinfo.staticsID != 0 {
+			sinfo, err := b.support.object(cinfo.staticsID)
+			if err != nil {
+				return nil, err
+			}
+			fieldType, ok := sinfo.fieldTypes[e.Name]
+			if !ok {
+				return nil, fmt.Errorf("构造器类型 id %d 没有静态字段 %q", cinfo.id, e.Name)
+			}
+			return fieldType, nil
 		}
 		info, ok := b.support.byPointer[baseType]
 		if !ok {
@@ -1591,7 +1650,7 @@ func (b *bodyBuilder) exprType(e *expr, sc *localScope) (*irType, error) {
 		return results[0].Type, nil
 	case "func":
 		return b.support.typeFor(typeID(e.Type))
-	case "invoke", "native":
+	case "invoke", "native", "construct":
 		if e.Type == typeVoid {
 			return nil, fmt.Errorf("void 调用没有值类型")
 		}

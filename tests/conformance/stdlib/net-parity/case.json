@@ -1,0 +1,25 @@
+{
+  "id": "stdlib/net-parity",
+  "category": "stdlib",
+  "entry": "main.ts",
+  "description": "验证 Phase 4b-3 补齐的 @tynel/net 全部 14 个原生绑定（dnsLookup、TCP 监听/接收/连接/读写/关闭、tlsConnect 错误路径、HTTP/1.1 服务端与客户端）在 GoFork 与 C99 双后端完全一致",
+  "specRef": "docs/design/runtime-backend-decoupling-audit.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "dns=true|true|false|true\ntcp=true|true|true|true:9|true:false:hello-tcp|true:true:0|true:true:true\ntls=false|true\nhttp=true|true:200:200 OK:tynel:GET|/hello|a=1&b=2|true:200:POST|ping-post|true:201:PUT|/custom|v42|payload-put|true\n",
+  "expectedEffects": [
+    "dns=true|true|false|true",
+    "tcp=true|true|true|true:9|true:false:hello-tcp|true:true:0|true:true:true",
+    "tls=false|true",
+    "http=true|true:200:200 OK:tynel:GET|/hello|a=1&b=2|true:200:POST|ping-post|true:201:PUT|/custom|v42|payload-put|true"
+  ],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "使用 Tynel 内置 @tynel/net 标准库，无 Node.js 等价宿主模块"
+  },
+  "checkerModes": ["default", "sema"]
+}

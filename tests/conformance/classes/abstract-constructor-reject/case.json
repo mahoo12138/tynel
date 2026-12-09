@@ -1,0 +1,19 @@
+{
+  "id": "classes/abstract-constructor-reject",
+  "category": "classes",
+  "entry": "main.ts",
+  "description": "负向用例：验证直接实例化 abstract class 在编译期被稳定拒绝（TS2511），不延迟到运行时",
+  "specRef": "docs/language/semantics/classes-and-constructors.md",
+  "compile": "source-error",
+  "expectedDiagCode": "TS2511|sema.abstract-instantiation",
+  "expectedExitCode": 1,
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "Node.js 无静态 abstract 类检查，TypeScript / Tynel 在编译期直接以 TS2511 拒绝抽象类实例化"
+  },
+  "checkerModes": ["default", "sema"]
+}

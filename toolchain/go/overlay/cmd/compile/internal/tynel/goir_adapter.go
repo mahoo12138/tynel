@@ -225,6 +225,10 @@ func irLitUint64(pos irPos, v uint64) irNode {
 	return ir.NewBasicLit(pos, types.Types[types.TUINT64], constant.MakeUint64(v))
 }
 
+func irLitUint32(pos irPos, v uint32) irNode {
+	return ir.NewBasicLit(pos, types.Types[types.TUINT32], constant.MakeUint64(uint64(v)))
+}
+
 func irLitInt(pos irPos, v int64) irNode {
 	return ir.NewBasicLit(pos, types.Types[types.TINT], constant.MakeInt64(v))
 }

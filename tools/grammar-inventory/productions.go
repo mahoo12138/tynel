@@ -433,6 +433,22 @@ var formProductions = map[string][]GrammarProductionRef{
 	"minus-minus.value-dec": {
 		{Production: "UpdateExpression : -- Operand | Operand -- (Value Position)", GrammarSpec: "ECMA-262", UpstreamParserFunc: "parseUpdateExpression"},
 	},
+
+	// MetaProperty
+	"meta-prop.new-target": {
+		{Production: "NewTarget : new . target (In Constructor)", GrammarSpec: "ECMA-262", UpstreamParserFunc: "parseNewExpressionOrNewDotTarget"},
+	},
+	"meta-prop.import-meta-or-outside-ctor": {
+		{Production: "MetaProperty : import . meta | new . target (Outside Constructor)", GrammarSpec: "ECMA-262", UpstreamParserFunc: "parseNewExpressionOrNewDotTarget"},
+	},
+
+	// RegularExpressionLiteral
+	"regex-literal.re2-flags": {
+		{Production: "RegularExpressionLiteral : / RegularExpressionBody / RegularExpressionFlags (RE2 Stateless i/m/s)", GrammarSpec: "ECMA-262", UpstreamParserFunc: "parseLiteralExpression"},
+	},
+	"regex-literal.unsupported-flags": {
+		{Production: "RegularExpressionLiteral : / RegularExpressionBody / RegularExpressionFlags (Stateful / Non-RE2 Flags)", GrammarSpec: "ECMA-262", UpstreamParserFunc: "parseLiteralExpression"},
+	},
 }
 
 // parseUpstreamParserMethods 使用 go/parser 解析上游 typescript-go internal/parser/parser.go，

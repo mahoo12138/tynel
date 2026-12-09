@@ -327,8 +327,9 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Notes: "GoFork 完整支持；C99 不支持 async/Promise，构建前显式拒绝",
 		},
 		{
-			ID: "for-of.destructured-target", Form: "destructured-loop-variable-for-of", Context: "解构循环变量 for (const [k, v] of ...)",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			ID: "for-of.destructured-target", Form: "destructured-loop-variable-for-of", Context: "解构循环变量 for (const [k, v] of ...) / for (const { a, b } of ...) 及 for await...of 解构",
+			Status: "supported", NIRRequires: []string{nir.OpWhile, nir.OpLet}, NIRAlternatives: []string{nir.OpIndex, nir.OpField, nir.OpCall},
+			Notes: "Stage 25.3 落地：零 NIR/ABI 改动支持数组、Generator、AsyncGenerator 与自定义迭代协议的解构循环变量（含 let 闭包捕获、嵌套、默认值与 rest）",
 		},
 		{
 			ID: "for-of.module-top-level", Form: "module-top-level-for-of", Context: "模块顶层 for...of",
@@ -599,6 +600,30 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			ID: "minus-minus.value-dec", Form: "value-position-minus-minus", Context: "表达式值位置的 --",
 			Status: "rejected", BlockingLayer: "capability", DiagCode: "cap.inc-dec",
 			Notes: "表达式值位置的自减按 cap.inc-dec 拒绝",
+		},
+	},
+	"MetaProperty": {
+		{
+			ID: "meta-prop.new-target", Form: "new-target-in-constructor", Context: "类构造器内的 new.target 元属性",
+			Status: "supported", NIRRequires: []string{nir.OpClass}, NIRTypes: []string{nir.TypeKindConstructor},
+			Notes: "Stage 23 落地：类构造器内 new.target 返回实际构造器运行时值（支持派生类继承链透传）",
+		},
+		{
+			ID: "meta-prop.import-meta-or-outside-ctor", Form: "import-meta-or-outside-constructor", Context: "构造器外的 new.target 与 import.meta",
+			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			Notes: "构造器外的 new.target 与 import.meta 仍按 cap.unsupported-syntax 拒绝",
+		},
+	},
+	"RegularExpressionLiteral": {
+		{
+			ID: "regex-literal.re2-flags", Form: "re2-regex-literal-with-ims-flags", Context: "线性时间 RE2 正则字面量（/pattern/ 及无状态 i/m/s 标志，支持 .test()、.source 与 RegExp 类型传递）",
+			Status: "supported", NIRRequires: []string{nir.OpNative, nir.OpField},
+			Notes: "Stage 25.2 落地：零 NIR/ABI 改动桥接 @tynel/regex（GoFork 与 C99 双后端全支持）",
+		},
+		{
+			ID: "regex-literal.unsupported-flags", Form: "stateful-or-non-re2-regex-flags", Context: "有状态或非 RE2 标志（g/y/u/v/d 及重复标志）",
+			Status: "rejected", BlockingLayer: "capability", DiagCode: "cap.unsupported-regex-flag",
+			Notes: "线性时间无状态 RE2 模型显式拒绝有状态或非 RE2 标志（非法正则语法报 cap.invalid-regex）",
 		},
 	},
 }

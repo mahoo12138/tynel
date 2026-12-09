@@ -43,14 +43,15 @@ jobs:
           ./tools/build
           ./bin/tynel${EXT} check examples/add.ts
 
-      - name: Run compiler, internal, grammar inventory, native, and bootstrap suites
+      - name: Run compiler, internal, release manifest, grammar inventory, native, and bootstrap suites
         shell: bash
         run: |
           mkdir -p .work
           rm -f .work/grammar-evidence.jsonl
+          go run ./tools/release-manifest --check
           go run ./tools/grammar-inventory --check
           go test -json -count=1 ./compiler/capability > .work/grammar-evidence.jsonl
-          go test -count=1 ./tools/grammar-inventory/... ./compiler/... ./internal/... ./tests/native ./tests/bootstrap
+          go test -count=1 ./tools/release-manifest/... ./tools/grammar-inventory/... ./compiler/... ./internal/... ./tests/native ./tests/bootstrap ./tests/conformance/...
 
       - name: Run runtime suite with race detector and GOGC=1 (including runtime/net loopback)
         shell: bash
