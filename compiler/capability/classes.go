@@ -1103,9 +1103,22 @@ func (c *checker) classPropertyRead(n *frontend.Node) bool {
 		return true
 	}
 
-	// 2. 实例对象上读取非字段的方法名 → 未绑定 this 逃逸守卫
+	// 2. Stage 24: 构造器类型值（typeof Foo / ClassExpression）上的静态字段读取
 	if base.Type != nil {
 		baseType := c.facts.ResolveType(base.Type)
+		if baseType.Kind == frontend.KindConstructor {
+			if prop := propertyNamed(baseType, n.Name); prop != nil {
+				if reason := c.valueProblem(&prop.Type, 0); reason != "" {
+					c.report(n.Start, "cap.bad-type", "静态字段 %q 的%s", n.Name, reason)
+					return true
+				}
+				c.valueNode(base, "构造器值")
+				return true
+			}
+			c.report(n.Start, "cap.unknown-field", "构造器类型 %s 没有静态字段 %q", describeType(baseType), n.Name)
+			return true
+		}
+		// 3. 实例对象上读取非字段的方法名 → 未绑定 this 逃逸守卫
 		if baseType.Kind == frontend.KindObject && propertyNamed(baseType, n.Name) == nil {
 			isMethod := false
 			if base.Kind == "ThisKeyword" && c.currentClass != 0 && !c.inStaticMethod {
@@ -1128,7 +1141,7 @@ func (c *checker) classPropertyRead(n *frontend.Node) bool {
 	return false
 }
 
-// classStaticFieldWriteTarget 检查静态字段写入目标（Foo.x = v 或静态方法内 this.x = v）。
+// classStaticFieldWriteTarget 检查静态字段写入目标（Foo.x = v、静态方法内 this.x = v 或构造器值 Ctor.x = v）。
 // 返回 (字段类型, 已命中且合法, 是否已处理)。
 func (c *checker) classStaticFieldWriteTarget(target *frontend.Node) (*frontend.Type, bool, bool) {
 	if target.Kind != "PropertyAccessExpression" || target.Op == "?." || target.Name == "" || len(target.Children) != 1 {
@@ -1137,6 +1150,22 @@ func (c *checker) classStaticFieldWriteTarget(target *frontend.Node) (*frontend.
 	base := &target.Children[0]
 	classID, isCross, ok := c.isClassRef(base)
 	if !ok {
+		if base.Type != nil {
+			baseType := c.facts.ResolveType(base.Type)
+			if baseType.Kind == frontend.KindConstructor {
+				prop := propertyNamed(baseType, target.Name)
+				if prop == nil {
+					c.report(target.Start, "cap.unknown-field", "构造器类型 %s 没有静态字段 %q", describeType(baseType), target.Name)
+					return nil, false, true
+				}
+				if prop.Readonly {
+					c.report(target.Start, "cap.assign-immutable", "只读静态字段 %q 不能被写入", target.Name)
+					return nil, false, true
+				}
+				c.valueNode(base, "构造器值")
+				return &prop.Type, true, true
+			}
+		}
 		return nil, false, false
 	}
 	if !isCross {

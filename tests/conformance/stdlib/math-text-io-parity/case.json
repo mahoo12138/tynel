@@ -1,0 +1,20 @@
+{
+  "id": "stdlib/math-text-io-parity",
+  "category": "stdlib",
+  "entry": "main.ts",
+  "description": "验证 @tynel/math、@tynel/text、@tynel/io、@tynel/test 与幂运算符（**/**=）在 GoFork 与 C99 双后端完全一致",
+  "specRef": "docs/language/compatibility.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "1024\n-2\n5\nhello\n2\nx-y\nio:ok\n",
+  "expectedEffects": ["1024", "-2", "5", "hello", "2", "x-y", "io:ok"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "使用 Tynel 内置 @tynel/* 标准库模块，无 Node.js 等价运行环境"
+  },
+  "checkerModes": ["default", "sema"]
+}

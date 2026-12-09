@@ -1,0 +1,29 @@
+{
+  "id": "classes/first-class-edge-cases",
+  "category": "classes",
+  "entry": "main.ts",
+  "description": "验证多层继承 new.target、构造器值读写静态字段与 static {} 顺序、闭包捕获 ClassExpression 的独立运行时身份与跨分支 instanceof",
+  "specRef": "docs/language/semantics/classes-and-constructors.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "target:Base\ntarget:Mid\ntarget:Leaf\ncounter:11,12,12\ndyn:15,25\nsameCtor:false\ninst10:true,false\ninst20:false,true\n",
+  "expectedEffects": [
+    "target:Base",
+    "target:Mid",
+    "target:Leaf",
+    "counter:11,12,12",
+    "dyn:15,25",
+    "sameCtor:false",
+    "inst10:true,false",
+    "inst20:false,true"
+  ],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "多层继承 new.target、静态初始化与每次求值产生独立 ClassExpression 身份与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

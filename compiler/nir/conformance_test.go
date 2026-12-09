@@ -10,8 +10,11 @@ func TestNIRv7ContractMetadata(t *testing.T) {
 	if SchemaVersion != 7 {
 		t.Fatalf("SchemaVersion=%d, 期望 7", SchemaVersion)
 	}
-	if FrozenSchemaVersion != 6 {
-		t.Fatalf("FrozenSchemaVersion=%d, 期望 6", FrozenSchemaVersion)
+	if !Frozen {
+		t.Fatalf("Frozen=%v, Stage 24 冻结后应为 true", Frozen)
+	}
+	if FrozenSchemaVersion != 7 {
+		t.Fatalf("FrozenSchemaVersion=%d, 期望 7", FrozenSchemaVersion)
 	}
 	if ContractVersion != "tynel-nir/7" {
 		t.Fatalf("ContractVersion=%q, 期望 tynel-nir/7", ContractVersion)
@@ -257,6 +260,69 @@ func TestNIRv6FullConformanceAndRoundTrip(t *testing.T) {
 	}
 	if !bytes.Equal(enc1, enc2) {
 		t.Fatal("全特性一致性模块 JSON 往返后字节漂移")
+	}
+}
+
+func TestNIRv7FirstClassClassRoundTrip(t *testing.T) {
+	const (
+		tInst    = 8
+		tStatics = 9
+		tCtor    = 10
+	)
+	mod := &Module{
+		SchemaVersion: SchemaVersion,
+		Types: []TypeDef{
+			{ID: tInst, Kind: TypeKindObject, Name: "Box", Properties: []TypeProperty{{Name: "v", Type: TypeNumber}, {Name: "$classDesc", Type: tCtor}}},
+			{ID: tStatics, Kind: TypeKindObject, Properties: []TypeProperty{{Name: "count", Type: TypeNumber}}},
+			{ID: tCtor, Kind: TypeKindConstructor, Signatures: []ConstructorSignature{{Params: []ConstructorParam{{Type: TypeNumber}}, Result: tInst}}, Statics: tStatics},
+		},
+		Entry: "main",
+		Functions: []Function{
+			{
+				Name:   "Box$ctor",
+				Params: []Param{{Name: "x", Type: TypeNumber}},
+				Result: tInst,
+				Body: []Stmt{
+					{Op: OpAlloc, Name: "$this", Type: tInst},
+					{Op: OpSetField, Object: &Expr{Op: OpLocal, Name: "$this"}, Name: "v", Value: &Expr{Op: OpParam, Name: "x"}},
+					{Op: OpReturn, Value: &Expr{Op: OpLocal, Name: "$this"}},
+				},
+			},
+			{
+				Name:   "main",
+				Params: []Param{},
+				Result: TypeVoid,
+				Body: []Stmt{
+					{Op: OpClass, Name: "BoxCtor", Type: tCtor, ID: 1, Function: "Box$ctor"},
+					{Op: OpSetField, Object: &Expr{Op: OpLocal, Name: "BoxCtor"}, Name: "count", Value: ptrExpr(Number(1))},
+					{Op: OpLet, Name: "b", Value: &Expr{Op: OpConstruct, Callee: &Expr{Op: OpLocal, Name: "BoxCtor"}, Args: []Expr{Number(7)}, Type: tInst}},
+					{Op: OpLet, Name: "ok", Value: &Expr{Op: OpInstanceOf, Left: &Expr{Op: OpLocal, Name: "b"}, Right: &Expr{Op: OpLocal, Name: "BoxCtor"}}},
+					{Op: OpPrint, Value: &Expr{Op: OpLocal, Name: "ok"}},
+					{Op: OpReturn},
+				},
+			},
+		},
+	}
+	if err := Verify(mod); err != nil {
+		t.Fatalf("NIR v7 一等类模块 Verify 失败：%v", err)
+	}
+	enc1, err := EncodeBytes(mod)
+	if err != nil {
+		t.Fatalf("EncodeBytes 失败：%v", err)
+	}
+	decoded, err := DecodeBytes(enc1, DefaultLimits())
+	if err != nil {
+		t.Fatalf("DecodeBytes 失败：%v", err)
+	}
+	if err := Verify(decoded); err != nil {
+		t.Fatalf("往返后 Verify 失败：%v", err)
+	}
+	enc2, err := EncodeBytes(decoded)
+	if err != nil {
+		t.Fatalf("二次 EncodeBytes 失败：%v", err)
+	}
+	if !bytes.Equal(enc1, enc2) {
+		t.Fatal("NIR v7 一等类模块往返编码字节漂移")
 	}
 }
 

@@ -954,6 +954,10 @@ func (c *checker) node(n *frontend.Node) {
 			return
 		}
 		base := baseNode(n)
+		if n.Name == "source" && base != nil && base.Type != nil && frontend.IsRegExpObjectType(c.facts.ResolveType(base.Type)) {
+			c.valueNode(base, "RegExp.source 的接收者")
+			return
+		}
 		if n.Name == "length" && base != nil && base.Type != nil {
 			switch c.facts.ResolveType(base.Type).Kind {
 			case frontend.KindString:
@@ -991,6 +995,11 @@ func (c *checker) node(n *frontend.Node) {
 		// 空值本身只有类型；它只能出现在联合赋值、返回和空值比较里。
 		return
 	case "StringLiteral", "NoSubstitutionTemplateLiteral":
+		return
+	case "RegularExpressionLiteral":
+		if _, _, errCode, errMsg := frontend.ParseRegexLiteral(n.Name); errCode != "" {
+			c.report(n.Start, errCode, "%s", errMsg)
+		}
 		return
 	case "TemplateExpression":
 		c.templateExpression(n)
@@ -1631,9 +1640,9 @@ func (c *checker) forStatement(n *frontend.Node) {
 	c.loopDepth--
 }
 
-// forOfStatement 检查 for (const x of xs)。可迭代对象只支持同质数组，
-// 循环变量必须是单个 const 或 let，元素类型与声明类型一致；循环体按普通
-// 语句检查，break / continue 仍由 loopDepth 约束。
+// forOfStatement 检查 for (const x of xs) 以及解构循环变量 for (const [k, v] of pairs)。
+// 可迭代对象支持数组、Generator、AsyncGenerator 及实现 [Symbol.iterator]/[Symbol.asyncIterator] 的类；
+// 循环变量必须是单个 const/let 标识符或对象/数组解构模式；循环体按普通语句检查。
 func (c *checker) forOfStatement(n *frontend.Node) {
 	isForAwait := n.Op == "await"
 	if !c.inFunction {
@@ -1654,14 +1663,20 @@ func (c *checker) forOfStatement(n *frontend.Node) {
 		return
 	}
 	declNode := &list.Children[0]
-	if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
-		c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量缺少局部声明；解构与 var 不在本阶段子集内")
-		return
-	}
-	decl, ok := c.facts.Declaration(declNode.Decl)
-	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
-		c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量必须是 const 或 let")
-		return
+	isDestructured := declNode.Kind == "VariableDeclaration" && declNode.Decl == 0 && len(declNode.Children) == 1 &&
+		(declNode.Children[0].Kind == "ObjectBindingPattern" || declNode.Children[0].Kind == "ArrayBindingPattern")
+	var decl *frontend.Declaration
+	if !isDestructured {
+		if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
+			c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量缺少局部声明；var 不在本阶段子集内")
+			return
+		}
+		var ok bool
+		decl, ok = c.facts.Declaration(declNode.Decl)
+		if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
+			c.report(declNode.Start, "cap.unsupported-syntax", "for...of 的循环变量必须是 const 或 let")
+			return
+		}
 	}
 	if iterable.Type == nil {
 		c.report(iterable.Start, "cap.bad-type", "for...of 的可迭代对象缺少类型摘要")
@@ -1669,6 +1684,7 @@ func (c *checker) forOfStatement(n *frontend.Node) {
 	}
 	typ := c.facts.ResolveType(iterable.Type)
 	var elemType *frontend.Type
+	var ok bool
 	if isForAwait {
 		elemType, ok = c.asyncIterableElementType(typ)
 		if !ok || elemType == nil {
@@ -1682,7 +1698,9 @@ func (c *checker) forOfStatement(n *frontend.Node) {
 			return
 		}
 	}
-	if decl.Type == nil || !c.facts.SameType(c.facts.ResolveType(decl.Type), c.facts.ResolveType(elemType)) {
+	if isDestructured {
+		c.bindingPattern(&declNode.Children[0], elemType, "for...of 循环变量")
+	} else if decl.Type == nil || !c.facts.SameType(c.facts.ResolveType(decl.Type), c.facts.ResolveType(elemType)) {
 		c.report(declNode.Start, "cap.bad-type", "for...of 的循环变量类型 %s 与可迭代元素类型 %s 不一致", describeType(decl.Type), describeType(elemType))
 		return
 	}
@@ -2041,6 +2059,9 @@ func (c *checker) call(n *frontend.Node) {
 			return
 		}
 		if c.generatorCall(n, callee, args) {
+			return
+		}
+		if c.regexMethodCall(n, callee, args) {
 			return
 		}
 		if c.namespaceCall(n, callee, args) {
@@ -3587,4 +3608,26 @@ func variableList(n *frontend.Node) *frontend.Node {
 		}
 	}
 	return nil
+}
+
+// regexMethodCall 检查桥接至 @tynel/regex 的内置 RegExp 实例方法调用。
+func (c *checker) regexMethodCall(n, callee *frontend.Node, args []frontend.Node) bool {
+	if callee.Kind != "PropertyAccessExpression" || callee.Op == "?." || len(callee.Children) != 1 {
+		return false
+	}
+	base := &callee.Children[0]
+	if base.Type == nil || !frontend.IsRegExpObjectType(c.facts.ResolveType(base.Type)) {
+		return false
+	}
+	if callee.Name != "test" {
+		c.report(n.Start, "cap.unsupported-syntax", "RegExp 当前只支持 .test(input) 与 .source（如需 find/replace/split 请使用 @tynel/regex），不支持 .%s", callee.Name)
+		return true
+	}
+	if len(args) != 1 {
+		c.report(n.Start, "cap.arg-count", "RegExp.test 需要 1 个 string 参数，收到 %d 个", len(args))
+		return true
+	}
+	c.valueNode(base, "RegExp.test() 的接收者")
+	c.typedValue(&args[0], &frontend.Type{Kind: frontend.KindString}, "RegExp.test() 的输入字符串")
+	return true
 }

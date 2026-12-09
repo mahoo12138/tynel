@@ -1,0 +1,19 @@
+{
+  "id": "lexical/regex-literal-reject-flags",
+  "category": "lexical",
+  "entry": "main.ts",
+  "description": "验证正则字面量在出现非 RE2 标志（如 g）时以 cap.unsupported-regex-flag 稳定拒绝（退出码 3）",
+  "specRef": "docs/language/compatibility.md",
+  "compile": "capability-error",
+  "expectedDiagCode": "cap.unsupported-regex-flag",
+  "expectedExitCode": 3,
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "JavaScript/Node 支持有状态的 g/y 标志；Tynel 线性时间 RE2 正则字面量仅支持无状态 i/m/s 标志（其余标志以 cap.unsupported-regex-flag 拒绝）"
+  },
+  "checkerModes": ["default", "sema"]
+}

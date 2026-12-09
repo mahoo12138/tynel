@@ -1522,6 +1522,15 @@ func (l *lowerer) initClassStatics(cls *frontend.Declaration, sc *scope) ([]nir.
 	}()
 
 	var out []nir.Stmt
+	useClassVal := l.classUsesClassValStatics(cls)
+	var classValGlobal string
+	if useClassVal {
+		var err error
+		classValGlobal, err = l.ensureClassValGlobal(cls, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, m := range l.classMembers[cls.ID] {
 		switch m.Kind {
 		case frontend.DeclStaticField:
@@ -1536,12 +1545,22 @@ func (l *lowerer) initClassStatics(cls *frontend.Declaration, sc *scope) ([]nir.
 					return nil, err
 				}
 				out = append(out, pre...)
-				out = append(out, nir.Stmt{
-					Op:    nir.OpSetGlobal,
-					Name:  l.globals[m.ID],
-					Value: val,
-					Pos:   l.pos(m.Start),
-				})
+				if useClassVal {
+					out = append(out, nir.Stmt{
+						Op:     nir.OpSetField,
+						Object: &nir.Expr{Op: nir.OpGlobal, Name: classValGlobal, Pos: l.pos(m.Start)},
+						Name:   m.Name,
+						Value:  val,
+						Pos:    l.pos(m.Start),
+					})
+				} else {
+					out = append(out, nir.Stmt{
+						Op:    nir.OpSetGlobal,
+						Name:  l.globals[m.ID],
+						Value: val,
+						Pos:   l.pos(m.Start),
+					})
+				}
 			}
 			l.initializedGlobals[m.ID] = true
 		case frontend.DeclStaticBlock:
@@ -1960,7 +1979,39 @@ func (l *lowerer) tryClassMethodCall(n, callee *frontend.Node, sc *scope, depth 
 	return res, outPre, true, err
 }
 
-// tryStaticFieldRead 尝试将 Foo.field 或静态方法内 this.field 降级为 OpGlobal（支持继承静态字段）。
+type staticFieldTarget struct {
+	globalName     string
+	classValGlobal string
+	fieldName      string
+	wantID         int
+}
+
+func (t staticFieldTarget) readExpr(pos *nir.Pos) *nir.Expr {
+	if t.classValGlobal != "" {
+		return &nir.Expr{
+			Op:      nir.OpField,
+			Name:    t.fieldName,
+			Operand: &nir.Expr{Op: nir.OpGlobal, Name: t.classValGlobal, Pos: pos},
+			Pos:     pos,
+		}
+	}
+	return &nir.Expr{Op: nir.OpGlobal, Name: t.globalName, Pos: pos}
+}
+
+func (t staticFieldTarget) writeStmt(val *nir.Expr, pos *nir.Pos) nir.Stmt {
+	if t.classValGlobal != "" {
+		return nir.Stmt{
+			Op:     nir.OpSetField,
+			Object: &nir.Expr{Op: nir.OpGlobal, Name: t.classValGlobal, Pos: pos},
+			Name:   t.fieldName,
+			Value:  val,
+			Pos:    pos,
+		}
+	}
+	return nir.Stmt{Op: nir.OpSetGlobal, Name: t.globalName, Value: val, Pos: pos}
+}
+
+// tryStaticFieldRead 尝试将 Foo.field 或静态方法内 this.field 降级为 OpGlobal 或一等类描述符 OpField（支持继承静态字段）。
 func (l *lowerer) tryStaticFieldRead(n *frontend.Node) (*nir.Expr, bool, error) {
 	if n.Kind != "PropertyAccessExpression" || n.Op == "?." || len(n.Children) != 1 || n.Name == "" {
 		return nil, false, nil
@@ -1973,6 +2024,19 @@ func (l *lowerer) tryStaticFieldRead(n *frontend.Node) (*nir.Expr, bool, error) 
 	if ownerCls == nil || sf == nil {
 		return nil, false, nil
 	}
+	if l.classUsesClassValStatics(ownerCls) {
+		cvGlobal, err := l.ensureClassValGlobal(ownerCls, nil)
+		if err != nil {
+			return nil, true, err
+		}
+		pos := l.pos(n.Start)
+		return &nir.Expr{
+			Op:      nir.OpField,
+			Name:    sf.Name,
+			Operand: &nir.Expr{Op: nir.OpGlobal, Name: cvGlobal, Pos: pos},
+			Pos:     pos,
+		}, true, nil
+	}
 	gName, ok := l.globals[sf.ID]
 	if !ok {
 		return nil, true, l.fail(n.Start, "lower.unknown-name", "静态字段 %s.%s 未登记全局槽位", ownerCls.Name, sf.Name)
@@ -1980,31 +2044,38 @@ func (l *lowerer) tryStaticFieldRead(n *frontend.Node) (*nir.Expr, bool, error) 
 	return &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: l.pos(n.Start)}, true, nil
 }
 
-// resolveStaticFieldWriteTarget 若赋值目标为类静态字段，返回其全局槽位名与值类型 ID。
-func (l *lowerer) resolveStaticFieldWriteTarget(target *frontend.Node) (string, int, bool, error) {
+// resolveStaticFieldWriteTarget 若赋值目标为类静态字段，返回其统一写入目标与值类型 ID。
+func (l *lowerer) resolveStaticFieldWriteTarget(target *frontend.Node) (staticFieldTarget, bool, error) {
 	if target == nil || target.Kind != "PropertyAccessExpression" || target.Op == "?." || len(target.Children) != 1 || target.Name == "" {
-		return "", 0, false, nil
+		return staticFieldTarget{}, false, nil
 	}
 	cls, ok := l.resolveClassRef(&target.Children[0])
 	if !ok {
-		return "", 0, false, nil
+		return staticFieldTarget{}, false, nil
 	}
 	ownerCls, sf := l.findClassStaticFieldChain(cls.ID, target.Name)
 	if ownerCls == nil || sf == nil {
-		return "", 0, true, l.fail(target.Start, "lower.unknown-field", "类 %s 没有静态字段 %q", cls.Name, target.Name)
+		return staticFieldTarget{}, true, l.fail(target.Start, "lower.unknown-field", "类 %s 没有静态字段 %q", cls.Name, target.Name)
 	}
 	if !sf.Mutable {
-		return "", 0, true, l.fail(target.Start, "lower.assign-immutable", "只读静态字段 %s.%s 不能被写入", ownerCls.Name, sf.Name)
-	}
-	gName, ok := l.globals[sf.ID]
-	if !ok {
-		return "", 0, true, l.fail(target.Start, "lower.unknown-name", "静态字段 %s.%s 未登记全局槽位", ownerCls.Name, sf.Name)
+		return staticFieldTarget{}, true, l.fail(target.Start, "lower.assign-immutable", "只读静态字段 %s.%s 不能被写入", ownerCls.Name, sf.Name)
 	}
 	wantID, err := l.valueTypeID(sf.Type)
 	if err != nil {
-		return "", 0, true, l.fail(target.Start, "lower.bad-type", "静态字段 %s.%s：%v", ownerCls.Name, sf.Name, err)
+		return staticFieldTarget{}, true, l.fail(target.Start, "lower.bad-type", "静态字段 %s.%s：%v", ownerCls.Name, sf.Name, err)
 	}
-	return gName, wantID, true, nil
+	if l.classUsesClassValStatics(ownerCls) {
+		cvGlobal, err := l.ensureClassValGlobal(ownerCls, nil)
+		if err != nil {
+			return staticFieldTarget{}, true, err
+		}
+		return staticFieldTarget{classValGlobal: cvGlobal, fieldName: sf.Name, wantID: wantID}, true, nil
+	}
+	gName, ok := l.globals[sf.ID]
+	if !ok {
+		return staticFieldTarget{}, true, l.fail(target.Start, "lower.unknown-name", "静态字段 %s.%s 未登记全局槽位", ownerCls.Name, sf.Name)
+	}
+	return staticFieldTarget{globalName: gName, fieldName: sf.Name, wantID: wantID}, true, nil
 }
 
 // tryErrorSubclassSetName 将自定义 Error 子类上的 `this.name = expr`（或 `e.name = expr`）降级为 OpErrorSetName。

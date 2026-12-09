@@ -1,0 +1,26 @@
+{
+  "id": "concurrency/memory-model-happens-before",
+  "category": "concurrency",
+  "entry": "main.ts",
+  "description": "验证 Spawn/Await、Mutex、Channel Send/Close、WaitGroup/Once 与 Atomic SeqCst 跨任务非原子对象字段的 Happens-Before 内存可见性契约",
+  "specRef": "docs/language/semantics/memory-model.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "spawn-join=42:after-child\nmutex=100\nchannel=777:closing\nwg-once=1:once-ready\natomic-hb=999:published\n",
+  "expectedEffects": [
+    "spawn-join=42:after-child",
+    "mutex=100",
+    "channel=777:closing",
+    "wg-once=1:once-ready",
+    "atomic-hb=999:published"
+  ],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "使用 Tynel 原生 @tynel/async 与 @tynel/sync 多任务并发同步原语验证 DRF-SC Happens-Before 内存模型"
+  },
+  "checkerModes": ["default", "sema"]
+}

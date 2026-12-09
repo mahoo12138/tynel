@@ -1,0 +1,19 @@
+{
+  "id": "types/reject-loose-equality",
+  "category": "types",
+  "entry": "main.ts",
+  "description": "验证永久静态安全红线：宽松相等 == 以 cap.bad-operator 稳定拒绝（退出码 3）",
+  "specRef": "LANGUAGE.md",
+  "compile": "capability-error",
+  "expectedDiagCode": "cap.bad-operator",
+  "expectedExitCode": 3,
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "JavaScript/Node 支持宽松相等 ==；Tynel 语言宪章永久拒绝 == / !=（cap.bad-operator，退出码 3）"
+  },
+  "checkerModes": ["default", "sema"]
+}

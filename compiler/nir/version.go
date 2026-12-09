@@ -10,10 +10,10 @@ package nir
 const (
 	// ContractVersion 标识当前 NIR 契约版本。
 	ContractVersion = "tynel-nir/7"
-	// Frozen 表明当前 SchemaVersion 是否处于长期冻结状态（Schema 7 实施中，稳定后冻结）。
-	Frozen = false
-	// FrozenSchemaVersion 记录上一个长期冻结的历史契约版本号。
-	FrozenSchemaVersion = 6
+	// Frozen 表明当前 SchemaVersion 是否处于长期冻结状态（Stage 24 正式冻结 Schema 7）。
+	Frozen = true
+	// FrozenSchemaVersion 记录当前长期冻结的契约版本号。
+	FrozenSchemaVersion = SchemaVersion
 	// MinReadableSchemaVersion 是解码器承诺兼容迁移的最低历史版本。
 	MinReadableSchemaVersion = 1
 )

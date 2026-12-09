@@ -383,7 +383,7 @@ func collectLocalDecls(n *frontend.Node, out map[int]bool) {
 	if n == nil {
 		return
 	}
-	if n.Kind == "VariableDeclaration" && n.Decl > 0 {
+	if (n.Kind == "VariableDeclaration" || n.Kind == "BindingElement") && n.Decl > 0 {
 		out[n.Decl] = true
 	}
 	for i := range n.Children {
@@ -395,7 +395,7 @@ func markForOfDeclsAssigned(n *frontend.Node, assigned map[int]bool) {
 	if n == nil {
 		return
 	}
-	if n.Kind == "VariableDeclaration" && n.Decl > 0 {
+	if (n.Kind == "VariableDeclaration" || n.Kind == "BindingElement") && n.Decl > 0 {
 		assigned[n.Decl] = true
 	}
 	for i := range n.Children {

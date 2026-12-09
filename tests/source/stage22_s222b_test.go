@@ -143,16 +143,19 @@ run();
 			t.Fatalf("TYNEL_CHECKER=sema check 失败：%v\n%s", err, string(outSema))
 		}
 
-		// 3. C99 后端构建前显式拒绝 OpNative
+		// 3. C99 后端原生支持 OpNative(tynel.math.pow)，验证双后端输出完全一致
 		binC99 := filepath.Join(proj, toolchain.HostBinaryRelPath("app-c99"))
 		cmdC99 := exec.Command(tynel, "build", "--root", proj, "-o", binC99, "main.ts")
 		cmdC99.Env = append(os.Environ(), "TYNEL_BACKEND=c99")
-		outC99, err := cmdC99.CombinedOutput()
-		if err == nil {
-			t.Fatalf("期望 C99 后端对 OpNative(tynel.math.pow) 显式拒绝，实际通过：%s", string(outC99))
+		if outC99, err := cmdC99.CombinedOutput(); err != nil {
+			t.Fatalf("tynel build (c99) 失败：%v\n%s", err, string(outC99))
 		}
-		if !strings.Contains(string(outC99), "backend.unsupported-nir-op") {
-			t.Fatalf("期望 C99 报错包含 backend.unsupported-nir-op，实际：%s", string(outC99))
+		runC99, err := exec.Command(binC99).CombinedOutput()
+		if err != nil {
+			t.Fatalf("运行 C99 产物失败：%v\n%s", err, string(runC99))
+		}
+		if string(runC99) != want {
+			t.Fatalf("C99 输出与 GoFork 不匹配:\ngot:\n%s\nwant:\n%s", string(runC99), want)
 		}
 	})
 

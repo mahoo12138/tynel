@@ -2346,7 +2346,7 @@ func (b *factBuilder) declarePatternBindings(pattern *ast.Node, mutable bool) {
 // declareLocals 登记函数体里的局部 const/let、catch 绑定（含解构叶绑定与匿名函数参数解构）。
 // var 不登记，骨架里它的 Decl 保持 0，能力检查据此拒绝。
 func (b *factBuilder) declareLocals(node *ast.Node) {
-	if node == nil {
+	if node == nil || ast.IsClassExpression(node) {
 		return
 	}
 	if node.Kind == ast.KindCatchClause {
@@ -3510,6 +3510,16 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 	if isBuiltinErrorType(t) {
 		return factType{Kind: "error"}
 	}
+	if isBuiltinRegExpType(t) {
+		return factType{
+			Kind: "object",
+			Name: "RegExp",
+			Properties: []factProperty{
+				{Name: "_pattern", Readonly: true, Type: factType{Kind: "string"}},
+				{Name: "_regexBrand", Readonly: true, Type: factType{Kind: "string"}},
+			},
+		}
+	}
 	if elem, ok := b.builtinPromiseType(t, depth); ok {
 		return factType{Kind: "promise", Element: &elem}
 	}
@@ -3794,6 +3804,19 @@ func isBuiltinErrorType(t *checker.Type) bool {
 	switch sym.Name {
 	case "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError":
 	default:
+		return false
+	}
+	for _, decl := range sym.Declarations {
+		if file := ast.GetSourceFileOfNode(decl); file != nil && strings.HasPrefix(file.FileName(), "bundled:") {
+			return true
+		}
+	}
+	return false
+}
+
+func isBuiltinRegExpType(t *checker.Type) bool {
+	sym := t.Symbol()
+	if sym == nil || sym.Name != "RegExp" {
 		return false
 	}
 	for _, decl := range sym.Declarations {
@@ -4427,6 +4450,8 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 	case ast.IsStringLiteralLike(node):
 		// 字符串字面量和无插值模板都只保留文本内容；引号与反引号属于语法，
 		// 不进入 NIR。
+		out.Name = node.Text()
+	case ast.IsRegularExpressionLiteral(node):
 		out.Name = node.Text()
 	case ast.IsTemplateExpression(node):
 		tpl := node.AsTemplateExpression()

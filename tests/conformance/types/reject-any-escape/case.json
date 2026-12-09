@@ -1,0 +1,19 @@
+{
+  "id": "types/reject-any-escape",
+  "category": "types",
+  "entry": "main.ts",
+  "description": "验证永久静态安全红线：any 类型在能力层以 cap.any 稳定拒绝（退出码 3）",
+  "specRef": "LANGUAGE.md",
+  "compile": "capability-error",
+  "expectedDiagCode": "cap.any",
+  "expectedExitCode": 3,
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "TypeScript/Node 允许 any 类型逃逸；Tynel 语言宪章永久拒绝 any（cap.any，退出码 3）"
+  },
+  "checkerModes": ["default", "sema"]
+}

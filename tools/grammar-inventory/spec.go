@@ -707,8 +707,9 @@ var semanticTokenSpecs = map[string]NodeSpec{
 		NIRRequires: []string{nir.OpString}, Notes: "UTF-16 code unit 字符串字面量",
 	},
 	"RegularExpressionLiteral": {
-		Status: "deferred", Parser: "passthrough", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.unsupported-syntax", Lowering: "rejected",
-		Notes: "正则字面量 /pat/flags 暂未接入语法层，当前由 @tynel/regex 线性正则引擎提供",
+		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "conditional", DiagCode: "cap.unsupported-regex-flag", Lowering: "lowered",
+		NIRRequires: []string{nir.OpNative, nir.OpField},
+		Notes:       "Stage 25.2 落地：线性时间 RE2 正则字面量 /pattern/flags（支持无状态 i/m/s 标志、.test()、.source 与 RegExp 参数传递，零 NIR/ABI 改动桥接 @tynel/regex）；非 RE2 标志（如 g/y/u/v/d）与非法语法在能力层按 cap.unsupported-regex-flag / cap.invalid-regex 拒绝",
 	},
 	"NoSubstitutionTemplateLiteral": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",

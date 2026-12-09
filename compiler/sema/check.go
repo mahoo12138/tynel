@@ -1078,8 +1078,13 @@ func (c *checker) effectiveType(n *frontend.Node, env map[int]*frontend.Type) *f
 		if t, ok := env[n.Target]; ok && t != nil {
 			return t
 		}
-		if d, ok := c.decls[n.Target]; ok && d.Type != nil {
-			return d.Type
+		if d, ok := c.decls[n.Target]; ok {
+			if d.Kind == frontend.DeclClass && n.Type != nil {
+				return n.Type
+			}
+			if d.Type != nil {
+				return d.Type
+			}
 		}
 		if n.Type != nil {
 			return n.Type
@@ -1925,7 +1930,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
 		}
-		if len(n.Children) >= 1 {
+		if len(n.Children) >= 1 && n.Children[0].Kind != "SuperKeyword" {
 			if n.Children[0].Target > 0 {
 				if cls, ok := c.classesByID[n.Children[0].Target]; ok {
 					c.report(n.Start, "sema.not-callable", "类 %q 不能作为普通函数直接调用，必须使用 new", cls.Name)
@@ -2020,6 +2025,9 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			if baseType := c.effectiveType(&n.Children[0], env); baseType != nil {
 				base, err := c.eval.Evaluate(baseType)
 				if err == nil && base != nil {
+					if frontend.IsRegExpObjectType(base) && (n.Name == "source" || n.Name == "test") {
+						return
+					}
 					if n.Op == "?." {
 						base = c.eval.Exclude(base, &frontend.Type{Kind: frontend.KindNull})
 						base = c.eval.Exclude(base, &frontend.Type{Kind: frontend.KindUndefined})

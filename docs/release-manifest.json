@@ -1,0 +1,515 @@
+{
+  "schemaVersion": 1,
+  "compiler": {
+    "name": "tynel",
+    "version": "0.1.0",
+    "stage": "Stage 25",
+    "stageSummary": "全仓加固、RE2 正则字面量与 for-of 解构循环变量（冻结 NIR Schema 7 / Runtime ABI v4）",
+    "gitSha": "96a4179db796077aa86e050c36e3ae3029a722a1",
+    "gitShortSha": "96a4179",
+    "checkerModes": [
+      "default (tsgo + sema)",
+      "sema (TYNEL_CHECKER=sema)"
+    ],
+    "cliCommands": [
+      "version",
+      "init",
+      "pkg",
+      "fmt",
+      "check",
+      "test",
+      "doc",
+      "lsp",
+      "build",
+      "run",
+      "debug",
+      "profile",
+      "dump",
+      "build-ir",
+      "toolchain"
+    ]
+  },
+  "languageSpec": {
+    "version": "tynel-lang/1.0",
+    "charterDoc": "LANGUAGE.md",
+    "compatibilityDoc": "docs/language/compatibility.md",
+    "semanticsIndexDoc": "docs/language/semantics/README.md",
+    "grammarInventoryPath": "docs/language/grammar-inventory-ts702.json",
+    "grammarInventorySchema": 2,
+    "grammarSummary": {
+      "totalUpstreamKinds": 351,
+      "parseTreeKinds": 141,
+      "parseTreeSupported": 72,
+      "parseTreePartial": 40,
+      "parseTreePlanned": 0,
+      "parseTreeDeferred": 19,
+      "parseTreeRejected": 3,
+      "parseTreeNotTargeted": 5,
+      "semanticTokenSupported": 51,
+      "semanticTokenPartial": 6,
+      "semanticTokenPlanned": 0,
+      "grammarFormsTotal": 114,
+      "grammarFormsSupported": 63,
+      "grammarFormsRestricted": 51,
+      "evidenceBindings": 152,
+      "verifiedTestFiles": 30,
+      "verifiedTestFuncs": 51
+    }
+  },
+  "frontend": {
+    "name": "typescript-go",
+    "repository": "microsoft/typescript-go",
+    "version": "typescript/v7.0.2",
+    "commit": "2bd066d87f5bafd315be9f40889d0a60b9e58e0b",
+    "license": "Apache-2.0",
+    "archiveSha256": "5ccb47dbb3f68cd0da58b71e6f445eee36a50bd3e9f9f330cc23a97b88500119"
+  },
+  "nir": {
+    "schemaVersion": 7,
+    "contractVersion": "tynel-nir/7",
+    "frozen": true,
+    "frozenSchemaVersion": 7,
+    "minReadableSchemaVersion": 1,
+    "verifiers": [
+      "compiler/nir (Go)",
+      "internal/backend/nircheck (Self-hosted Tynel)"
+    ]
+  },
+  "runtimeAbi": {
+    "latest": "tynel-runtime-abi/4",
+    "supportedVersions": [
+      "tynel-runtime-abi/1",
+      "tynel-runtime-abi/2",
+      "tynel-runtime-abi/3",
+      "tynel-runtime-abi/4"
+    ],
+    "nativeAbi": "tynel-native-abi/1",
+    "nativeBindings": 333,
+    "nativeDigest": "89aa7a199ee31ac80b9ba9cf0e48afbf3b10a82be89eb4df0759e1350b042bf8",
+    "exitCodeRange": "0..8",
+    "byBackend": {
+      "c99": "tynel-runtime-abi/4",
+      "gofork": "tynel-runtime-abi/4"
+    }
+  },
+  "standardLibrary": {
+    "version": "tynel-stdlib/1",
+    "moduleCount": 17,
+    "digest": "e7d8ddda93bd3e6c0a814b35e4b27bfc8dfba38415574bc8d64346b80b5acc77",
+    "modules": [
+      {
+        "specifier": "@tynel/async",
+        "exportCount": 46,
+        "sha256": "a7239e8b58ed5dbfb334ef514ac4a337ef2ac70b4d8a4e3b110db50912750b20"
+      },
+      {
+        "specifier": "@tynel/bytes",
+        "exportCount": 18,
+        "sha256": "cd9cdaa34289bfc3948a3d67272a9762d862fdf6ba3dd0b3bbc765b03a745404"
+      },
+      {
+        "specifier": "@tynel/collections",
+        "exportCount": 41,
+        "sha256": "74d339f683ebbf0be9d0faf5448c0aeeee4cdec3242e1d137c66c5db582e8a3f"
+      },
+      {
+        "specifier": "@tynel/crypto",
+        "exportCount": 3,
+        "sha256": "8e2ffe18024097e25d1a86716522015ee49484fcdd6012387cad9cdbf5d39e03"
+      },
+      {
+        "specifier": "@tynel/encoding",
+        "exportCount": 16,
+        "sha256": "5adb11a13c63b4c568cf96a5dc7f591ab31092cbd4a39f20f283cbf25fde96bc"
+      },
+      {
+        "specifier": "@tynel/fs",
+        "exportCount": 21,
+        "sha256": "31e4098b06a5f019e12f13a28627eb264573f84dc7957a2f68bced756c63cdff"
+      },
+      {
+        "specifier": "@tynel/io",
+        "exportCount": 8,
+        "sha256": "8d45422704c9ca8521d141c1d0b0f78eaf316a8d334fb306b5236fe8e1794bd9"
+      },
+      {
+        "specifier": "@tynel/json",
+        "exportCount": 17,
+        "sha256": "aa9d7fc006ff9a6186d50d7d375d033c7582eba4b3fba0c1153dd52de1fc18ff"
+      },
+      {
+        "specifier": "@tynel/math",
+        "exportCount": 30,
+        "sha256": "bc464a30b15c5da53e8d8675c10f58fbbf0cfcfe4e4f487466811de1f2380f0a"
+      },
+      {
+        "specifier": "@tynel/net",
+        "exportCount": 25,
+        "sha256": "91eab55d6139b01e98658f4c199d1ccab665221f2caf36eadec06bb2231aa116"
+      },
+      {
+        "specifier": "@tynel/path",
+        "exportCount": 15,
+        "sha256": "544e2d46d5f2a09da85965cd30d8bfec907c4b8d2a6c66bc90708e52dc8f169a"
+      },
+      {
+        "specifier": "@tynel/process",
+        "exportCount": 11,
+        "sha256": "a8cb9aca87e97bb62669518b597ddb4b6d7fa59f3b55b6fdeb9e681eddc6c0a0"
+      },
+      {
+        "specifier": "@tynel/regex",
+        "exportCount": 13,
+        "sha256": "018dd763cf044c9fc7c25411220107ed6387892abffae4c6f0c661b67c5f3da5"
+      },
+      {
+        "specifier": "@tynel/sync",
+        "exportCount": 72,
+        "sha256": "f0832885cbf299383c444e7c1153c0b5d776281034b49f95e1ddd5ffc48ad784"
+      },
+      {
+        "specifier": "@tynel/test",
+        "exportCount": 10,
+        "sha256": "2502861e9f774b7ad546b37aacb77554afa07d8b470a44f7db676e5d394aeaf9"
+      },
+      {
+        "specifier": "@tynel/text",
+        "exportCount": 46,
+        "sha256": "42d5a3b96a562d1d4862bca72eb4ef27629fe90eda559b49bde57619aa029921"
+      },
+      {
+        "specifier": "@tynel/time",
+        "exportCount": 16,
+        "sha256": "8b99ac14ffeb2170d6e909f43b2875f9e0fc2c3217154f899e71769f8701dd6a"
+      }
+    ]
+  },
+  "toolchain": {
+    "version": "tynel-toolchain/1",
+    "lockFile": "tools/toolchain/go.lock.json",
+    "goVersion": "go1.27.3",
+    "goSourceCommit": "2aae1000ea1d4b28923b96db28acf4e3b99d6aff",
+    "goLicense": "BSD-3-Clause",
+    "patchSetSha256": "462004ead5decac18f3313b0ad27f8a4d2ba272dbc9956f0398cb1b7274ecfdf",
+    "runtimeSha256": "4475daf196693e8533429ff1b4f84b88244391975a283b6cf86f8f49bc2b1529",
+    "hostTarget": "darwin/arm64",
+    "tier1Targets": [
+      "darwin/arm64"
+    ],
+    "tier2Targets": [
+      "linux/arm64",
+      "linux/amd64",
+      "windows/amd64"
+    ]
+  },
+  "backends": [
+    {
+      "name": "c99",
+      "role": "differential",
+      "abiVersion": "tynel-runtime-abi/4",
+      "nirContract": "tynel-nir/7",
+      "requiresGoRuntime": false,
+      "targets": [
+        "darwin/amd64",
+        "darwin/arm64",
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "featureSummary": {
+        "typeKinds": {
+          "total": 14,
+          "supported": 13,
+          "limited": 0,
+          "unsupported": 1
+        },
+        "stmtOps": {
+          "total": 28,
+          "supported": 28,
+          "limited": 0,
+          "unsupported": 0
+        },
+        "exprOps": {
+          "total": 32,
+          "supported": 32,
+          "limited": 0,
+          "unsupported": 0
+        },
+        "features": {
+          "total": 16,
+          "supported": 16,
+          "limited": 0,
+          "unsupported": 0
+        }
+      },
+      "featureMatrix": {
+        "typeKinds": {
+          "array": "supported",
+          "bytes": "supported",
+          "constructor": "supported",
+          "error": "supported",
+          "function": "supported",
+          "intersection": "unsupported",
+          "list": "supported",
+          "map": "supported",
+          "object": "supported",
+          "promise": "supported",
+          "set": "supported",
+          "stringBuilder": "supported",
+          "tuple": "supported",
+          "union": "supported"
+        },
+        "stmtOps": {
+          "alloc": "supported",
+          "array": "supported",
+          "break": "supported",
+          "class": "supported",
+          "closure": "supported",
+          "continue": "supported",
+          "discard": "supported",
+          "errorAttach": "supported",
+          "errorSetName": "supported",
+          "errorUnwrap": "supported",
+          "if": "supported",
+          "index": "supported",
+          "let": "supported",
+          "object": "supported",
+          "print": "supported",
+          "return": "supported",
+          "select": "supported",
+          "set": "supported",
+          "setField": "supported",
+          "setGlobal": "supported",
+          "setIndex": "supported",
+          "short": "supported",
+          "throw": "supported",
+          "try": "supported",
+          "tuple": "supported",
+          "unwrap": "supported",
+          "while": "supported",
+          "wrap": "supported"
+        },
+        "exprOps": {
+          "await": "supported",
+          "binary": "supported",
+          "bool": "supported",
+          "call": "supported",
+          "compare": "supported",
+          "concat": "supported",
+          "construct": "supported",
+          "errorClassId": "supported",
+          "field": "supported",
+          "func": "supported",
+          "global": "supported",
+          "instanceof": "supported",
+          "invoke": "supported",
+          "is": "supported",
+          "len": "supported",
+          "local": "supported",
+          "native": "supported",
+          "newError": "supported",
+          "not": "supported",
+          "null": "supported",
+          "number": "supported",
+          "param": "supported",
+          "promiseAll": "supported",
+          "promiseAllSettled": "supported",
+          "promiseRace": "supported",
+          "promiseReject": "supported",
+          "promiseResolve": "supported",
+          "string": "supported",
+          "strlen": "supported",
+          "toString": "supported",
+          "unary": "supported",
+          "undefined": "supported"
+        },
+        "features": {
+          "arena-short-lived": "supported",
+          "arrays": "supported",
+          "async": "supported",
+          "basic-types": "supported",
+          "closures": "supported",
+          "collections": "supported",
+          "control-flow": "supported",
+          "dynamic-class-gc": "supported",
+          "exceptions": "supported",
+          "first-class-classes": "supported",
+          "gc": "supported",
+          "native-abi": "supported",
+          "objects": "supported",
+          "strings": "supported",
+          "tuples": "supported",
+          "unions": "supported"
+        }
+      }
+    },
+    {
+      "name": "gofork",
+      "role": "production",
+      "abiVersion": "tynel-runtime-abi/4",
+      "nirContract": "tynel-nir/7",
+      "requiresGoRuntime": true,
+      "targets": [
+        "darwin/amd64",
+        "darwin/arm64",
+        "linux/amd64",
+        "linux/arm64",
+        "windows/amd64"
+      ],
+      "featureSummary": {
+        "typeKinds": {
+          "total": 14,
+          "supported": 13,
+          "limited": 1,
+          "unsupported": 0
+        },
+        "stmtOps": {
+          "total": 28,
+          "supported": 28,
+          "limited": 0,
+          "unsupported": 0
+        },
+        "exprOps": {
+          "total": 32,
+          "supported": 32,
+          "limited": 0,
+          "unsupported": 0
+        },
+        "features": {
+          "total": 14,
+          "supported": 14,
+          "limited": 0,
+          "unsupported": 0
+        }
+      },
+      "featureMatrix": {
+        "typeKinds": {
+          "array": "supported",
+          "bytes": "supported",
+          "constructor": "supported",
+          "error": "supported",
+          "function": "supported",
+          "intersection": "limited",
+          "list": "supported",
+          "map": "supported",
+          "object": "supported",
+          "promise": "supported",
+          "set": "supported",
+          "stringBuilder": "supported",
+          "tuple": "supported",
+          "union": "supported"
+        },
+        "stmtOps": {
+          "alloc": "supported",
+          "array": "supported",
+          "break": "supported",
+          "class": "supported",
+          "closure": "supported",
+          "continue": "supported",
+          "discard": "supported",
+          "errorAttach": "supported",
+          "errorSetName": "supported",
+          "errorUnwrap": "supported",
+          "if": "supported",
+          "index": "supported",
+          "let": "supported",
+          "object": "supported",
+          "print": "supported",
+          "return": "supported",
+          "select": "supported",
+          "set": "supported",
+          "setField": "supported",
+          "setGlobal": "supported",
+          "setIndex": "supported",
+          "short": "supported",
+          "throw": "supported",
+          "try": "supported",
+          "tuple": "supported",
+          "unwrap": "supported",
+          "while": "supported",
+          "wrap": "supported"
+        },
+        "exprOps": {
+          "await": "supported",
+          "binary": "supported",
+          "bool": "supported",
+          "call": "supported",
+          "compare": "supported",
+          "concat": "supported",
+          "construct": "supported",
+          "errorClassId": "supported",
+          "field": "supported",
+          "func": "supported",
+          "global": "supported",
+          "instanceof": "supported",
+          "invoke": "supported",
+          "is": "supported",
+          "len": "supported",
+          "local": "supported",
+          "native": "supported",
+          "newError": "supported",
+          "not": "supported",
+          "null": "supported",
+          "number": "supported",
+          "param": "supported",
+          "promiseAll": "supported",
+          "promiseAllSettled": "supported",
+          "promiseRace": "supported",
+          "promiseReject": "supported",
+          "promiseResolve": "supported",
+          "string": "supported",
+          "strlen": "supported",
+          "toString": "supported",
+          "unary": "supported",
+          "undefined": "supported"
+        },
+        "features": {
+          "arrays": "supported",
+          "async": "supported",
+          "basic-types": "supported",
+          "closures": "supported",
+          "collections": "supported",
+          "control-flow": "supported",
+          "dynamic-class-gc": "supported",
+          "exceptions": "supported",
+          "first-class-classes": "supported",
+          "native-abi": "supported",
+          "objects": "supported",
+          "strings": "supported",
+          "tuples": "supported",
+          "unions": "supported"
+        }
+      }
+    }
+  ],
+  "validation": {
+    "ciWorkflows": [
+      {
+        "path": ".github/workflows/tier1-matrix.yml",
+        "name": "Tier-1 Multi-Platform Verification Matrix",
+        "targets": [
+          "darwin/arm64",
+          "linux/amd64",
+          "linux/arm64",
+          "windows/amd64"
+        ]
+      }
+    ],
+    "acceptanceReports": [
+      "docs/validation/stage-20-language-and-runtime-integration.md",
+      "docs/validation/stage-16-language-baseline.md",
+      "docs/validation/stage-15-production-release-and-bootstrap.md",
+      "docs/validation/stage-10-multiplatform-and-backend-decoupling.md",
+      "docs/validation/stage-6-tooling.md"
+    ],
+    "totalValidationReports": 130,
+    "latestAdr": "docs/decisions/0011-stage-24-language-and-abi-stabilization.md",
+    "totalAdrs": 11,
+    "gates": [
+      "go run ./tools/release-manifest --check",
+      "go run ./tools/grammar-inventory --check",
+      "go test -count=1 ./tools/release-manifest/... ./tools/grammar-inventory/...",
+      "./tools/test"
+    ]
+  }
+}

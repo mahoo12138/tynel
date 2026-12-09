@@ -13,8 +13,8 @@
 | 词法 Token / 运算符 / 关键字（`token`） | 167 | 含字面量、运算符、赋值、关键字与 Trivia |
 | JSDoc 节点（`jsdoc`） | 36 | 编译期擦除，供 `docgen` / `lsp` 消费 |
 | 上游内部合成节点（`internal`） | 7 | `SyntaxList`、错误恢复与转换器内部节点 |
-| 细粒度 Grammar Form 拆分数 | 112 | 覆盖 45 个多上下文 `ast.Kind`（`61` 项 `supported`、`51` 项受限/拒绝/延期） |
-| 可执行测试证据绑定数 | 146 | 覆盖 112/112 条 Form（`75` 正向、`54` 负向、`16` C99 差分、`61` 条用例级 subtest 绑定；AST 核验 29 个测试文件 / 50 个测试函数） |
+| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`63` 项 `supported`、`51` 项受限/拒绝/延期） |
+| 可执行测试证据绑定数 | 152 | 覆盖 114/114 条 Form（`78` 正向、`54` 负向、`19` C99 差分、`68` 条用例级 subtest 绑定；AST 核验 30 个测试文件 / 51 个测试函数） |
 
 ### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）
 
@@ -41,7 +41,6 @@
 | `BigIntLiteral` | `Core` | `cap.bad-type` | BigInt 字面量 123n 暂未实现，类型枚举已预留 KindBigInt |
 | `JsxText` | `Core` | `cap.unsupported-syntax` | JSX 文本节点，随 JSX 延期至独立 RFC |
 | `JsxTextAllWhiteSpaces` | `Core` | `cap.unsupported-syntax` | JSX 空白文本节点，随 JSX 延期至独立 RFC |
-| `RegularExpressionLiteral` | `Core` | `cap.unsupported-syntax` | 正则字面量 /pat/flags 暂未接入语法层，当前由 @tynel/regex 线性正则引擎提供 |
 | `AccessorKeyword` | `Contextual keywords` | `cap.unsupported-syntax` | TS 4.9 auto-accessor `accessor x: T` 尚未支持 |
 | `SymbolKeyword` | `Contextual keywords` | `cap.bad-type` | 除内置 Symbol.iterator/asyncIterator/dispose/asyncDispose 协议外，通用 symbol 类型尚未实现 |
 | `BigIntKeyword` | `Contextual keywords` | `cap.bad-type` | bigint 标量类型已预留 KindBigInt，尚未实现 |
@@ -66,10 +65,12 @@
 | `ImportAttributes` | `Import attributes` | `cap.unsupported-syntax` | Stage 22 S22.0 显式拒绝：适配层保留 ES2025 `with { ... }` / `assert { ... }` 导入属性并在能力层按 cap.unsupported-syntax 报错 |
 | `ImportAttribute` | `Import attributes` | `cap.unsupported-syntax` | ImportAttributes 的单个键值项，随 ImportAttributes 按 cap.unsupported-syntax 显式拒绝 |
 
-## 3. 多上下文 AST Kind 的 Grammar Form 细粒度矩阵（45 个 Kind / 112 条 Form）
+## 3. 多上下文 AST Kind 的 Grammar Form 细粒度矩阵（46 个 Kind / 114 条 Form）
 
 | AST Kind | Form ID | 具体语法形式 | 上下文 | 状态 | 阻塞层 / 诊断码 | GoFork | C99 | 可执行测试证据 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `RegularExpressionLiteral` | `regex-literal.re2-flags` | `re2-regex-literal-with-ims-flags` | 线性时间 RE2 正则字面量（/pattern/ 及无状态 i/m/s 标志，支持 .test()、.source 与 RegExp 类型传递） | `supported` | — | `supported` | `supported` | `TestConformanceSuite/lexical/regex-literal-bridge` (positive), `TestConformanceSuite/lexical/regex-literal-bridge` (diff-c99) |
+| `RegularExpressionLiteral` | `regex-literal.unsupported-flags` | `stateful-or-non-re2-regex-flags` | 有状态或非 RE2 标志（g/y/u/v/d 及重复标志） | `rejected` | `capability` (cap.unsupported-regex-flag) | `unsupported` | `unsupported` | `TestConformanceSuite/lexical/regex-literal-reject-flags` (negative) |
 | `PlusPlusToken` | `plus-plus.stmt-inc` | `statement-or-for-update-plus-plus` | 独立语句与 for 更新位置的 ++ | `supported` | — | `supported` | `supported` | `TestPrograms/compound-assign` (positive) |
 | `PlusPlusToken` | `plus-plus.value-inc` | `value-position-plus-plus` | 表达式值位置的 ++ | `rejected` | `capability` (cap.inc-dec) | `unsupported` | `unsupported` | `TestErrors/assign-inc` (negative) |
 | `MinusMinusToken` | `minus-minus.stmt-dec` | `statement-or-for-update-minus-minus` | 独立语句与 for 更新位置的 -- | `supported` | — | `supported` | `supported` | `TestPrograms/compound-assign` (positive) |
@@ -91,7 +92,7 @@
 | `MethodDeclaration` | `method-decl.class-static` | `class-static-method` | 类静态方法 | `supported` | — | `supported` | `supported` | `TestS73ClassCoreAndNodeDiff` (positive) |
 | `MethodDeclaration` | `method-decl.class-private` | `class-private-method` | 类 #private 私有方法 | `supported` | — | `supported` | `supported` | `TestS202GoForkVsC99Stage17To18Differential` (positive), `TestS202GoForkVsC99Stage17To18Differential` (diff-c99) |
 | `MethodDeclaration` | `method-decl.class-generic` | `class-generic-method` | 类泛型方法（单态化） | `supported` | — | `supported` | `supported` | `TestGenericsProtocolsAndGenericClassesEndToEnd` (positive) |
-| `MethodDeclaration` | `method-decl.class-async` | `class-async-method` | 类 async 异步方法 | `supported` | — | `supported` | `unsupported` | `TestS81AsyncAwaitBasicAndNested` (positive) |
+| `MethodDeclaration` | `method-decl.class-async` | `class-async-method` | 类 async 异步方法 | `supported` | — | `supported` | `supported` | `TestS81AsyncAwaitBasicAndNested` (positive) |
 | `MethodDeclaration` | `method-decl.class-generator` | `class-generator-method` | 类同步生成器方法 *m() | `supported` | — | `supported` | `supported` | `TestPhase3CIteratorsAndGeneratorsEndToEnd` (positive) |
 | `MethodDeclaration` | `method-decl.object-literal` | `object-literal-method` | 对象字面量方法 { m() {} } | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestErrors` (negative) |
 | `GetAccessor` | `get-accessor.class-instance` | `class-instance-getter` | 类实例 getter（get x()） | `supported` | — | `supported` | `supported` | `TestPhase3BAccessorsAndGenericBaseEndToEnd` (positive) |
@@ -152,8 +153,8 @@
 | `ForInStatement` | `for-in.array` | `array-for-in` | 数组上的 for...in | `rejected` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS187ForInAndDecorators` (negative) |
 | `ForInStatement` | `for-in.module-top-level` | `module-top-level-for-in` | 模块顶层 for...in | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS187ForInAndDecorators` (negative) |
 | `ForOfStatement` | `for-of.sync-iterable` | `sync-iterable-for-of` | 函数内数组、Generator 与 [Symbol.iterator]() 类 | `supported` | — | `supported` | `supported` | `TestPhase3CIteratorsAndGeneratorsEndToEnd` (positive) |
-| `ForOfStatement` | `for-of.async-iterable` | `for-await-of` | async 函数内 for await...of（AsyncGenerator/[Symbol.asyncIterator]()/Promise[]） | `supported` | — | `supported` | `unsupported` | `TestS185AsyncIteratorsAndGeneratorsEndToEnd` (positive) |
-| `ForOfStatement` | `for-of.destructured-target` | `destructured-loop-variable-for-of` | 解构循环变量 for (const [k, v] of ...) | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS185AsyncIteratorRejections` (negative) |
+| `ForOfStatement` | `for-of.async-iterable` | `for-await-of` | async 函数内 for await...of（AsyncGenerator/[Symbol.asyncIterator]()/Promise[]） | `supported` | — | `supported` | `supported` | `TestS185AsyncIteratorsAndGeneratorsEndToEnd` (positive) |
+| `ForOfStatement` | `for-of.destructured-target` | `destructured-loop-variable-for-of` | 解构循环变量 for (const [k, v] of ...) / for (const { a, b } of ...) 及 for await...of 解构 | `supported` | — | `supported` | `supported` | `TestConformanceSuite/control-flow/for-of-destructuring` (positive), `TestConformanceSuite/control-flow/for-of-destructuring` (diff-c99), `TestConformanceSuite/async/for-await-of-destructuring` (positive), `TestConformanceSuite/async/for-await-of-destructuring` (diff-c99) |
 | `ForOfStatement` | `for-of.module-top-level` | `module-top-level-for-of` | 模块顶层 for...of | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS185AsyncIteratorRejections` (negative) |
 | `SwitchStatement` | `switch-stmt.exhaustive-and-empty-group` | `exhaustive-and-empty-case-group` | 判别联合/枚举穷尽检查与空 case 合并 | `supported` | — | `supported` | `supported` | `TestS72BuiltinErrorSubtypesAndSwitch` (positive), `TestS132ExtendedBackendDiffGoForkVsC99` (diff-c99) |
 | `SwitchStatement` | `switch-stmt.non-empty-fallthrough` | `non-empty-case-fallthrough` | 非空 case 隐式穿透 | `rejected` | `capability` (cap.switch-fallthrough) | `unsupported` | `unsupported` | `TestErrors/cap-switch-fallthrough` (negative) |
@@ -234,7 +235,7 @@
 | 211 | `ObjectLiteralExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `object` | `supported` | `supported` | 支持静态属性 name: value、简写属性 { x }（Stage 22 S22.1a）与对象展开 {...a}；字面量方法与字面量访问器仍拒绝 |
 | 212 | `PropertyAccessExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `field`, `strlen`, `len`, `select` | `supported` | `supported` | 支持对象/类/私有字段/Error/枚举/命名空间属性、string/array.length 与可选链 ?. |
 | 213 | `ElementAccessExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `index`, `setIndex`, `select` | `supported` | `supported` | 支持数组索引读写（越界退出码 6）、元组常量索引与可选索引 ?.[]；字符串索引 s[i] 仍拒绝 |
-| 214 | `CallExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `invoke`, `native`, `print` … | `supported` | `limited` | 支持直接调用、泛型调用、闭包间接调用、方法/super/可选调用 ?.()、console.log、Promise 组合器与 @tynel/* 原生调用 |
+| 214 | `CallExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `invoke`, `native`, `print` … | `supported` | `supported` | 支持直接调用、泛型调用、闭包间接调用、方法/super/可选调用 ?.()、console.log、Promise 组合器与 @tynel/* 原生调用 |
 | 215 | `NewExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `alloc`, `call`, `newError`, `object` … | `supported` | `supported` | 支持用户类/泛型类/Error 子类及内置 Error/TypeError/RangeError/SyntaxError/ReferenceError 构造 |
 | 216 | `TaggedTemplateExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `array`, `array` | `supported` | `supported` | 标签模板 tag`...${x}...` 按静态 cooked string[] 与插值实参降低为函数/方法调用，支持 TemplateStringsArray（S22.4 已完成） |
 | 217 | `TypeAssertionExpression` | Expression | `rejected` | `passthrough` | `rejected` | `rejected (cap.type-escape)` | `rejected` | — | `unsupported` | `unsupported` | 尖括号类型断言 <T>x 永久按 cap.type-escape 拒绝，保持零不安全类型逃逸红线 |
@@ -244,12 +245,12 @@
 | 221 | `DeleteExpression` | Expression | `not-targeted` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | delete obj.prop 破坏静态对象形状契约，不纳入 Tynel 语言目标 |
 | 222 | `TypeOfExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `is`, `string` | `supported` | `supported` | 支持静态类型与联合缩窄上的 typeof 表达式（含 switch (typeof x)） |
 | 223 | `VoidExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `discard`, `undefined` | `supported` | `supported` | 一元 void expr 对操作数求值并丢弃结果，产生 undefined（联合/typeof/void return）（S22.4 已完成） |
-| 224 | `AwaitExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `await`, `promise` | `supported` | `unsupported` | 支持 async 函数/方法/箭头函数/异步生成器及模块顶层 await；C99 后端构建前显式拒绝 |
+| 224 | `AwaitExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `await`, `promise` | `supported` | `supported` | 支持 async 函数/方法/箭头函数/异步生成器及模块顶层 await；C99 后端构建前显式拒绝 |
 | 225 | `PrefixUnaryExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `unary`, `not`, `binary`, `set` | `supported` | `supported` | 支持 !、-、+、~，以及独立语句/for 更新位置的 ++/--；值位置 ++/-- 按 cap.inc-dec 拒绝 |
 | 226 | `PostfixUnaryExpression` | Expression | `partial` | `extracted` | `checked` | `conditional (cap.inc-dec)` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 仅支持独立语句与 for 更新位置的 x++/x--；表达式值位置按 cap.inc-dec 拒绝 |
 | 227 | `BinaryExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `concat`, `compare`, `short` … | `supported` | `supported` | 支持算术/位运算/比较/短路/??/in/instanceof、独立赋值及逻辑复合赋值（\|\|=、&&=、??=）；**、**=、==、!=、逗号运算符与值位置赋值见对应运算符 Token 条目 |
 | 228 | `ConditionalExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `select` | `supported` | `supported` | 三元条件表达式 cond ? a : b，未选中分支不求值 |
-| 229 | `TemplateExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `concat`, `string`, `toString` | `supported` | `limited` | 模板字符串插值，GoFork 全支持；纯字符串插值在 C99 可用，含非字符串插值生成 OpToString 在 C99 后端显式拒绝 |
+| 229 | `TemplateExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `concat`, `string`, `toString` | `supported` | `supported` | 模板字符串插值，GoFork 全支持；纯字符串插值在 C99 可用，含非字符串插值生成 OpToString 在 C99 后端显式拒绝 |
 | 230 | `YieldExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `setField`, `while` | `supported` | `supported` | 支持同步/异步生成器内的 yield 与 yield* 委托；Generator.next(arg) 双向传参仍按 cap.arg-count 拒绝 |
 | 231 | `SpreadElement` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `array`, `tuple`, `call` | `supported` | `supported` | 支持数组字面量、元组字面量与普通函数调用点展开；泛型函数/标准库原生调用点展开仍拒绝 |
 | 232 | `ClassExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `class`, `construct`, `constructor` | `supported` | `supported` | Stage 23 落地：支持表达式位置类定义、闭包捕获（含可变 let 堆装箱）、静态初始化块及循环求值动态唯一类 ID（ADR 0010） |
@@ -338,7 +339,7 @@
 | 10 | `StringLiteral` | Core | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `string` | `supported` | `supported` | UTF-16 code unit 字符串字面量 |
 | 11 | `JsxText` | Core | `deferred` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | JSX 文本节点，随 JSX 延期至独立 RFC |
 | 12 | `JsxTextAllWhiteSpaces` | Core | `deferred` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | JSX 空白文本节点，随 JSX 延期至独立 RFC |
-| 13 | `RegularExpressionLiteral` | Core | `deferred` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | 正则字面量 /pat/flags 暂未接入语法层，当前由 @tynel/regex 线性正则引擎提供 |
+| 13 | `RegularExpressionLiteral` | Core | `partial` | `extracted` | `checked` | `conditional (cap.unsupported-regex-flag)` | `lowered` | `native`, `field` | `supported` | `supported` | Stage 25.2 落地：线性时间 RE2 正则字面量 /pattern/flags（支持无状态 i/m/s 标志、.test()、.source 与 RegExp 参数传递，零 NIR/ABI 改动桥接 @tynel/regex）；非 RE2 标志（如 g/y/u/v/d）与非法语法在能力层按 cap.unsupported-regex-flag / cap.invalid-regex 拒绝 |
 | 14 | `NoSubstitutionTemplateLiteral` | Core | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `string` | `supported` | `supported` | 无插值模板字符串字面量 |
 | 28 | `QuestionDotToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `select`, `is` | `supported` | `supported` | 可选链 ?. / ?.[] / ?.() |
 | 29 | `LessThanToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `compare` | `supported` | `supported` | 有序比较 < |
@@ -352,7 +353,7 @@
 | 39 | `PlusToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `concat` | `supported` | `supported` | number 加法与 string 拼接（拒绝隐式跨类型拼接） |
 | 40 | `MinusToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `unary` | `supported` | `supported` | 二元减法与一元取负 |
 | 41 | `AsteriskToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary` | `supported` | `supported` | 乘法与生成器 * 标记 |
-| 42 | `AsteriskAsteriskToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `native` | `supported` | `unsupported` | Stage 22 S22.2b 落地：幂运算符 `**` 复用内置 ECMA-262 原语 `tynel.math.pow`（nir.OpNative，零 NIR Schema 6 扩展）；C99 后端构建前按 OpNative 显式拒绝 |
+| 42 | `AsteriskAsteriskToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `native` | `supported` | `supported` | Stage 22 S22.2b 落地：幂运算符 `**` 复用内置 ECMA-262 原语 `tynel.math.pow`（nir.OpNative，零 NIR Schema 6 扩展）；C99 后端构建前按 OpNative 显式拒绝 |
 | 43 | `SlashToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary` | `supported` | `supported` | IEEE 754 binary64 除法 |
 | 44 | `PercentToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary` | `supported` | `supported` | binary64 取余 fmod |
 | 45 | `PlusPlusToken` | Punctuation | `partial` | `extracted` | `checked` | `conditional (cap.inc-dec)` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 仅独立语句与 for 更新支持 ++ |
@@ -372,7 +373,7 @@
 | 64 | `PlusEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `concat`, `set`, `setField` … | `supported` | `supported` | 支持 number 与 string 复合赋值 += |
 | 65 | `MinusEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 数值复合赋值 -= |
 | 66 | `AsteriskEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 数值复合赋值 *= |
-| 67 | `AsteriskAsteriskEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `native`, `set`, `setField`, `setIndex` | `supported` | `unsupported` | Stage 22 S22.2b 落地：幂复合赋值 `**=` 复用 `tynel.math.pow`（支持局部/闭包/字段/静态字段/数组/访问器/for 更新，零 NIR Schema 6 扩展）；C99 后端因不支持必填 OpNative 构建前显式拒绝 |
+| 67 | `AsteriskAsteriskEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `native`, `set`, `setField`, `setIndex` | `supported` | `supported` | Stage 22 S22.2b 落地：幂复合赋值 `**=` 复用 `tynel.math.pow`（支持局部/闭包/字段/静态字段/数组/访问器/for 更新，零 NIR Schema 6 扩展）；C99 后端因不支持必填 OpNative 构建前显式拒绝 |
 | 68 | `SlashEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 数值复合赋值 /= |
 | 69 | `PercentEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 数值复合赋值 %= |
 | 70 | `LessThanLessThanEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 位运算复合赋值 <<= |

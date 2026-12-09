@@ -1190,9 +1190,37 @@ func (l *lowerer) forUpdate(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 	}
 }
 
-// forOfStatement 降低 for (const x of xs)。可迭代对象只求值一次并物化成
-// 临时数组；循环用隐藏下标从 0 走到 length，每轮用 index 读出元素并绑定
-// 循环变量。continue 跳转前先递增下标，与 for 的更新表达式共用同一处理。
+// bindForOfTarget 将 for...of / for await...of 当前轮的元素值绑定到单个循环变量或解构模式。
+func (l *lowerer) bindForOfTarget(declNode *frontend.Node, decl *frontend.Declaration, bindExpr *nir.Expr, bindTypeID int, bodyScope *scope) ([]nir.Stmt, error) {
+	if decl == nil {
+		pat := &declNode.Children[0]
+		var pre []nir.Stmt
+		if bindExpr.Op != nir.OpLocal {
+			srcName := l.tempName()
+			pre = append(pre, l.emitTemp(bodyScope, srcName, bindExpr, l.pos(declNode.Start), bindTypeID))
+			bindExpr = localExpr(srcName, l.pos(declNode.Start))
+		}
+		bindStmts, err := l.lowerBindingPattern(pat, bindExpr, bindTypeID, bodyScope)
+		if err != nil {
+			return nil, err
+		}
+		return append(pre, bindStmts...), nil
+	}
+	l.nextFor++
+	name := fmt.Sprintf("%s$for%d", decl.Name, l.nextFor)
+	if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
+		return l.emitBoxedDecl(bodyScope, decl, name, bindExpr, bindTypeID, declNode.Start, false)
+	}
+	l.reserved[name] = true
+	if !bodyScope.define(decl.ID, name, decl.Mutable) {
+		return nil, l.fail(decl.Start, "lower.duplicate-name", "for...of 的循环变量 %q 重复定义", decl.Name)
+	}
+	return []nir.Stmt{l.emitLet(bodyScope, name, bindExpr, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, bindTypeID, decl.Mutable)}, nil
+}
+
+// forOfStatement 降低 for (const x of xs) 以及解构目标 for (const [k, v] of pairs)。
+// 可迭代对象只求值一次并物化成临时数组/生成器/迭代器；每轮取出元素并绑定到
+// 单个循环变量或解构模式，continue 跳转前先推进下标。
 func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 	labels := l.takeLabels()
 	if len(stmt.Children) != 3 {
@@ -1203,22 +1231,30 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 		return nil, l.fail(list.Start, "lower.bad-declaration", "for...of 的循环变量只支持一个声明")
 	}
 	declNode := &list.Children[0]
-	if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
-		return nil, l.fail(declNode.Start, "lower.bad-declaration", "for...of 的循环变量缺少声明身份")
-	}
-	decl, ok := l.facts.Declaration(declNode.Decl)
-	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
-		return nil, l.fail(declNode.Start, "lower.bad-declaration", "for...of 的循环变量必须是 const 或 let")
+	isDestructured := declNode.Kind == "VariableDeclaration" && declNode.Decl == 0 && len(declNode.Children) == 1 &&
+		(declNode.Children[0].Kind == "ObjectBindingPattern" || declNode.Children[0].Kind == "ArrayBindingPattern")
+	var decl *frontend.Declaration
+	declID := 0
+	if !isDestructured {
+		if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
+			return nil, l.fail(declNode.Start, "lower.bad-declaration", "for...of 的循环变量缺少声明身份")
+		}
+		var ok bool
+		decl, ok = l.facts.Declaration(declNode.Decl)
+		if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
+			return nil, l.fail(declNode.Start, "lower.bad-declaration", "for...of 的循环变量必须是 const 或 let")
+		}
+		if decl.Type == nil {
+			return nil, l.fail(declNode.Start, "lower.bad-type", "for...of 的循环变量缺少类型摘要")
+		}
+		var err error
+		declID, err = l.types.id(decl.Type)
+		if err != nil {
+			return nil, l.fail(decl.Start, "lower.bad-type", "for...of 的循环变量 %q：%v", decl.Name, err)
+		}
 	}
 	if iterable.Type == nil {
 		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 的可迭代对象缺少类型摘要")
-	}
-	if decl.Type == nil {
-		return nil, l.fail(declNode.Start, "lower.bad-type", "for...of 的循环变量缺少类型摘要")
-	}
-	declID, err := l.types.id(decl.Type)
-	if err != nil {
-		return nil, l.fail(decl.Start, "lower.bad-type", "for...of 的循环变量 %q：%v", decl.Name, err)
 	}
 	isForAwait := stmt.Op == "await"
 	resolvedIter := l.resolvedBaseTypeForNode(iterable)
@@ -1232,8 +1268,15 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 			if err != nil {
 				return nil, err
 			}
+			targetID := declID
+			if targetID == 0 {
+				targetID = elemID
+				if pDef := l.types.promiseDef(elemID); pDef != nil {
+					targetID = pDef.Element
+				}
+			}
 			awaitedGen := &nir.Expr{Op: nir.OpAwait, Type: genObjID, Operand: genPromiseVal, Pos: l.pos(iterable.Start)}
-			return l.forOfGenerator(stmt, declNode, decl, iterable, bodyNode, awaitedGen, genPre, genObjID, elemID, declID, sc, labels)
+			return l.forOfGenerator(stmt, declNode, decl, iterable, bodyNode, awaitedGen, genPre, genObjID, elemID, targetID, sc, labels)
 		}
 	}
 	if elemID, ok := l.types.generatorElemID(arrayID); ok {
@@ -1241,7 +1284,16 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 		if err != nil {
 			return nil, err
 		}
-		return l.forOfGenerator(stmt, declNode, decl, iterable, bodyNode, genVal, genPre, arrayID, elemID, declID, sc, labels)
+		targetID := declID
+		if targetID == 0 {
+			targetID = elemID
+			if isForAwait {
+				if pDef := l.types.promiseDef(elemID); pDef != nil {
+					targetID = pDef.Element
+				}
+			}
+		}
+		return l.forOfGenerator(stmt, declNode, decl, iterable, bodyNode, genVal, genPre, arrayID, elemID, targetID, sc, labels)
 	}
 	array := l.types.arrayDef(arrayID)
 	if array == nil {
@@ -1254,7 +1306,15 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 		return nil, l.fail(iterable.Start, "lower.bad-type", "for...of 只支持数组、Generator、AsyncGenerator 或实现 [Symbol.iterator]()/[Symbol.asyncIterator]() 的类")
 	}
 	awaitArrayElem := false
-	if declID != array.Element {
+	if declID == 0 {
+		declID = array.Element
+		if isForAwait {
+			if pDef := l.types.promiseDef(array.Element); pDef != nil {
+				declID = pDef.Element
+				awaitArrayElem = true
+			}
+		}
+	} else if declID != array.Element {
 		if isForAwait {
 			if pDef := l.types.promiseDef(array.Element); pDef != nil && pDef.Element == declID {
 				awaitArrayElem = true
@@ -1289,12 +1349,10 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 		Pos: l.pos(stmt.Start),
 	}
 	bodyScope := l.childScope(sc, nir.DebugScopeLoop, bodyNode)
-	l.nextFor++
-	name := fmt.Sprintf("%s$for%d", decl.Name, l.nextFor)
 	elementName := l.tempName()
 	l.addTempBinding(bodyScope, elementName, array.Element, l.pos(declNode.Start))
-	// index 绑定的是只读元素；循环变量另建成普通 let（若被闭包捕获则每轮
-	// 分配独立堆单元），let x 才能在循环体里重新赋值，const 仍保持只读。
+	// index 绑定的是只读元素；循环变量或解构叶节点另建成普通 let（若被闭包捕获则每轮
+	// 分配独立堆单元），let 才能在循环体里重新赋值，const 仍保持只读。
 	body := []nir.Stmt{{
 		Op:    nir.OpIndex,
 		Name:  elementName,
@@ -1314,18 +1372,11 @@ func (l *lowerer) forOfStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 		}, l.pos(declNode.Start), declID))
 		bindExpr = localExpr(awaitedName, l.pos(declNode.Start))
 	}
-	if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
-		boxStmts, err := l.emitBoxedDecl(bodyScope, decl, name, bindExpr, declID, declNode.Start, false)
-		if err != nil {
-			return nil, err
-		}
-		body = append(body, boxStmts...)
-	} else {
-		if !bodyScope.define(decl.ID, name, decl.Mutable) {
-			return nil, l.fail(decl.Start, "lower.duplicate-name", "for...of 的循环变量 %q 重复定义", decl.Name)
-		}
-		body = append(body, l.emitLet(bodyScope, name, bindExpr, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, declID, decl.Mutable))
+	bindStmts, err := l.bindForOfTarget(declNode, decl, bindExpr, declID, bodyScope)
+	if err != nil {
+		return nil, err
 	}
+	body = append(body, bindStmts...)
 	l.loops = append(l.loops, loopFrame{id: id, labels: labels, continues: []nir.Stmt{indexNext}})
 	stmts, err := l.branchStmts(bodyNode, bodyScope)
 	l.loops = l.loops[:len(l.loops)-1]
@@ -1416,7 +1467,7 @@ func (l *lowerer) forInStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 	seenProp := make(map[string]bool, len(targetType.Properties))
 	hasOptional := false
 	addProp := func(name string) {
-		if name == "" || seenProp[name] || name == "$classId" || name == "$err" || strings.HasPrefix(name, "$priv$") {
+		if name == "" || seenProp[name] || name == "$classId" || name == "$classDesc" || name == "$err" || strings.HasPrefix(name, "$priv$") {
 			return
 		}
 		np := nirProps[name]
@@ -1770,15 +1821,15 @@ func (l *lowerer) assignment(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 		if stmts, handled, err := l.tryAccessorWrite(n, target, rhs, sc); handled {
 			return stmts, err
 		}
-		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
+		if st, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
 			if err != nil {
 				return nil, err
 			}
-			value, pre, err := l.valueAs(rhs, wantID, "赋值右侧", sc, 1)
+			value, pre, err := l.valueAs(rhs, st.wantID, "赋值右侧", sc, 1)
 			if err != nil {
 				return nil, err
 			}
-			return append(pre, nir.Stmt{Op: nir.OpSetGlobal, Name: gName, Value: value, Pos: l.pos(n.Start)}), nil
+			return append(pre, st.writeStmt(value, l.pos(n.Start))), nil
 		}
 		if stmts, handled, err := l.tryConstructorStaticWrite(n, target, rhs, sc); handled {
 			return stmts, err
@@ -2029,16 +2080,16 @@ func (l *lowerer) compoundAssignment(n *frontend.Node, sc *scope) ([]nir.Stmt, e
 		if stmts, handled, err := l.tryAccessorCompoundWrite(n, target, rhs, op, sc); handled {
 			return stmts, err
 		}
-		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
+		if st, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
 			if err != nil {
 				return nil, err
 			}
-			oldExpr := &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: l.pos(target.Start)}
-			value, pre, err := l.compoundOpExpr(n, op, wantID, oldExpr, rhs, sc)
+			oldExpr := st.readExpr(l.pos(target.Start))
+			value, pre, err := l.compoundOpExpr(n, op, st.wantID, oldExpr, rhs, sc)
 			if err != nil {
 				return nil, err
 			}
-			return append(pre, nir.Stmt{Op: nir.OpSetGlobal, Name: gName, Value: value, Pos: l.pos(n.Start)}), nil
+			return append(pre, st.writeStmt(value, l.pos(n.Start))), nil
 		}
 		baseName, prop, pre, err := l.lowerFieldTarget(target, sc)
 		if err != nil {
@@ -2191,15 +2242,15 @@ func (l *lowerer) logicalCompoundAssignment(n *frontend.Node, sc *scope) ([]nir.
 		if stmts, handled, err := l.tryAccessorLogicalCompoundWrite(n, target, rhs, sc); handled {
 			return stmts, err
 		}
-		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
+		if st, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
 			if err != nil {
 				return nil, err
 			}
 			oldName := l.tempName()
-			oldRead := &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: l.pos(target.Start)}
-			pre := []nir.Stmt{l.emitTemp(sc, oldName, oldRead, l.pos(target.Start), wantID)}
-			return buildIf(pre, localExpr(oldName, l.pos(target.Start)), wantID, func(rhsVal *nir.Expr) nir.Stmt {
-				return nir.Stmt{Op: nir.OpSetGlobal, Name: gName, Value: rhsVal, Pos: l.pos(n.Start)}
+			oldRead := st.readExpr(l.pos(target.Start))
+			pre := []nir.Stmt{l.emitTemp(sc, oldName, oldRead, l.pos(target.Start), st.wantID)}
+			return buildIf(pre, localExpr(oldName, l.pos(target.Start)), st.wantID, func(rhsVal *nir.Expr) nir.Stmt {
+				return st.writeStmt(rhsVal, l.pos(n.Start))
 			})
 		}
 		baseName, prop, pre, err := l.lowerFieldTarget(target, sc)
@@ -2308,21 +2359,21 @@ func (l *lowerer) incDecStatement(n *frontend.Node, sc *scope) ([]nir.Stmt, erro
 		if stmts, handled, err := l.tryAccessorIncDec(n, target, op, sc); handled {
 			return stmts, err
 		}
-		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
+		if st, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
 			if err != nil {
 				return nil, err
 			}
-			if wantID != nir.TypeNumber {
-				return nil, l.fail(target.Start, "lower.bad-type", "自增自减 %q 只支持 number，实际为 %s", n.Op, l.typeLabel(wantID))
+			if st.wantID != nir.TypeNumber {
+				return nil, l.fail(target.Start, "lower.bad-type", "自增自减 %q 只支持 number，实际为 %s", n.Op, l.typeLabel(st.wantID))
 			}
 			value := &nir.Expr{
 				Op:       nir.OpBinary,
 				Operator: op,
-				Left:     &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: l.pos(target.Start)},
+				Left:     st.readExpr(l.pos(target.Start)),
 				Right:    numberExpr(1, l.pos(n.Start)),
 				Pos:      l.pos(n.Start),
 			}
-			return []nir.Stmt{{Op: nir.OpSetGlobal, Name: gName, Value: value, Pos: l.pos(n.Start)}}, nil
+			return []nir.Stmt{st.writeStmt(value, l.pos(n.Start))}, nil
 		}
 		baseName, prop, pre, err := l.lowerFieldTarget(target, sc)
 		if err != nil {
@@ -2518,6 +2569,8 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		literal := nir.String(n.Name)
 		literal.Pos = l.pos(n.Start)
 		return &literal, nil, nil
+	case "RegularExpressionLiteral":
+		return l.lowerRegexLiteral(n, sc)
 	case "TemplateExpression":
 		return l.templateExpression(n, sc, depth)
 	case "TrueKeyword", "FalseKeyword":
@@ -2637,6 +2690,9 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 			if exp, ok := l.namespaceStdlibExport(n.Children[0].Name, n.Name); ok {
 				return l.lowerStdlibConst(n, exp)
 			}
+		}
+		if rExpr, rPre, handled, err := l.tryRegexPropertyRead(n, sc, depth); handled {
+			return rExpr, rPre, err
 		}
 		if n.Name == "length" && baseNode(n) != nil && baseNode(n).Type != nil {
 			switch l.facts.ResolveType(baseNode(n).Type).Kind {
@@ -3846,6 +3902,9 @@ func (l *lowerer) call(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 			return res, pre, err
 		}
 		if res, pre, handled, err := l.tryGeneratorCall(n, callee, sc, depth); handled {
+			return res, pre, err
+		}
+		if res, pre, handled, err := l.tryRegexMethodCall(n, callee, sc, depth); handled {
 			return res, pre, err
 		}
 		if res, pre, handled, err := l.tryClassMethodCall(n, callee, sc, depth); handled {
