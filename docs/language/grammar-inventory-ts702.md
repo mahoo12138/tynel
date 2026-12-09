@@ -234,7 +234,7 @@
 | 211 | `ObjectLiteralExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `object` | `supported` | `supported` | 支持静态属性 name: value、简写属性 { x }（Stage 22 S22.1a）与对象展开 {...a}；字面量方法与字面量访问器仍拒绝 |
 | 212 | `PropertyAccessExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `field`, `strlen`, `len`, `select` | `supported` | `supported` | 支持对象/类/私有字段/Error/枚举/命名空间属性、string/array.length 与可选链 ?. |
 | 213 | `ElementAccessExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `index`, `setIndex`, `select` | `supported` | `supported` | 支持数组索引读写（越界退出码 6）、元组常量索引与可选索引 ?.[]；字符串索引 s[i] 仍拒绝 |
-| 214 | `CallExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `invoke`, `native`, `print` … | `supported` | `limited` | 支持直接调用、泛型调用、闭包间接调用、方法/super/可选调用 ?.()、console.log、Promise 组合器与 @tynel/* 原生调用 |
+| 214 | `CallExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `invoke`, `native`, `print` … | `supported` | `supported` | 支持直接调用、泛型调用、闭包间接调用、方法/super/可选调用 ?.()、console.log、Promise 组合器与 @tynel/* 原生调用 |
 | 215 | `NewExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `alloc`, `call`, `newError`, `object` … | `supported` | `supported` | 支持用户类/泛型类/Error 子类及内置 Error/TypeError/RangeError/SyntaxError/ReferenceError 构造 |
 | 216 | `TaggedTemplateExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `array`, `array` | `supported` | `supported` | 标签模板 tag`...${x}...` 按静态 cooked string[] 与插值实参降低为函数/方法调用，支持 TemplateStringsArray（S22.4 已完成） |
 | 217 | `TypeAssertionExpression` | Expression | `rejected` | `passthrough` | `rejected` | `rejected (cap.type-escape)` | `rejected` | — | `unsupported` | `unsupported` | 尖括号类型断言 <T>x 永久按 cap.type-escape 拒绝，保持零不安全类型逃逸红线 |
@@ -352,7 +352,7 @@
 | 39 | `PlusToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `concat` | `supported` | `supported` | number 加法与 string 拼接（拒绝隐式跨类型拼接） |
 | 40 | `MinusToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `unary` | `supported` | `supported` | 二元减法与一元取负 |
 | 41 | `AsteriskToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary` | `supported` | `supported` | 乘法与生成器 * 标记 |
-| 42 | `AsteriskAsteriskToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `native` | `supported` | `limited` | Stage 22 S22.2b 落地：幂运算符 `**` 复用内置 ECMA-262 原语 `tynel.math.pow`（nir.OpNative，零 NIR Schema 6 扩展）；C99 后端构建前按 OpNative 显式拒绝 |
+| 42 | `AsteriskAsteriskToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `native` | `supported` | `supported` | Stage 22 S22.2b 落地：幂运算符 `**` 复用内置 ECMA-262 原语 `tynel.math.pow`（nir.OpNative，零 NIR Schema 6 扩展）；C99 后端构建前按 OpNative 显式拒绝 |
 | 43 | `SlashToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary` | `supported` | `supported` | IEEE 754 binary64 除法 |
 | 44 | `PercentToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary` | `supported` | `supported` | binary64 取余 fmod |
 | 45 | `PlusPlusToken` | Punctuation | `partial` | `extracted` | `checked` | `conditional (cap.inc-dec)` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 仅独立语句与 for 更新支持 ++ |
@@ -372,7 +372,7 @@
 | 64 | `PlusEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `concat`, `set`, `setField` … | `supported` | `supported` | 支持 number 与 string 复合赋值 += |
 | 65 | `MinusEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 数值复合赋值 -= |
 | 66 | `AsteriskEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 数值复合赋值 *= |
-| 67 | `AsteriskAsteriskEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `native`, `set`, `setField`, `setIndex` | `supported` | `limited` | Stage 22 S22.2b 落地：幂复合赋值 `**=` 复用 `tynel.math.pow`（支持局部/闭包/字段/静态字段/数组/访问器/for 更新，零 NIR Schema 6 扩展）；C99 后端因不支持必填 OpNative 构建前显式拒绝 |
+| 67 | `AsteriskAsteriskEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `native`, `set`, `setField`, `setIndex` | `supported` | `supported` | Stage 22 S22.2b 落地：幂复合赋值 `**=` 复用 `tynel.math.pow`（支持局部/闭包/字段/静态字段/数组/访问器/for 更新，零 NIR Schema 6 扩展）；C99 后端因不支持必填 OpNative 构建前显式拒绝 |
 | 68 | `SlashEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 数值复合赋值 /= |
 | 69 | `PercentEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 数值复合赋值 %= |
 | 70 | `LessThanLessThanEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 位运算复合赋值 <<= |

@@ -108,7 +108,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.OpUnary:             backend.SupportFull,
 			nir.OpFunc:              backend.SupportFull,
 			nir.OpInvoke:            backend.SupportFull,
-			nir.OpNative:            backend.SupportLimited,
+			nir.OpNative:            backend.SupportFull,
 			nir.OpToString:          backend.SupportFull,
 			nir.OpNewError:          backend.SupportFull,
 			nir.OpErrorClassID:      backend.SupportFull,
@@ -132,7 +132,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			"async":             backend.SupportFull,
 			"closures":          backend.SupportFull,
 			"exceptions":        backend.SupportFull,
-			"native-abi":        backend.SupportLimited,
+			"native-abi":        backend.SupportFull,
 			"collections":       backend.SupportFull,
 			"gc":                  backend.SupportFull,
 			"arena-short-lived":   backend.SupportFull,
@@ -653,6 +653,8 @@ func (e *emitter) emit() (string, error) {
 		b.WriteString(c99RegexHelpers)
 		b.WriteByte('\n')
 		b.WriteString(c99AsyncSyncHelpers)
+		b.WriteByte('\n')
+		b.WriteString(c99NetHelpers)
 		b.WriteByte('\n')
 	}
 	if len(e.cloDecls) > 0 {
@@ -1966,6 +1968,9 @@ var c99RegexHelpers string
 //go:embed c99_async_sync.h
 var c99AsyncSyncHelpers string
 
+//go:embed c99_net.h
+var c99NetHelpers string
+
 func isGCPointerType(typeID int) bool {
 	switch typeID {
 	case nir.TypeNumber, nir.TypeBool, nir.TypeVoid, nir.TypeNull, nir.TypeUndefined:
@@ -2047,7 +2052,7 @@ func supportsC99Native(id string) bool {
 	if _, ok := c99NativeFuncMap[id]; ok {
 		return true
 	}
-	return isC99CollectionNative(id) || isC99Phase4ObjectNative(id) || isC99AsyncSyncNative(id)
+	return isC99CollectionNative(id) || isC99Phase4ObjectNative(id) || isC99AsyncSyncNative(id) || isC99NetNative(id)
 }
 
 func (e *emitter) emitNativeExpr(ex *nir.Expr) (string, int, error) {
@@ -2059,6 +2064,9 @@ func (e *emitter) emitNativeExpr(ex *nir.Expr) (string, int, error) {
 	}
 	if isC99AsyncSyncNative(ex.Function) {
 		return e.emitAsyncSyncNativeExpr(ex)
+	}
+	if isC99NetNative(ex.Function) {
+		return e.emitNetNativeExpr(ex)
 	}
 	fnName, ok := c99NativeFuncMap[ex.Function]
 	if !ok {

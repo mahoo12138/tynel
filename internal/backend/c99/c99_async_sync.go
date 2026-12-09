@@ -705,3 +705,411 @@ func (e *emitter) emitAsyncSyncNativeExpr(ex *nir.Expr) (string, int, error) {
 
 	return "", 0, diagnostic.New(diagnostic.Internal, "c99.bad-async-sync-native", "未处理的 async/sync 原生绑定 %q", ex.Function)
 }
+
+/* ================================================================== */
+/* @tynel/net (14) C99 Codegen                                        */
+/* ================================================================== */
+
+func isC99NetNative(id string) bool {
+	switch id {
+	case "tynel.net.dns_lookup",
+		"tynel.net.tcp_listen",
+		"tynel.net.tcp_accept",
+		"tynel.net.tcp_listener_close",
+		"tynel.net.tcp_connect",
+		"tynel.net.tls_connect",
+		"tynel.net.tcp_read",
+		"tynel.net.tcp_write",
+		"tynel.net.tcp_close",
+		"tynel.net.http_fetch",
+		"tynel.net.http_get",
+		"tynel.net.http_post",
+		"tynel.net.http_serve",
+		"tynel.net.http_server_close":
+		return true
+	default:
+		return false
+	}
+}
+
+func (e *emitter) ensureNetStatusMaker(statusObjID int) (string, error) {
+	key := fmt.Sprintf("net_status_maker_%d", statusObjID)
+	if fn, ok := e.collHelpers[key]; ok {
+		return fn, nil
+	}
+	boxFn, err := e.ensurePromiseBoxHelper(statusObjID)
+	if err != nil {
+		return "", err
+	}
+	fn := "tynel_" + key
+	var b strings.Builder
+	fmt.Fprintf(&b, "static void* %s(uint8_t ok, TynelString err) {\n", fn)
+	fmt.Fprintf(&b, "  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", statusObjID, statusObjID, statusObjID, statusObjID)
+	b.WriteString("  r->f_ok = ok;\n  r->f_error = err;\n")
+	fmt.Fprintf(&b, "  return %s(r);\n}", boxFn)
+	e.collHelpers[key] = fn
+	e.cloDecls = append(e.cloDecls, b.String())
+	return fn, nil
+}
+
+func (e *emitter) ensureNetDnsMaker(netResObjID int) (string, error) {
+	key := fmt.Sprintf("net_dns_maker_%d", netResObjID)
+	if fn, ok := e.collHelpers[key]; ok {
+		return fn, nil
+	}
+	boxFn, err := e.ensurePromiseBoxHelper(netResObjID)
+	if err != nil {
+		return "", err
+	}
+	fn := "tynel_" + key
+	var b strings.Builder
+	fmt.Fprintf(&b, "static void* %s(uint8_t ok, TynelSlice addrs, TynelString err) {\n", fn)
+	fmt.Fprintf(&b, "  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", netResObjID, netResObjID, netResObjID, netResObjID)
+	b.WriteString("  r->f_ok = ok;\n  r->f_value = addrs;\n  r->f_error = err;\n")
+	fmt.Fprintf(&b, "  return %s(r);\n}", boxFn)
+	e.collHelpers[key] = fn
+	e.cloDecls = append(e.cloDecls, b.String())
+	return fn, nil
+}
+
+func (e *emitter) ensureNetListenerMaker(netResObjID int) (string, error) {
+	key := fmt.Sprintf("net_ln_maker_%d", netResObjID)
+	if fn, ok := e.collHelpers[key]; ok {
+		return fn, nil
+	}
+	lnObjID, err := e.findFieldType(netResObjID, "value")
+	if err != nil {
+		return "", err
+	}
+	boxFn, err := e.ensurePromiseBoxHelper(netResObjID)
+	if err != nil {
+		return "", err
+	}
+	fn := "tynel_" + key
+	var b strings.Builder
+	fmt.Fprintf(&b, "static void* %s(uint8_t ok, double id, TynelString addr, TynelString err) {\n", fn)
+	fmt.Fprintf(&b, "  TynelObj_%d* ln = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", lnObjID, lnObjID, lnObjID, lnObjID)
+	b.WriteString("  ln->f__ztcpListenerBrand = tynel_ascii_to_string(\"tcp-listener\");\n")
+	b.WriteString("  ln->f__zid = id;\n  ln->f_addr = addr;\n")
+	fmt.Fprintf(&b, "  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", netResObjID, netResObjID, netResObjID, netResObjID)
+	b.WriteString("  r->f_ok = ok;\n  r->f_value = ln;\n  r->f_error = err;\n")
+	fmt.Fprintf(&b, "  return %s(r);\n}", boxFn)
+	e.collHelpers[key] = fn
+	e.cloDecls = append(e.cloDecls, b.String())
+	return fn, nil
+}
+
+func (e *emitter) ensureNetConnMaker(netResObjID int) (string, error) {
+	key := fmt.Sprintf("net_conn_maker_%d", netResObjID)
+	if fn, ok := e.collHelpers[key]; ok {
+		return fn, nil
+	}
+	connObjID, err := e.findFieldType(netResObjID, "value")
+	if err != nil {
+		return "", err
+	}
+	boxFn, err := e.ensurePromiseBoxHelper(netResObjID)
+	if err != nil {
+		return "", err
+	}
+	fn := "tynel_" + key
+	var b strings.Builder
+	fmt.Fprintf(&b, "static void* %s(uint8_t ok, double id, TynelString local_addr, TynelString remote_addr, TynelString err) {\n", fn)
+	fmt.Fprintf(&b, "  TynelObj_%d* c = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", connObjID, connObjID, connObjID, connObjID)
+	b.WriteString("  c->f__ztcpConnBrand = tynel_ascii_to_string(\"tcp-conn\");\n")
+	b.WriteString("  c->f__zid = id;\n  c->f_localAddr = local_addr;\n  c->f_remoteAddr = remote_addr;\n")
+	fmt.Fprintf(&b, "  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", netResObjID, netResObjID, netResObjID, netResObjID)
+	b.WriteString("  r->f_ok = ok;\n  r->f_value = c;\n  r->f_error = err;\n")
+	fmt.Fprintf(&b, "  return %s(r);\n}", boxFn)
+	e.collHelpers[key] = fn
+	e.cloDecls = append(e.cloDecls, b.String())
+	return fn, nil
+}
+
+func (e *emitter) ensureNetReadMaker(readObjID int) (string, error) {
+	key := fmt.Sprintf("net_read_maker_%d", readObjID)
+	if fn, ok := e.collHelpers[key]; ok {
+		return fn, nil
+	}
+	boxFn, err := e.ensurePromiseBoxHelper(readObjID)
+	if err != nil {
+		return "", err
+	}
+	fn := "tynel_" + key
+	var b strings.Builder
+	fmt.Fprintf(&b, "static void* %s(uint8_t ok, TynelBytes* data, uint8_t eof, TynelString err) {\n", fn)
+	fmt.Fprintf(&b, "  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", readObjID, readObjID, readObjID, readObjID)
+	b.WriteString("  r->f_ok = ok;\n  r->f_data = data;\n  r->f_eof = eof;\n  r->f_error = err;\n")
+	fmt.Fprintf(&b, "  return %s(r);\n}", boxFn)
+	e.collHelpers[key] = fn
+	e.cloDecls = append(e.cloDecls, b.String())
+	return fn, nil
+}
+
+func (e *emitter) ensureNetWriteMaker(netResObjID int) (string, error) {
+	key := fmt.Sprintf("net_write_maker_%d", netResObjID)
+	if fn, ok := e.collHelpers[key]; ok {
+		return fn, nil
+	}
+	boxFn, err := e.ensurePromiseBoxHelper(netResObjID)
+	if err != nil {
+		return "", err
+	}
+	fn := "tynel_" + key
+	var b strings.Builder
+	fmt.Fprintf(&b, "static void* %s(uint8_t ok, double written, TynelString err) {\n", fn)
+	fmt.Fprintf(&b, "  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", netResObjID, netResObjID, netResObjID, netResObjID)
+	b.WriteString("  r->f_ok = ok;\n  r->f_value = written;\n  r->f_error = err;\n")
+	fmt.Fprintf(&b, "  return %s(r);\n}", boxFn)
+	e.collHelpers[key] = fn
+	e.cloDecls = append(e.cloDecls, b.String())
+	return fn, nil
+}
+
+func (e *emitter) ensureNetHttpRespMaker(netResObjID int) (string, error) {
+	key := fmt.Sprintf("net_http_resp_maker_%d", netResObjID)
+	if fn, ok := e.collHelpers[key]; ok {
+		return fn, nil
+	}
+	respObjID, err := e.findFieldType(netResObjID, "value")
+	if err != nil {
+		return "", err
+	}
+	hdrArrID, err := e.findFieldType(respObjID, "headers")
+	if err != nil {
+		return "", err
+	}
+	hdrObjID := e.types[hdrArrID].Element
+	boxFn, err := e.ensurePromiseBoxHelper(netResObjID)
+	if err != nil {
+		return "", err
+	}
+	fn := "tynel_" + key
+	var b strings.Builder
+	fmt.Fprintf(&b, "static void* %s(uint8_t ok, double status, TynelString status_text, const TynelString* h_names, const TynelString* h_vals, int32_t h_count, TynelString body, TynelString err) {\n", fn)
+	b.WriteString("  TynelSlice hdrs = { NULL, h_count, h_count };\n")
+	b.WriteString("  if (h_count > 0) {\n")
+	fmt.Fprintf(&b, "    TynelObj_%d** arr = (TynelObj_%d**)tynel_alloc((size_t)h_count * sizeof(TynelObj_%d*), %d);\n", hdrObjID, hdrObjID, hdrObjID, hdrArrID)
+	b.WriteString("    for (int32_t i = 0; i < h_count; i++) {\n")
+	fmt.Fprintf(&b, "      TynelObj_%d* h = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", hdrObjID, hdrObjID, hdrObjID, hdrObjID)
+	b.WriteString("      h->f_name = h_names[i];\n      h->f_value = h_vals[i];\n      arr[i] = h;\n    }\n    hdrs.data = arr;\n  }\n")
+	fmt.Fprintf(&b, "  TynelObj_%d* resp = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", respObjID, respObjID, respObjID, respObjID)
+	b.WriteString("  resp->f_status = status;\n  resp->f_statusText = status_text;\n  resp->f_headers = hdrs;\n  resp->f_body = body;\n")
+	fmt.Fprintf(&b, "  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", netResObjID, netResObjID, netResObjID, netResObjID)
+	b.WriteString("  r->f_ok = ok;\n  r->f_value = resp;\n  r->f_error = err;\n")
+	fmt.Fprintf(&b, "  return %s(r);\n}", boxFn)
+	e.collHelpers[key] = fn
+	e.cloDecls = append(e.cloDecls, b.String())
+	return fn, nil
+}
+
+func (e *emitter) ensureNetHttpServerMaker(netResObjID int) (string, error) {
+	key := fmt.Sprintf("net_http_srv_maker_%d", netResObjID)
+	if fn, ok := e.collHelpers[key]; ok {
+		return fn, nil
+	}
+	srvObjID, err := e.findFieldType(netResObjID, "value")
+	if err != nil {
+		return "", err
+	}
+	boxFn, err := e.ensurePromiseBoxHelper(netResObjID)
+	if err != nil {
+		return "", err
+	}
+	fn := "tynel_" + key
+	var b strings.Builder
+	fmt.Fprintf(&b, "static void* %s(uint8_t ok, double id, TynelString addr, TynelString err) {\n", fn)
+	fmt.Fprintf(&b, "  TynelObj_%d* s = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", srvObjID, srvObjID, srvObjID, srvObjID)
+	b.WriteString("  s->f__zhttpServerBrand = tynel_ascii_to_string(\"http-server\");\n")
+	b.WriteString("  s->f__zid = id;\n  s->f_addr = addr;\n")
+	fmt.Fprintf(&b, "  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", netResObjID, netResObjID, netResObjID, netResObjID)
+	b.WriteString("  r->f_ok = ok;\n  r->f_value = s;\n  r->f_error = err;\n")
+	fmt.Fprintf(&b, "  return %s(r);\n}", boxFn)
+	e.collHelpers[key] = fn
+	e.cloDecls = append(e.cloDecls, b.String())
+	return fn, nil
+}
+
+func (e *emitter) emitNetNativeExpr(ex *nir.Expr) (string, int, error) {
+	e.usedNatives = true
+	args := make([]string, len(ex.Args))
+	argTypes := make([]int, len(ex.Args))
+	for i := range ex.Args {
+		a, at, err := e.emitExpr(&ex.Args[i])
+		if err != nil {
+			return "", 0, err
+		}
+		args[i] = a
+		argTypes[i] = at
+	}
+
+	resID := ex.Type
+	resTD := e.types[resID]
+	if resTD == nil || resTD.Kind != nir.TypeKindPromise {
+		return "", 0, diagnostic.New(diagnostic.Internal, "c99.bad-net-result", "net 原生绑定 %q 返回类型 %d 不是 promise", ex.Function, resID)
+	}
+	resElemID := resTD.Element
+	var b strings.Builder
+
+	switch ex.Function {
+	case "tynel.net.dns_lookup":
+		maker, err := e.ensureNetDnsMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_net_dns_lookup_raw(%d, %s, %s)", resID, args[0], maker), resID, nil
+
+	case "tynel.net.tcp_listen":
+		maker, err := e.ensureNetListenerMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_net_tcp_listen_raw(%d, %s, %s)", resID, args[0], maker), resID, nil
+
+	case "tynel.net.tcp_accept":
+		maker, err := e.ensureNetConnMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_net_tcp_accept_raw(%d, ((%s) ? (%s)->f__zid : 0.0), %s)", resID, args[0], args[0], maker), resID, nil
+
+	case "tynel.net.tcp_listener_close":
+		maker, err := e.ensureNetStatusMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_net_tcp_listener_close_raw(%d, ((%s) ? (%s)->f__zid : 0.0), %s)", resID, args[0], args[0], maker), resID, nil
+
+	case "tynel.net.tcp_connect":
+		maker, err := e.ensureNetConnMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_net_tcp_connect_raw(%d, %s, %s, %s)", resID, args[0], args[1], maker), resID, nil
+
+	case "tynel.net.tls_connect":
+		maker, err := e.ensureNetConnMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_net_tls_connect_raw(%d, %s, %s, %s, %s, %s)", resID, args[0], args[1], args[2], args[3], maker), resID, nil
+
+	case "tynel.net.tcp_read":
+		maker, err := e.ensureNetReadMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_net_tcp_read_raw(%d, ((%s) ? (%s)->f__zid : 0.0), %s, %s)", resID, args[0], args[0], args[1], maker), resID, nil
+
+	case "tynel.net.tcp_write":
+		maker, err := e.ensureNetWriteMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_net_tcp_write_raw(%d, ((%s) ? (%s)->f__zid : 0.0), %s, %s)", resID, args[0], args[0], args[1], maker), resID, nil
+
+	case "tynel.net.tcp_close":
+		maker, err := e.ensureNetStatusMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_net_tcp_close_raw(%d, ((%s) ? (%s)->f__zid : 0.0), %s)", resID, args[0], args[0], maker), resID, nil
+
+	case "tynel.net.http_fetch":
+		maker, err := e.ensureNetHttpRespMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		optsObjID := argTypes[0]
+		hdrArrID, err := e.findFieldType(optsObjID, "headers")
+		if err != nil {
+			return "", 0, err
+		}
+		hdrObjID := e.types[hdrArrID].Element
+		key := fmt.Sprintf("net_http_fetch_wrap_%d_%d", resID, optsObjID)
+		fn, ok := e.collHelpers[key]
+		if !ok {
+			fn = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelPromise* %s(TynelObj_%d* opts) {\n", fn, optsObjID)
+			b.WriteString("  if (!opts) return tynel_net_http_fetch_raw(")
+			fmt.Fprintf(&b, "%d, (TynelString){ NULL, 0 }, (TynelString){ NULL, 0 }, NULL, NULL, 0, (TynelString){ NULL, 0 }, 0.0, %s);\n", resID, maker)
+			b.WriteString("  int32_t hc = opts->f_headers.length;\n  TynelString* hn = NULL;\n  TynelString* hv = NULL;\n")
+			b.WriteString("  if (hc > 0) {\n    hn = (TynelString*)malloc((size_t)hc * sizeof(TynelString));\n    hv = (TynelString*)malloc((size_t)hc * sizeof(TynelString));\n    if (!hn || !hv) tynel_data_error();\n")
+			fmt.Fprintf(&b, "    TynelObj_%d** arr = (TynelObj_%d**)opts->f_headers.data;\n", hdrObjID, hdrObjID)
+			b.WriteString("    for (int32_t i = 0; i < hc; i++) {\n      hn[i] = arr[i] ? arr[i]->f_name : (TynelString){ NULL, 0 };\n      hv[i] = arr[i] ? arr[i]->f_value : (TynelString){ NULL, 0 };\n    }\n  }\n")
+			fmt.Fprintf(&b, "  TynelPromise* p = tynel_net_http_fetch_raw(%d, opts->f_method, opts->f_url, hn, hv, hc, opts->f_body, opts->f_timeoutMs, %s);\n", resID, maker)
+			b.WriteString("  free(hn);\n  free(hv);\n  return p;\n}")
+			e.collHelpers[key] = fn
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fn, args[0]), resID, nil
+
+	case "tynel.net.http_get":
+		maker, err := e.ensureNetHttpRespMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_net_http_get_raw(%d, %s, %s, %s)", resID, args[0], args[1], maker), resID, nil
+
+	case "tynel.net.http_post":
+		maker, err := e.ensureNetHttpRespMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_net_http_post_raw(%d, %s, %s, %s, %s, %s)", resID, args[0], args[1], args[2], args[3], maker), resID, nil
+
+	case "tynel.net.http_serve":
+		maker, err := e.ensureNetHttpServerMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		fnTypeID := argTypes[1]
+		fnTD := e.types[fnTypeID]
+		reqObjID := fnTD.Params[0]
+		reqHdrArrID, err := e.findFieldType(reqObjID, "headers")
+		if err != nil {
+			return "", 0, err
+		}
+		reqHdrObjID := e.types[reqHdrArrID].Element
+		respObjID := e.types[fnTD.Result].Element
+		respHdrArrID, err := e.findFieldType(respObjID, "headers")
+		if err != nil {
+			return "", 0, err
+		}
+		respHdrObjID := e.types[respHdrArrID].Element
+		invKey := fmt.Sprintf("net_http_srv_inv_%d_%d_%d", fnTypeID, reqObjID, respObjID)
+		invFn, ok := e.collHelpers[invKey]
+		if !ok {
+			invFn = "tynel_" + invKey
+			fmt.Fprintf(&b, "static void %s(TynelClosure fn, TynelString method, TynelString path, TynelString raw_query, const TynelString* req_h_names, const TynelString* req_h_vals, int32_t req_h_count, TynelString req_body, double* out_status, TynelString** out_h_names, TynelString** out_h_vals, int32_t* out_h_count, TynelString* out_body) {\n", invFn)
+			b.WriteString("  TynelSlice rhdrs = { NULL, req_h_count, req_h_count };\n")
+			b.WriteString("  if (req_h_count > 0) {\n")
+			fmt.Fprintf(&b, "    TynelObj_%d** arr = (TynelObj_%d**)tynel_alloc((size_t)req_h_count * sizeof(TynelObj_%d*), %d);\n", reqHdrObjID, reqHdrObjID, reqHdrObjID, reqHdrArrID)
+			b.WriteString("    for (int32_t i = 0; i < req_h_count; i++) {\n")
+			fmt.Fprintf(&b, "      TynelObj_%d* h = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", reqHdrObjID, reqHdrObjID, reqHdrObjID, reqHdrObjID)
+			b.WriteString("      h->f_name = req_h_names[i];\n      h->f_value = req_h_vals[i];\n      arr[i] = h;\n    }\n    rhdrs.data = arr;\n  }\n")
+			fmt.Fprintf(&b, "  TynelObj_%d* req = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", reqObjID, reqObjID, reqObjID, reqObjID)
+			b.WriteString("  req->f_method = method;\n  req->f_path = path;\n  req->f_rawQuery = raw_query;\n  req->f_headers = rhdrs;\n  req->f_body = req_body;\n")
+			fmt.Fprintf(&b, "  TynelPromise* p = tynel_invoke_%d(fn, req);\n", fnTypeID)
+			fmt.Fprintf(&b, "  void* raw_v = tynel_promise_await_raw(p);\n  TynelObj_%d* r = raw_v ? *(TynelObj_%d**)raw_v : NULL;\n", respObjID, respObjID)
+			b.WriteString("  if (!r) { *out_status = 500.0; *out_h_names = NULL; *out_h_vals = NULL; *out_h_count = 0; *out_body = (TynelString){ NULL, 0 }; return; }\n")
+			b.WriteString("  *out_status = r->f_status;\n  *out_body = r->f_body;\n")
+			b.WriteString("  int32_t hc = r->f_headers.length;\n  *out_h_count = hc;\n  *out_h_names = NULL;\n  *out_h_vals = NULL;\n")
+			b.WriteString("  if (hc > 0) {\n    TynelString* hn = (TynelString*)malloc((size_t)hc * sizeof(TynelString));\n    TynelString* hv = (TynelString*)malloc((size_t)hc * sizeof(TynelString));\n    if (!hn || !hv) tynel_data_error();\n")
+			fmt.Fprintf(&b, "    TynelObj_%d** harr = (TynelObj_%d**)r->f_headers.data;\n", respHdrObjID, respHdrObjID)
+			b.WriteString("    for (int32_t i = 0; i < hc; i++) {\n      hn[i] = harr[i] ? harr[i]->f_name : (TynelString){ NULL, 0 };\n      hv[i] = harr[i] ? harr[i]->f_value : (TynelString){ NULL, 0 };\n    }\n    *out_h_names = hn;\n    *out_h_vals = hv;\n  }\n}")
+			e.collHelpers[invKey] = invFn
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("tynel_net_http_serve_raw(%d, %s, %s, %s, %s)", resID, args[0], args[1], invFn, maker), resID, nil
+
+	case "tynel.net.http_server_close":
+		maker, err := e.ensureNetStatusMaker(resElemID)
+		if err != nil {
+			return "", 0, err
+		}
+		return fmt.Sprintf("tynel_net_http_server_close_raw(%d, ((%s) ? (%s)->f__zid : 0.0), %s)", resID, args[0], args[0], maker), resID, nil
+	}
+
+	return "", 0, diagnostic.New(diagnostic.Internal, "c99.bad-net-native", "未处理的 net 原生绑定 %q", ex.Function)
+}

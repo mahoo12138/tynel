@@ -231,14 +231,14 @@
         },
         "exprOps": {
           "total": 32,
-          "supported": 31,
-          "limited": 1,
+          "supported": 32,
+          "limited": 0,
           "unsupported": 0
         },
         "features": {
           "total": 16,
-          "supported": 15,
-          "limited": 1,
+          "supported": 16,
+          "limited": 0,
           "unsupported": 0
         }
       },
@@ -306,7 +306,7 @@
           "is": "supported",
           "len": "supported",
           "local": "supported",
-          "native": "limited",
+          "native": "supported",
           "newError": "supported",
           "not": "supported",
           "null": "supported",
@@ -335,7 +335,7 @@
           "exceptions": "supported",
           "first-class-classes": "supported",
           "gc": "supported",
-          "native-abi": "limited",
+          "native-abi": "supported",
           "objects": "supported",
           "strings": "supported",
           "tuples": "supported",

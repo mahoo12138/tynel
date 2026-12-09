@@ -177,7 +177,7 @@ func TestC99NativeStdlibMathIoTestProcessText(t *testing.T) {
 			Params: []nir.Param{},
 			Result: nir.TypeVoid,
 			Body: []nir.Stmt{
-				{Op: nir.OpDiscard, Value: nat("tynel.net.dns_lookup", nir.TypeNumber, nir.String("localhost"))},
+				{Op: nir.OpDiscard, Value: nat("tynel.unknown.not_exists", nir.TypeNumber, nir.String("localhost"))},
 				{Op: nir.OpReturn},
 			},
 		}},

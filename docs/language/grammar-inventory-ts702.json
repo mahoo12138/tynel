@@ -1049,7 +1049,7 @@
           "native"
         ],
         "gofork": "supported",
-        "c99": "limited"
+        "c99": "supported"
       },
       "sourceLocations": {
         "adapter": [
@@ -1765,7 +1765,7 @@
           "setIndex"
         ],
         "gofork": "supported",
-        "c99": "limited"
+        "c99": "supported"
       },
       "sourceLocations": {
         "adapter": [
@@ -6141,7 +6141,7 @@
           "promiseAllSettled"
         ],
         "gofork": "supported",
-        "c99": "limited"
+        "c99": "supported"
       },
       "sourceLocations": {
         "adapter": [
