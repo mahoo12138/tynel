@@ -1,0 +1,32 @@
+{
+  "id": "generics/compositional-classes-closures-async",
+  "category": "generics",
+  "entry": "main.ts",
+  "description": "验证泛型类、泛型方法、一等构造器工厂、闭包捕获 this 与可变装箱变量、ClassExpression 及 async/await + try/catch/finally 四维组合在双后端与双检查器间完全一致",
+  "specRef": "docs/language/semantics/compositional-semantics.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "r:alpha#1\nr:alpha#2\nmapped:42\ndone:alpha:1\ndoubled:42\ndone:alpha:2\ncaught:bad:21\ntok:77:true\nA@101,102\nB@201\nid:true,false,true\n",
+  "expectedEffects": [
+    "r:alpha#1",
+    "r:alpha#2",
+    "mapped:42",
+    "done:alpha:1",
+    "doubled:42",
+    "done:alpha:2",
+    "caught:bad:21",
+    "tok:77:true",
+    "A@101,102",
+    "B@201",
+    "id:true,false,true"
+  ],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "泛型类、泛型方法、一等构造器工厂、闭包捕获与 async/await + try/catch/finally 语义与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"]
+}

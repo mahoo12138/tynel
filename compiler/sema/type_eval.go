@@ -39,6 +39,7 @@ func isNonPrimitiveKind(k frontend.Kind) bool {
 		frontend.KindArray,
 		frontend.KindTuple,
 		frontend.KindFunction,
+		frontend.KindConstructor,
 		frontend.KindList,
 		frontend.KindMap,
 		frontend.KindSet,
@@ -617,8 +618,8 @@ func (e *Evaluator) matchInferWithVariance(actual, pattern *frontend.Type, infer
 			}
 		}
 		return true
-	case frontend.KindFunction:
-		if ua.Kind != frontend.KindFunction {
+	case frontend.KindFunction, frontend.KindConstructor:
+		if ua.Kind != pattern.Kind {
 			return false
 		}
 		// 函数参数处于逆变位置，翻转 variance 标志。

@@ -2346,7 +2346,7 @@ func (b *factBuilder) declarePatternBindings(pattern *ast.Node, mutable bool) {
 // declareLocals 登记函数体里的局部 const/let、catch 绑定（含解构叶绑定与匿名函数参数解构）。
 // var 不登记，骨架里它的 Decl 保持 0，能力检查据此拒绝。
 func (b *factBuilder) declareLocals(node *ast.Node) {
-	if node == nil {
+	if node == nil || ast.IsClassExpression(node) {
 		return
 	}
 	if node.Kind == ast.KindCatchClause {
