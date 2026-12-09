@@ -33,8 +33,19 @@ func TestRuntimeABIV4SnapshotAndCHeader(t *testing.T) {
 			t.Fatalf("ABI v4 布局缺少容器定义 %q", k)
 		}
 	}
-	if _, err := EncodeV4(); err != nil {
+	if !FrozenV4 {
+		t.Fatal("FrozenV4 应为 true（Stage 24 冻结基线）")
+	}
+	enc1, err := EncodeV4()
+	if err != nil {
 		t.Fatalf("EncodeV4() failed: %v", err)
+	}
+	enc2, err := EncodeV4()
+	if err != nil {
+		t.Fatalf("second EncodeV4() failed: %v", err)
+	}
+	if string(enc1) != string(enc2) {
+		t.Fatal("EncodeV4() 输出不具备确定性")
 	}
 	hdr := EmitCHeaderV4()
 	for _, want := range []string{

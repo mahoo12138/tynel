@@ -10,8 +10,10 @@ const (
 	// VersionV4 是随 Runtime 与后端解耦（Phase 2b）定义的后端中立 Runtime ABI v4 版本号。
 	// 在完整保持 ABI v3 全部标量/对象/数组/元组/联合/闭包/类/错误/Promise 布局与退出码 0..8
 	// 的基础上，增量标准化可变容器句柄布局（TynelList/TynelMap/TynelSet/TynelBytes/TynelStringBuilder）
-	// 并将 TynelError.payload 纳入标准错误结构体。
+	// 并将 TynelError.payload 纳入标准错误结构体。Stage 24 正式冻结为跨后端稳定契约。
 	VersionV4 = 4
+	// FrozenV4 表明 tynel-runtime-abi/4 已在 Stage 24 正式冻结。
+	FrozenV4 = true
 )
 
 // VersionV4String 返回写进构建记录与跨后端契约的 ABI v4 版本标识。

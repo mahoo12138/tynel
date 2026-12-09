@@ -138,7 +138,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 func Capabilities() backend.Capabilities {
 	return backend.Capabilities{
 		Name:              Name,
-		ABIVersion:        abi.VersionString(),
+		ABIVersion:        abi.VersionV4String(),
 		NIRContract:       nir.ContractVersion,
 		RequiresGoRuntime: true,
 		Targets: []string{
