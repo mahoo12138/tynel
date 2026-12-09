@@ -24,9 +24,9 @@ import (
 
 const (
 	compilerVersion      = "0.1.0"
-	compilerStage        = "Stage 23"
-	compilerStageSummary = "一等类值与构造器模型（NIR Schema 7 / Runtime ABI v3）"
-	languageSpecVersion  = "tynel-lang/0.1"
+	compilerStage        = "Stage 24"
+	compilerStageSummary = "核心语言语义、NIR Schema 7 与 Runtime ABI v4 正式冻结"
+	languageSpecVersion  = "tynel-lang/1.0"
 )
 
 // BuildOptions 控制 Release Manifest 采集行为。

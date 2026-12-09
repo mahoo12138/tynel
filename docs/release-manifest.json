@@ -3,8 +3,8 @@
   "compiler": {
     "name": "tynel",
     "version": "0.1.0",
-    "stage": "Stage 23",
-    "stageSummary": "一等类值与构造器模型（NIR Schema 7 / Runtime ABI v3）",
+    "stage": "Stage 24",
+    "stageSummary": "核心语言语义、NIR Schema 7 与 Runtime ABI v4 正式冻结",
     "gitSha": "96a4179db796077aa86e050c36e3ae3029a722a1",
     "gitShortSha": "96a4179",
     "checkerModes": [
@@ -30,7 +30,7 @@
     ]
   },
   "languageSpec": {
-    "version": "tynel-lang/0.1",
+    "version": "tynel-lang/1.0",
     "charterDoc": "LANGUAGE.md",
     "compatibilityDoc": "docs/language/compatibility.md",
     "semanticsIndexDoc": "docs/language/semantics/README.md",
@@ -67,8 +67,8 @@
   "nir": {
     "schemaVersion": 7,
     "contractVersion": "tynel-nir/7",
-    "frozen": false,
-    "frozenSchemaVersion": 6,
+    "frozen": true,
+    "frozenSchemaVersion": 7,
     "minReadableSchemaVersion": 1,
     "verifiers": [
       "compiler/nir (Go)",
@@ -89,7 +89,7 @@
     "exitCodeRange": "0..8",
     "byBackend": {
       "c99": "tynel-runtime-abi/4",
-      "gofork": "tynel-runtime-abi/1"
+      "gofork": "tynel-runtime-abi/4"
     }
   },
   "standardLibrary": {
@@ -346,7 +346,7 @@
     {
       "name": "gofork",
       "role": "production",
-      "abiVersion": "tynel-runtime-abi/1",
+      "abiVersion": "tynel-runtime-abi/4",
       "nirContract": "tynel-nir/7",
       "requiresGoRuntime": true,
       "targets": [
@@ -503,8 +503,8 @@
       "docs/validation/stage-6-tooling.md"
     ],
     "totalValidationReports": 130,
-    "latestAdr": "docs/decisions/0010-nir-schema-7-and-runtime-abi-v3.md",
-    "totalAdrs": 10,
+    "latestAdr": "docs/decisions/0011-stage-24-language-and-abi-stabilization.md",
+    "totalAdrs": 11,
     "gates": [
       "go run ./tools/release-manifest --check",
       "go run ./tools/grammar-inventory --check",

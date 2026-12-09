@@ -68,7 +68,7 @@ func TestReleaseManifestCompleteness(t *testing.T) {
 			t.Fatalf("backend %s NIRContract=%q, want %q", b.Name, b.NIRContract, nir.ContractVersion)
 		}
 	}
-	if gf := findBackend(m, "gofork"); gf == nil || gf.ABIVersion != abi.VersionString() {
+	if gf := findBackend(m, "gofork"); gf == nil || gf.ABIVersion != abi.VersionV4String() {
 		t.Fatalf("gofork backend mismatch: %+v", gf)
 	}
 	if cb := findBackend(m, "c99"); cb == nil || cb.ABIVersion != abi.VersionV4String() {

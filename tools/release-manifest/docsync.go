@@ -229,7 +229,7 @@ func renderRoadmapCoreBaseline(m *ReleaseManifest) string {
 }
 
 func renderFreezeVersionsTable(m *ReleaseManifest) string {
-	nirState := "演进中（Stage 23，ADR 0010）"
+	nirState := "演进中（Stage 24，ADR 0011）"
 	if m.NIR.Frozen {
 		nirState = "已冻结"
 	}
@@ -243,7 +243,7 @@ func renderFreezeVersionsTable(m *ReleaseManifest) string {
 		m.LanguageSpec.GrammarSummary.TotalUpstreamKinds, m.LanguageSpec.GrammarSummary.GrammarFormsTotal)
 	fmt.Fprintf(&b, "| NIR Contract | `SchemaVersion = %d`（`%s`，%s） | 无损读取迁移 Schema `%d..%d`；严格拒绝未知字段与旧版静默降级 | `compiler/nir`、`internal/backend/nircheck` |\n",
 		m.NIR.SchemaVersion, m.NIR.ContractVersion, nirState, m.NIR.MinReadableSchemaVersion, m.NIR.SchemaVersion)
-	fmt.Fprintf(&b, "| Runtime ABI | 最新 `%s`（`gofork`: `%s`，`c99`: `%s`） | 退出码 `%s` 固定；v3 在 v2 基础上增量扩展 `TynelClassMeta` / `TynelConstructor` | `compiler/abi`、`tests/native` |\n",
+	fmt.Fprintf(&b, "| Runtime ABI | 最新 `%s`（`gofork`: `%s`，`c99`: `%s`） | 退出码 `%s` 固定；v4 在 v3 基础上标准化可变容器句柄与 `TynelError.payload` 并于双后端统一冻结 | `compiler/abi`、`tests/native` |\n",
 		m.RuntimeABI.Latest, m.RuntimeABI.ByBackend["gofork"], m.RuntimeABI.ByBackend["c99"], m.RuntimeABI.ExitCodeRange)
 	fmt.Fprintf(&b, "| Native ABI | `%s`（`%d` 项绑定，摘要 `%s`） | 原生绑定以稳定 `NativeID` 与类型模式签名寻址，与宿主实现解耦 | `compiler/natives` |\n",
 		m.RuntimeABI.NativeABI, m.RuntimeABI.NativeBindings, shortHash(m.RuntimeABI.NativeDigest, 12))

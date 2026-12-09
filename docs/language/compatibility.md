@@ -2,7 +2,7 @@
 
 <!-- release-manifest:compatibility-header:start -->
 > 文档版本：2.1（接入统一 Release Manifest 与 Grammar Inventory 双真源自动同步）  
-> 当前基线：**Stage 23**（一等类值与构造器模型（NIR Schema 7 / Runtime ABI v3），`tynel 0.1.0`，基线提交 `96a4179`，NIR Schema 7 / `tynel-nir/7` / `tynel-runtime-abi/4`）  
+> 当前基线：**Stage 24**（核心语言语义、NIR Schema 7 与 Runtime ABI v4 正式冻结，`tynel 0.1.0`，基线提交 `96a4179`，NIR Schema 7 / `tynel-nir/7` / `tynel-runtime-abi/4`）  
 > 统一发布清单：[release-manifest.json](../release-manifest.json) ｜ 语法覆盖唯一真源：[grammar-inventory-ts702.json](grammar-inventory-ts702.json) ｜ [逐节点六层覆盖矩阵（Markdown）](grammar-inventory-ts702.md)  
 > 上游语法基线：`microsoft/typescript-go` 标签 `typescript/v7.0.2`，提交 `2bd066d87f5b`（共 **351** 个 `ast.Kind`）  
 > 关联文档：[语言宪章](../../LANGUAGE.md)、[长期路线图](../../ROADMAP.md)、[版本冻结与契约规范](../reference/release-v1-freeze.md)、[操作支持表](../reference/support.md)、[语义索引](semantics/README.md)
@@ -28,15 +28,15 @@
 <!-- release-manifest:compatibility-baseline-table:start -->
 | 项目 | 当前基线（由 `docs/release-manifest.json` 生成） |
 | --- | --- |
-| 编译器版本 | `tynel 0.1.0`（Stage 23，基线提交 `96a4179`） |
-| 语言规范版本 | `tynel-lang/0.1`（独立语义检查器 `compiler/sema`，支持 `default (tsgo + sema)` / `sema (TYNEL_CHECKER=sema)`） |
+| 编译器版本 | `tynel 0.1.0`（Stage 24，基线提交 `96a4179`） |
+| 语言规范版本 | `tynel-lang/1.0`（独立语义检查器 `compiler/sema`，支持 `default (tsgo + sema)` / `sema (TYNEL_CHECKER=sema)`） |
 | TypeScript 语法前端 | `microsoft/typescript-go` `typescript/v7.0.2`（提交 `2bd066d87f5b`，Apache-2.0，351 个 `ast.Kind`） |
-| 中间表示（NIR） | NIR Schema 7（`tynel-nir/7`，演进中；无损迁移 Schema `1..7`；compiler/nir (Go) + internal/backend/nircheck (Self-hosted Tynel)） |
+| 中间表示（NIR） | NIR Schema 7（`tynel-nir/7`，冻结；无损迁移 Schema `1..7`；compiler/nir (Go) + internal/backend/nircheck (Self-hosted Tynel)） |
 | Runtime & Native ABI | Runtime ABI 最新 `tynel-runtime-abi/4`（支持 `tynel-runtime-abi/1` / `tynel-runtime-abi/2` / `tynel-runtime-abi/3` / `tynel-runtime-abi/4`）；Native ABI `tynel-native-abi/1`（**333 项**原生绑定，摘要 `89aa7a199ee3`） |
 | Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，提交 `2aae1000ea1d`，补丁集 `462004ead5de`，运行时 `4475daf19669`） |
 | 标准库 | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**，摘要 `e7d8ddda93bd`） |
-| 后端与 FeatureMatrix | `c99`（differential，`tynel-runtime-abi/4`，Types 13/14、Stmts 28/28、Exprs 32/32）；`gofork`（production，`tynel-runtime-abi/1`，Types 14/14、Stmts 28/28、Exprs 32/32） |
-| CI 验证目标矩阵 | `darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64`（共 `130` 份验收报告，最新 ADR `docs/decisions/0010-nir-schema-7-and-runtime-abi-v3.md`） |
+| 后端与 FeatureMatrix | `c99`（differential，`tynel-runtime-abi/4`，Types 13/14、Stmts 28/28、Exprs 32/32）；`gofork`（production，`tynel-runtime-abi/4`，Types 14/14、Stmts 28/28、Exprs 32/32） |
+| CI 验证目标矩阵 | `darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64`（共 `130` 份验收报告，最新 ADR `docs/decisions/0011-stage-24-language-and-abi-stabilization.md`） |
 <!-- release-manifest:compatibility-baseline-table:end -->
 
 ---
