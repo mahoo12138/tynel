@@ -183,7 +183,6 @@ func (l *lowerer) classCtorTypeID(cls *frontend.Declaration) (int, error) {
 	key += "}"
 	id := l.types.intern(nir.TypeDef{
 		Kind:       nir.TypeKindConstructor,
-		Name:       cls.Name,
 		Signatures: []nir.ConstructorSignature{sig},
 		Statics:    staticsID,
 	}, key)
@@ -517,6 +516,9 @@ func (l *lowerer) lowerClassExpression(n *frontend.Node, outerSc *scope, depth i
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "类表达式 %q 缺少合法的构造器类型", cls.Name)
 	}
 	instTypeID := ctorDef.Signatures[0].Result
+	// 为类表达式实例类型附加隐藏字段 $classDesc，以支持运行时精确 instanceof 身份判定。
+	l.types.ensureObjectField(instTypeID, "$classDesc", ctorTypeID)
+	cellTypeID := l.types.ctorCellType(ctorTypeID)
 
 	// 收集类表达式体（构造器、实例字段初始化器、静态字段初始化器、static {} 代码块）捕获的自由变量。
 	// 类体内部有独立 this，不捕获外层词法 this。
@@ -525,9 +527,9 @@ func (l *lowerer) lowerClassExpression(n *frontend.Node, outerSc *scope, depth i
 		return nil, nil, err
 	}
 
-	// 降低类表达式构造器函数（捕获参数置于形参列表前端）
+	// 降低类表达式构造器函数（$selfCtorCell 与捕获参数置于形参列表前端）
 	ctorFnName := l.allocClassExprFnName(cls.Name, "ctor")
-	ctorFn, err := l.lowerClassExprCtor(cls, ctorFnName, instTypeID, captures)
+	ctorFn, err := l.lowerClassExprCtor(cls, ctorFnName, instTypeID, cellTypeID, captures)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -545,11 +547,11 @@ func (l *lowerer) lowerClassExpression(n *frontend.Node, outerSc *scope, depth i
 		l.lifted = append(l.lifted, *mFn)
 	}
 
-	// 若类表达式包含静态字段初始化或 static {} 代码块，生成 StaticInit($self, captures...) 函数
+	// 若类表达式包含静态字段初始化或 static {} 代码块，生成 StaticInit($self, $selfCtorCell, captures...) 函数
 	staticInitName := ""
 	if l.hasClassStaticInit(cls) {
 		staticInitName = l.allocClassExprFnName(cls.Name, "staticInit")
-		siFn, err := l.lowerClassExprStaticInit(cls, staticInitName, ctorTypeID, captures)
+		siFn, err := l.lowerClassExprStaticInit(cls, staticInitName, ctorTypeID, cellTypeID, captures)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -568,13 +570,24 @@ func (l *lowerer) lowerClassExpression(n *frontend.Node, outerSc *scope, depth i
 		}
 	}
 
-	capItems := make([]nir.Expr, len(captures))
+	pos := l.pos(n.Start)
+	cellLocal := l.tempName()
+	l.addTempBinding(outerSc, cellLocal, cellTypeID, pos)
+	pre = append(pre, nir.Stmt{
+		Op:   nir.OpAlloc,
+		Name: cellLocal,
+		Type: cellTypeID,
+		Pos:  pos,
+	})
+
+	capItems := make([]nir.Expr, 1+len(captures))
+	capItems[0] = *localExpr(cellLocal, pos)
 	for i, c := range captures {
-		capItems[i] = *c.valueExpr
+		capItems[1+i] = *c.valueExpr
 	}
 
 	clsLocal := l.tempName()
-	l.addTempBinding(outerSc, clsLocal, ctorTypeID, l.pos(n.Start))
+	l.addTempBinding(outerSc, clsLocal, ctorTypeID, pos)
 	pre = append(pre, nir.Stmt{
 		Op:         nir.OpClass,
 		Name:       clsLocal,
@@ -584,9 +597,16 @@ func (l *lowerer) lowerClassExpression(n *frontend.Node, outerSc *scope, depth i
 		Function:   ctorFnName,
 		StaticInit: staticInitName,
 		Items:      capItems,
-		Pos:        l.pos(n.Start),
+		Pos:        pos,
 	})
-	return localExpr(clsLocal, l.pos(n.Start)), pre, nil
+	pre = append(pre, nir.Stmt{
+		Op:     nir.OpSetField,
+		Object: localExpr(cellLocal, pos),
+		Name:   "c",
+		Value:  localExpr(clsLocal, pos),
+		Pos:    pos,
+	})
+	return localExpr(clsLocal, pos), pre, nil
 }
 
 func (l *lowerer) allocClassExprFnName(base, suffix string) string {
@@ -676,7 +696,7 @@ func (l *lowerer) analyzeClassExprCaptures(cls *frontend.Declaration, outerSc *s
 	return items, nil
 }
 
-func (l *lowerer) lowerClassExprCtor(cls *frontend.Declaration, fnName string, instTypeID int, captures []captureItem) (*nir.Function, error) {
+func (l *lowerer) lowerClassExprCtor(cls *frontend.Declaration, fnName string, instTypeID, cellTypeID int, captures []captureItem) (*nir.Function, error) {
 	savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels := l.result, l.inAsync, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels
 	savedClass, savedStatic, savedCtor := l.currentClass, l.inStaticMethod, l.inConstructor
 	savedThisName, savedThisParam, savedThisType := l.thisName, l.thisIsParam, l.thisType
@@ -703,6 +723,10 @@ func (l *lowerer) lowerClassExprCtor(cls *frontend.Declaration, fnName string, i
 	l.beginDebugFunction(fnName)
 	sc := l.rootScope(start, length)
 	sc.params = make(map[int]string)
+
+	const selfCtorCellParam = "$selfCtorCell"
+	fn.Params = append(fn.Params, nir.Param{Name: selfCtorCellParam, Type: cellTypeID, Pos: l.pos(start)})
+	l.addDebugLocal(sc, selfCtorCellParam, selfCtorCellParam, nir.DebugLocalParameter, cellTypeID, l.pos(start), false)
 
 	capArrowBindings := make(map[string]arrowParamBinding)
 	for _, capItem := range captures {
@@ -780,6 +804,18 @@ func (l *lowerer) lowerClassExprCtor(cls *frontend.Declaration, fnName string, i
 		Type: instTypeID,
 		Pos:  l.pos(start),
 	})
+	body = append(body, nir.Stmt{
+		Op:     nir.OpSetField,
+		Object: localExpr(thisName, l.pos(start)),
+		Name:   "$classDesc",
+		Value: &nir.Expr{
+			Op:      nir.OpField,
+			Name:    "c",
+			Operand: &nir.Expr{Op: nir.OpParam, Name: selfCtorCellParam, Pos: l.pos(start)},
+			Pos:     l.pos(start),
+		},
+		Pos: l.pos(start),
+	})
 
 	for _, pe := range entries {
 		param := pe.decl
@@ -849,7 +885,7 @@ func (l *lowerer) lowerClassExprCtor(cls *frontend.Declaration, fnName string, i
 	return fn, nil
 }
 
-func (l *lowerer) lowerClassExprStaticInit(cls *frontend.Declaration, fnName string, ctorTypeID int, captures []captureItem) (*nir.Function, error) {
+func (l *lowerer) lowerClassExprStaticInit(cls *frontend.Declaration, fnName string, ctorTypeID, cellTypeID int, captures []captureItem) (*nir.Function, error) {
 	savedResult, savedAsync, savedDebug, savedScope, savedLoops, savedLabels := l.result, l.inAsync, l.debugFn, l.nextScope, l.loops, l.nextLoopLabels
 	savedClass, savedStatic, savedCtor := l.currentClass, l.inStaticMethod, l.inConstructor
 	savedThisName, savedThisParam, savedThisType := l.thisName, l.thisIsParam, l.thisType
@@ -876,6 +912,10 @@ func (l *lowerer) lowerClassExprStaticInit(cls *frontend.Declaration, fnName str
 	selfName := "$self"
 	fn.Params = append(fn.Params, nir.Param{Name: selfName, Type: ctorTypeID, Pos: pos})
 	l.addDebugLocal(sc, selfName, "this", nir.DebugLocalParameter, ctorTypeID, pos, false)
+
+	const selfCtorCellParam = "$selfCtorCell"
+	fn.Params = append(fn.Params, nir.Param{Name: selfCtorCellParam, Type: cellTypeID, Pos: pos})
+	l.addDebugLocal(sc, selfCtorCellParam, selfCtorCellParam, nir.DebugLocalParameter, cellTypeID, pos, false)
 
 	capArrowBindings := make(map[string]arrowParamBinding)
 	for _, capItem := range captures {
@@ -954,7 +994,22 @@ func (l *lowerer) lowerClassExprStaticInit(cls *frontend.Declaration, fnName str
 	return fn, nil
 }
 
+// classUsesClassValStatics 报告具名一等类是否应将静态字段统一存储于其构造器描述符的 .statics 字段中，
+// 以确保 Foo.x 与 CtorRef.x 共享同一份运行时存储槽位。
+func (l *lowerer) classUsesClassValStatics(cls *frontend.Declaration) bool {
+	if cls == nil || !l.firstClassDecls[cls.ID] || l.classExprIDs[cls.ID] {
+		return false
+	}
+	for _, m := range l.classMembers[cls.ID] {
+		if m.Kind == frontend.DeclStaticField {
+			return true
+		}
+	}
+	return false
+}
+
 // lowerMetaProperty 降低 new.target 元属性。
+// 对于存在继承层次的类，按运行时 $this.$classId 精确分发到最派生具体子类的构造器描述符。
 func (l *lowerer) lowerMetaProperty(n *frontend.Node, sc *scope) (*nir.Expr, []nir.Stmt, error) {
 	if n.Op != "new.target" && n.Name != "new.target" {
 		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "不支持的 MetaProperty %q", n.Name)
@@ -970,7 +1025,69 @@ func (l *lowerer) lowerMetaProperty(n *frontend.Node, sc *scope) (*nir.Expr, []n
 	if err != nil {
 		return nil, nil, err
 	}
-	return &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: l.pos(n.Start)}, nil, nil
+	pos := l.pos(n.Start)
+	baseExpr := &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: pos}
+	if !l.isHierarchyClass(cls.ID) || l.thisName == "" {
+		return baseExpr, nil, nil
+	}
+	baseTypeID := l.classValTypeID[cls.ID]
+	var subCases []struct {
+		classID int
+		gName   string
+	}
+	for _, subID := range l.classSubtree[cls.ID] {
+		if subID == cls.ID {
+			continue
+		}
+		subCls := l.classesByID[subID]
+		if subCls == nil || subCls.Abstract {
+			continue
+		}
+		subGlobal, err := l.ensureClassValGlobal(subCls, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		if l.classValTypeID[subID] != baseTypeID {
+			continue
+		}
+		subCases = append(subCases, struct {
+			classID int
+			gName   string
+		}{classID: subID, gName: subGlobal})
+	}
+	if len(subCases) == 0 {
+		return baseExpr, nil, nil
+	}
+	cidTmp := l.tempName()
+	cidRead := &nir.Expr{
+		Op:      nir.OpField,
+		Name:    "$classId",
+		Operand: l.thisExpr(n.Start),
+		Pos:     pos,
+	}
+	pre := []nir.Stmt{l.emitTemp(sc, cidTmp, cidRead, pos, nir.TypeNumber)}
+	res := baseExpr
+	for _, scase := range subCases {
+		selTmp := l.tempName()
+		l.addTempBinding(sc, selTmp, baseTypeID, pos)
+		pre = append(pre, nir.Stmt{
+			Op:   nir.OpSelect,
+			Name: selTmp,
+			Cond: &nir.Expr{
+				Op:       nir.OpCompare,
+				Operator: "===",
+				Left:     localExpr(cidTmp, pos),
+				Right:    numberExpr(float64(scase.classID), pos),
+				Pos:      pos,
+			},
+			ThenValue: &nir.Expr{Op: nir.OpGlobal, Name: scase.gName, Pos: pos},
+			ElseValue: res,
+			Type:      baseTypeID,
+			Pos:       pos,
+		})
+		res = localExpr(selTmp, pos)
+	}
+	return res, pre, nil
 }
 
 // tryConstructorStaticRead 尝试降低构造器值（TypeKindConstructor）上的静态字段读取为 OpField。

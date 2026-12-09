@@ -283,15 +283,22 @@ func assertCompileFailure(t *testing.T, tc CaseSpec, mode string, res *pipeline.
 		t.Fatalf("[%s] 期望退出码 %d，实际 %d；diag=%+v cap=%+v",
 			mode, tc.ExpectedExitCode, got, res.Diagnostics, res.Capability)
 	}
-	for _, f := range res.Capability {
-		if f.Code == tc.ExpectedDiagCode || strings.Contains(f.Code, tc.ExpectedDiagCode) {
-			return
+	wants := strings.Split(tc.ExpectedDiagCode, "|")
+	for _, want := range wants {
+		want = strings.TrimSpace(want)
+		if want == "" {
+			continue
 		}
-	}
-	for _, d := range res.Diagnostics {
-		codeStr := strconv.Itoa(int(d.Code))
-		if codeStr == tc.ExpectedDiagCode || "TS"+codeStr == tc.ExpectedDiagCode || strings.Contains(d.Message, tc.ExpectedDiagCode) {
-			return
+		for _, f := range res.Capability {
+			if f.Code == want || strings.Contains(f.Code, want) {
+				return
+			}
+		}
+		for _, d := range res.Diagnostics {
+			codeStr := strconv.Itoa(int(d.Code))
+			if codeStr == want || "TS"+codeStr == want || strings.Contains(d.Message, want) {
+				return
+			}
 		}
 	}
 	t.Fatalf("[%s] 未命中预期诊断码 %q；actual diag=%+v cap=%+v",

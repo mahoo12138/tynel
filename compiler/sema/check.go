@@ -1078,8 +1078,13 @@ func (c *checker) effectiveType(n *frontend.Node, env map[int]*frontend.Type) *f
 		if t, ok := env[n.Target]; ok && t != nil {
 			return t
 		}
-		if d, ok := c.decls[n.Target]; ok && d.Type != nil {
-			return d.Type
+		if d, ok := c.decls[n.Target]; ok {
+			if d.Kind == frontend.DeclClass && n.Type != nil {
+				return n.Type
+			}
+			if d.Type != nil {
+				return d.Type
+			}
 		}
 		if n.Type != nil {
 			return n.Type

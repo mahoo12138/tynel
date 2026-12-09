@@ -1416,7 +1416,7 @@ func (l *lowerer) forInStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 	seenProp := make(map[string]bool, len(targetType.Properties))
 	hasOptional := false
 	addProp := func(name string) {
-		if name == "" || seenProp[name] || name == "$classId" || name == "$err" || strings.HasPrefix(name, "$priv$") {
+		if name == "" || seenProp[name] || name == "$classId" || name == "$classDesc" || name == "$err" || strings.HasPrefix(name, "$priv$") {
 			return
 		}
 		np := nirProps[name]
@@ -1770,15 +1770,15 @@ func (l *lowerer) assignment(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 		if stmts, handled, err := l.tryAccessorWrite(n, target, rhs, sc); handled {
 			return stmts, err
 		}
-		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
+		if st, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
 			if err != nil {
 				return nil, err
 			}
-			value, pre, err := l.valueAs(rhs, wantID, "赋值右侧", sc, 1)
+			value, pre, err := l.valueAs(rhs, st.wantID, "赋值右侧", sc, 1)
 			if err != nil {
 				return nil, err
 			}
-			return append(pre, nir.Stmt{Op: nir.OpSetGlobal, Name: gName, Value: value, Pos: l.pos(n.Start)}), nil
+			return append(pre, st.writeStmt(value, l.pos(n.Start))), nil
 		}
 		if stmts, handled, err := l.tryConstructorStaticWrite(n, target, rhs, sc); handled {
 			return stmts, err
@@ -2029,16 +2029,16 @@ func (l *lowerer) compoundAssignment(n *frontend.Node, sc *scope) ([]nir.Stmt, e
 		if stmts, handled, err := l.tryAccessorCompoundWrite(n, target, rhs, op, sc); handled {
 			return stmts, err
 		}
-		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
+		if st, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
 			if err != nil {
 				return nil, err
 			}
-			oldExpr := &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: l.pos(target.Start)}
-			value, pre, err := l.compoundOpExpr(n, op, wantID, oldExpr, rhs, sc)
+			oldExpr := st.readExpr(l.pos(target.Start))
+			value, pre, err := l.compoundOpExpr(n, op, st.wantID, oldExpr, rhs, sc)
 			if err != nil {
 				return nil, err
 			}
-			return append(pre, nir.Stmt{Op: nir.OpSetGlobal, Name: gName, Value: value, Pos: l.pos(n.Start)}), nil
+			return append(pre, st.writeStmt(value, l.pos(n.Start))), nil
 		}
 		baseName, prop, pre, err := l.lowerFieldTarget(target, sc)
 		if err != nil {
@@ -2191,15 +2191,15 @@ func (l *lowerer) logicalCompoundAssignment(n *frontend.Node, sc *scope) ([]nir.
 		if stmts, handled, err := l.tryAccessorLogicalCompoundWrite(n, target, rhs, sc); handled {
 			return stmts, err
 		}
-		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
+		if st, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
 			if err != nil {
 				return nil, err
 			}
 			oldName := l.tempName()
-			oldRead := &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: l.pos(target.Start)}
-			pre := []nir.Stmt{l.emitTemp(sc, oldName, oldRead, l.pos(target.Start), wantID)}
-			return buildIf(pre, localExpr(oldName, l.pos(target.Start)), wantID, func(rhsVal *nir.Expr) nir.Stmt {
-				return nir.Stmt{Op: nir.OpSetGlobal, Name: gName, Value: rhsVal, Pos: l.pos(n.Start)}
+			oldRead := st.readExpr(l.pos(target.Start))
+			pre := []nir.Stmt{l.emitTemp(sc, oldName, oldRead, l.pos(target.Start), st.wantID)}
+			return buildIf(pre, localExpr(oldName, l.pos(target.Start)), st.wantID, func(rhsVal *nir.Expr) nir.Stmt {
+				return st.writeStmt(rhsVal, l.pos(n.Start))
 			})
 		}
 		baseName, prop, pre, err := l.lowerFieldTarget(target, sc)
@@ -2308,21 +2308,21 @@ func (l *lowerer) incDecStatement(n *frontend.Node, sc *scope) ([]nir.Stmt, erro
 		if stmts, handled, err := l.tryAccessorIncDec(n, target, op, sc); handled {
 			return stmts, err
 		}
-		if gName, wantID, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
+		if st, handled, err := l.resolveStaticFieldWriteTarget(target); handled {
 			if err != nil {
 				return nil, err
 			}
-			if wantID != nir.TypeNumber {
-				return nil, l.fail(target.Start, "lower.bad-type", "自增自减 %q 只支持 number，实际为 %s", n.Op, l.typeLabel(wantID))
+			if st.wantID != nir.TypeNumber {
+				return nil, l.fail(target.Start, "lower.bad-type", "自增自减 %q 只支持 number，实际为 %s", n.Op, l.typeLabel(st.wantID))
 			}
 			value := &nir.Expr{
 				Op:       nir.OpBinary,
 				Operator: op,
-				Left:     &nir.Expr{Op: nir.OpGlobal, Name: gName, Pos: l.pos(target.Start)},
+				Left:     st.readExpr(l.pos(target.Start)),
 				Right:    numberExpr(1, l.pos(n.Start)),
 				Pos:      l.pos(n.Start),
 			}
-			return []nir.Stmt{{Op: nir.OpSetGlobal, Name: gName, Value: value, Pos: l.pos(n.Start)}}, nil
+			return []nir.Stmt{st.writeStmt(value, l.pos(n.Start))}, nil
 		}
 		baseName, prop, pre, err := l.lowerFieldTarget(target, sc)
 		if err != nil {

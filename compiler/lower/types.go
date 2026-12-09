@@ -1119,8 +1119,35 @@ func (t *typeTable) buildConstructor(typ *frontend.Type, depth int) (nir.TypeDef
 	key.WriteByte('}')
 	return nir.TypeDef{
 		Kind:       nir.TypeKindConstructor,
-		Name:       typ.Name,
 		Signatures: sigs,
 		Statics:    staticsID,
 	}, key.String(), nil
+}
+
+// ensureObjectField 确保对象类型定义包含指定隐藏字段（例如 ClassExpression 实例的 $classDesc）。
+func (t *typeTable) ensureObjectField(objTypeID int, fieldName string, fieldTypeID int) {
+	def := t.objectDef(objTypeID)
+	if def == nil {
+		return
+	}
+	for _, p := range def.Properties {
+		if p.Name == fieldName {
+			return
+		}
+	}
+	def.Properties = append(def.Properties, nir.TypeProperty{
+		Name: fieldName,
+		Type: fieldTypeID,
+	})
+}
+
+// ctorCellType 返回用于回填 ClassExpression 自身构造器描述符的单字段 cell 对象类型。
+func (t *typeTable) ctorCellType(ctorTypeID int) int {
+	key := fmt.Sprintf("ctorcell{%d}", ctorTypeID)
+	return t.intern(nir.TypeDef{
+		Kind: nir.TypeKindObject,
+		Properties: []nir.TypeProperty{
+			{Name: "c", Type: ctorTypeID},
+		},
+	}, key)
 }
