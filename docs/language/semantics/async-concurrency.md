@@ -1,7 +1,8 @@
-# 异步与结构化并发语义 RFC（Stage 8）
+# 异步与结构化并发语义规范
 
-> 状态：RFC 草案（2026-12-02，面向 `S8.1`–`S8.2` 实施）
-> 关联：[Stage 8 实施计划](../../plans/stage-8.md)、[错误模型与栈展开 RFC](errors.md)、[ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)
+> 状态：**已定义（Stage 24 冻结基线）**
+> 生效版本：`tynel-lang/1.0` · NIR Schema `7` · Runtime ABI `v4`
+> 关联：[并发内存模型规范](memory-model.md)、[组合语义规范](compositional-semantics.md)、[错误模型与栈展开 RFC](errors.md)、[ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md)
 
 ## 1. 设计原则
 

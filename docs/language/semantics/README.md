@@ -60,7 +60,8 @@
 | 泛型、类、闭包与异步组合语义 | 泛型类/方法单态化与构造器工厂、箭头函数词法 `this` 与可变装箱捕获、`ClassExpression` 独立运行时身份、`async` 方法跨 `await` 的 `this` 存活与 `try/catch/finally` 异常转拒绝；GoFork 与 C99 双后端严格对拍 | [组合语义规范](compositional-semantics.md)、[泛型 RFC](generics.md)、[函数与闭包 RFC](functions.md) |
 | 展开（`spread`）与 `in` 缩窄 | 静态形状下的 `[...xs]`、`{ ...a, ...b }`、`fn(...args)` 调用点展开与静态字符串键 `"prop" in obj` 缩窄；保持从左到右求值与数组引用隔离 | [S7.5 验收](../../validation/s7-05-spread-and-in-narrowing.md) |
 | `enum`、函数重载与模块默认导出/`export *` | 确定性数字/字符串 `enum`（含 `switch` 穷尽检查）、同文件函数/方法重载、`export default` / 默认与混合导入、`export * from`（含冲突导出检测）；拒绝 `const enum`、计算成员与反向映射 | [S7.6 验收](../../validation/s7-06-enum-overloads-and-modules.md) |
-| 内存与对象身份（部分定义） | 静态对象与 `class` 实例有用户可见的引用身份：`===` 比较指针，不比较字段；数组和元组暂时没有身份比较。ABI v1 预览固定了对象、数组、元组、联合、类实例与字符串的 GC 可见指针布局；长期独立 GC 契约仍未定义 | [Runtime ABI v1](../../reference/runtime-abi.md)、[S2.2 验收](../../validation/s2-02-objects.md)、[Stage 7 综合验收](../../validation/stage-7-errors-and-syntax.md) |
+| 异步与结构化并发 | `async`/`await`、`Promise<T>`（单次落定与异常转拒绝）、`Promise.resolve/reject/all/race/allSettled`、`@tynel/async`（`Task`/`TaskGroup`/`CancellationToken`/`Deferred`/`Timer`/`Ticker`/`mapConcurrent`）与 `@tynel/sync`（`Channel`/`Select`/`Mutex`/`RWMutex`/`Semaphore`/`Cond`/`WaitGroup`/`Once`/`AtomicInt`/`AtomicBool`） | [异步与并发规范](async-concurrency.md)、[组合语义规范](compositional-semantics.md) |
+| 并发内存模型与对象身份 | DRF-SC 内存模型：冻结程序顺序、模块初始化、Task Spawn/Await、Deferred、Channel、Mutex/RWMutex/Semaphore/WaitGroup/Once 及 Atomic SeqCst 的 Happens-Before 偏序规则；静态对象与 `class` 实例保持引用身份（`===` 比较指针）与跨任务 GC 可见性 | [并发内存模型规范](memory-model.md)、[Runtime ABI 规范](../../reference/runtime-abi.md) |
 
 标为「部分定义」的行只覆盖已经实现并通过验证的子集：字符串有最小闭环，对象有静态形状第一个切片，数组和元组有字面量、索引与长度，联合有可空两成员切片，函数值有无捕获箭头与间接调用切片，泛型有函数单态化切片；未覆盖部分不能从当前实现类推。
 
@@ -77,9 +78,7 @@
 | 泛型表示（扩展） | 已确认（泛型接口与类型别名规划于 `S6B.4`） | 泛型接口与泛型别名单态化（`S6B.4`）；显式类型实参、默认类型参数与约束驱动操作 | [泛型 RFC](generics.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
 | 一元取负 `-x`、取余 `%` 与 32 位位运算 | 已计划（`S6B.2`） | `math.Mod` 与 `-0`/`NaN` 边界、ECMA-262 `ToInt32`/`ToUint32` 与移位掩码（`S6B.2`）；`bigint` 与定宽整数继续延后 | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
 | 模板插值与工程级 `@tynel/*` 标准库扩展 | 已计划（`S6B.6`、`S6B.8`–`S6B.12`） | 模板插值格式化边界（`S6B.6`）；`Map`/`Set` `SameValueZero`（`S6B.8`）；`StringBuilder`/UTF-8 换算（`S6B.9`）；`Bytes`/SHA-256/`fs` 二进制（`S6B.10`）；无反射 `JsonValue`（`S6B.11`）；stdin 与受控 `exec`（`S6B.12`） | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
-| 异步与 Promise | RFC 草案（规划于 `S8.1`–`S8.2`） | `Promise<T>` 语义；受控调度器；`async` / `await` 求值顺序；与 `@tynel/net` 及原生 I/O 的关系 | [异步与并发 RFC](async-concurrency.md)、[Stage 8 计划](../../plans/stage-8.md) |
-| 内存管理与 GC（预览） | 已确认（Runtime ABI v2 解耦规划于 Stage 10） | ABI v1 已固定 GC 可见指针布局与退出状态；Stage 10 抽离 Runtime ABI v2 并解耦 Go 内部布局绑定 | [Runtime ABI v1](../../reference/runtime-abi.md)、[ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) |
-| 用户态并发 | RFC 草案（规划于 `S8.2`） | 结构化并发任务模型、取消与超时；不向公共语言面暴露 goroutine 或 channel | [异步与并发 RFC](async-concurrency.md)、[Stage 8 计划](../../plans/stage-8.md) |
+| 异步、结构化并发与内存模型 | 已转正（见第 2 节 Stage 24 冻结基线） | 已完成 `async`/`await`、`@tynel/async`、`@tynel/sync` 与 DRF-SC Happens-Before 内存模型双后端冻结 | [并发内存模型规范](memory-model.md)、[异步与并发规范](async-concurrency.md) |
 | FFI 与 Native ABI | 部分定义（Stage 6B/7 保持 196 项绑定零破坏兼容） | `tynel-native-abi/1` 向后兼容增补；通用 C FFI 与跨语言生命周期待后续切片 | [Stage 7 综合验收](../../validation/stage-7-errors-and-syntax.md) |
 | 高级类型演算与自有类型检查器 | 已计划（规划于 Stage 9） | 自有 Checker 下的交叉/`keyof`/索引访问/映射类型与泛型约束（Stage 9）；`bigint` 延后 | [ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) |
 
