@@ -177,7 +177,7 @@ func TestC99NativeStdlibMathIoTestProcessText(t *testing.T) {
 			Params: []nir.Param{},
 			Result: nir.TypeVoid,
 			Body: []nir.Stmt{
-				{Op: nir.OpDiscard, Value: nat("tynel.time.now_unix_ms", nir.TypeNumber)},
+				{Op: nir.OpDiscard, Value: nat("tynel.regex.compile", nir.TypeNumber, nir.String("a"))},
 				{Op: nir.OpReturn},
 			},
 		}},

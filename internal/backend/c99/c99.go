@@ -440,6 +440,7 @@ type emitter struct {
 
 func (e *emitter) emit() (string, error) {
 	var b strings.Builder
+	b.WriteString("#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n")
 	b.WriteString(abi.EmitCHeaderV4())
 	b.WriteString("\n#include <math.h>\n#include <setjmp.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#ifdef _WIN32\n#include <fcntl.h>\n#include <io.h>\n#endif\n#if defined(_WIN64) && defined(__MINGW32__)\n#define TYNEL_SETJMP(env) _setjmp((env), NULL)\n#else\n#define TYNEL_SETJMP(env) setjmp((env))\n#endif\n\n")
 	b.WriteString(c99GCHelpers)
@@ -641,6 +642,10 @@ func (e *emitter) emit() (string, error) {
 		b.WriteString(c99NativeHelpers)
 		b.WriteByte('\n')
 		b.WriteString(c99NativeExtHelpers)
+		b.WriteByte('\n')
+		b.WriteString(c99NativeP4Helpers)
+		b.WriteByte('\n')
+		b.WriteString(c99NativeSysHelpers)
 		b.WriteByte('\n')
 	}
 	if len(e.cloDecls) > 0 {
@@ -1942,6 +1947,12 @@ var c99NativeHelpers string
 //go:embed c99_natives_ext.h
 var c99NativeExtHelpers string
 
+//go:embed c99_natives_p4.h
+var c99NativeP4Helpers string
+
+//go:embed c99_natives_sys.h
+var c99NativeSysHelpers string
+
 func isGCPointerType(typeID int) bool {
 	switch typeID {
 	case nir.TypeNumber, nir.TypeBool, nir.TypeVoid, nir.TypeNull, nir.TypeUndefined:
@@ -1980,7 +1991,7 @@ func buildC99StdlibMap() map[string]string {
 		"assert_equal_number", "assert_not_equal_number", "assert_approx",
 		"assert_equal_string", "assert_not_equal_string", "assert_equal_bool",
 	)
-	register("process", "arg_count", "arg_at", "args", "exit")
+	register("process", "arg_count", "arg_at", "args", "exit", "env_keys")
 	register("text",
 		"format_bool", "char_at", "char_code_at", "from_char_code",
 		"index_of", "index_of_from", "last_index_of", "last_index_of_from",
@@ -1988,6 +1999,8 @@ func buildC99StdlibMap() map[string]string {
 		"ends_with", "ends_with_at", "slice", "slice_from",
 		"substring", "substring_from", "repeat",
 		"trim", "trim_start", "trim_end", "utf8_byte_len", "join",
+		"pad_start", "pad_end", "replace", "replace_all",
+		"to_lower_case", "to_upper_case", "split", "split_n",
 		"sb_new", "sb_with_capacity", "sb_append", "sb_append_char",
 		"sb_len", "sb_clear", "sb_to_string",
 	)
@@ -2000,7 +2013,14 @@ func buildC99StdlibMap() map[string]string {
 	register("crypto", "sha256_bytes", "sha256_hex", "sha256_string_hex")
 	register("path",
 		"is_absolute", "normalize", "join", "join_all",
-		"dirname", "basename", "basename_without_ext", "extname", "resolve_from",
+		"dirname", "basename", "basename_without_ext", "extname", "resolve_from", "relative",
+	)
+	register("encoding",
+		"base64_encode", "base64_url_encode", "hex_encode", "utf8_encode",
+		"url_encode_component", "url_encode_query",
+	)
+	register("time",
+		"monotonic_ns", "monotonic_ms", "now_unix_ms", "now_unix_sec", "sleep_ms",
 	)
 	m["tynel.text.format_number"] = "tynel_number_to_string"
 	m["tynel.async.runtime_gc"] = "tynel_async_runtime_gc"
@@ -2013,12 +2033,15 @@ func supportsC99Native(id string) bool {
 	if _, ok := c99NativeFuncMap[id]; ok {
 		return true
 	}
-	return isC99CollectionNative(id)
+	return isC99CollectionNative(id) || isC99Phase4ObjectNative(id)
 }
 
 func (e *emitter) emitNativeExpr(ex *nir.Expr) (string, int, error) {
 	if isC99CollectionNative(ex.Function) {
 		return e.emitCollectionNativeExpr(ex)
+	}
+	if isC99Phase4ObjectNative(ex.Function) {
+		return e.emitPhase4ObjectNativeExpr(ex)
 	}
 	fnName, ok := c99NativeFuncMap[ex.Function]
 	if !ok {

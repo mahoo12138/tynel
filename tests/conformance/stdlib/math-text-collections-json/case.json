@@ -2,7 +2,7 @@
   "id": "stdlib/math-text-collections-json",
   "category": "stdlib",
   "entry": "main.ts",
-  "description": "验证 @tynel/math、@tynel/text、@tynel/collections 与 @tynel/json 标准库核心契约，并确认 C99 构建前按 OpNative 显式拒绝",
+  "description": "验证 @tynel/math、@tynel/text、@tynel/collections 与 @tynel/json 标准库核心契约在 GoFork 与 C99 双后端完全一致",
   "specRef": "docs/language/compatibility.md",
   "compile": "ok",
   "expectedExitCode": 0,
@@ -10,10 +10,7 @@
   "expectedEffects": ["math=8", "text=TYNEL", "list=2", "json={\"a\":1,\"b\":\"ok\"}"],
   "backends": {
     "gofork": "supported",
-    "c99": "unsupported"
-  },
-  "backendRejectDiag": {
-    "c99": "backend.unsupported-nir-"
+    "c99": "supported"
   },
   "nodeReference": {
     "mode": "diverges",

@@ -12,9 +12,9 @@
 | :--- | :--- | :--- | :--- |
 | 1. NIR 脱离 Go 编译器内部表示 | **已解耦（95%）** | `internal/archtest` 强制拦截 | NIR JSON 与校验器零 Go IR 依赖；唯一保留差异是 `Function.Async` 为高层语义节点而非显式状态机 |
 | 2. Runtime ABI v4 完备性 | **高度完备（90%）** | `compiler/abi/v4.go` 冻结导出 | 已补齐 `TynelList`/`TynelMap`/`TynelSet`/`TynelBytes`/`TynelStringBuilder` 容器布局与 `TynelError.payload`；仅剩异步调度器/观察者接口待 Phase 4 扩展 |
-| 3. Native ABI v1 隐式 Go 假设 | **契约中立，逐步解耦（75%）** | 333 项逻辑 ID 零 Go 符号 | C99 已独立实现 137 项 Native 绑定（含 38 项泛型集合与 `tynel.async.runtime_gc`）；仅剩余 IO/并发/网络模块待 Phase 4 迁移 |
-| 4. Go GC vs C99 内存可观察语义 | **长短驻均已收敛（85%）** | ASan/UBSan + Mark-Sweep GC 回收门禁 | C99 已落地零依赖 Shadow-Stack 精确根 + 堆保守扫描 Mark-Sweep GC（循环安全点自动回收 + `runtime_gc` 显式触发），40,000+ 分配循环回收率 >99.9% 且零 ASan 告警；仅剩多线程并发分配/回收待 Phase 4 |
-| 5. 标准库 GoFork 隐式依赖 | **14/17 可移植，3/17 强耦合（70%）** | `compiler/stdlib` 声明独立 | C99 已完整原生实现 8 个核心模块（137 项绑定）；`@tynel/async`、`@tynel/sync`、`@tynel/net` 待 Phase 4 异步事件循环补齐 |
+| 3. Native ABI v1 隐式 Go 假设 | **契约中立，逐步解耦（82%）** | 333 项逻辑 ID 零 Go 符号 | C99 已独立实现 211 / 333 项 Native 绑定（覆盖 13 个完整同步模块及 `tynel.async.runtime_gc`）；仅剩余异步并发/网络/正则/扩展加密模块待 Phase 4b 迁移 |
+| 4. Go GC vs C99 内存可观察语义 | **长短驻均已收敛（85%）** | ASan/UBSan + Mark-Sweep GC 回收门禁 | C99 已落地零依赖 Shadow-Stack 精确根 + 堆保守扫描 Mark-Sweep GC（循环安全点自动回收 + `runtime_gc` 显式触发），40,000+ 分配循环回收率 >99.9% 且零 ASan 告警；仅剩多线程并发分配/回收待 Phase 4b |
+| 5. 标准库 GoFork 隐式依赖 | **14/17 可移植，3/17 强耦合（82%）** | `compiler/stdlib` 声明独立 | C99 已完整原生实现 12 个模块全部导出（含 `text`/`bytes`/`path`/`encoding`/`time`/`io`/`process`/`fs`/`json`/`math`/`collections`/`test`）及 `crypto`/`runtime_gc`（共 211 项绑定）；`@tynel/async`、`@tynel/sync`、`@tynel/net`、`@tynel/regex` 待 Phase 4b 补齐 |
 
 ---
 
@@ -94,5 +94,8 @@
    - 新增 `internal/backend/c99/c99_gc.h`，在 `TynelAllocator` 抽象下以零第三方依赖纯 ISO C99 实现 **Exact Shadow-Stack + 保守堆扫描 Mark-Sweep GC（`TynelGC`）**，替换原单调增长的 `TynelArena`。
    - 在所有函数参数、局部变量、全局变量、`try/catch/finally` 帧中自动维护精确根栈（`TynelGCRootNode`），在 `OpWhile` 循环头插入安全点（`tynel_gc_safepoint()`），并打通 `tynel.async.runtime_gc`（总计 **137 项** Native 绑定）；同时将 `TynelError` 简化为直接使用 ABI v4 `err->payload`。
    - 升级 C99 `FeatureMatrix`：`gc` 与 `dynamic-class-gc` 均提升至 `supported`；新增 `internal/backend/c99/c99_gc_test.go` 在 `-std=c99 -pedantic-errors -O2 -fsanitize=address` 下实测 40,000+ 次循环分配触发 8 次 GC、仅保留 5 个存活对象（144 字节）且零泄漏。
-4. **Phase 4（异步事件循环与并发原语）**：
-   - 引入基于 `kqueue`/`epoll` 的轻量级事件循环与任务调度器 + C11 原子操作，补齐 `@tynel/async`、`@tynel/sync`、`@tynel/net`，最终实现 C99 后端对 GoFork 的全语义独立替代。
+4. **Phase 4a（已完成 — 同步系统与编码/JSON 标准库全覆盖，211 / 333）**：
+   - 新增 `internal/backend/c99/c99_natives_p4.h` 与 `internal/backend/c99/c99_natives_sys.h`，并在 `internal/backend/c99/c99_class.go` 落地对象/联合桥接生成，净增 **74 项** Native ABI v1 原生绑定，累计达到 **211 / 333**：`@tynel/text`（44/44）、`@tynel/bytes`（16/16）、`@tynel/path`（12/12）、`@tynel/encoding`（14/14）、`@tynel/time`（9/9）、`@tynel/io`（7/7 含 stdin）、`@tynel/process`（8/8 含 `exec`/`env`）、`@tynel/fs`（18/18 POSIX 同步文件操作与确定性 errno 错误码）与 `@tynel/json`（9/9 RFC 8259 UTF-16 解析与确定性序列化）。
+   - 新增 `internal/backend/c99/c99_natives_p4_test.go` 与双后端一致性对拍用例 `tests/conformance/stdlib/phase4a-sys-stdlib-parity`（并升级 `tests/conformance/stdlib/math-text-collections-json` 为双后端 `supported`），在 `-std=c99 -pedantic-errors -O2 -fsanitize=address` 下零内存问题且与 GoFork 逐字节一致。
+5. **Phase 4b（异步事件循环与并发/网络/正则原语）**：
+   - 引入基于 `kqueue`/`epoll`/`poll` 的轻量级事件循环与任务调度器 + C11 原子操作，补齐 `@tynel/async`、`@tynel/sync`、`@tynel/regex`、`@tynel/net` 与剩余 `@tynel/crypto` 绑定（剩余 122 项），最终实现 C99 后端对 GoFork 的全语义独立替代。

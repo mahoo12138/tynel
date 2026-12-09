@@ -781,3 +781,724 @@ func (e *emitter) emitArrayNative(short string, ex *nir.Expr, args []string, arg
 	}
 	return "", 0, diagnostic.New(diagnostic.Internal, "c99.bad-array-native", "未处理的 array 原生绑定 %q", short)
 }
+
+func isC99Phase4ObjectNative(id string) bool {
+	switch id {
+	case "tynel.text.parse_int_radix",
+		"tynel.text.parse_number",
+		"tynel.text.utf16_offset_to_utf8",
+		"tynel.text.utf8_offset_to_utf16",
+		"tynel.bytes.bytes_from_hex",
+		"tynel.bytes.bytes_to_utf8",
+		"tynel.path.parse",
+		"tynel.path.format",
+		"tynel.encoding.base64_decode",
+		"tynel.encoding.base64_url_decode",
+		"tynel.encoding.hex_decode",
+		"tynel.encoding.utf8_decode",
+		"tynel.encoding.url_decode_component",
+		"tynel.encoding.url_decode_query",
+		"tynel.encoding.query_parse",
+		"tynel.encoding.query_stringify",
+		"tynel.time.format_utc_iso",
+		"tynel.time.parse_utc_iso",
+		"tynel.time.from_utc_date_time",
+		"tynel.time.to_utc_date_time",
+		"tynel.io.read_stdin_all",
+		"tynel.io.read_stdin_line",
+		"tynel.io.read_stdin_bytes",
+		"tynel.process.get_env",
+		"tynel.process.cwd",
+		"tynel.process.exec",
+		"tynel.fs.append_text_file",
+		"tynel.fs.copy_file",
+		"tynel.fs.cwd",
+		"tynel.fs.exists",
+		"tynel.fs.make_temp_dir",
+		"tynel.fs.mkdir",
+		"tynel.fs.mkdir_all",
+		"tynel.fs.read_bytes_file",
+		"tynel.fs.read_dir",
+		"tynel.fs.read_text_file",
+		"tynel.fs.realpath",
+		"tynel.fs.remove",
+		"tynel.fs.remove_all",
+		"tynel.fs.rename",
+		"tynel.fs.stat",
+		"tynel.fs.symlink_target",
+		"tynel.fs.write_bytes_file",
+		"tynel.fs.write_text_file",
+		"tynel.json.null",
+		"tynel.json.bool",
+		"tynel.json.number",
+		"tynel.json.string",
+		"tynel.json.array",
+		"tynel.json.object",
+		"tynel.json.parse",
+		"tynel.json.stringify",
+		"tynel.json.stringify_pretty":
+		return true
+	default:
+		return false
+	}
+}
+
+func (e *emitter) findFieldType(objTypeID int, fieldName string) (int, error) {
+	td, ok := e.types[objTypeID]
+	if !ok || td.Kind != nir.TypeKindObject {
+		return 0, diagnostic.New(diagnostic.Internal, "c99.bad-obj-type", "类型 %d 不是 object", objTypeID)
+	}
+	for _, p := range td.Properties {
+		if p.Name == fieldName {
+			return p.Type, nil
+		}
+	}
+	return 0, diagnostic.New(diagnostic.Internal, "c99.missing-field", "类型 %d 缺少字段 %q", objTypeID, fieldName)
+}
+
+type c99JsonMembers struct {
+	unionID int
+	nullID  int
+	boolID  int
+	numID   int
+	strID   int
+	arrID   int
+	objID   int
+	listID  int
+	mapID   int
+	entryT  string
+}
+
+func (e *emitter) resolveJsonMembers(jsonUnionID int) (*c99JsonMembers, error) {
+	td, ok := e.types[jsonUnionID]
+	if !ok || td.Kind != nir.TypeKindUnion {
+		return nil, diagnostic.New(diagnostic.Internal, "c99.bad-json-union", "JsonValue 类型 %d 不是 union", jsonUnionID)
+	}
+	jm := &c99JsonMembers{unionID: jsonUnionID}
+	for _, mid := range td.Members {
+		mtd, ok := e.types[mid]
+		if !ok || mtd.Kind != nir.TypeKindObject {
+			continue
+		}
+		if len(mtd.Properties) == 1 && mtd.Properties[0].Name == "kind" {
+			jm.nullID = mid
+			continue
+		}
+		for _, p := range mtd.Properties {
+			switch p.Name {
+			case "value":
+				switch p.Type {
+				case nir.TypeBool:
+					jm.boolID = mid
+				case nir.TypeNumber:
+					jm.numID = mid
+				case nir.TypeString:
+					jm.strID = mid
+				}
+			case "items":
+				jm.arrID = mid
+				jm.listID = p.Type
+			case "entries":
+				jm.objID = mid
+				jm.mapID = p.Type
+			}
+		}
+	}
+	if jm.nullID == 0 || jm.boolID == 0 || jm.numID == 0 || jm.strID == 0 || jm.arrID == 0 || jm.objID == 0 {
+		return nil, diagnostic.New(diagnostic.Internal, "c99.bad-json-members", "JsonValue 联合 %d 成员不完整", jsonUnionID)
+	}
+	entryT, err := e.ensureMapEntryStruct(nir.TypeString, jsonUnionID)
+	if err != nil {
+		return nil, err
+	}
+	jm.entryT = entryT
+	return jm, nil
+}
+
+func (e *emitter) ensureJsonBridge(jsonUnionID int) (*c99JsonMembers, error) {
+	jm, err := e.resolveJsonMembers(jsonUnionID)
+	if err != nil {
+		return nil, err
+	}
+	key := fmt.Sprintf("json_bridge_%d", jsonUnionID)
+	if _, ok := e.collHelpers[key]; ok {
+		return jm, nil
+	}
+	e.collHelpers[key] = "1"
+
+	uT := fmt.Sprintf("TynelUnion_%d*", jsonUnionID)
+	var b strings.Builder
+	fmt.Fprintf(&b, "static %s tynel_json_to_nir_%d(const TynelJsonNode* node);\n", uT, jsonUnionID)
+	fmt.Fprintf(&b, "static TynelJsonNode* tynel_json_from_nir_%d(%s u);\n", jsonUnionID, uT)
+
+	fmt.Fprintf(&b, "static %s tynel_json_to_nir_%d(const TynelJsonNode* node) {\n", uT, jsonUnionID)
+	fmt.Fprintf(&b, "  %s u = (%s)tynel_alloc(sizeof(TynelUnion_%d), %d);\n", uT, uT, jsonUnionID, jsonUnionID)
+	b.WriteString("  int32_t kind = node ? node->kind : 0;\n")
+	b.WriteString("  switch (kind) {\n")
+	fmt.Fprintf(&b, "    case 1: {\n      TynelObj_%d* o = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n      o->f_kind = tynel_ascii_to_string(\"boolean\"); o->f_value = node->bool_val;\n      u->tag = %d; u->v.m_%d = o; return u;\n    }\n",
+		jm.boolID, jm.boolID, jm.boolID, jm.boolID, jm.boolID, jm.boolID)
+	fmt.Fprintf(&b, "    case 2: {\n      TynelObj_%d* o = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n      o->f_kind = tynel_ascii_to_string(\"number\"); o->f_value = node->num_val;\n      u->tag = %d; u->v.m_%d = o; return u;\n    }\n",
+		jm.numID, jm.numID, jm.numID, jm.numID, jm.numID, jm.numID)
+	fmt.Fprintf(&b, "    case 3: {\n      TynelObj_%d* o = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n      o->f_kind = tynel_ascii_to_string(\"string\"); o->f_value = node->str_val;\n      u->tag = %d; u->v.m_%d = o; return u;\n    }\n",
+		jm.strID, jm.strID, jm.strID, jm.strID, jm.strID, jm.strID)
+	fmt.Fprintf(&b, "    case 4: {\n      TynelList* l = (TynelList*)tynel_alloc(sizeof(TynelList), %d);\n", jm.listID)
+	fmt.Fprintf(&b, "      if (node->item_count > 0) {\n        l->data = tynel_arena_alloc(&tynel_global_arena, (size_t)node->item_count * sizeof(%s));\n        l->length = node->item_count; l->capacity = node->item_count;\n        for (int32_t i = 0; i < node->item_count; i++) ((%s*)l->data)[i] = tynel_json_to_nir_%d(node->items[i]);\n      }\n",
+		uT, uT, jsonUnionID)
+	fmt.Fprintf(&b, "      TynelObj_%d* o = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n      o->f_kind = tynel_ascii_to_string(\"array\"); o->f_items = l;\n      u->tag = %d; u->v.m_%d = o; return u;\n    }\n",
+		jm.arrID, jm.arrID, jm.arrID, jm.arrID, jm.arrID, jm.arrID)
+	fmt.Fprintf(&b, "    case 5: {\n      TynelMap* m = (TynelMap*)tynel_alloc(sizeof(TynelMap), %d);\n", jm.mapID)
+	fmt.Fprintf(&b, "      if (node->entry_count > 0) {\n        %s* es = (%s*)tynel_arena_alloc(&tynel_global_arena, (size_t)node->entry_count * sizeof(%s));\n",
+		jm.entryT, jm.entryT, jm.entryT)
+	fmt.Fprintf(&b, "        for (int32_t i = 0; i < node->entry_count; i++) { es[i].key = node->keys[i]; es[i].val = tynel_json_to_nir_%d(node->vals[i]); es[i].alive = 1; }\n        m->entries = es; m->size = node->entry_count; m->capacity = node->entry_count;\n      }\n",
+		jsonUnionID)
+	fmt.Fprintf(&b, "      TynelObj_%d* o = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n      o->f_kind = tynel_ascii_to_string(\"object\"); o->f_entries = m;\n      u->tag = %d; u->v.m_%d = o; return u;\n    }\n",
+		jm.objID, jm.objID, jm.objID, jm.objID, jm.objID, jm.objID)
+	fmt.Fprintf(&b, "    default: {\n      TynelObj_%d* o = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n      o->f_kind = tynel_ascii_to_string(\"null\");\n      u->tag = %d; u->v.m_%d = o; return u;\n    }\n  }\n}\n",
+		jm.nullID, jm.nullID, jm.nullID, jm.nullID, jm.nullID, jm.nullID)
+
+	fmt.Fprintf(&b, "static TynelJsonNode* tynel_json_from_nir_%d(%s u) {\n", jsonUnionID, uT)
+	b.WriteString("  if (!u) return tynel_json_node_new(0);\n")
+	fmt.Fprintf(&b, "  if (u->tag == %d && u->v.m_%d) { TynelJsonNode* n = tynel_json_node_new(1); n->bool_val = u->v.m_%d->f_value; return n; }\n",
+		jm.boolID, jm.boolID, jm.boolID)
+	fmt.Fprintf(&b, "  if (u->tag == %d && u->v.m_%d) { TynelJsonNode* n = tynel_json_node_new(2); n->num_val = u->v.m_%d->f_value; return n; }\n",
+		jm.numID, jm.numID, jm.numID)
+	fmt.Fprintf(&b, "  if (u->tag == %d && u->v.m_%d) { TynelJsonNode* n = tynel_json_node_new(3); n->str_val = u->v.m_%d->f_value; return n; }\n",
+		jm.strID, jm.strID, jm.strID)
+	fmt.Fprintf(&b, "  if (u->tag == %d && u->v.m_%d) {\n    TynelJsonNode* n = tynel_json_node_new(4);\n    TynelList* l = u->v.m_%d->f_items;\n    if (l && l->length > 0) {\n      n->items = (TynelJsonNode**)tynel_arena_alloc(&tynel_global_arena, (size_t)l->length * sizeof(TynelJsonNode*));\n      n->item_count = l->length;\n      for (int32_t i = 0; i < l->length; i++) n->items[i] = tynel_json_from_nir_%d(((%s*)l->data)[i]);\n    }\n    return n;\n  }\n",
+		jm.arrID, jm.arrID, jm.arrID, jsonUnionID, uT)
+	fmt.Fprintf(&b, "  if (u->tag == %d && u->v.m_%d) {\n    TynelJsonNode* n = tynel_json_node_new(5);\n    TynelMap* m = u->v.m_%d->f_entries;\n    if (m && m->size > 0) {\n      %s* es = (%s*)m->entries;\n      n->keys = (TynelString*)tynel_arena_alloc(&tynel_global_arena, (size_t)m->size * sizeof(TynelString));\n      n->vals = (TynelJsonNode**)tynel_arena_alloc(&tynel_global_arena, (size_t)m->size * sizeof(TynelJsonNode*));\n      int32_t dst = 0;\n      for (int32_t i = 0; i < m->capacity; i++) {\n        if (es[i].alive) { n->keys[dst] = es[i].key; n->vals[dst] = tynel_json_from_nir_%d(es[i].val); dst++; }\n      }\n      n->entry_count = dst;\n    }\n    return n;\n  }\n",
+		jm.objID, jm.objID, jm.objID, jm.entryT, jm.entryT, jsonUnionID)
+	b.WriteString("  return tynel_json_node_new(0);\n}")
+	e.cloDecls = append(e.cloDecls, b.String())
+	return jm, nil
+}
+
+func (e *emitter) emitPhase4ObjectNativeExpr(ex *nir.Expr) (string, int, error) {
+	e.usedNatives = true
+	args := make([]string, len(ex.Args))
+	argTypes := make([]int, len(ex.Args))
+	for i := range ex.Args {
+		a, at, err := e.emitExpr(&ex.Args[i])
+		if err != nil {
+			return "", 0, err
+		}
+		args[i] = a
+		argTypes[i] = at
+	}
+
+	var b strings.Builder
+	resID := ex.Type
+
+	switch ex.Function {
+	case "tynel.text.parse_int_radix":
+		key := fmt.Sprintf("p4_parse_int_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString s, double radix) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = tynel_text_parse_int_radix_raw(s, radix, &r->f_value, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s, %s)", fnName, args[0], args[1]), resID, nil
+
+	case "tynel.text.parse_number":
+		key := fmt.Sprintf("p4_parse_num_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString s) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = tynel_text_parse_number_raw(s, &r->f_value, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.text.utf16_offset_to_utf8":
+		key := fmt.Sprintf("p4_u16_to_u8_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString s, double off) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = tynel_text_utf16_offset_to_utf8_raw(s, off, &r->f_value, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s, %s)", fnName, args[0], args[1]), resID, nil
+
+	case "tynel.text.utf8_offset_to_utf16":
+		key := fmt.Sprintf("p4_u8_to_u16_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString s, double off) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = tynel_text_utf8_offset_to_utf16_raw(s, off, &r->f_value, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s, %s)", fnName, args[0], args[1]), resID, nil
+
+	case "tynel.bytes.bytes_from_hex":
+		key := fmt.Sprintf("p4_bytes_from_hex_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString s) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = tynel_bytes_from_hex_raw(s, &r->f_value, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.bytes.bytes_to_utf8":
+		key := fmt.Sprintf("p4_bytes_to_utf8_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelBytes* b) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = tynel_bytes_to_utf8_raw(b, &r->f_value, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.path.parse":
+		key := fmt.Sprintf("p4_path_parse_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString p) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  tynel_path_parse_raw(p, &r->f_root, &r->f_dir, &r->f_base, &r->f_ext, &r->f_name);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.path.format":
+		parsedID := argTypes[0]
+		key := fmt.Sprintf("p4_path_format_%d", parsedID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelString %s(TynelObj_%d* p) {\n  if (!p) tynel_data_error();\n  return tynel_path_format_raw(p->f_root, p->f_dir, p->f_base, p->f_ext, p->f_name);\n}",
+				fnName, parsedID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), nir.TypeString, nil
+
+	case "tynel.encoding.base64_decode", "tynel.encoding.base64_url_decode", "tynel.encoding.hex_decode",
+		"tynel.encoding.utf8_decode", "tynel.encoding.url_decode_component", "tynel.encoding.url_decode_query":
+		short := strings.TrimPrefix(ex.Function, "tynel.encoding.")
+		rawFn := "tynel_encoding_" + short + "_raw"
+		inCT := "TynelString"
+		if short == "utf8_decode" {
+			inCT = "TynelBytes*"
+		}
+		key := fmt.Sprintf("p4_enc_%s_%d", short, resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(%s in) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = %s(in, &r->f_value, &r->f_error);\n  return r;\n}",
+				resID, fnName, inCT, resID, resID, resID, resID, rawFn)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.encoding.query_parse":
+		arrID, err := e.findFieldType(resID, "value")
+		if err != nil {
+			return "", 0, err
+		}
+		entryID := e.types[arrID].Element
+		key := fmt.Sprintf("p4_query_parse_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString raw) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
+				resID, fnName, resID, resID, resID, resID)
+			b.WriteString("  TynelSlice ks = { NULL, 0, 0 }, vs = { NULL, 0, 0 };\n")
+			b.WriteString("  r->f_ok = tynel_encoding_query_parse_raw(raw, &ks, &vs, &r->f_error);\n")
+			fmt.Fprintf(&b, "  if (r->f_ok && ks.length > 0) {\n    TynelObj_%d** out = (TynelObj_%d**)tynel_alloc((size_t)ks.length * sizeof(TynelObj_%d*), %d);\n",
+				entryID, entryID, entryID, arrID)
+			fmt.Fprintf(&b, "    for (int32_t i = 0; i < ks.length; i++) {\n      TynelObj_%d* e = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
+				entryID, entryID, entryID, entryID)
+			b.WriteString("      e->f_key = ((TynelString*)ks.data)[i]; e->f_value = ((TynelString*)vs.data)[i]; out[i] = e;\n    }\n    r->f_value = (TynelSlice){ out, ks.length, ks.length };\n  }\n  return r;\n}")
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.encoding.query_stringify":
+		arrID := argTypes[0]
+		entryID := e.types[arrID].Element
+		key := fmt.Sprintf("p4_query_stringify_%d", entryID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelString %s(TynelSlice s) {\n  if (s.length <= 0) return (TynelString){ NULL, 0 };\n", fnName)
+			fmt.Fprintf(&b, "  TynelObj_%d** arr = (TynelObj_%d**)s.data;\n", entryID, entryID)
+			b.WriteString("  TynelString* ks = (TynelString*)malloc((size_t)s.length * sizeof(TynelString));\n")
+			b.WriteString("  TynelString* vs = (TynelString*)malloc((size_t)s.length * sizeof(TynelString));\n  if (!ks || !vs) tynel_data_error();\n")
+			b.WriteString("  for (int32_t i = 0; i < s.length; i++) { ks[i] = arr[i]->f_key; vs[i] = arr[i]->f_value; }\n")
+			b.WriteString("  TynelString out = tynel_encoding_query_stringify_raw(s.length, ks, vs);\n  free(ks); free(vs); return out;\n}")
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), nir.TypeString, nil
+
+	case "tynel.time.format_utc_iso":
+		key := fmt.Sprintf("p4_time_fmt_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(double ms) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = tynel_time_format_utc_iso_raw(ms, &r->f_value, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.time.parse_utc_iso":
+		key := fmt.Sprintf("p4_time_parse_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString s) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = tynel_time_parse_utc_iso_raw(s, &r->f_value, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.time.from_utc_date_time":
+		dtID := argTypes[0]
+		key := fmt.Sprintf("p4_time_from_utc_%d_%d", resID, dtID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelObj_%d* dt) {\n  if (!dt) tynel_data_error();\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
+				resID, fnName, dtID, resID, resID, resID, resID)
+			b.WriteString("  r->f_ok = tynel_time_from_utc_raw(dt->f_year, dt->f_month, dt->f_day, dt->f_hour, dt->f_minute, dt->f_second, dt->f_millisecond, &r->f_value, &r->f_error);\n  return r;\n}")
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.time.to_utc_date_time":
+		dtID, err := e.findFieldType(resID, "value")
+		if err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_time_to_utc_%d_%d", resID, dtID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(double unix_ms) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
+				resID, fnName, resID, resID, resID, resID)
+			fmt.Fprintf(&b, "  TynelObj_%d* dt = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_value = dt;\n",
+				dtID, dtID, dtID, dtID)
+			b.WriteString("  r->f_ok = tynel_time_to_utc_raw(unix_ms, &dt->f_year, &dt->f_month, &dt->f_day, &dt->f_hour, &dt->f_minute, &dt->f_second, &dt->f_millisecond, &dt->f_weekday, &r->f_error);\n  return r;\n}")
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.io.read_stdin_all", "tynel.io.read_stdin_line", "tynel.io.read_stdin_bytes":
+		short := strings.TrimPrefix(ex.Function, "tynel.io.")
+		rawFn := "tynel_io_" + short + "_raw"
+		key := fmt.Sprintf("p4_io_%s_%d", short, resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(void) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = %s(&r->f_value, &r->f_eof, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID, rawFn)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s()", fnName), resID, nil
+
+	case "tynel.process.get_env":
+		key := fmt.Sprintf("p4_proc_getenv_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelUnion_%d* %s(TynelString name) {\n  TynelUnion_%d* u = (TynelUnion_%d*)tynel_alloc(sizeof(TynelUnion_%d), %d);\n",
+				resID, fnName, resID, resID, resID, resID)
+			fmt.Fprintf(&b, "  TynelString val = { NULL, 0 };\n  if (tynel_process_get_env_raw(name, &val)) { u->tag = %d; u->v.m_%d = val; } else { u->tag = %d; }\n  return u;\n}",
+				nir.TypeString, nir.TypeString, nir.TypeUndefined)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.process.cwd":
+		key := fmt.Sprintf("p4_proc_cwd_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(void) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = tynel_process_cwd_raw(&r->f_value, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s()", fnName), resID, nil
+
+	case "tynel.process.exec":
+		optsID := argTypes[0]
+		key := fmt.Sprintf("p4_proc_exec_%d_%d", resID, optsID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelObj_%d* opts) {\n  if (!opts) tynel_data_error();\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
+				resID, fnName, optsID, resID, resID, resID, resID)
+			b.WriteString("  r->f_ok = tynel_process_exec_raw(opts->f_program, opts->f_args, opts->f_cwd, opts->f_env, opts->f_clearEnv, opts->f_stdin, opts->f_timeoutMs, &r->f_exitCode, &r->f_stdout, &r->f_stderr, &r->f_timedOut, &r->f_errorMessage);\n  return r;\n}")
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.fs.cwd":
+		key := fmt.Sprintf("p4_fs_cwd_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(void) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = tynel_fs_cwd_raw(&r->f_value, &r->f_code, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s()", fnName), resID, nil
+
+	case "tynel.fs.read_text_file", "tynel.fs.read_bytes_file", "tynel.fs.exists",
+		"tynel.fs.read_dir", "tynel.fs.realpath", "tynel.fs.symlink_target":
+		short := strings.TrimPrefix(ex.Function, "tynel.fs.")
+		rawFn := "tynel_fs_" + short + "_raw"
+		key := fmt.Sprintf("p4_fs_%s_%d", short, resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString p) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = %s(p, &r->f_value, &r->f_code, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID, rawFn)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.fs.stat":
+		statID, err := e.findFieldType(resID, "value")
+		if err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_fs_stat_%d_%d", resID, statID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString p) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  TynelObj_%d* st = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_value = st;\n  r->f_ok = tynel_fs_stat_raw(p, &st->f_isFile, &st->f_isDir, &st->f_size, &r->f_code, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID, statID, statID, statID, statID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.fs.make_temp_dir":
+		key := fmt.Sprintf("p4_fs_mkdtemp_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString dir, TynelString prefix) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = tynel_fs_make_temp_dir_raw(dir, prefix, &r->f_value, &r->f_code, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s, %s)", fnName, args[0], args[1]), resID, nil
+
+	case "tynel.fs.mkdir", "tynel.fs.mkdir_all", "tynel.fs.remove", "tynel.fs.remove_all":
+		short := strings.TrimPrefix(ex.Function, "tynel.fs.")
+		rawFn := "tynel_fs_" + short + "_raw"
+		key := fmt.Sprintf("p4_fs_%s_%d", short, resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString p) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = %s(p, &r->f_code, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID, rawFn)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.fs.write_text_file", "tynel.fs.append_text_file", "tynel.fs.write_bytes_file",
+		"tynel.fs.rename", "tynel.fs.copy_file":
+		short := strings.TrimPrefix(ex.Function, "tynel.fs.")
+		rawFn := "tynel_fs_" + short + "_raw"
+		arg2CT := "TynelString"
+		if short == "write_bytes_file" {
+			arg2CT = "TynelBytes*"
+		}
+		key := fmt.Sprintf("p4_fs_%s_%d", short, resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString a, %s b) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  r->f_ok = %s(a, b, &r->f_code, &r->f_error);\n  return r;\n}",
+				resID, fnName, arg2CT, resID, resID, resID, resID, rawFn)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s, %s)", fnName, args[0], args[1]), resID, nil
+
+	case "tynel.json.null":
+		jm, err := e.ensureJsonBridge(resID)
+		if err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_json_null_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelUnion_%d* %s(void) {\n  TynelUnion_%d* u = (TynelUnion_%d*)tynel_alloc(sizeof(TynelUnion_%d), %d);\n  TynelObj_%d* o = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  o->f_kind = tynel_ascii_to_string(\"null\");\n  u->tag = %d; u->v.m_%d = o; return u;\n}",
+				resID, fnName, resID, resID, resID, resID, jm.nullID, jm.nullID, jm.nullID, jm.nullID, jm.nullID, jm.nullID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s()", fnName), resID, nil
+
+	case "tynel.json.bool":
+		jm, err := e.ensureJsonBridge(resID)
+		if err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_json_bool_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelUnion_%d* %s(uint8_t v) {\n  TynelUnion_%d* u = (TynelUnion_%d*)tynel_alloc(sizeof(TynelUnion_%d), %d);\n  TynelObj_%d* o = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  o->f_kind = tynel_ascii_to_string(\"boolean\"); o->f_value = v;\n  u->tag = %d; u->v.m_%d = o; return u;\n}",
+				resID, fnName, resID, resID, resID, resID, jm.boolID, jm.boolID, jm.boolID, jm.boolID, jm.boolID, jm.boolID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.json.number":
+		jm, err := e.ensureJsonBridge(resID)
+		if err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_json_num_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelUnion_%d* %s(double v) {\n  TynelUnion_%d* u = (TynelUnion_%d*)tynel_alloc(sizeof(TynelUnion_%d), %d);\n  TynelObj_%d* o = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  o->f_kind = tynel_ascii_to_string(\"number\"); o->f_value = v;\n  u->tag = %d; u->v.m_%d = o; return u;\n}",
+				resID, fnName, resID, resID, resID, resID, jm.numID, jm.numID, jm.numID, jm.numID, jm.numID, jm.numID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.json.string":
+		jm, err := e.ensureJsonBridge(resID)
+		if err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_json_str_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelUnion_%d* %s(TynelString v) {\n  TynelUnion_%d* u = (TynelUnion_%d*)tynel_alloc(sizeof(TynelUnion_%d), %d);\n  TynelObj_%d* o = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  o->f_kind = tynel_ascii_to_string(\"string\"); o->f_value = v;\n  u->tag = %d; u->v.m_%d = o; return u;\n}",
+				resID, fnName, resID, resID, resID, resID, jm.strID, jm.strID, jm.strID, jm.strID, jm.strID, jm.strID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.json.array":
+		jm, err := e.ensureJsonBridge(resID)
+		if err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_json_arr_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelUnion_%d* %s(TynelList* items) {\n  if (!items) tynel_data_error();\n  TynelUnion_%d* u = (TynelUnion_%d*)tynel_alloc(sizeof(TynelUnion_%d), %d);\n  TynelObj_%d* o = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  o->f_kind = tynel_ascii_to_string(\"array\"); o->f_items = items;\n  u->tag = %d; u->v.m_%d = o; return u;\n}",
+				resID, fnName, resID, resID, resID, resID, jm.arrID, jm.arrID, jm.arrID, jm.arrID, jm.arrID, jm.arrID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.json.object":
+		jm, err := e.ensureJsonBridge(resID)
+		if err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_json_obj_%d", resID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelUnion_%d* %s(TynelMap* entries) {\n  if (!entries) tynel_data_error();\n  TynelUnion_%d* u = (TynelUnion_%d*)tynel_alloc(sizeof(TynelUnion_%d), %d);\n  TynelObj_%d* o = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  o->f_kind = tynel_ascii_to_string(\"object\"); o->f_entries = entries;\n  u->tag = %d; u->v.m_%d = o; return u;\n}",
+				resID, fnName, resID, resID, resID, resID, jm.objID, jm.objID, jm.objID, jm.objID, jm.objID, jm.objID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.json.parse":
+		jsonUnionID, err := e.findFieldType(resID, "value")
+		if err != nil {
+			return "", 0, err
+		}
+		if _, err := e.ensureJsonBridge(jsonUnionID); err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_json_parse_%d_%d", resID, jsonUnionID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString input) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  TynelJsonNode* node = NULL;\n",
+				resID, fnName, resID, resID, resID, resID)
+			b.WriteString("  r->f_ok = tynel_json_parse_raw(input, &node, &r->f_errorMessage, &r->f_offset, &r->f_line, &r->f_column);\n")
+			fmt.Fprintf(&b, "  r->f_value = tynel_json_to_nir_%d(node);\n  return r;\n}", jsonUnionID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.json.stringify":
+		jsonUnionID := argTypes[0]
+		if _, err := e.ensureJsonBridge(jsonUnionID); err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_json_stringify_%d_%d", resID, jsonUnionID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelUnion_%d* val) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
+				resID, fnName, jsonUnionID, resID, resID, resID, resID)
+			fmt.Fprintf(&b, "  TynelJsonNode* node = tynel_json_from_nir_%d(val);\n  r->f_ok = tynel_json_stringify_raw(node, 0.0, &r->f_value, &r->f_errorMessage);\n  return r;\n}",
+				jsonUnionID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.json.stringify_pretty":
+		jsonUnionID := argTypes[0]
+		if _, err := e.ensureJsonBridge(jsonUnionID); err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_json_stringify_pretty_%d_%d", resID, jsonUnionID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelUnion_%d* val, double indent) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
+				resID, fnName, jsonUnionID, resID, resID, resID, resID)
+			fmt.Fprintf(&b, "  TynelJsonNode* node = tynel_json_from_nir_%d(val);\n  r->f_ok = tynel_json_stringify_raw(node, indent, &r->f_value, &r->f_errorMessage);\n  return r;\n}",
+				jsonUnionID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s, %s)", fnName, args[0], args[1]), resID, nil
+	}
+	return "", 0, diagnostic.New(diagnostic.Internal, "c99.bad-p4-native", "未处理的 Phase4 原生绑定 %q", ex.Function)
+}

@@ -175,9 +175,9 @@ console.log(atomicIntLoad(a));
 			wantCode: "backend.unsupported-nir-op",
 		},
 		{
-			name: "fs-native-abi",
-			src: `import { cwd } from "@tynel/fs";
-const r = cwd();
+			name: "regex-native-abi",
+			src: `import { regexCompile } from "@tynel/regex";
+const r = regexCompile("abc");
 console.log(r.ok);
 `,
 			wantCode: "backend.unsupported-nir-op",
