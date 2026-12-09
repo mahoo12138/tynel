@@ -2518,6 +2518,8 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 		literal := nir.String(n.Name)
 		literal.Pos = l.pos(n.Start)
 		return &literal, nil, nil
+	case "RegularExpressionLiteral":
+		return l.lowerRegexLiteral(n, sc)
 	case "TemplateExpression":
 		return l.templateExpression(n, sc, depth)
 	case "TrueKeyword", "FalseKeyword":
@@ -2637,6 +2639,9 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 			if exp, ok := l.namespaceStdlibExport(n.Children[0].Name, n.Name); ok {
 				return l.lowerStdlibConst(n, exp)
 			}
+		}
+		if rExpr, rPre, handled, err := l.tryRegexPropertyRead(n, sc, depth); handled {
+			return rExpr, rPre, err
 		}
 		if n.Name == "length" && baseNode(n) != nil && baseNode(n).Type != nil {
 			switch l.facts.ResolveType(baseNode(n).Type).Kind {
@@ -3846,6 +3851,9 @@ func (l *lowerer) call(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 			return res, pre, err
 		}
 		if res, pre, handled, err := l.tryGeneratorCall(n, callee, sc, depth); handled {
+			return res, pre, err
+		}
+		if res, pre, handled, err := l.tryRegexMethodCall(n, callee, sc, depth); handled {
 			return res, pre, err
 		}
 		if res, pre, handled, err := l.tryClassMethodCall(n, callee, sc, depth); handled {

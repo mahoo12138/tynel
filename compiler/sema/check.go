@@ -2025,6 +2025,9 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			if baseType := c.effectiveType(&n.Children[0], env); baseType != nil {
 				base, err := c.eval.Evaluate(baseType)
 				if err == nil && base != nil {
+					if frontend.IsRegExpObjectType(base) && (n.Name == "source" || n.Name == "test") {
+						return
+					}
 					if n.Op == "?." {
 						base = c.eval.Exclude(base, &frontend.Type{Kind: frontend.KindNull})
 						base = c.eval.Exclude(base, &frontend.Type{Kind: frontend.KindUndefined})

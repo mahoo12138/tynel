@@ -954,6 +954,10 @@ func (c *checker) node(n *frontend.Node) {
 			return
 		}
 		base := baseNode(n)
+		if n.Name == "source" && base != nil && base.Type != nil && frontend.IsRegExpObjectType(c.facts.ResolveType(base.Type)) {
+			c.valueNode(base, "RegExp.source 的接收者")
+			return
+		}
 		if n.Name == "length" && base != nil && base.Type != nil {
 			switch c.facts.ResolveType(base.Type).Kind {
 			case frontend.KindString:
@@ -991,6 +995,11 @@ func (c *checker) node(n *frontend.Node) {
 		// 空值本身只有类型；它只能出现在联合赋值、返回和空值比较里。
 		return
 	case "StringLiteral", "NoSubstitutionTemplateLiteral":
+		return
+	case "RegularExpressionLiteral":
+		if _, _, errCode, errMsg := frontend.ParseRegexLiteral(n.Name); errCode != "" {
+			c.report(n.Start, errCode, "%s", errMsg)
+		}
 		return
 	case "TemplateExpression":
 		c.templateExpression(n)
@@ -2041,6 +2050,9 @@ func (c *checker) call(n *frontend.Node) {
 			return
 		}
 		if c.generatorCall(n, callee, args) {
+			return
+		}
+		if c.regexMethodCall(n, callee, args) {
 			return
 		}
 		if c.namespaceCall(n, callee, args) {
@@ -3587,4 +3599,26 @@ func variableList(n *frontend.Node) *frontend.Node {
 		}
 	}
 	return nil
+}
+
+// regexMethodCall 检查桥接至 @tynel/regex 的内置 RegExp 实例方法调用。
+func (c *checker) regexMethodCall(n, callee *frontend.Node, args []frontend.Node) bool {
+	if callee.Kind != "PropertyAccessExpression" || callee.Op == "?." || len(callee.Children) != 1 {
+		return false
+	}
+	base := &callee.Children[0]
+	if base.Type == nil || !frontend.IsRegExpObjectType(c.facts.ResolveType(base.Type)) {
+		return false
+	}
+	if callee.Name != "test" {
+		c.report(n.Start, "cap.unsupported-syntax", "RegExp 当前只支持 .test(input) 与 .source（如需 find/replace/split 请使用 @tynel/regex），不支持 .%s", callee.Name)
+		return true
+	}
+	if len(args) != 1 {
+		c.report(n.Start, "cap.arg-count", "RegExp.test 需要 1 个 string 参数，收到 %d 个", len(args))
+		return true
+	}
+	c.valueNode(base, "RegExp.test() 的接收者")
+	c.typedValue(&args[0], &frontend.Type{Kind: frontend.KindString}, "RegExp.test() 的输入字符串")
+	return true
 }

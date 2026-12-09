@@ -613,6 +613,18 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Notes: "构造器外的 new.target 与 import.meta 仍按 cap.unsupported-syntax 拒绝",
 		},
 	},
+	"RegularExpressionLiteral": {
+		{
+			ID: "regex-literal.re2-flags", Form: "re2-regex-literal-with-ims-flags", Context: "线性时间 RE2 正则字面量（/pattern/ 及无状态 i/m/s 标志，支持 .test()、.source 与 RegExp 类型传递）",
+			Status: "supported", NIRRequires: []string{nir.OpNative, nir.OpField},
+			Notes: "Stage 25.2 落地：零 NIR/ABI 改动桥接 @tynel/regex（GoFork 与 C99 双后端全支持）",
+		},
+		{
+			ID: "regex-literal.unsupported-flags", Form: "stateful-or-non-re2-regex-flags", Context: "有状态或非 RE2 标志（g/y/u/v/d 及重复标志）",
+			Status: "rejected", BlockingLayer: "capability", DiagCode: "cap.unsupported-regex-flag",
+			Notes: "线性时间无状态 RE2 模型显式拒绝有状态或非 RE2 标志（非法正则语法报 cap.invalid-regex）",
+		},
+	},
 }
 
 // buildNodeForms 针对多上下文 AST Kind 计算每个具体 Grammar Form 的双后端状态，

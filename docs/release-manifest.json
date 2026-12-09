@@ -46,14 +46,14 @@
       "parseTreeRejected": 3,
       "parseTreeNotTargeted": 5,
       "semanticTokenSupported": 51,
-      "semanticTokenPartial": 5,
+      "semanticTokenPartial": 6,
       "semanticTokenPlanned": 0,
-      "grammarFormsTotal": 112,
-      "grammarFormsSupported": 61,
-      "grammarFormsRestricted": 51,
-      "evidenceBindings": 146,
-      "verifiedTestFiles": 29,
-      "verifiedTestFuncs": 50
+      "grammarFormsTotal": 114,
+      "grammarFormsSupported": 62,
+      "grammarFormsRestricted": 52,
+      "evidenceBindings": 149,
+      "verifiedTestFiles": 30,
+      "verifiedTestFuncs": 51
     }
   },
   "frontend": {

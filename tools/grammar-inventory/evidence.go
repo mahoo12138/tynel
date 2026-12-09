@@ -479,6 +479,15 @@ var formEvidence = map[string][]TestEvidence{
 	"meta-prop.import-meta-or-outside-ctor": {
 		{File: "compiler/sema/constructor_test.go", Test: "TestDynamicNewCallInstanceofAndNewTarget", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
+
+	// RegularExpressionLiteral (Stage 25.2 closure)
+	"regex-literal.re2-flags": {
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "lexical/regex-literal-bridge", Kind: "positive"},
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "lexical/regex-literal-bridge", Kind: "diff-c99"},
+	},
+	"regex-literal.unsupported-flags": {
+		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "lexical/regex-literal-reject-flags", Kind: "negative", DiagCode: "cap.unsupported-regex-flag"},
+	},
 }
 
 // parseTestFuncsInFile 使用 go/parser 解析测试文件 AST，返回所有顶层 func Test* 函数名集合。

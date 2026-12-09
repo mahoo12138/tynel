@@ -14,12 +14,12 @@
       "token": 167
     },
     "byStatus": {
-      "deferred": 27,
+      "deferred": 26,
       "erased": 36,
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
-      "partial": 45,
+      "partial": 46,
       "rejected": 7,
       "supported": 123
     },
@@ -32,40 +32,39 @@
       "supported": 72
     },
     "semanticTokenByStatus": {
-      "deferred": 8,
-      "partial": 5,
+      "deferred": 7,
+      "partial": 6,
       "rejected": 4,
       "supported": 51
     },
     "forms": {
-      "totalForms": 112,
-      "multiFormKinds": 45,
+      "totalForms": 114,
+      "multiFormKinds": 46,
       "byStatus": {
         "deferred": 30,
         "not-targeted": 1,
-        "rejected": 20,
-        "supported": 61
+        "rejected": 21,
+        "supported": 62
       },
-      "supportedForms": 61,
-      "restrictedForms": 51,
+      "supportedForms": 62,
+      "restrictedForms": 52,
       "evidence": {
-        "totalBindings": 146,
-        "subtestBindings": 61,
-        "formsWithEvidence": 112,
-        "positiveBindings": 75,
-        "negativeBindings": 54,
-        "diffC99Bindings": 16,
-        "verifiedTestFiles": 29,
-        "verifiedTestFuncs": 50
+        "totalBindings": 149,
+        "subtestBindings": 64,
+        "formsWithEvidence": 114,
+        "positiveBindings": 76,
+        "negativeBindings": 55,
+        "diffC99Bindings": 17,
+        "verifiedTestFiles": 30,
+        "verifiedTestFuncs": 51
       }
     },
-    "gapCount": 27,
+    "gapCount": 26,
     "plannedGaps": null,
     "deferredGaps": [
       "BigIntLiteral",
       "JsxText",
       "JsxTextAllWhiteSpaces",
-      "RegularExpressionLiteral",
       "AccessorKeyword",
       "SymbolKeyword",
       "BigIntKeyword",
@@ -393,18 +392,81 @@
       "name": "RegularExpressionLiteral",
       "group": "token",
       "section": "Core",
-      "status": "deferred",
+      "status": "partial",
       "layers": {
-        "parser": "passthrough",
-        "sema": "unhandled",
-        "capability": "rejected",
-        "diagCode": "cap.unsupported-syntax",
-        "lowering": "rejected",
-        "gofork": "unsupported",
-        "c99": "unsupported"
+        "parser": "extracted",
+        "sema": "checked",
+        "capability": "conditional",
+        "diagCode": "cap.unsupported-regex-flag",
+        "lowering": "lowered",
+        "nirRequires": [
+          "native",
+          "field"
+        ],
+        "gofork": "supported",
+        "c99": "supported"
       },
-      "sourceLocations": {},
-      "notes": "正则字面量 /pat/flags 暂未接入语法层，当前由 @tynel/regex 线性正则引擎提供"
+      "forms": [
+        {
+          "id": "regex-literal.re2-flags",
+          "form": "re2-regex-literal-with-ims-flags",
+          "context": "线性时间 RE2 正则字面量（/pattern/ 及无状态 i/m/s 标志，支持 .test()、.source 与 RegExp 类型传递）",
+          "status": "supported",
+          "nirRequires": [
+            "native",
+            "field"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
+          "evidence": [
+            {
+              "file": "tests/conformance/runner_test.go",
+              "test": "TestConformanceSuite",
+              "subtest": "lexical/regex-literal-bridge",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/conformance/runner_test.go",
+              "test": "TestConformanceSuite",
+              "subtest": "lexical/regex-literal-bridge",
+              "kind": "diff-c99"
+            }
+          ],
+          "notes": "Stage 25.2 落地：零 NIR/ABI 改动桥接 @tynel/regex（GoFork 与 C99 双后端全支持）"
+        },
+        {
+          "id": "regex-literal.unsupported-flags",
+          "form": "stateful-or-non-re2-regex-flags",
+          "context": "有状态或非 RE2 标志（g/y/u/v/d 及重复标志）",
+          "status": "rejected",
+          "blockingLayer": "capability",
+          "diagCode": "cap.unsupported-regex-flag",
+          "gofork": "unsupported",
+          "c99": "unsupported",
+          "evidence": [
+            {
+              "file": "tests/conformance/runner_test.go",
+              "test": "TestConformanceSuite",
+              "subtest": "lexical/regex-literal-reject-flags",
+              "kind": "negative",
+              "diagCode": "cap.unsupported-regex-flag"
+            }
+          ],
+          "notes": "线性时间无状态 RE2 模型显式拒绝有状态或非 RE2 标志（非法正则语法报 cap.invalid-regex）"
+        }
+      ],
+      "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ],
+        "capability": [
+          "compiler/capability/capability.go"
+        ],
+        "lowering": [
+          "compiler/lower/lower.go"
+        ]
+      },
+      "notes": "Stage 25.2 落地：线性时间 RE2 正则字面量 /pattern/flags（支持无状态 i/m/s 标志、.test()、.source 与 RegExp 参数传递，零 NIR/ABI 改动桥接 @tynel/regex）；非 RE2 标志（如 g/y/u/v/d）与非法语法在能力层按 cap.unsupported-regex-flag / cap.invalid-regex 拒绝"
     },
     {
       "id": 14,
@@ -6027,7 +6089,8 @@
           "compiler/lower/generators_iterators.go",
           "compiler/lower/lower.go",
           "compiler/lower/promises.go",
-          "compiler/lower/switch_union.go"
+          "compiler/lower/switch_union.go",
+          "compiler/lower/syntax_modules.go"
         ]
       },
       "notes": "支持对象/类/私有字段/Error/枚举/命名空间属性、string/array.length 与可选链 ?."

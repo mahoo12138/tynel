@@ -48,7 +48,7 @@ Native Executable & Self-Hosting Compiler Core
 
 | 维度 | 当前实测基线 |
 | --- | --- |
-| 语法基线与覆盖率 | <!-- grammar-inventory:roadmap-stats:start -->`microsoft/typescript-go` `typescript/v7.0.2`（`2bd066d87f5b`），全量 **351** 个 `ast.Kind` 已按 Schema v2 机器盘点：`parse-tree` 141 项中 **72** 项 `supported`、**40** 项 `partial`（已拆分为细粒度 `GrammarForm`）、**0** 项 `planned`、**19** 项 `deferred`、**3** 项 `rejected`、**5** 项 `not-targeted`、**2** 项 `internal`；语义 Token 中 **51** 项 `supported`、**5** 项 `partial`、**0** 项 `planned`、**8** 项 `deferred`、**4** 项 `rejected`；多上下文节点共拆出 **112** 条 `GrammarForm`（61 `supported` / 51 受限）<!-- grammar-inventory:roadmap-stats:end -->（Stage 22 Wave A–E 已全部完成，`planned` 缺口清零） |
+| 语法基线与覆盖率 | <!-- grammar-inventory:roadmap-stats:start -->`microsoft/typescript-go` `typescript/v7.0.2`（`2bd066d87f5b`），全量 **351** 个 `ast.Kind` 已按 Schema v2 机器盘点：`parse-tree` 141 项中 **72** 项 `supported`、**40** 项 `partial`（已拆分为细粒度 `GrammarForm`）、**0** 项 `planned`、**19** 项 `deferred`、**3** 项 `rejected`、**5** 项 `not-targeted`、**2** 项 `internal`；语义 Token 中 **51** 项 `supported`、**6** 项 `partial`、**0** 项 `planned`、**7** 项 `deferred`、**4** 项 `rejected`；多上下文节点共拆出 **114** 条 `GrammarForm`（62 `supported` / 52 受限）<!-- grammar-inventory:roadmap-stats:end -->（Stage 22 Wave A–E 已全部完成，`planned` 缺口清零） |
 <!-- release-manifest:roadmap-baseline-table:start -->
 | 编译器与阶段 | `tynel 0.1.0`（**Stage 24**：核心语言语义、NIR Schema 7 与 Runtime ABI v4 正式冻结，基线提交 `96a4179`） |
 | 语言规范与语义引擎 | `tynel-lang/1.0`；`compiler/sema` 支持 `default (tsgo + sema)` / `sema (TYNEL_CHECKER=sema)`（结构子类型、递归/条件/映射/模板字面量类型、一等构造器类型与求值预算） |
@@ -122,19 +122,30 @@ Stage 21 收口后，本阶段**以上游 TypeScript 7.0.2 机器可审计覆盖
 
 ---
 
-## 5. Stage 23 进展与长期 RFC 轨道（Stage 24+）
+## 5. Stage 23–25 进展与长期 RFC 轨道
 
-### 5.1 Stage 23（进行中）：一等类值、NIR Schema 7、Runtime ABI v3 与生产增强
+### 5.1 Stage 23（已完成）：一等类值、NIR Schema 7、Runtime ABI v3 与生产增强
 
 - **ADR 0010 锁定与核心落地**：已完成 [ADR 0010](docs/decisions/0010-nir-schema-7-and-runtime-abi-v3.md)、NIR Schema 7（`tynel-nir/7`，`TypeKindConstructor`、`OpClass`/`OpConstruct`/`OpInstanceOf`）、Runtime ABI v3（`TynelClassMeta`/`TynelConstructor`）、SEMA 一等构造器类型检查、Bridge/Capability/Lowering 与 GoFork/C99 双后端代码生成；
 - **生产增强 P0（语言规范与实现一致性）**：建立统一机器可读 [`docs/release-manifest.json`](docs/release-manifest.json) 与 `tools/release-manifest` 文档同步器，接入 CI 防漂移门禁，彻底消除跨文档版本基线错位。
 
-### 5.2 长期 RFC 轨道（Stage 24+）
+### 5.2 Stage 24（已完成）：核心语言语义冻结与 ABI 稳定化
+
+- **一等类与组合语义冻结（24.1–24.2）**：冻结一等类值与构造器模型（`new.target`、`ClassExpression`、`extends` 链与动态唯一类 ID），明确泛型、类、闭包与 `async`/`await` 组合语义；
+- **并发内存模型与 ABI 稳定（24.3–24.4）**：正式化 happens-before 并发内存模型，冻结 NIR Schema 7（`tynel-nir/7`）与 Runtime ABI v4（`tynel-runtime-abi/4`，GoFork 与 C99 双后端对齐）；
+- **版本政策与标准库契约（24.5–24.6）**：确立 [`docs/language/versioning-policy.md`](docs/language/versioning-policy.md) 与 17 个 `@tynel/*` 模块的公共 API 契约（`tynel-lang/1.0`，见 [ADR 0011](docs/decisions/0011-stage-24-language-and-abi-stabilization.md)）。
+
+### 5.3 Stage 25（进行中）：全仓加固与兼容字面量扩展
+
+- **25.1（已完成）**：清零全仓历史测试与工具链 golden snapshot 漂移，对齐 C99 全能力矩阵；
+- **25.2（已完成）**：在冻结的 `tynel-nir/7` 与 `tynel-runtime-abi/4` 上零 ABI 改动实现 `RegularExpressionLiteral`（`/pattern/flags`，RE2 线性时间语法 + 无状态 `i`/`m`/`s` 标志），完整桥接 `@tynel/regex` 并通过 GoFork/C99 双后端与 `default`/`sema` 双检查器一致性验收。
+
+### 5.4 长期 RFC 轨道
 
 以下方向由 Grammar Inventory 标记为 `deferred` 或属于跨代架构演进，均须先通过独立 RFC 与 ADR 评估，再决定是否启动：
 
 1. **装饰器与编译期元编程（RFC）**：评估 Stage 3 Decorators 如何在不引入运行时反射与动态原型的前提下提供静态编译期契约。
-2. **扩展标量与字面量（RFC）**：`bigint`（`BigIntLiteral`/`BigIntKeyword`）、正则字面量（`RegularExpressionLiteral` 与 `@tynel/regex` 的语法桥接）、通用 `symbol`。
+2. **扩展标量类型（RFC）**：`bigint`（`BigIntLiteral`/`BigIntKeyword`）与通用 `symbol`。
 3. **JSX / TSX（RFC）**：视跨端/UI 应用定位决定是否引入静态 JSX 转换协议。
 4. **多后端长期演进与独立 GC（RFC）**：评估跨平台 Tier-1 扩展以及非 Go 后端（如 C99/LLVM/Cranelift）向可选生产后端演进。
 
@@ -144,7 +155,7 @@ Stage 21 收口后，本阶段**以上游 TypeScript 7.0.2 机器可审计覆盖
 
 ### 6.1 独立版本维度
 
-分别维护 Language Version（`tynel-lang/0.1`）、Compiler Version（`0.1.0`）、NIR Schema Version（`tynel-nir/7`）、Runtime ABI Version（最新 `tynel-runtime-abi/3`）、Native ABI Version（`tynel-native-abi/1`）、Standard Library Version（`tynel-stdlib/1`）与 Toolchain Version（`tynel-toolchain/1`），全部由 [`docs/release-manifest.json`](docs/release-manifest.json) 统一聚合与校验。
+分别维护 Language Version（`tynel-lang/1.0`）、Compiler Version（`0.1.0`）、NIR Schema Version（`tynel-nir/7`）、Runtime ABI Version（最新 `tynel-runtime-abi/4`）、Native ABI Version（`tynel-native-abi/1`）、Standard Library Version（`tynel-stdlib/1`）与 Toolchain Version（`tynel-toolchain/1`），全部由 [`docs/release-manifest.json`](docs/release-manifest.json) 统一聚合与校验。
 
 ### 6.2 七类自动化验证体系
 

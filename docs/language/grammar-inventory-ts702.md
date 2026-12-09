@@ -13,8 +13,8 @@
 | 词法 Token / 运算符 / 关键字（`token`） | 167 | 含字面量、运算符、赋值、关键字与 Trivia |
 | JSDoc 节点（`jsdoc`） | 36 | 编译期擦除，供 `docgen` / `lsp` 消费 |
 | 上游内部合成节点（`internal`） | 7 | `SyntaxList`、错误恢复与转换器内部节点 |
-| 细粒度 Grammar Form 拆分数 | 112 | 覆盖 45 个多上下文 `ast.Kind`（`61` 项 `supported`、`51` 项受限/拒绝/延期） |
-| 可执行测试证据绑定数 | 146 | 覆盖 112/112 条 Form（`75` 正向、`54` 负向、`16` C99 差分、`61` 条用例级 subtest 绑定；AST 核验 29 个测试文件 / 50 个测试函数） |
+| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`62` 项 `supported`、`52` 项受限/拒绝/延期） |
+| 可执行测试证据绑定数 | 149 | 覆盖 114/114 条 Form（`76` 正向、`55` 负向、`17` C99 差分、`64` 条用例级 subtest 绑定；AST 核验 30 个测试文件 / 51 个测试函数） |
 
 ### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）
 
@@ -41,7 +41,6 @@
 | `BigIntLiteral` | `Core` | `cap.bad-type` | BigInt 字面量 123n 暂未实现，类型枚举已预留 KindBigInt |
 | `JsxText` | `Core` | `cap.unsupported-syntax` | JSX 文本节点，随 JSX 延期至独立 RFC |
 | `JsxTextAllWhiteSpaces` | `Core` | `cap.unsupported-syntax` | JSX 空白文本节点，随 JSX 延期至独立 RFC |
-| `RegularExpressionLiteral` | `Core` | `cap.unsupported-syntax` | 正则字面量 /pat/flags 暂未接入语法层，当前由 @tynel/regex 线性正则引擎提供 |
 | `AccessorKeyword` | `Contextual keywords` | `cap.unsupported-syntax` | TS 4.9 auto-accessor `accessor x: T` 尚未支持 |
 | `SymbolKeyword` | `Contextual keywords` | `cap.bad-type` | 除内置 Symbol.iterator/asyncIterator/dispose/asyncDispose 协议外，通用 symbol 类型尚未实现 |
 | `BigIntKeyword` | `Contextual keywords` | `cap.bad-type` | bigint 标量类型已预留 KindBigInt，尚未实现 |
@@ -66,10 +65,12 @@
 | `ImportAttributes` | `Import attributes` | `cap.unsupported-syntax` | Stage 22 S22.0 显式拒绝：适配层保留 ES2025 `with { ... }` / `assert { ... }` 导入属性并在能力层按 cap.unsupported-syntax 报错 |
 | `ImportAttribute` | `Import attributes` | `cap.unsupported-syntax` | ImportAttributes 的单个键值项，随 ImportAttributes 按 cap.unsupported-syntax 显式拒绝 |
 
-## 3. 多上下文 AST Kind 的 Grammar Form 细粒度矩阵（45 个 Kind / 112 条 Form）
+## 3. 多上下文 AST Kind 的 Grammar Form 细粒度矩阵（46 个 Kind / 114 条 Form）
 
 | AST Kind | Form ID | 具体语法形式 | 上下文 | 状态 | 阻塞层 / 诊断码 | GoFork | C99 | 可执行测试证据 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `RegularExpressionLiteral` | `regex-literal.re2-flags` | `re2-regex-literal-with-ims-flags` | 线性时间 RE2 正则字面量（/pattern/ 及无状态 i/m/s 标志，支持 .test()、.source 与 RegExp 类型传递） | `supported` | — | `supported` | `supported` | `TestConformanceSuite/lexical/regex-literal-bridge` (positive), `TestConformanceSuite/lexical/regex-literal-bridge` (diff-c99) |
+| `RegularExpressionLiteral` | `regex-literal.unsupported-flags` | `stateful-or-non-re2-regex-flags` | 有状态或非 RE2 标志（g/y/u/v/d 及重复标志） | `rejected` | `capability` (cap.unsupported-regex-flag) | `unsupported` | `unsupported` | `TestConformanceSuite/lexical/regex-literal-reject-flags` (negative) |
 | `PlusPlusToken` | `plus-plus.stmt-inc` | `statement-or-for-update-plus-plus` | 独立语句与 for 更新位置的 ++ | `supported` | — | `supported` | `supported` | `TestPrograms/compound-assign` (positive) |
 | `PlusPlusToken` | `plus-plus.value-inc` | `value-position-plus-plus` | 表达式值位置的 ++ | `rejected` | `capability` (cap.inc-dec) | `unsupported` | `unsupported` | `TestErrors/assign-inc` (negative) |
 | `MinusMinusToken` | `minus-minus.stmt-dec` | `statement-or-for-update-minus-minus` | 独立语句与 for 更新位置的 -- | `supported` | — | `supported` | `supported` | `TestPrograms/compound-assign` (positive) |
@@ -338,7 +339,7 @@
 | 10 | `StringLiteral` | Core | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `string` | `supported` | `supported` | UTF-16 code unit 字符串字面量 |
 | 11 | `JsxText` | Core | `deferred` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | JSX 文本节点，随 JSX 延期至独立 RFC |
 | 12 | `JsxTextAllWhiteSpaces` | Core | `deferred` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | JSX 空白文本节点，随 JSX 延期至独立 RFC |
-| 13 | `RegularExpressionLiteral` | Core | `deferred` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | 正则字面量 /pat/flags 暂未接入语法层，当前由 @tynel/regex 线性正则引擎提供 |
+| 13 | `RegularExpressionLiteral` | Core | `partial` | `extracted` | `checked` | `conditional (cap.unsupported-regex-flag)` | `lowered` | `native`, `field` | `supported` | `supported` | Stage 25.2 落地：线性时间 RE2 正则字面量 /pattern/flags（支持无状态 i/m/s 标志、.test()、.source 与 RegExp 参数传递，零 NIR/ABI 改动桥接 @tynel/regex）；非 RE2 标志（如 g/y/u/v/d）与非法语法在能力层按 cap.unsupported-regex-flag / cap.invalid-regex 拒绝 |
 | 14 | `NoSubstitutionTemplateLiteral` | Core | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `string` | `supported` | `supported` | 无插值模板字符串字面量 |
 | 28 | `QuestionDotToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `select`, `is` | `supported` | `supported` | 可选链 ?. / ?.[] / ?.() |
 | 29 | `LessThanToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `compare` | `supported` | `supported` | 有序比较 < |

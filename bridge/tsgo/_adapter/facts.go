@@ -3510,6 +3510,16 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 	if isBuiltinErrorType(t) {
 		return factType{Kind: "error"}
 	}
+	if isBuiltinRegExpType(t) {
+		return factType{
+			Kind: "object",
+			Name: "RegExp",
+			Properties: []factProperty{
+				{Name: "_pattern", Readonly: true, Type: factType{Kind: "string"}},
+				{Name: "_regexBrand", Readonly: true, Type: factType{Kind: "string"}},
+			},
+		}
+	}
 	if elem, ok := b.builtinPromiseType(t, depth); ok {
 		return factType{Kind: "promise", Element: &elem}
 	}
@@ -3794,6 +3804,19 @@ func isBuiltinErrorType(t *checker.Type) bool {
 	switch sym.Name {
 	case "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError":
 	default:
+		return false
+	}
+	for _, decl := range sym.Declarations {
+		if file := ast.GetSourceFileOfNode(decl); file != nil && strings.HasPrefix(file.FileName(), "bundled:") {
+			return true
+		}
+	}
+	return false
+}
+
+func isBuiltinRegExpType(t *checker.Type) bool {
+	sym := t.Symbol()
+	if sym == nil || sym.Name != "RegExp" {
 		return false
 	}
 	for _, decl := range sym.Declarations {
@@ -4427,6 +4450,8 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 	case ast.IsStringLiteralLike(node):
 		// 字符串字面量和无插值模板都只保留文本内容；引号与反引号属于语法，
 		// 不进入 NIR。
+		out.Name = node.Text()
+	case ast.IsRegularExpressionLiteral(node):
 		out.Name = node.Text()
 	case ast.IsTemplateExpression(node):
 		tpl := node.AsTemplateExpression()

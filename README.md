@@ -10,7 +10,7 @@ Tynel 是一门以 **TypeScript 语法为长期入口（TypeScript Syntax Supers
 | 维度 | 当前实测基线（由 `docs/release-manifest.json` 自动生成） |
 | --- | --- |
 | Compiler | `tynel 0.1.0`（**Stage 24**：核心语言语义、NIR Schema 7 与 Runtime ABI v4 正式冻结，基线 SHA `96a4179`） |
-| Language Spec | `tynel-lang/1.0`（TS 7.0.2 全量 `351` 个 `ast.Kind`：`parse-tree` `72` supported / `40` partial / `0` planned，`112` 条 `GrammarForm` 全部绑定 `146` 条测试证据） |
+| Language Spec | `tynel-lang/1.0`（TS 7.0.2 全量 `351` 个 `ast.Kind`：`parse-tree` `72` supported / `40` partial / `0` planned，`114` 条 `GrammarForm` 全部绑定 `149` 条测试证据） |
 | Frontend | `microsoft/typescript-go` `typescript/v7.0.2`（`2bd066d87f5b`，`Apache-2.0`） |
 | NIR | **Schema 7**（`tynel-nir/7`，冻结；兼容读取 Schema `1..7`；Go + 自举 Tynel 双验证器） |
 | Runtime ABI | 最新 `tynel-runtime-abi/4`（支持 `tynel-runtime-abi/1` / `tynel-runtime-abi/2` / `tynel-runtime-abi/3` / `tynel-runtime-abi/4`）；Native ABI `tynel-native-abi/1`（`333` 项绑定）；退出码 `0..8` |

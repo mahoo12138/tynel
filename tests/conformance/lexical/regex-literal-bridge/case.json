@@ -1,0 +1,20 @@
+{
+  "id": "lexical/regex-literal-bridge",
+  "category": "lexical",
+  "entry": "main.ts",
+  "description": "验证 RegularExpressionLiteral（/pattern/flags，RE2 + i/m/s 标志）经 @tynel/regex 桥接后的 .test()、.source 与 RegExp 参数传递语义",
+  "specRef": "docs/language/compatibility.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "true\nfalse\n^hello\\s+\\d+$\ntrue\ntrue\ntrue\ntrue\nfalse\n",
+  "expectedEffects": ["true", "false", "^hello\\s+\\d+$", "true", "true", "true", "true", "false"],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "exact",
+    "reason": "RE2 子集与 i/m/s 标志下的 .test() 及无标志 .source 输出与 ECMAScript 一致"
+  },
+  "checkerModes": ["default", "sema"]
+}
