@@ -836,7 +836,16 @@ func isC99Phase4ObjectNative(id string) bool {
 		"tynel.json.object",
 		"tynel.json.parse",
 		"tynel.json.stringify",
-		"tynel.json.stringify_pretty":
+		"tynel.json.stringify_pretty",
+		"tynel.regex.compile",
+		"tynel.regex.compile_with_flags",
+		"tynel.regex.pattern",
+		"tynel.regex.test",
+		"tynel.regex.find",
+		"tynel.regex.find_all",
+		"tynel.regex.replace",
+		"tynel.regex.replace_all",
+		"tynel.regex.split":
 		return true
 	default:
 		return false
@@ -1499,6 +1508,84 @@ func (e *emitter) emitPhase4ObjectNativeExpr(ex *nir.Expr) (string, int, error) 
 			e.cloDecls = append(e.cloDecls, b.String())
 		}
 		return fmt.Sprintf("%s(%s, %s)", fnName, args[0], args[1]), resID, nil
+
+	case "tynel.regex.compile":
+		reID, err := e.findFieldType(resID, "value")
+		if err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_regex_compile_%d_%d", resID, reID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString pat) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  TynelObj_%d* re = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  re->f__zregexBrand = tynel_ascii_to_string(\"regex\");\n  r->f_value = re;\n  r->f_ok = tynel_regex_compile_raw(pat, &re->f__zpattern, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID, reID, reID, reID, reID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s)", fnName, args[0]), resID, nil
+
+	case "tynel.regex.compile_with_flags":
+		reID, err := e.findFieldType(resID, "value")
+		if err != nil {
+			return "", 0, err
+		}
+		key := fmt.Sprintf("p4_regex_compile_flags_%d_%d", resID, reID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelString pat, TynelString flags) {\n  TynelObj_%d* r = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  TynelObj_%d* re = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  re->f__zregexBrand = tynel_ascii_to_string(\"regex\");\n  r->f_value = re;\n  r->f_ok = tynel_regex_compile_with_flags_raw(pat, flags, &re->f__zpattern, &r->f_error);\n  return r;\n}",
+				resID, fnName, resID, resID, resID, resID, reID, reID, reID, reID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s, %s)", fnName, args[0], args[1]), resID, nil
+
+	case "tynel.regex.pattern":
+		return fmt.Sprintf("((%s) ? (%s)->f__zpattern : ((TynelString){ NULL, 0 }))", args[0], args[0]), nir.TypeString, nil
+
+	case "tynel.regex.test":
+		return fmt.Sprintf("tynel_regex_test_pat(((%s) ? (%s)->f__zpattern : ((TynelString){ NULL, 0 })), %s)", args[0], args[0], args[1]), nir.TypeBool, nil
+
+	case "tynel.regex.find":
+		reID := argTypes[0]
+		key := fmt.Sprintf("p4_regex_find_%d_%d", resID, reID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelObj_%d* %s(TynelObj_%d* re, TynelString input) {\n  TynelObj_%d* m = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n  TynelString pat = re ? re->f__zpattern : ((TynelString){ NULL, 0 });\n  m->f_matched = tynel_regex_find_pat(pat, input, &m->f_text, &m->f_start, &m->f_end, &m->f_groups);\n  return m;\n}",
+				resID, fnName, reID, resID, resID, resID, resID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s, %s)", fnName, args[0], args[1]), resID, nil
+
+	case "tynel.regex.find_all":
+		reID := argTypes[0]
+		matchID := e.types[resID].Element
+		key := fmt.Sprintf("p4_regex_find_all_%d_%d_%d", resID, reID, matchID)
+		fnName, ok := e.collHelpers[key]
+		if !ok {
+			fnName = "tynel_" + key
+			fmt.Fprintf(&b, "static TynelSlice %s(TynelObj_%d* re, TynelString input, double limit) {\n  TynelString pat = re ? re->f__zpattern : ((TynelString){ NULL, 0 });\n  TynelReMatchRaw* raw = NULL;\n  int32_t cnt = tynel_regex_find_all_pat(pat, input, limit, &raw);\n  if (cnt <= 0) return (TynelSlice){ NULL, 0, 0 };\n",
+				fnName, reID)
+			fmt.Fprintf(&b, "  TynelObj_%d** out = (TynelObj_%d**)tynel_alloc((size_t)cnt * sizeof(TynelObj_%d*), %d);\n",
+				matchID, matchID, matchID, resID)
+			fmt.Fprintf(&b, "  for (int32_t i = 0; i < cnt; i++) {\n    TynelObj_%d* m = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n    m->f_matched = 1; m->f_text = raw[i].text; m->f_start = raw[i].start; m->f_end = raw[i].end; m->f_groups = raw[i].groups;\n    out[i] = m;\n  }\n  free(raw);\n  return (TynelSlice){ out, cnt, cnt };\n}",
+				matchID, matchID, matchID, matchID)
+			e.collHelpers[key] = fnName
+			e.cloDecls = append(e.cloDecls, b.String())
+		}
+		return fmt.Sprintf("%s(%s, %s, %s)", fnName, args[0], args[1], args[2]), resID, nil
+
+	case "tynel.regex.replace":
+		return fmt.Sprintf("tynel_regex_replace_pat(((%s) ? (%s)->f__zpattern : ((TynelString){ NULL, 0 })), %s, %s, 0)", args[0], args[0], args[1], args[2]), nir.TypeString, nil
+
+	case "tynel.regex.replace_all":
+		return fmt.Sprintf("tynel_regex_replace_pat(((%s) ? (%s)->f__zpattern : ((TynelString){ NULL, 0 })), %s, %s, 1)", args[0], args[0], args[1], args[2]), nir.TypeString, nil
+
+	case "tynel.regex.split":
+		return fmt.Sprintf("tynel_regex_split_pat(((%s) ? (%s)->f__zpattern : ((TynelString){ NULL, 0 })), %s, %s)", args[0], args[0], args[1], args[2]), resID, nil
 	}
 	return "", 0, diagnostic.New(diagnostic.Internal, "c99.bad-p4-native", "未处理的 Phase4 原生绑定 %q", ex.Function)
 }

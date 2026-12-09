@@ -10,10 +10,7 @@
   "expectedEffects": ["recv=10", "recv=20", "closed=true", "atomic=30"],
   "backends": {
     "gofork": "supported",
-    "c99": "unsupported"
-  },
-  "backendRejectDiag": {
-    "c99": "backend.unsupported-nir-"
+    "c99": "supported"
   },
   "nodeReference": {
     "mode": "diverges",

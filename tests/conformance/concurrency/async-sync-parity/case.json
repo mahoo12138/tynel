@@ -1,0 +1,28 @@
+{
+  "id": "concurrency/async-sync-parity",
+  "category": "concurrency",
+  "entry": "main.ts",
+  "description": "验证 Phase 4b-2 补齐的 @tynel/async 与 @tynel/sync 全部并发原语家族在 GoFork 与 C99 双后端输出完全一致",
+  "specRef": "docs/language/compatibility.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedStdout": "cancel=7|true|false|true|stop-now|true|true\ndeferred=99|boom\ntasks=42|true|true|true|30|false|false|true|10,40\ntime=true|false|true|false|true|false|true\natomic=17|17|false|true|30|true|false|true|true\nsync=true|false|true|false|7|false|true|1|true|1|false|2|true\nchan=2|true|true|false|2|100|0:200|0:true:77|1:true|true\n",
+  "expectedEffects": [
+    "cancel=7|true|false|true|stop-now|true|true",
+    "deferred=99|boom",
+    "tasks=42|true|true|true|30|false|false|true|10,40",
+    "time=true|false|true|false|true|false|true",
+    "atomic=17|17|false|true|30|true|false|true|true",
+    "sync=true|false|true|false|7|false|true|1|true|1|false|2|true",
+    "chan=2|true|true|false|2|100|0:200|0:true:77|1:true|true"
+  ],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "@tynel/async 与 @tynel/sync 属于 Tynel 原生并发标准库，Node.js 无对应内置模块"
+  },
+  "checkerModes": ["default", "sema"]
+}

@@ -12,9 +12,9 @@
 | :--- | :--- | :--- | :--- |
 | 1. NIR 脱离 Go 编译器内部表示 | **已解耦（95%）** | `internal/archtest` 强制拦截 | NIR JSON 与校验器零 Go IR 依赖；唯一保留差异是 `Function.Async` 为高层语义节点而非显式状态机 |
 | 2. Runtime ABI v4 完备性 | **高度完备（90%）** | `compiler/abi/v4.go` 冻结导出 | 已补齐 `TynelList`/`TynelMap`/`TynelSet`/`TynelBytes`/`TynelStringBuilder` 容器布局与 `TynelError.payload`；仅剩异步调度器/观察者接口待 Phase 4 扩展 |
-| 3. Native ABI v1 隐式 Go 假设 | **契约中立，逐步解耦（82%）** | 333 项逻辑 ID 零 Go 符号 | C99 已独立实现 211 / 333 项 Native 绑定（覆盖 13 个完整同步模块及 `tynel.async.runtime_gc`）；仅剩余异步并发/网络/正则/扩展加密模块待 Phase 4b 迁移 |
-| 4. Go GC vs C99 内存可观察语义 | **长短驻均已收敛（85%）** | ASan/UBSan + Mark-Sweep GC 回收门禁 | C99 已落地零依赖 Shadow-Stack 精确根 + 堆保守扫描 Mark-Sweep GC（循环安全点自动回收 + `runtime_gc` 显式触发），40,000+ 分配循环回收率 >99.9% 且零 ASan 告警；仅剩多线程并发分配/回收待 Phase 4b |
-| 5. 标准库 GoFork 隐式依赖 | **14/17 可移植，3/17 强耦合（82%）** | `compiler/stdlib` 声明独立 | C99 已完整原生实现 12 个模块全部导出（含 `text`/`bytes`/`path`/`encoding`/`time`/`io`/`process`/`fs`/`json`/`math`/`collections`/`test`）及 `crypto`/`runtime_gc`（共 211 项绑定）；`@tynel/async`、`@tynel/sync`、`@tynel/net`、`@tynel/regex` 待 Phase 4b 补齐 |
+| 3. Native ABI v1 隐式 Go 假设 | **高度解耦（96%）** | 333 项逻辑 ID 零 Go 符号 | C99 已独立实现 319 / 333 项 Native 绑定（95.8%），完整覆盖 16 / 17 个 `@tynel/*` 标准库模块（含 `@tynel/regex`、`@tynel/async`、`@tynel/sync`）；仅剩余 `@tynel/net`（14 项）待 Phase 4b-3 补齐 |
+| 4. Go GC vs C99 内存可观察语义 | **多线程与长短驻均已收敛（95%）** | ASan/UBSan + 线程安全 Mark-Sweep GC 门禁 | C99 已升级为 `pthread_mutex_t` + `pthread_key_t` 线程局部精确根栈（`TynelThreadState`）的线程安全 Mark-Sweep GC（活跃任务期安全延迟清扫 + 40,000+ 分配回收率 >99.9%），通过 `-fsanitize=address` 并发与长循环验证 |
+| 5. 标准库 GoFork 隐式依赖 | **16/17 完全独立（96%）** | `compiler/stdlib` 声明独立 | C99 已完整原生实现 16 个模块全部导出（含 `@tynel/regex` PikeVM、`@tynel/async` 38/38、`@tynel/sync` 61/61，共 319 项绑定）；仅 `@tynel/net`（14 项）待 Phase 4b-3 补齐 |
 
 ---
 
@@ -97,5 +97,8 @@
 4. **Phase 4a（已完成 — 同步系统与编码/JSON 标准库全覆盖，211 / 333）**：
    - 新增 `internal/backend/c99/c99_natives_p4.h` 与 `internal/backend/c99/c99_natives_sys.h`，并在 `internal/backend/c99/c99_class.go` 落地对象/联合桥接生成，净增 **74 项** Native ABI v1 原生绑定，累计达到 **211 / 333**：`@tynel/text`（44/44）、`@tynel/bytes`（16/16）、`@tynel/path`（12/12）、`@tynel/encoding`（14/14）、`@tynel/time`（9/9）、`@tynel/io`（7/7 含 stdin）、`@tynel/process`（8/8 含 `exec`/`env`）、`@tynel/fs`（18/18 POSIX 同步文件操作与确定性 errno 错误码）与 `@tynel/json`（9/9 RFC 8259 UTF-16 解析与确定性序列化）。
    - 新增 `internal/backend/c99/c99_natives_p4_test.go` 与双后端一致性对拍用例 `tests/conformance/stdlib/phase4a-sys-stdlib-parity`（并升级 `tests/conformance/stdlib/math-text-collections-json` 为双后端 `supported`），在 `-std=c99 -pedantic-errors -O2 -fsanitize=address` 下零内存问题且与 GoFork 逐字节一致。
-5. **Phase 4b（异步事件循环与并发/网络/正则原语）**：
-   - 引入基于 `kqueue`/`epoll`/`poll` 的轻量级事件循环与任务调度器 + C11 原子操作，补齐 `@tynel/async`、`@tynel/sync`、`@tynel/regex`、`@tynel/net` 与剩余 `@tynel/crypto` 绑定（剩余 122 项），最终实现 C99 后端对 GoFork 的全语义独立替代。
+5. **Phase 4b-1 & 4b-2（已完成 — `@tynel/regex` + C99 多线程并发运行时与 `@tynel/async`/`@tynel/sync` 全覆盖，319 / 333）**：
+   - **Phase 4b-1（已完成）**：新增 `internal/backend/c99/c99_regex.h`（零依赖线性时间 PikeVM NFA 引擎，杜绝 ReDoS 回溯），补齐 `@tynel/regex` 全部 10 项绑定（累计 **221 / 333**），通过 `internal/backend/c99/c99_regex_test.go`（含 ASan 与 `^(a+)+$` 线性时间门禁）及双后端一致性用例 `tests/conformance/stdlib/regex-parity`。
+   - **Phase 4b-2（已完成）**：将 `c99_gc.h` 升级为基于 `pthread_mutex_t` + `pthread_key_t` 每线程状态（`TynelThreadState`）的线程安全 GC 与异常栈；升级 `TynelPromise` 为互斥锁+条件变量阻塞等待模型与异步 `Promise.race`；新增 `internal/backend/c99/c99_async_sync.h` 与 `internal/backend/c99/c99_async_sync.go`，零第三方依赖原生实现 `@tynel/async` 剩余 37 项与 `@tynel/sync` 全部 61 项绑定（净增 **98 项**，累计 **319 / 333**，覆盖率 **95.8%**）。升级 `tests/conformance/concurrency/channel-mutex-atomic` 并新增 `tests/conformance/concurrency/async-sync-parity` 与 `internal/backend/c99/c99_async_sync_test.go`（`-fsanitize=address`）全量通过双后端对拍。
+6. **Phase 4b-3（下一步 — `@tynel/net` 网络原语，14 项 -> 333 / 333）**：
+   - 补齐 `@tynel/net` 剩余 14 项绑定（`dnsLookup`、TCP/TLS、HTTP 客户端与服务端），实现 C99 后端对 Native ABI v1 的 100% 全语义独立覆盖。

@@ -167,18 +167,13 @@ func TestS202C99ExplicitRejectionOfStage19Concurrency(t *testing.T) {
 		wantCode string
 	}{
 		{
-			name: "sync-native-abi",
-			src: `import { atomicIntLoad, atomicIntNew } from "@tynel/sync";
-const a = atomicIntNew(1);
-console.log(atomicIntLoad(a));
-`,
-			wantCode: "backend.unsupported-nir-op",
-		},
-		{
-			name: "regex-native-abi",
-			src: `import { regexCompile } from "@tynel/regex";
-const r = regexCompile("abc");
-console.log(r.ok);
+			name: "net-native-abi",
+			src: `import { dnsLookup } from "@tynel/net";
+async function run(): Promise<void> {
+  const r = await dnsLookup("localhost");
+  console.log(r.ok);
+}
+run();
 `,
 			wantCode: "backend.unsupported-nir-op",
 		},

@@ -356,6 +356,9 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 		ctx = context.Background()
 	}
 	args := []string{"-std=c99", "-pedantic-errors", "-O2"}
+	if !strings.HasPrefix(reqTarget, "windows/") {
+		args = append(args, "-pthread")
+	}
 	args = append(args, extraFlags...)
 	args = append(args, "-o", req.OutputPath, srcFile, "-lm")
 	cmd := exec.CommandContext(ctx, ccBin, args...)
@@ -646,6 +649,10 @@ func (e *emitter) emit() (string, error) {
 		b.WriteString(c99NativeP4Helpers)
 		b.WriteByte('\n')
 		b.WriteString(c99NativeSysHelpers)
+		b.WriteByte('\n')
+		b.WriteString(c99RegexHelpers)
+		b.WriteByte('\n')
+		b.WriteString(c99AsyncSyncHelpers)
 		b.WriteByte('\n')
 	}
 	if len(e.cloDecls) > 0 {
@@ -1953,6 +1960,12 @@ var c99NativeP4Helpers string
 //go:embed c99_natives_sys.h
 var c99NativeSysHelpers string
 
+//go:embed c99_regex.h
+var c99RegexHelpers string
+
+//go:embed c99_async_sync.h
+var c99AsyncSyncHelpers string
+
 func isGCPointerType(typeID int) bool {
 	switch typeID {
 	case nir.TypeNumber, nir.TypeBool, nir.TypeVoid, nir.TypeNull, nir.TypeUndefined:
@@ -2022,6 +2035,7 @@ func buildC99StdlibMap() map[string]string {
 	register("time",
 		"monotonic_ns", "monotonic_ms", "now_unix_ms", "now_unix_sec", "sleep_ms",
 	)
+	register("regex", "escape")
 	m["tynel.text.format_number"] = "tynel_number_to_string"
 	m["tynel.async.runtime_gc"] = "tynel_async_runtime_gc"
 	return m
@@ -2033,7 +2047,7 @@ func supportsC99Native(id string) bool {
 	if _, ok := c99NativeFuncMap[id]; ok {
 		return true
 	}
-	return isC99CollectionNative(id) || isC99Phase4ObjectNative(id)
+	return isC99CollectionNative(id) || isC99Phase4ObjectNative(id) || isC99AsyncSyncNative(id)
 }
 
 func (e *emitter) emitNativeExpr(ex *nir.Expr) (string, int, error) {
@@ -2042,6 +2056,9 @@ func (e *emitter) emitNativeExpr(ex *nir.Expr) (string, int, error) {
 	}
 	if isC99Phase4ObjectNative(ex.Function) {
 		return e.emitPhase4ObjectNativeExpr(ex)
+	}
+	if isC99AsyncSyncNative(ex.Function) {
+		return e.emitAsyncSyncNativeExpr(ex)
 	}
 	fnName, ok := c99NativeFuncMap[ex.Function]
 	if !ok {
@@ -2132,21 +2149,20 @@ static uint8_t tynel_instanceof(const TynelClassMeta* inst, const TynelClassMeta
   return 0;
 }
 
-typedef struct TynelTryFrame {
+struct TynelTryFrame {
   jmp_buf env;
   struct TynelTryFrame* prev;
   TynelError* caught;
   TynelGCRootNode* gc_root_top;
-} TynelTryFrame;
+};
 
-static TynelTryFrame* tynel_try_top = NULL;
-
-static void tynel_gc_mark_try_frames(
+static void tynel_gc_mark_try_frames_for(
+    TynelTryFrame* head,
     TynelGCBlock** sorted,
     size_t nblocks,
     TynelGCBlock** worklist,
     size_t* wl_len) {
-  for (TynelTryFrame* tf = tynel_try_top; tf; tf = tf->prev) {
+  for (TynelTryFrame* tf = head; tf; tf = tf->prev) {
     if (tf->caught) {
       tynel_gc_mark_range(&tf->caught, sizeof(tf->caught), sorted, nblocks, worklist, wl_len);
     }
@@ -2370,6 +2386,81 @@ static void tynel_print_number(double v) {
   puts(out);
 }
 
+#ifndef _WIN32
+static pthread_mutex_t tynel_promise_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t tynel_promise_cv = PTHREAD_COND_INITIALIZER;
+#endif
+
+static TynelPromise* tynel_promise_new_pending(uint32_t type_id) {
+  TynelPromise* p = (TynelPromise*)tynel_alloc(sizeof(TynelPromise), type_id);
+  p->state = 0;
+  p->value = NULL;
+  p->err = NULL;
+  return p;
+}
+
+static void tynel_promise_settle_resolve(TynelPromise* p, void* boxed_val) {
+  if (!p) return;
+#ifndef _WIN32
+  pthread_mutex_lock(&tynel_promise_mu);
+#endif
+  if (p->state == 0) {
+    p->value = boxed_val;
+    p->err = NULL;
+    p->state = 1;
+#ifndef _WIN32
+    pthread_cond_broadcast(&tynel_promise_cv);
+#endif
+  }
+#ifndef _WIN32
+  pthread_mutex_unlock(&tynel_promise_mu);
+#endif
+}
+
+static void tynel_promise_settle_reject(TynelPromise* p, TynelError* err) {
+  if (!p) return;
+  if (!err) {
+    err = tynel_new_error(0, 0, tynel_ascii_to_string("Error"), (TynelString){ NULL, 0 });
+  }
+#ifndef _WIN32
+  pthread_mutex_lock(&tynel_promise_mu);
+#endif
+  if (p->state == 0) {
+    p->value = NULL;
+    p->err = err;
+    p->state = 2;
+#ifndef _WIN32
+    pthread_cond_broadcast(&tynel_promise_cv);
+#endif
+  }
+#ifndef _WIN32
+  pthread_mutex_unlock(&tynel_promise_mu);
+#endif
+}
+
+static int32_t tynel_promise_state_load(TynelPromise* p) {
+  if (!p) return 0;
+#ifndef _WIN32
+  pthread_mutex_lock(&tynel_promise_mu);
+  int32_t st = p->state;
+  pthread_mutex_unlock(&tynel_promise_mu);
+  return st;
+#else
+  return p->state;
+#endif
+}
+
+static void tynel_promise_wait_settled(TynelPromise* p) {
+  if (!p) return;
+#ifndef _WIN32
+  pthread_mutex_lock(&tynel_promise_mu);
+  while (p->state == 0) {
+    pthread_cond_wait(&tynel_promise_cv, &tynel_promise_mu);
+  }
+  pthread_mutex_unlock(&tynel_promise_mu);
+#endif
+}
+
 static TynelPromise* tynel_promise_resolved(uint32_t type_id, void* boxed_val) {
   TynelPromise* p = (TynelPromise*)tynel_alloc(sizeof(TynelPromise), type_id);
   p->state = 1;
@@ -2393,6 +2484,7 @@ static void* tynel_promise_await_raw(TynelPromise* p) {
   if (!p) {
     tynel_throw(tynel_new_error(0, 1, tynel_ascii_to_string("TypeError"), tynel_ascii_to_string("cannot await nil Promise")));
   }
+  tynel_promise_wait_settled(p);
   if (p->state == 2) {
     tynel_throw(p->err);
   }
@@ -2406,13 +2498,61 @@ static void tynel_promise_await_void(TynelPromise* p) {
   (void)tynel_promise_await_raw(p);
 }
 
+#ifndef _WIN32
+typedef struct TynelRaceArgs {
+  TynelPromise* out;
+  TynelPromise** items;
+  int32_t count;
+} TynelRaceArgs;
+
+static void* tynel_promise_race_worker(void* raw) {
+  TynelRaceArgs* a = (TynelRaceArgs*)raw;
+  TynelPromise* out = a->out;
+  TynelPromise** items = a->items;
+  int32_t count = a->count;
+  free(a);
+  (void)tynel_thread_state();
+  pthread_mutex_lock(&tynel_promise_mu);
+  while (out->state == 0) {
+    int found = 0;
+    for (int32_t i = 0; i < count; i++) {
+      TynelPromise* p = items[i];
+      if (!p) {
+        out->err = tynel_new_error(0, 1, tynel_ascii_to_string("TypeError"), tynel_ascii_to_string("nil Promise in Promise.race"));
+        out->state = 2;
+        pthread_cond_broadcast(&tynel_promise_cv);
+        found = 1;
+        break;
+      }
+      if (p->state == 1) {
+        out->value = p->value;
+        out->state = 1;
+        pthread_cond_broadcast(&tynel_promise_cv);
+        found = 1;
+        break;
+      }
+      if (p->state == 2) {
+        out->err = p->err;
+        out->state = 2;
+        pthread_cond_broadcast(&tynel_promise_cv);
+        found = 1;
+        break;
+      }
+    }
+    if (found) break;
+    pthread_cond_wait(&tynel_promise_cv, &tynel_promise_mu);
+  }
+  pthread_mutex_unlock(&tynel_promise_mu);
+  free(items);
+  tynel_thread_state_deactivate();
+  tynel_gc_task_leave();
+  return NULL;
+}
+#endif
+
 static TynelPromise* tynel_promise_race(uint32_t type_id, TynelSlice items) {
   if (items.length == 0) {
-    TynelPromise* pending = (TynelPromise*)tynel_alloc(sizeof(TynelPromise), type_id);
-    pending->state = 0;
-    pending->value = NULL;
-    pending->err = NULL;
-    return pending;
+    return tynel_promise_new_pending(type_id);
   }
   TynelPromise** arr = (TynelPromise**)items.data;
   for (int32_t i = 0; i < items.length; i++) {
@@ -2420,12 +2560,34 @@ static TynelPromise* tynel_promise_race(uint32_t type_id, TynelSlice items) {
     if (!p) {
       return tynel_promise_rejected(type_id, tynel_new_error(0, 1, tynel_ascii_to_string("TypeError"), tynel_ascii_to_string("nil Promise in Promise.race")));
     }
-    if (p->state == 2) return tynel_promise_rejected(type_id, p->err);
-    if (p->state == 1) return tynel_promise_resolved(type_id, p->value);
+    int32_t st = tynel_promise_state_load(p);
+    if (st == 2) return tynel_promise_rejected(type_id, p->err);
+    if (st == 1) return tynel_promise_resolved(type_id, p->value);
   }
-  TynelPromise* pending = (TynelPromise*)tynel_alloc(sizeof(TynelPromise), type_id);
-  pending->state = 0;
-  return pending;
+  TynelPromise* out = tynel_promise_new_pending(type_id);
+#ifndef _WIN32
+  TynelRaceArgs* a = (TynelRaceArgs*)malloc(sizeof(TynelRaceArgs));
+  TynelPromise** copy = (TynelPromise**)malloc((size_t)items.length * sizeof(TynelPromise*));
+  if (!a || !copy) tynel_data_error();
+  memcpy(copy, arr, (size_t)items.length * sizeof(TynelPromise*));
+  a->out = out;
+  a->items = copy;
+  a->count = items.length;
+  tynel_gc_task_enter();
+  pthread_t tid;
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  if (pthread_create(&tid, &attr, tynel_promise_race_worker, a) != 0) {
+    pthread_attr_destroy(&attr);
+    free(copy);
+    free(a);
+    tynel_gc_task_leave();
+    tynel_data_error();
+  }
+  pthread_attr_destroy(&attr);
+#endif
+  return out;
 }
 
 static void tynel_print_bool(uint8_t v) {
