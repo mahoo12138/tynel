@@ -2,7 +2,7 @@
 
 <!-- release-manifest:compatibility-header:start -->
 > 文档版本：2.1（接入统一 Release Manifest 与 Grammar Inventory 双真源自动同步）  
-> 当前基线：**Stage 24**（核心语言语义、NIR Schema 7 与 Runtime ABI v4 正式冻结，`tynel 0.1.0`，基线提交 `96a4179`，NIR Schema 7 / `tynel-nir/7` / `tynel-runtime-abi/4`）  
+> 当前基线：**Stage 25**（全仓加固、RE2 正则字面量与 for-of 解构循环变量（冻结 NIR Schema 7 / Runtime ABI v4），`tynel 0.1.0`，基线提交 `96a4179`，NIR Schema 7 / `tynel-nir/7` / `tynel-runtime-abi/4`）  
 > 统一发布清单：[release-manifest.json](../release-manifest.json) ｜ 语法覆盖唯一真源：[grammar-inventory-ts702.json](grammar-inventory-ts702.json) ｜ [逐节点六层覆盖矩阵（Markdown）](grammar-inventory-ts702.md)  
 > 上游语法基线：`microsoft/typescript-go` 标签 `typescript/v7.0.2`，提交 `2bd066d87f5b`（共 **351** 个 `ast.Kind`）  
 > 关联文档：[语言宪章](../../LANGUAGE.md)、[长期路线图](../../ROADMAP.md)、[版本冻结与契约规范](../reference/release-v1-freeze.md)、[操作支持表](../reference/support.md)、[语义索引](semantics/README.md)
@@ -28,7 +28,7 @@
 <!-- release-manifest:compatibility-baseline-table:start -->
 | 项目 | 当前基线（由 `docs/release-manifest.json` 生成） |
 | --- | --- |
-| 编译器版本 | `tynel 0.1.0`（Stage 24，基线提交 `96a4179`） |
+| 编译器版本 | `tynel 0.1.0`（Stage 25，基线提交 `96a4179`） |
 | 语言规范版本 | `tynel-lang/1.0`（独立语义检查器 `compiler/sema`，支持 `default (tsgo + sema)` / `sema (TYNEL_CHECKER=sema)`） |
 | TypeScript 语法前端 | `microsoft/typescript-go` `typescript/v7.0.2`（提交 `2bd066d87f5b`，Apache-2.0，351 个 `ast.Kind`） |
 | 中间表示（NIR） | NIR Schema 7（`tynel-nir/7`，冻结；无损迁移 Schema `1..7`；compiler/nir (Go) + internal/backend/nircheck (Self-hosted Tynel)） |

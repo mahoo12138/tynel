@@ -10,7 +10,7 @@
 <!-- release-manifest:freeze-versions:start -->
 | 契约维度 | 当前实测标识 / 版本（由 `docs/release-manifest.json` 同步） | 兼容性与治理说明 | 自动化守卫 |
 | --- | --- | --- | --- |
-| Compiler | `tynel 0.1.0`（Stage 24，SHA `96a4179`） | 精确版本与基线提交纳入统一 Release Manifest | `tools/release-manifest --check` |
+| Compiler | `tynel 0.1.0`（Stage 25，SHA `96a4179`） | 精确版本与基线提交纳入统一 Release Manifest | `tools/release-manifest --check` |
 | Language Spec | `tynel-lang/1.0`（`typescript-go` `typescript/v7.0.2` 基线） | 语法与语义由 Grammar Inventory（`351` `ast.Kind` / `114` `GrammarForm`）与 `compiler/sema` 守护 | `tools/grammar-inventory --check`、`compiler/sema` |
 | NIR Contract | `SchemaVersion = 7`（`tynel-nir/7`，已冻结） | 无损读取迁移 Schema `1..7`；严格拒绝未知字段与旧版静默降级 | `compiler/nir`、`internal/backend/nircheck` |
 | Runtime ABI | 最新 `tynel-runtime-abi/4`（`gofork`: `tynel-runtime-abi/4`，`c99`: `tynel-runtime-abi/4`） | 退出码 `0..8` 固定；v4 在 v3 基础上标准化可变容器句柄与 `TynelError.payload` 并于双后端统一冻结 | `compiler/abi`、`tests/native` |

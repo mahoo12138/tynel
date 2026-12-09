@@ -3,8 +3,8 @@
   "compiler": {
     "name": "tynel",
     "version": "0.1.0",
-    "stage": "Stage 24",
-    "stageSummary": "核心语言语义、NIR Schema 7 与 Runtime ABI v4 正式冻结",
+    "stage": "Stage 25",
+    "stageSummary": "全仓加固、RE2 正则字面量与 for-of 解构循环变量（冻结 NIR Schema 7 / Runtime ABI v4）",
     "gitSha": "96a4179db796077aa86e050c36e3ae3029a722a1",
     "gitShortSha": "96a4179",
     "checkerModes": [
