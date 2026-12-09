@@ -153,8 +153,8 @@ func TestC99BackendBuildsZeroGoNativeBinary(t *testing.T) {
 
 func TestC99003ArenaAllocationAndReleaseLoop(t *testing.T) {
 	caps := Capabilities()
-	if caps.Features.Features["gc"] != backend.SupportUnsupported {
-		t.Fatalf("c99 should explicitly declare gc as unsupported, got %q", caps.Features.Features["gc"])
+	if caps.Features.Features["gc"] != backend.SupportFull {
+		t.Fatalf("c99 should declare gc as supported, got %q", caps.Features.Features["gc"])
 	}
 	if caps.Features.Features["arena-short-lived"] != backend.SupportFull {
 		t.Fatalf("c99 should explicitly declare arena-short-lived as supported, got %q", caps.Features.Features["arena-short-lived"])

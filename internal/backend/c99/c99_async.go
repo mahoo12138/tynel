@@ -177,8 +177,8 @@ func (e *emitter) ensurePromiseAllSettledHelper(promArrTypeID int) (string, erro
 func (e *emitter) emitAsyncReturnAction(expr, indent string) (string, error) {
 	if e.curFuncResult == nir.TypeVoid || expr == "" {
 		return fmt.Sprintf(
-			"%sif (tynel_try_top == &_async_frame) tynel_try_top = _async_frame.prev;\n%sreturn tynel_promise_resolved(%d, NULL);\n",
-			indent, indent, e.curFuncPromiseType,
+			"%sif (tynel_try_top == &_async_frame) tynel_try_top = _async_frame.prev;\n%stynel_gc_root_top = _gc_fn_base;\n%sreturn tynel_promise_resolved(%d, NULL);\n",
+			indent, indent, indent, e.curFuncPromiseType,
 		), nil
 	}
 	ct, err := e.cType(e.curFuncResult)
@@ -192,7 +192,7 @@ func (e *emitter) emitAsyncReturnAction(expr, indent string) (string, error) {
 	e.tmpIdx++
 	retTmp := fmt.Sprintf("_aret_%d", e.tmpIdx)
 	return fmt.Sprintf(
-		"%s{ %s %s = (%s); if (tynel_try_top == &_async_frame) tynel_try_top = _async_frame.prev; return tynel_promise_resolved(%d, %s(%s)); }\n",
+		"%s{ %s %s = (%s); if (tynel_try_top == &_async_frame) tynel_try_top = _async_frame.prev; tynel_gc_root_top = _gc_fn_base; return tynel_promise_resolved(%d, %s(%s)); }\n",
 		indent, ct, retTmp, expr, e.curFuncPromiseType, boxFn, retTmp,
 	), nil
 }

@@ -237,9 +237,9 @@
         },
         "features": {
           "total": 16,
-          "supported": 13,
-          "limited": 2,
-          "unsupported": 1
+          "supported": 15,
+          "limited": 1,
+          "unsupported": 0
         }
       },
       "featureMatrix": {
@@ -331,10 +331,10 @@
           "closures": "supported",
           "collections": "supported",
           "control-flow": "supported",
-          "dynamic-class-gc": "limited",
+          "dynamic-class-gc": "supported",
           "exceptions": "supported",
           "first-class-classes": "supported",
-          "gc": "unsupported",
+          "gc": "supported",
           "native-abi": "limited",
           "objects": "supported",
           "strings": "supported",
