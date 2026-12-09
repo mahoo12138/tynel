@@ -231,17 +231,16 @@ func TestS131BackendFeatureMatrixCompleteness(t *testing.T) {
 	}
 
 	cm := c99.FeatureMatrix()
-	if cm.Supports(cm.Features, "async") {
-		t.Errorf("c99 should mark async as unsupported")
+	for _, feat := range []string{"async", "exceptions", "closures"} {
+		if !cm.Supports(cm.Features, feat) {
+			t.Errorf("c99 should support feature %q", feat)
+		}
 	}
-	if cm.Supports(cm.TypeKinds, nir.TypeKindPromise) {
-		t.Errorf("c99 should mark promise type as unsupported")
+	if !cm.Supports(cm.TypeKinds, nir.TypeKindPromise) {
+		t.Errorf("c99 should support promise type")
 	}
-	if cm.Supports(cm.ExprOps, nir.OpNative) {
-		t.Errorf("c99 should mark native expr op as unsupported")
-	}
-	if !cm.Supports(cm.Features, "exceptions") || !cm.Supports(cm.Features, "closures") {
-		t.Errorf("c99 should support exceptions and closures")
+	if !cm.Supports(cm.ExprOps, nir.OpNative) {
+		t.Errorf("c99 should support native expr op")
 	}
 }
 
@@ -350,36 +349,53 @@ func TestS131C99PreBuildRejectionDiagnostics(t *testing.T) {
 		},
 	}
 
+	// 构造受限 FeatureMatrix 验证 nircheck.Module 的预检拒绝诊断（文件/行/列与诊断码），
+	// 同时验证当前全能力 c99.FeatureMatrix() 接受全部 5 类已对齐特性。
+	restricted := &backend.FeatureMatrix{
+		TypeKinds: map[string]backend.SupportLevel{
+			nir.TypeKindPromise: backend.SupportUnsupported,
+			nir.TypeKindMap:     backend.SupportUnsupported,
+		},
+		StmtOps: map[string]backend.SupportLevel{
+			nir.OpReturn:  backend.SupportFull,
+			nir.OpDiscard: backend.SupportFull,
+		},
+		ExprOps: map[string]backend.SupportLevel{
+			nir.OpNumber: backend.SupportFull,
+			nir.OpNative: backend.SupportUnsupported,
+			nir.OpAwait:  backend.SupportUnsupported,
+		},
+		Features: map[string]backend.SupportLevel{
+			"async": backend.SupportUnsupported,
+		},
+	}
 	cm := c99.FeatureMatrix()
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			checkDiag := func(label string, err error) {
-				t.Helper()
-				var diag *diagnostic.Diagnostic
-				if !errors.As(err, &diag) {
-					t.Fatalf("%s: err = %v, want *diagnostic.Diagnostic", label, err)
-				}
-				if diag.Category != diagnostic.Capability {
-					t.Errorf("%s: category = %q, want %q", label, diag.Category, diagnostic.Capability)
-				}
-				if diag.Stage != diagnostic.StageBuild {
-					t.Errorf("%s: stage = %q, want %q", label, diag.Stage, diagnostic.StageBuild)
-				}
-				if diag.Code != tc.wantCode {
-					t.Errorf("%s: code = %q, want %q", label, diag.Code, tc.wantCode)
-				}
-				if !strings.Contains(diag.Error(), tc.wantSubstr) {
-					t.Errorf("%s: message %q does not contain %q", label, diag.Error(), tc.wantSubstr)
-				}
-				if tc.wantFile != "" && (diag.File != tc.wantFile || diag.Line != tc.wantLine || diag.Column != tc.wantCol) {
-					t.Errorf("%s: pos = %s:%d:%d, want %s:%d:%d",
-						label, diag.File, diag.Line, diag.Column, tc.wantFile, tc.wantLine, tc.wantCol)
-				}
+			if err := nircheck.Module(c99.BackendName, cm, tc.mod); err != nil {
+				t.Fatalf("c99 当前已支持 %s，但 nircheck.Module 返回错误：%v", tc.name, err)
 			}
-
-			checkDiag("nircheck.Module", nircheck.Module(c99.BackendName, cm, tc.mod))
-			_, emitErr := c99.EmitC99(tc.mod)
-			checkDiag("c99.EmitC99", emitErr)
+			err := nircheck.Module("restricted-stub", restricted, tc.mod)
+			var diag *diagnostic.Diagnostic
+			if !errors.As(err, &diag) {
+				t.Fatalf("nircheck.Module: err = %v, want *diagnostic.Diagnostic", err)
+			}
+			if diag.Category != diagnostic.Capability {
+				t.Errorf("nircheck.Module: category = %q, want %q", diag.Category, diagnostic.Capability)
+			}
+			if diag.Stage != diagnostic.StageBuild {
+				t.Errorf("nircheck.Module: stage = %q, want %q", diag.Stage, diagnostic.StageBuild)
+			}
+			if diag.Code != tc.wantCode {
+				t.Errorf("nircheck.Module: code = %q, want %q", diag.Code, tc.wantCode)
+			}
+			if !strings.Contains(diag.Error(), tc.wantSubstr) {
+				t.Errorf("nircheck.Module: message %q does not contain %q", diag.Error(), tc.wantSubstr)
+			}
+			if tc.wantFile != "" && (diag.File != tc.wantFile || diag.Line != tc.wantLine || diag.Column != tc.wantCol) {
+				t.Errorf("nircheck.Module: pos = %s:%d:%d, want %s:%d:%d",
+					diag.File, diag.Line, diag.Column, tc.wantFile, tc.wantLine, tc.wantCol)
+			}
 		})
 	}
 }

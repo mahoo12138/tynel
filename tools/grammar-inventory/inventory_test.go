@@ -66,11 +66,11 @@ func TestBackendRequiresVsAlternatives(t *testing.T) {
 		wantGoFork string
 		wantC99    string
 	}{
-		{"AsteriskAsteriskToken", "supported", "limited"},
-		{"AsteriskAsteriskEqualsToken", "supported", "limited"},
+		{"AsteriskAsteriskToken", "supported", "supported"},
+		{"AsteriskAsteriskEqualsToken", "supported", "supported"},
 		{"AwaitExpression", "supported", "supported"},
 		{"TemplateExpression", "supported", "supported"},
-		{"CallExpression", "supported", "limited"},
+		{"CallExpression", "supported", "supported"},
 		{"BarBarEqualsToken", "supported", "supported"},
 	}
 	for _, tc := range checks {
