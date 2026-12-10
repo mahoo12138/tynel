@@ -1,0 +1,1349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tynel Playground</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #161922;
+      --panel-2: #1c202c;
+      --border: #2a3040;
+      --text: #e6e9f2;
+      --muted: #8b93a7;
+      --accent: #4f8cff;
+      --accent-hover: #699dff;
+      --green: #3ddc97;
+      --red: #ff6b7a;
+      --yellow: #f7c948;
+      --cyan: #5ce1e6;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      overflow: hidden;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    .topbar {
+      height: 52px;
+      padding: 0 16px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .logo {
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.3px;
+      color: var(--text);
+    }
+
+    .version {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 240px;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    select, button {
+      font-family: var(--sans);
+      font-size: 13px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      height: 32px;
+      padding: 0 12px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    }
+
+    select:hover, button:hover:not(:disabled) {
+      border-color: #3d465d;
+      background: #232838;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-danger {
+      background: rgba(255, 107, 122, 0.14);
+      border-color: rgba(255, 107, 122, 0.4);
+      color: var(--red);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: rgba(255, 107, 122, 0.24);
+      border-color: var(--red);
+    }
+
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+
+    .pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 240px;
+      min-height: 0;
+    }
+
+    .editor-pane {
+      flex: 1 1 56%;
+      background: var(--bg);
+    }
+
+    .console-pane {
+      flex: 1 1 44%;
+      background: #0c0e13;
+      border-left: 1px solid var(--border);
+    }
+
+    .resizer {
+      width: 5px;
+      cursor: col-resize;
+      background: transparent;
+      margin-left: -3px;
+      margin-right: -2px;
+      z-index: 10;
+    }
+
+    .resizer:hover, .resizer.active {
+      background: rgba(79, 140, 255, 0.45);
+    }
+
+    .pane-header {
+      height: 38px;
+      padding: 0 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .editor-header {
+      padding: 0 10px 0 0;
+    }
+
+    .tabs-bar {
+      display: flex;
+      align-items: stretch;
+      height: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .tabs-bar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 100%;
+      padding: 0 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      background: transparent;
+      border: none;
+      border-right: 1px solid var(--border);
+      border-radius: 0;
+      cursor: pointer;
+      white-space: nowrap;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .tab:hover {
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--text);
+    }
+
+    .tab.active {
+      background: var(--bg);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .tab.active::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 2px;
+      background: var(--accent);
+    }
+
+    .tab-entry-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      flex-shrink: 0;
+    }
+
+    .tab-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1;
+    }
+
+    .tab-close:hover {
+      background: rgba(255, 107, 122, 0.18);
+      color: var(--red);
+    }
+
+    .tab-add {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 100%;
+      border: none;
+      border-right: 1px solid var(--border);
+      border-radius: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 16px;
+      padding: 0;
+      flex-shrink: 0;
+    }
+
+    .tab-add:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .pane-title {
+      font-family: var(--mono);
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .editor-wrap {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .gutter {
+      width: 52px;
+      padding: 14px 12px 14px 0;
+      text-align: right;
+      font-family: var(--mono);
+      font-size: 13.5px;
+      line-height: 22px;
+      color: #4f576d;
+      background: #11141c;
+      border-right: 1px solid var(--border);
+      user-select: none;
+      overflow: hidden;
+      white-space: pre;
+      flex-shrink: 0;
+    }
+
+    .code-stage {
+      flex: 1;
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    #highlight,
+    textarea#code {
+      position: absolute;
+      inset: 0;
+      margin: 0;
+      padding: 14px 16px;
+      border: none;
+      font-family: var(--mono);
+      font-size: 13.5px;
+      line-height: 22px;
+      tab-size: 2;
+      white-space: pre;
+      word-wrap: normal;
+      overflow: auto;
+      letter-spacing: 0;
+      font-variant-ligatures: none;
+    }
+
+    #highlight {
+      pointer-events: none;
+      color: var(--text);
+      background: transparent;
+      z-index: 1;
+    }
+
+    textarea#code {
+      width: 100%;
+      height: 100%;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: transparent;
+      caret-color: #e6e9f2;
+      z-index: 2;
+      -webkit-text-fill-color: transparent;
+    }
+
+    textarea#code::selection {
+      background: rgba(79, 140, 255, 0.32);
+    }
+
+    /* Syntax highlight tokens */
+    .tok-kw   { color: #c678dd; }
+    .tok-type { color: #e5c07b; }
+    .tok-str  { color: #98c379; }
+    .tok-num  { color: #d19a66; }
+    .tok-fn   { color: #61afef; }
+    .tok-cm   { color: #5c6370; font-style: italic; }
+    .tok-op   { color: #56b6c2; }
+
+    .status-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-family: var(--mono);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .badge .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .badge.compiling { color: var(--yellow); border-color: rgba(247, 201, 72, 0.4); }
+    .badge.compiling .dot { background: var(--yellow); }
+    .badge.running { color: var(--green); border-color: rgba(61, 220, 151, 0.4); }
+    .badge.running .dot { background: var(--green); }
+    .badge.error { color: var(--red); border-color: rgba(255, 107, 122, 0.4); }
+    .badge.error .dot { background: var(--red); }
+
+    .timing {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .btn-ghost {
+      height: 24px;
+      padding: 0 8px;
+      font-size: 12px;
+      background: transparent;
+      border-color: transparent;
+      color: var(--muted);
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      color: var(--text);
+      background: var(--panel-2);
+      border-color: var(--border);
+    }
+
+    .console-output {
+      flex: 1;
+      padding: 14px 16px;
+      overflow-y: auto;
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .chunk-stdout { color: #e8ecf5; }
+    .chunk-stderr { color: var(--red); }
+    .chunk-stdin { color: var(--cyan); }
+    .chunk-sys { color: var(--muted); }
+
+    .stdin-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .stdin-prompt {
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--cyan);
+      font-weight: 700;
+      user-select: none;
+    }
+
+    #stdinInput {
+      flex: 1;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 13px;
+      outline: none;
+    }
+
+    #stdinInput:focus {
+      border-color: var(--accent);
+    }
+
+    #stdinInput:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* Modal dialog */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.6);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: 360px;
+      max-width: 90vw;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .modal-title {
+      margin: 0 0 12px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .modal-input {
+      width: 100%;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 13px;
+      outline: none;
+    }
+
+    .modal-input:focus {
+      border-color: var(--accent);
+    }
+
+    .modal-error {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--red);
+      min-height: 16px;
+    }
+
+    .modal-actions {
+      margin-top: 14px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    @media (max-width: 820px) {
+      .workspace {
+        flex-direction: column;
+      }
+      .console-pane {
+        border-left: none;
+        border-top: 1px solid var(--border);
+      }
+      .resizer {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">Tynel Playground</span>
+        <span class="version" id="versionBadge">loading...</span>
+      </div>
+      <div class="controls">
+        <select id="presetSelect" aria-label="示例"></select>
+        <button id="fmtBtn">格式化</button>
+        <button id="checkBtn">检查</button>
+        <button id="runBtn" class="btn-primary">运行 ⌘↵</button>
+        <button id="stopBtn" class="btn-danger" disabled>停止</button>
+      </div>
+    </header>
+
+    <main class="workspace" id="workspace">
+      <section class="pane editor-pane" id="editorPane">
+        <div class="pane-header editor-header">
+          <div class="tabs-bar" id="tabsBar"></div>
+          <span id="cursorPos" class="timing">Ln 1, Col 1</span>
+        </div>
+        <div class="editor-wrap">
+          <div class="gutter" id="gutter">1</div>
+          <div class="code-stage">
+            <pre id="highlight" aria-hidden="true"></pre>
+            <textarea id="code" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <div class="resizer" id="resizer"></div>
+
+      <section class="pane console-pane" id="consolePane">
+        <div class="pane-header">
+          <div class="status-group">
+            <span class="pane-title">控制台</span>
+            <span class="badge" id="statusBadge"><span class="dot"></span><span id="statusText">空闲</span></span>
+            <span class="timing" id="timingText"></span>
+          </div>
+          <button id="clearBtn" class="btn-ghost">清空</button>
+        </div>
+
+        <div class="console-output" id="consoleOutput"></div>
+
+        <form class="stdin-bar" id="stdinForm">
+          <span class="stdin-prompt">&gt;</span>
+          <input id="stdinInput" type="text" placeholder="输入内容后按 Enter 发送" disabled autocomplete="off" />
+          <button type="submit" id="sendBtn" disabled>发送</button>
+          <button type="button" id="eofBtn" disabled title="关闭标准输入流 (Ctrl+D)">EOF</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="newFileModal">
+    <form class="modal" id="newFileForm">
+      <h3 class="modal-title">新建文件</h3>
+      <input id="newFileName" class="modal-input" type="text" placeholder="utils.ts" autocomplete="off" />
+      <div class="modal-error" id="newFileError"></div>
+      <div class="modal-actions">
+        <button type="button" id="cancelNewFile">取消</button>
+        <button type="submit" class="btn-primary">创建</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "tynel_playground_workspace_v2";
+
+    const codeEl = document.getElementById("code");
+    const highlightEl = document.getElementById("highlight");
+    const gutterEl = document.getElementById("gutter");
+    const tabsBar = document.getElementById("tabsBar");
+    const cursorPosEl = document.getElementById("cursorPos");
+    const presetSelect = document.getElementById("presetSelect");
+    const versionBadge = document.getElementById("versionBadge");
+    const runBtn = document.getElementById("runBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const checkBtn = document.getElementById("checkBtn");
+    const fmtBtn = document.getElementById("fmtBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const consoleOutput = document.getElementById("consoleOutput");
+    const statusBadge = document.getElementById("statusBadge");
+    const statusText = document.getElementById("statusText");
+    const timingText = document.getElementById("timingText");
+    const stdinForm = document.getElementById("stdinForm");
+    const stdinInput = document.getElementById("stdinInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const eofBtn = document.getElementById("eofBtn");
+
+    const newFileModal = document.getElementById("newFileModal");
+    const newFileForm = document.getElementById("newFileForm");
+    const newFileNameInput = document.getElementById("newFileName");
+    const newFileError = document.getElementById("newFileError");
+    const cancelNewFileBtn = document.getElementById("cancelNewFile");
+
+    let presets = [];
+    let workspace = {
+      entry: "main.ts",
+      activeFile: "main.ts",
+      files: { "main.ts": "" },
+    };
+    let activeSessionId = null;
+    let activeEventSource = null;
+    let isRunning = false;
+
+    const KEYWORDS = new Set([
+      "import", "export", "from", "as", "default", "type", "interface",
+      "class", "extends", "implements", "abstract", "enum", "namespace",
+      "function", "return", "const", "let", "var", "if", "else", "for",
+      "while", "do", "switch", "case", "break", "continue", "try", "catch",
+      "finally", "throw", "new", "async", "await", "yield", "readonly",
+      "public", "private", "protected", "static", "declare", "using",
+      "typeof", "keyof", "in", "of", "instanceof", "this", "super", "void",
+    ]);
+
+    const BUILTIN_TYPES = new Set([
+      "number", "string", "boolean", "void", "never", "any", "unknown",
+      "bigint", "symbol", "object", "Promise", "Array", "Map", "Set",
+      "Record", "Partial", "Required", "Readonly", "Pick", "Omit",
+      "IoResult", "Bytes", "Task", "TaskGroup", "Channel", "Mutex",
+    ]);
+
+    const LITERALS = new Set(["true", "false", "null", "undefined", "NaN", "Infinity"]);
+
+    function escapeHTML(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function highlightTS(src) {
+      let out = "";
+      let i = 0;
+      const n = src.length;
+
+      function span(cls, text) {
+        return `<span class="${cls}">${escapeHTML(text)}</span>`;
+      }
+
+      function isIdentStart(ch) {
+        return (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_" || ch === "$";
+      }
+
+      function isIdentPart(ch) {
+        return isIdentStart(ch) || (ch >= "0" && ch <= "9");
+      }
+
+      function scanTemplate() {
+        let start = i;
+        i++; // skip opening `
+        while (i < n) {
+          const ch = src[i];
+          if (ch === "\\") {
+            i += 2;
+            continue;
+          }
+          if (ch === "`") {
+            i++;
+            out += span("tok-str", src.slice(start, i));
+            return;
+          }
+          if (ch === "$" && src[i + 1] === "{") {
+            out += span("tok-str", src.slice(start, i));
+            out += span("tok-op", "${");
+            i += 2;
+            let depth = 1;
+            const exprStart = i;
+            while (i < n && depth > 0) {
+              if (src[i] === "{") depth++;
+              else if (src[i] === "}") depth--;
+              if (depth > 0) i++;
+            }
+            out += highlightTS(src.slice(exprStart, i));
+            if (i < n && src[i] === "}") {
+              out += span("tok-op", "}");
+              i++;
+            }
+            start = i;
+            continue;
+          }
+          i++;
+        }
+        out += span("tok-str", src.slice(start, i));
+      }
+
+      while (i < n) {
+        const ch = src[i];
+        const next = src[i + 1];
+
+        // Line comment
+        if (ch === "/" && next === "/") {
+          const start = i;
+          i += 2;
+          while (i < n && src[i] !== "\n") i++;
+          out += span("tok-cm", src.slice(start, i));
+          continue;
+        }
+
+        // Block comment
+        if (ch === "/" && next === "*") {
+          const start = i;
+          i += 2;
+          while (i < n && !(src[i] === "*" && src[i + 1] === "/")) i++;
+          if (i < n) i += 2;
+          out += span("tok-cm", src.slice(start, i));
+          continue;
+        }
+
+        // String literal
+        if (ch === '"' || ch === "'") {
+          const quote = ch;
+          const start = i;
+          i++;
+          while (i < n) {
+            if (src[i] === "\\") {
+              i += 2;
+              continue;
+            }
+            if (src[i] === quote || src[i] === "\n") {
+              if (src[i] === quote) i++;
+              break;
+            }
+            i++;
+          }
+          out += span("tok-str", src.slice(start, i));
+          continue;
+        }
+
+        // Template literal
+        if (ch === "`") {
+          scanTemplate();
+          continue;
+        }
+
+        // Number
+        if ((ch >= "0" && ch <= "9") || (ch === "." && next >= "0" && next <= "9")) {
+          const start = i;
+          if (ch === "0" && (next === "x" || next === "X" || next === "b" || next === "B" || next === "o" || next === "O")) {
+            i += 2;
+            while (i < n && /[0-9a-fA-F_]/.test(src[i])) i++;
+          } else {
+            while (i < n && /[0-9_]/.test(src[i])) i++;
+            if (src[i] === "." && src[i + 1] >= "0" && src[i + 1] <= "9") {
+              i++;
+              while (i < n && /[0-9_]/.test(src[i])) i++;
+            }
+            if (src[i] === "e" || src[i] === "E") {
+              i++;
+              if (src[i] === "+" || src[i] === "-") i++;
+              while (i < n && /[0-9_]/.test(src[i])) i++;
+            }
+          }
+          out += span("tok-num", src.slice(start, i));
+          continue;
+        }
+
+        // Identifier / keyword / type / function
+        if (isIdentStart(ch)) {
+          const start = i;
+          i++;
+          while (i < n && isIdentPart(src[i])) i++;
+          const word = src.slice(start, i);
+          let j = i;
+          while (j < n && (src[j] === " " || src[j] === "\t")) j++;
+          if (KEYWORDS.has(word)) {
+            out += span("tok-kw", word);
+          } else if (LITERALS.has(word)) {
+            out += span("tok-num", word);
+          } else if (BUILTIN_TYPES.has(word)) {
+            out += span("tok-type", word);
+          } else if (src[j] === "(") {
+            out += span("tok-fn", word);
+          } else if (word[0] >= "A" && word[0] <= "Z") {
+            out += span("tok-type", word);
+          } else {
+            out += escapeHTML(word);
+          }
+          continue;
+        }
+
+        // Operators
+        if ("=+-*/%&|^!<>?:".includes(ch)) {
+          out += span("tok-op", ch);
+          i++;
+          continue;
+        }
+
+        out += escapeHTML(ch);
+        i++;
+      }
+
+      return out;
+    }
+
+    function syncScroll() {
+      highlightEl.scrollTop = codeEl.scrollTop;
+      highlightEl.scrollLeft = codeEl.scrollLeft;
+      gutterEl.scrollTop = codeEl.scrollTop;
+    }
+
+    function renderEditorContent() {
+      const val = codeEl.value;
+      const lineCount = val.split("\n").length;
+      const nums = new Array(lineCount);
+      for (let i = 0; i < lineCount; i++) {
+        nums[i] = String(i + 1);
+      }
+      gutterEl.textContent = nums.join("\n");
+      highlightEl.innerHTML = highlightTS(val) + (val.endsWith("\n") ? "\n" : "");
+      syncScroll();
+    }
+
+    function updateCursor() {
+      const pos = codeEl.selectionStart || 0;
+      const before = codeEl.value.slice(0, pos);
+      const lines = before.split("\n");
+      const ln = lines.length;
+      const col = lines[lines.length - 1].length + 1;
+      cursorPosEl.textContent = `Ln ${ln}, Col ${col}`;
+    }
+
+    function saveWorkspace() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
+      } catch (_) {}
+    }
+
+    function renderTabs() {
+      tabsBar.innerHTML = "";
+      const names = Object.keys(workspace.files);
+      for (const name of names) {
+        const tab = document.createElement("div");
+        tab.className = "tab" + (name === workspace.activeFile ? " active" : "");
+        tab.setAttribute("role", "tab");
+
+        if (name === workspace.entry) {
+          const dot = document.createElement("span");
+          dot.className = "tab-entry-dot";
+          dot.title = "入口文件";
+          tab.appendChild(dot);
+        }
+
+        const label = document.createElement("span");
+        label.textContent = name;
+        tab.appendChild(label);
+
+        if (names.length > 1) {
+          const closeBtn = document.createElement("span");
+          closeBtn.className = "tab-close";
+          closeBtn.textContent = "×";
+          closeBtn.title = "删除文件";
+          closeBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            deleteFile(name);
+          });
+          tab.appendChild(closeBtn);
+        }
+
+        tab.addEventListener("click", () => switchFile(name));
+        tabsBar.appendChild(tab);
+      }
+
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "tab-add";
+      addBtn.textContent = "+";
+      addBtn.title = "新建文件";
+      addBtn.addEventListener("click", openNewFileModal);
+      tabsBar.appendChild(addBtn);
+    }
+
+    function switchFile(name) {
+      if (!(name in workspace.files)) return;
+      workspace.activeFile = name;
+      codeEl.value = workspace.files[name];
+      renderTabs();
+      renderEditorContent();
+      updateCursor();
+      saveWorkspace();
+      codeEl.focus();
+    }
+
+    function deleteFile(name) {
+      const names = Object.keys(workspace.files);
+      if (names.length <= 1) return;
+      delete workspace.files[name];
+      const remaining = Object.keys(workspace.files);
+      if (workspace.entry === name) {
+        workspace.entry = remaining.includes("main.ts") ? "main.ts" : remaining[0];
+      }
+      if (workspace.activeFile === name) {
+        workspace.activeFile = workspace.entry;
+      }
+      codeEl.value = workspace.files[workspace.activeFile];
+      renderTabs();
+      renderEditorContent();
+      updateCursor();
+      saveWorkspace();
+    }
+
+    function openNewFileModal() {
+      newFileNameInput.value = "";
+      newFileError.textContent = "";
+      newFileModal.classList.add("open");
+      setTimeout(() => newFileNameInput.focus(), 10);
+    }
+
+    function closeNewFileModal() {
+      newFileModal.classList.remove("open");
+    }
+
+    newFileForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      let name = newFileNameInput.value.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+      if (!name) {
+        newFileError.textContent = "请输入文件名";
+        return;
+      }
+      if (!name.includes(".")) {
+        name += ".ts";
+      }
+      if (name.startsWith("/") || name.includes("..")) {
+        newFileError.textContent = "文件名不能包含绝对路径或 ..";
+        return;
+      }
+      if (name in workspace.files) {
+        newFileError.textContent = "文件已存在";
+        return;
+      }
+      workspace.files[name] = `export function helper(): string {\n  return "ok";\n}\n`;
+      closeNewFileModal();
+      switchFile(name);
+    });
+
+    cancelNewFileBtn.addEventListener("click", closeNewFileModal);
+    newFileModal.addEventListener("click", (e) => {
+      if (e.target === newFileModal) closeNewFileModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && newFileModal.classList.contains("open")) {
+        closeNewFileModal();
+      }
+    });
+
+    function setStatus(kind, label) {
+      statusBadge.className = "badge" + (kind ? " " + kind : "");
+      statusText.textContent = label;
+    }
+
+    function setInteractiveState(running, canWriteStdin) {
+      isRunning = running;
+      runBtn.disabled = running;
+      stopBtn.disabled = !running;
+      stdinInput.disabled = !canWriteStdin;
+      sendBtn.disabled = !canWriteStdin;
+      eofBtn.disabled = !canWriteStdin;
+      if (canWriteStdin) {
+        stdinInput.focus();
+      }
+    }
+
+    function appendChunk(cls, text) {
+      const span = document.createElement("span");
+      span.className = cls;
+      span.textContent = text;
+      consoleOutput.appendChild(span);
+      consoleOutput.scrollTop = consoleOutput.scrollHeight;
+    }
+
+    function clearConsole() {
+      consoleOutput.innerHTML = "";
+      timingText.textContent = "";
+    }
+
+    function closeEventSource() {
+      if (activeEventSource) {
+        activeEventSource.close();
+        activeEventSource = null;
+      }
+    }
+
+    function loadPreset(preset) {
+      workspace = {
+        entry: preset.entry || "main.ts",
+        activeFile: preset.entry || Object.keys(preset.files)[0],
+        files: { ...preset.files },
+      };
+      codeEl.value = workspace.files[workspace.activeFile] || "";
+      renderTabs();
+      renderEditorContent();
+      updateCursor();
+      saveWorkspace();
+    }
+
+    async function loadInfo() {
+      try {
+        const res = await fetch("/api/info");
+        const data = await res.json();
+        versionBadge.textContent = data.version || "tynel";
+        presets = data.presets || [];
+        presetSelect.innerHTML = "";
+        for (const p of presets) {
+          const opt = document.createElement("option");
+          opt.value = p.id;
+          opt.textContent = p.name;
+          presetSelect.appendChild(opt);
+        }
+
+        let restored = false;
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.files && Object.keys(parsed.files).length > 0) {
+              const names = Object.keys(parsed.files);
+              workspace = {
+                entry: parsed.entry && parsed.files[parsed.entry] !== undefined ? parsed.entry : names[0],
+                activeFile: parsed.activeFile && parsed.files[parsed.activeFile] !== undefined ? parsed.activeFile : names[0],
+                files: parsed.files,
+              };
+              codeEl.value = workspace.files[workspace.activeFile];
+              renderTabs();
+              renderEditorContent();
+              updateCursor();
+              restored = true;
+            }
+          }
+        } catch (_) {}
+
+        if (!restored && presets.length > 0) {
+          loadPreset(presets[0]);
+        }
+      } catch (err) {
+        versionBadge.textContent = "offline";
+        appendChunk("chunk-stderr", "加载初始化信息失败: " + err.message + "\n");
+      }
+    }
+
+    async function runCode() {
+      if (isRunning) return;
+      closeEventSource();
+      clearConsole();
+      setStatus("compiling", "编译中...");
+      setInteractiveState(true, false);
+
+      try {
+        const res = await fetch("/api/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ files: workspace.files, entry: workspace.entry }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.sessionId) {
+          throw new Error(data.error || "启动运行失败");
+        }
+        activeSessionId = data.sessionId;
+        const es = new EventSource(`/api/sessions/${encodeURIComponent(activeSessionId)}/events`);
+        activeEventSource = es;
+
+        es.onmessage = (e) => {
+          const ev = JSON.parse(e.data);
+          if (ev.type === "status") {
+            if (ev.status === "compiling") {
+              setStatus("compiling", "编译中...");
+            } else if (ev.status === "running") {
+              setStatus("running", "运行中");
+              timingText.textContent = `编译 ${ev.compileMs}ms`;
+              setInteractiveState(true, true);
+            }
+          } else if (ev.type === "stdout") {
+            appendChunk("chunk-stdout", ev.data);
+          } else if (ev.type === "stderr") {
+            appendChunk("chunk-stderr", ev.data);
+          } else if (ev.type === "done") {
+            closeEventSource();
+            activeSessionId = null;
+            setInteractiveState(false, false);
+
+            const parts = [];
+            if (ev.compileMs !== undefined) parts.push(`编译 ${ev.compileMs}ms`);
+            if (ev.status === "exited" || ev.status === "stopped" || ev.status === "timeout") {
+              parts.push(`运行 ${ev.runMs}ms`);
+            }
+            timingText.textContent = parts.join(" · ");
+
+            if (ev.status === "exited" && ev.exitCode === 0) {
+              setStatus("", "已退出 (0)");
+            } else if (ev.status === "exited") {
+              setStatus("error", `已退出 (${ev.exitCode})`);
+            } else if (ev.status === "compile_error") {
+              setStatus("error", "编译失败");
+            } else if (ev.status === "stopped") {
+              setStatus("", "已停止");
+              appendChunk("chunk-sys", "\n[进程已停止]\n");
+            } else if (ev.status === "timeout") {
+              setStatus("error", "已超时");
+            } else {
+              setStatus("error", "运行异常");
+            }
+          }
+        };
+
+        es.onerror = () => {
+          if (activeEventSource === es && isRunning) {
+            closeEventSource();
+            activeSessionId = null;
+            setInteractiveState(false, false);
+            setStatus("error", "连接中断");
+          }
+        };
+      } catch (err) {
+        activeSessionId = null;
+        setInteractiveState(false, false);
+        setStatus("error", "启动失败");
+        appendChunk("chunk-stderr", err.message + "\n");
+      }
+    }
+
+    async function stopCode() {
+      if (!activeSessionId) return;
+      try {
+        await fetch(`/api/sessions/${encodeURIComponent(activeSessionId)}/stop`, { method: "POST" });
+      } catch (_) {}
+    }
+
+    async function checkCode() {
+      if (isRunning) return;
+      clearConsole();
+      setStatus("compiling", "检查中...");
+      try {
+        const res = await fetch("/api/check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ files: workspace.files, entry: workspace.entry }),
+        });
+        const data = await res.json();
+        timingText.textContent = `${data.durationMs || 0}ms`;
+        if (data.ok) {
+          setStatus("", "检查通过");
+          appendChunk("chunk-stdout", data.output || "ok\n");
+        } else {
+          setStatus("error", "检查失败");
+          appendChunk("chunk-stderr", data.output || "检查失败\n");
+        }
+      } catch (err) {
+        setStatus("error", "请求失败");
+        appendChunk("chunk-stderr", err.message + "\n");
+      }
+    }
+
+    async function formatCode() {
+      try {
+        const res = await fetch("/api/fmt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: codeEl.value }),
+        });
+        const data = await res.json();
+        if (data.ok && typeof data.code === "string") {
+          codeEl.value = data.code;
+          workspace.files[workspace.activeFile] = data.code;
+          saveWorkspace();
+          renderEditorContent();
+          updateCursor();
+        } else {
+          setStatus("error", "格式化失败");
+          appendChunk("chunk-stderr", (data.error || "格式化失败") + "\n");
+        }
+      } catch (err) {
+        setStatus("error", "请求失败");
+        appendChunk("chunk-stderr", err.message + "\n");
+      }
+    }
+
+    stdinForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!activeSessionId || stdinInput.disabled) return;
+      const val = stdinInput.value;
+      stdinInput.value = "";
+      appendChunk("chunk-stdin", val + "\n");
+      try {
+        const res = await fetch(`/api/sessions/${encodeURIComponent(activeSessionId)}/stdin`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data: val + "\n" }),
+        });
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          appendChunk("chunk-stderr", (d.error || "写入标准输入失败") + "\n");
+        }
+      } catch (err) {
+        appendChunk("chunk-stderr", "写入标准输入失败: " + err.message + "\n");
+      }
+    });
+
+    eofBtn.addEventListener("click", async () => {
+      if (!activeSessionId || eofBtn.disabled) return;
+      stdinInput.disabled = true;
+      sendBtn.disabled = true;
+      eofBtn.disabled = true;
+      appendChunk("chunk-sys", "[EOF]\n");
+      try {
+        await fetch(`/api/sessions/${encodeURIComponent(activeSessionId)}/eof`, { method: "POST" });
+      } catch (_) {}
+    });
+
+    presetSelect.addEventListener("change", () => {
+      const found = presets.find((p) => p.id === presetSelect.value);
+      if (found) {
+        loadPreset(found);
+      }
+    });
+
+    codeEl.addEventListener("input", () => {
+      workspace.files[workspace.activeFile] = codeEl.value;
+      saveWorkspace();
+      renderEditorContent();
+      updateCursor();
+    });
+    codeEl.addEventListener("scroll", syncScroll);
+    codeEl.addEventListener("click", updateCursor);
+    codeEl.addEventListener("keyup", updateCursor);
+
+    codeEl.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        runCode();
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const start = codeEl.selectionStart;
+        const end = codeEl.selectionEnd;
+        codeEl.value = codeEl.value.slice(0, start) + "  " + codeEl.value.slice(end);
+        codeEl.selectionStart = codeEl.selectionEnd = start + 2;
+        workspace.files[workspace.activeFile] = codeEl.value;
+        saveWorkspace();
+        renderEditorContent();
+        updateCursor();
+      }
+    });
+
+    runBtn.addEventListener("click", runCode);
+    stopBtn.addEventListener("click", stopCode);
+    checkBtn.addEventListener("click", checkCode);
+    fmtBtn.addEventListener("click", formatCode);
+    clearBtn.addEventListener("click", clearConsole);
+
+    // Split pane resizer
+    const resizer = document.getElementById("resizer");
+    const workspaceEl = document.getElementById("workspace");
+    const editorPane = document.getElementById("editorPane");
+    const consolePane = document.getElementById("consolePane");
+
+    resizer.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      resizer.classList.add("active");
+      const onMove = (ev) => {
+        const rect = workspaceEl.getBoundingClientRect();
+        const pct = Math.min(75, Math.max(25, ((ev.clientX - rect.left) / rect.width) * 100));
+        editorPane.style.flex = `0 0 ${pct}%`;
+        consolePane.style.flex = `1 1 ${100 - pct}%`;
+      };
+      const onUp = () => {
+        resizer.classList.remove("active");
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+
+    loadInfo();
+  </script>
+</body>
+</html>
