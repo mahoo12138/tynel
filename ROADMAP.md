@@ -25,8 +25,8 @@ Tynel Semantic Layer (compiler/sema) + Capability Gate (compiler/capability)
       ▼
 Lowering (compiler/lower) → Tynel NIR (Schema 7, Frontend/Backend Decoupled)
       │
-      ├──► Go Fork Production Backend (tynel-toolchain/1, Runtime ABI v1 + ClassMeta, Go GC)
-      └──► C99 Differential Backend (Runtime ABI v3, Zero Go Runtime)
+      ├──► Go Fork Production Backend (tynel-toolchain/1, Runtime ABI v4, Go GC)
+      └──► C99 Differential Backend (Runtime ABI v4, Zero Go Runtime)
       │
       ▼
 Native Executable & Self-Hosting Compiler Core
@@ -44,7 +44,7 @@ Native Executable & Self-Hosting Compiler Core
 
 ## 2. 当前工程基线（由 Release Manifest 与 Grammar Inventory 自动同步）
 
-经过 Stage 0–22 建设并进入 Stage 23（一等类值、NIR Schema 7 与 Runtime ABI v3），Tynel 已建立统一的机器可读发布清单（[`docs/release-manifest.json`](docs/release-manifest.json)）驱动全仓文档同步：
+经过 Stage 0–25 建设并完成 Stage 26（语言可靠性与跨平台一致性认证，冻结 NIR Schema 7 / Runtime ABI v4），Tynel 已建立统一的机器可读发布清单（[`docs/release-manifest.json`](docs/release-manifest.json)）驱动全仓文档同步：
 
 | 维度 | 当前实测基线 |
 | --- | --- |
@@ -55,7 +55,7 @@ Native Executable & Self-Hosting Compiler Core
 | 中间表示与 ABI | NIR Schema 7（`tynel-nir/7`，兼容迁移 Schema `1..7`，Go + 自举 Tynel 双验证器）；Runtime ABI 最新 `tynel-runtime-abi/4`（`gofork`=`tynel-runtime-abi/4` / `c99`=`tynel-runtime-abi/4`） |
 | 标准库与运行时 | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**，摘要 `e7d8ddda93bd`；`tynel-native-abi/1` **333 项**原生绑定），覆盖并发原语、网络/文件/正则/JSON/加密/测试 |
 | 工具链、双后端与平台 | `tynel-toolchain/1`（上游 `go1.27.3`，补丁集 `462004ead5de`，运行时 `4475daf19669`）；`c99`（differential，`tynel-runtime-abi/4`，Types 13/13（+1 编译期擦除）、Stmts 28/28、Exprs 32/32）；`gofork`（production，`tynel-runtime-abi/4`，Types 13/13（+1 编译期擦除）、Stmts 28/28、Exprs 32/32）；CI 实机矩阵：`darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64` |
-| 开发者工具链与验证 | `version`/`init`/`pkg`/`fmt`/`check`/`test`/`doc`/`lsp`/`build`/`run`/`debug`/`profile`/`dump`/`build-ir`/`toolchain` 全命令可用；`130` 份验收报告、`11` 份 ADR（最新 `docs/decisions/0011-stage-24-language-and-abi-stabilization.md`）与统一 Release Manifest 防漂移门禁 |
+| 开发者工具链与验证 | `version`/`init`/`pkg`/`fmt`/`check`/`test`/`doc`/`lsp`/`build`/`run`/`debug`/`profile`/`dump`/`build-ir`/`toolchain` 全命令可用；`131` 份验收报告、`11` 份 ADR（最新 `docs/decisions/0011-stage-24-language-and-abi-stabilization.md`）与统一 Release Manifest 防漂移门禁 |
 <!-- release-manifest:roadmap-baseline-table:end -->
 
 ---
@@ -142,7 +142,18 @@ Stage 21 收口后，本阶段**以上游 TypeScript 7.0.2 机器可审计覆盖
 - **25.3（已完成）**：在零 NIR/ABI 改动下落地 `for-of.destructured-target`（同步 `for (const/let [k, v] / { a, b } of ...)` 与异步 `for await...of` 解构循环变量，覆盖嵌套、默认值、rest、闭包捕获、`Generator`、`AsyncGenerator` 及自定义 `[Symbol.iterator]`/`[Symbol.asyncIterator]`），GoFork/C99 双后端与 `default`/`sema` 全通过；
 - **25.4（已完成）**：完成全仓终验门禁（`grammar-inventory --check`、`release-manifest --check`、`bin/tynel` 重建及全量单测与一致性套件零回归）。
 
-### 5.4 长期 RFC 轨道
+### 5.4 Stage 26（已完成）：语言可靠性与跨平台一致性认证
+
+在不引入新表层语法、不升级 NIR Schema 7 与 Runtime ABI v4 的前提下，围绕 2×2（`default`/`sema` × `gofork`/`c99`）全链路语义一致性与四平台可靠性完成六项认证工作包（详见 [Stage 26 验收报告](docs/validation/stage-26-reliability-certification.md)）：
+
+- **26.0 发布基线与 CI 门禁修复**：解除历史 Schema 6 断言阻塞，将冻结审计升级为历史 ABI 兼容 + 当前 Schema 7 / ABI v4 + Release Manifest 一致性校验，并将 `.github/workflows/tier1-matrix.yml` 拆分为 12 个独立测试阶段；
+- **26.1 确定性求值语义**：在 NIR Lowering 与 C99 代码生成阶段统一强制从左到右副作用求值顺序，消除宿主 C 编译器未规定求值顺序差异；
+- **26.2 C99 Windows Runtime 完备化**：补齐 Win32 线程/同步、Winsock2 网络、UTF-16 `@tynel/fs` 与 `@tynel/process` 及 UTF-8 控制台/参数边界，清零 Windows stub 并保证测试夹具跨平台可移植；
+- **26.3 异步、异常与资源生命周期一致性**：建立 7 项核心运行时不变量的 2×2 差分测试，并修复 C99 任务计数与 Promise settle 之间的竞态窗口；
+- **26.4 差分 Fuzz 与类型健全性升级**：扩展随机差分程序生成器至 12 类复合语义，建立 `tests/diffuzz/corpus/` 回归语料库与 SEMA 代数子类型属性测试；
+- **26.5 语言冻结与生产验收**：完成路线图与发布清单同步、验收报告归档及全仓终验门禁。
+
+### 5.5 长期 RFC 轨道
 
 以下方向由 Grammar Inventory 标记为 `deferred` 或属于跨代架构演进，均须先通过独立 RFC 与 ADR 评估，再决定是否启动：
 

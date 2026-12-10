@@ -1,0 +1,6 @@
+{
+  "id": "000003",
+  "seed": 260103,
+  "category": "types-classes-using",
+  "description": "Generics + conditional infer + intersection + recursive discriminated union + class inheritance + using LIFO unwind"
+}

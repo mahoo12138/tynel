@@ -1,11 +1,105 @@
 /* Tynel C99 Thread-Safe Pluggable Mark-Sweep GC Runtime (Runtime ABI v4)
- * Uses Shadow-Stack Exact Roots (per-thread via pthread_key_t) + Conservative Heap Scan */
+ * Uses Shadow-Stack Exact Roots (per-thread via pthread_key_t / Win32 TLS) + Conservative Heap Scan */
 
 #ifndef _WIN32
 #include <pthread.h>
 #include <sched.h>
 #include <time.h>
 #include <unistd.h>
+
+typedef pthread_mutex_t TynelOsMutex;
+typedef pthread_cond_t TynelOsCond;
+
+static void tynel_os_mutex_init(TynelOsMutex* m) { pthread_mutex_init(m, NULL); }
+static void tynel_os_mutex_destroy(TynelOsMutex* m) { pthread_mutex_destroy(m); }
+static void tynel_os_mutex_lock(TynelOsMutex* m) { pthread_mutex_lock(m); }
+static void tynel_os_mutex_unlock(TynelOsMutex* m) { pthread_mutex_unlock(m); }
+
+static void tynel_os_cond_init(TynelOsCond* c) { pthread_cond_init(c, NULL); }
+static void tynel_os_cond_destroy(TynelOsCond* c) { pthread_cond_destroy(c); }
+static void tynel_os_cond_wait(TynelOsCond* c, TynelOsMutex* m) { pthread_cond_wait(c, m); }
+static void tynel_os_cond_signal(TynelOsCond* c) { pthread_cond_signal(c); }
+static void tynel_os_cond_broadcast(TynelOsCond* c) { pthread_cond_broadcast(c); }
+
+static void tynel_os_cond_timedwait_ms(TynelOsCond* c, TynelOsMutex* m, uint32_t ms) {
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  ts.tv_sec += (time_t)(ms / 1000u);
+  ts.tv_nsec += (long)((ms % 1000u) * 1000000u);
+  if (ts.tv_nsec >= 1000000000L) {
+    ts.tv_sec += 1;
+    ts.tv_nsec -= 1000000000L;
+  }
+  pthread_cond_timedwait(c, m, &ts);
+}
+
+static void tynel_os_yield(void) { sched_yield(); }
+
+static void tynel_os_sleep_ms(uint32_t ms) {
+  struct timespec ts;
+  ts.tv_sec = (time_t)(ms / 1000u);
+  ts.tv_nsec = (long)((ms % 1000u) * 1000000u);
+  nanosleep(&ts, NULL);
+}
+
+static int tynel_os_spawn_detached(void* (*fn)(void*), void* arg) {
+  pthread_t tid;
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  int rc = pthread_create(&tid, &attr, fn, arg);
+  pthread_attr_destroy(&attr);
+  return rc == 0 ? 0 : -1;
+}
+#else
+typedef CRITICAL_SECTION TynelOsMutex;
+typedef CONDITION_VARIABLE TynelOsCond;
+
+static void tynel_os_mutex_init(TynelOsMutex* m) { InitializeCriticalSection(m); }
+static void tynel_os_mutex_destroy(TynelOsMutex* m) { DeleteCriticalSection(m); }
+static void tynel_os_mutex_lock(TynelOsMutex* m) { EnterCriticalSection(m); }
+static void tynel_os_mutex_unlock(TynelOsMutex* m) { LeaveCriticalSection(m); }
+
+static void tynel_os_cond_init(TynelOsCond* c) { InitializeConditionVariable(c); }
+static void tynel_os_cond_destroy(TynelOsCond* c) { (void)c; }
+static void tynel_os_cond_wait(TynelOsCond* c, TynelOsMutex* m) { SleepConditionVariableCS(c, m, INFINITE); }
+static void tynel_os_cond_signal(TynelOsCond* c) { WakeConditionVariable(c); }
+static void tynel_os_cond_broadcast(TynelOsCond* c) { WakeAllConditionVariable(c); }
+
+static void tynel_os_cond_timedwait_ms(TynelOsCond* c, TynelOsMutex* m, uint32_t ms) {
+  SleepConditionVariableCS(c, m, (DWORD)ms);
+}
+
+static void tynel_os_yield(void) { SwitchToThread(); }
+static void tynel_os_sleep_ms(uint32_t ms) { Sleep((DWORD)ms); }
+
+typedef struct TynelWinThreadStart {
+  void* (*fn)(void*);
+  void* arg;
+} TynelWinThreadStart;
+
+static unsigned __stdcall tynel_win_thread_trampoline(void* raw) {
+  TynelWinThreadStart* st = (TynelWinThreadStart*)raw;
+  void* (*fn)(void*) = st->fn;
+  void* arg = st->arg;
+  free(st);
+  (void)fn(arg);
+  return 0u;
+}
+
+static int tynel_os_spawn_detached(void* (*fn)(void*), void* arg) {
+  TynelWinThreadStart* st = (TynelWinThreadStart*)malloc(sizeof(TynelWinThreadStart));
+  if (!st) return -1;
+  st->fn = fn;
+  st->arg = arg;
+  uintptr_t h = _beginthreadex(NULL, 0u, tynel_win_thread_trampoline, st, 0u, NULL);
+  if (h == 0u) {
+    free(st);
+    return -1;
+  }
+  CloseHandle((HANDLE)h);
+  return 0;
+}
 #endif
 
 typedef struct TynelGCRootNode {
@@ -49,9 +143,10 @@ typedef struct TynelGCState {
   size_t globals_cap;
   TynelThreadState* threads;
   int64_t active_tasks;
+  int64_t user_tasks;
 } TynelGCState;
 
-static TynelGCState tynel_gc = { NULL, 0, 0, 1048576u, 0, NULL, 0, 0, NULL, 0 };
+static TynelGCState tynel_gc = { NULL, 0, 0, 1048576u, 0, NULL, 0, 0, NULL, 0, 0 };
 
 #ifndef _WIN32
 static pthread_mutex_t tynel_gc_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -92,15 +187,53 @@ static void tynel_thread_state_deactivate(void) {
 
 #define TYNEL_GC_LOCK() pthread_mutex_lock(&tynel_gc_mu)
 #define TYNEL_GC_UNLOCK() pthread_mutex_unlock(&tynel_gc_mu)
+static void tynel_gc_os_init(void) {}
 #else
-static TynelThreadState tynel_main_ts = { NULL, NULL, NULL, 1 };
-static TynelThreadState* tynel_thread_state(void) {
-  if (!tynel_gc.threads) tynel_gc.threads = &tynel_main_ts;
-  return &tynel_main_ts;
+static CRITICAL_SECTION tynel_gc_mu;
+static INIT_ONCE tynel_gc_init_once = INIT_ONCE_STATIC_INIT;
+static DWORD tynel_tls_key = TLS_OUT_OF_INDEXES;
+
+static BOOL CALLBACK tynel_gc_win_init_cb(PINIT_ONCE once, PVOID param, PVOID* ctx) {
+  (void)once; (void)param; (void)ctx;
+  InitializeCriticalSection(&tynel_gc_mu);
+  tynel_tls_key = TlsAlloc();
+  return TRUE;
 }
-static void tynel_thread_state_deactivate(void) {}
-#define TYNEL_GC_LOCK() ((void)0)
-#define TYNEL_GC_UNLOCK() ((void)0)
+
+static void tynel_gc_os_init(void) {
+  InitOnceExecuteOnce(&tynel_gc_init_once, tynel_gc_win_init_cb, NULL, NULL);
+}
+
+#define TYNEL_GC_LOCK() do { tynel_gc_os_init(); EnterCriticalSection(&tynel_gc_mu); } while (0)
+#define TYNEL_GC_UNLOCK() LeaveCriticalSection(&tynel_gc_mu)
+
+static TynelThreadState* tynel_thread_state(void) {
+  tynel_gc_os_init();
+  TynelThreadState* ts = (TynelThreadState*)TlsGetValue(tynel_tls_key);
+  if (!ts) {
+    ts = (TynelThreadState*)calloc(1u, sizeof(TynelThreadState));
+    if (!ts) exit(5);
+    ts->active = 1;
+    TYNEL_GC_LOCK();
+    ts->next = tynel_gc.threads;
+    tynel_gc.threads = ts;
+    TYNEL_GC_UNLOCK();
+    TlsSetValue(tynel_tls_key, ts);
+  }
+  return ts;
+}
+
+static void tynel_thread_state_deactivate(void) {
+  tynel_gc_os_init();
+  TynelThreadState* ts = (TynelThreadState*)TlsGetValue(tynel_tls_key);
+  if (ts) {
+    TYNEL_GC_LOCK();
+    ts->gc_root_top = NULL;
+    ts->try_top = NULL;
+    ts->active = 0;
+    TYNEL_GC_UNLOCK();
+  }
+}
 #endif
 
 #define tynel_gc_root_top (tynel_thread_state()->gc_root_top)
@@ -319,15 +452,11 @@ static void tynel_gc_destroy(void* ctx) {
   tynel_gc.globals_cap = 0;
   TynelThreadState* ts = tynel_gc.threads;
   tynel_gc.threads = NULL;
-#ifndef _WIN32
   while (ts) {
     TynelThreadState* nxt = ts->next;
     free(ts);
     ts = nxt;
   }
-#else
-  (void)ts;
-#endif
   TYNEL_GC_UNLOCK();
 }
 
@@ -365,5 +494,17 @@ static void tynel_gc_task_enter(void) {
 static void tynel_gc_task_leave(void) {
   TYNEL_GC_LOCK();
   if (tynel_gc.active_tasks > 0) tynel_gc.active_tasks--;
+  TYNEL_GC_UNLOCK();
+}
+
+static void tynel_user_task_enter(void) {
+  TYNEL_GC_LOCK();
+  tynel_gc.user_tasks++;
+  TYNEL_GC_UNLOCK();
+}
+
+static void tynel_user_task_leave(void) {
+  TYNEL_GC_LOCK();
+  if (tynel_gc.user_tasks > 0) tynel_gc.user_tasks--;
   TYNEL_GC_UNLOCK();
 }

@@ -10,6 +10,7 @@ import {
   splitN,
   parseIntRadix,
   parseNumber,
+  trim,
   utf16OffsetToUtf8,
   utf8OffsetToUtf16,
 } from "@tynel/text";
@@ -162,17 +163,29 @@ function run(): void {
   const keys = envKeys();
   const miss = getEnv("TYNEL_CONFORMANCE_MISSING_ENV_XYZ");
   const emptyEnv: string[] = [];
-  const exRes = exec({
-    program: "/bin/sh",
-    args: ["-c", "printf ok_exec"],
-    cwd: "",
-    env: emptyEnv,
-    clearEnv: false,
-    stdin: "",
-    timeoutMs: 2000,
-  });
+  const hasPosixSh = exists("/bin/sh");
+  const isPosix = hasPosixSh.ok && hasPosixSh.value;
+  const exRes = isPosix
+    ? exec({
+        program: "/bin/sh",
+        args: ["-c", "printf ok_exec"],
+        cwd: "",
+        env: emptyEnv,
+        clearEnv: false,
+        stdin: "",
+        timeoutMs: 2000,
+      })
+    : exec({
+        program: "cmd.exe",
+        args: ["/c", "echo ok_exec"],
+        cwd: "",
+        env: emptyEnv,
+        clearEnv: false,
+        stdin: "",
+        timeoutMs: 2000,
+      });
   console.log(
-    `proc=${pc.ok && pc.value.length > 0}|${keys.length > 0}|${miss === undefined}|${exRes.ok}:${exRes.exitCode}:${exRes.stdout}:${exRes.timedOut}`,
+    `proc=${pc.ok && pc.value.length > 0}|${keys.length > 0}|${miss === undefined}|${exRes.ok}:${exRes.exitCode}:${trim(exRes.stdout)}:${exRes.timedOut}`,
   );
 
   // 8. @tynel/json

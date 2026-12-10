@@ -505,7 +505,7 @@
       "docs/validation/stage-10-multiplatform-and-backend-decoupling.md",
       "docs/validation/stage-6-tooling.md"
     ],
-    "totalValidationReports": 130,
+    "totalValidationReports": 131,
     "latestAdr": "docs/decisions/0011-stage-24-language-and-abi-stabilization.md",
     "totalAdrs": 11,
     "gates": [

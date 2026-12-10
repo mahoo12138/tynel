@@ -82,7 +82,7 @@ func (e *emitter) emitAsyncSyncNativeExpr(ex *nir.Expr) (string, int, error) {
 	args := make([]string, len(ex.Args))
 	argTypes := make([]int, len(ex.Args))
 	for i := range ex.Args {
-		a, at, err := e.emitExpr(&ex.Args[i])
+		a, at, err := e.materializeExpr(&ex.Args[i])
 		if err != nil {
 			return "", 0, err
 		}
@@ -238,10 +238,11 @@ func (e *emitter) emitAsyncSyncNativeExpr(ex *nir.Expr) (string, int, error) {
 			fmt.Fprintf(&b, "    TynelPromise* p = tynel_invoke_%d(fn, tok);\n", fnTypeID)
 			b.WriteString("    if (p) {\n      tynel_promise_wait_settled(p);\n")
 			b.WriteString("      if (tynel_try_top == &tf) tynel_try_top = tf.prev;\n")
+			b.WriteString("      tynel_user_task_leave();\n")
 			b.WriteString("      if (p->state == 2) tynel_promise_settle_reject(out, p->err);\n")
 			b.WriteString("      else tynel_promise_settle_resolve(out, p->value);\n      return NULL;\n    }\n")
-			b.WriteString("    if (tynel_try_top == &tf) tynel_try_top = tf.prev;\n    tynel_promise_settle_resolve(out, NULL);\n")
-			b.WriteString("  } else {\n    if (tynel_try_top == &tf) tynel_try_top = tf.prev;\n    tynel_promise_settle_reject(out, tf.caught);\n  }\n  return NULL;\n}\n")
+			b.WriteString("    if (tynel_try_top == &tf) tynel_try_top = tf.prev;\n    tynel_user_task_leave();\n    tynel_promise_settle_resolve(out, NULL);\n")
+			b.WriteString("  } else {\n    if (tynel_try_top == &tf) tynel_try_top = tf.prev;\n    tynel_user_task_leave();\n    tynel_promise_settle_reject(out, tf.caught);\n  }\n  return NULL;\n}\n")
 			fmt.Fprintf(&b, "static TynelObj_%d* %s(%sTynelClosure fn) {\n", resID, fnName, parentParam)
 			fmt.Fprintf(&b, "  TynelObj_%d* t = (TynelObj_%d*)tynel_alloc(sizeof(TynelObj_%d), %d);\n", resID, resID, resID, resID)
 			b.WriteString("  t->f__ztaskBrand = tynel_ascii_to_string(\"task\");\n")
@@ -255,7 +256,7 @@ func (e *emitter) emitAsyncSyncNativeExpr(ex *nir.Expr) (string, int, error) {
 			b.WriteString("  tok->f__zsignal = t->f__zsignal;\n")
 			fmt.Fprintf(&b, "  %s* a = (%s*)malloc(sizeof(%s)); if (!a) tynel_data_error();\n", wArgsT, wArgsT, wArgsT)
 			b.WriteString("  a->fn = fn; a->tok = tok; a->out = t->f__zpromise;\n")
-			fmt.Fprintf(&b, "  tynel_spawn_worker(%s, a);\n  return t;\n}", wFn)
+			fmt.Fprintf(&b, "  tynel_user_task_enter();\n  tynel_spawn_worker(%s, a);\n  return t;\n}", wFn)
 			e.collHelpers[key] = fnName
 			e.cloDecls = append(e.cloDecls, b.String())
 		}
@@ -297,11 +298,11 @@ func (e *emitter) emitAsyncSyncNativeExpr(ex *nir.Expr) (string, int, error) {
 			fnName = "tynel_" + key
 			stT := fmt.Sprintf("TynelMapConcSt_%s", key)
 			wFn := fmt.Sprintf("tynel_map_conc_w_%s", key)
-			fmt.Fprintf(&b, "typedef struct %s {\n#ifndef _WIN32\n  pthread_mutex_t mu;\n#endif\n  %s* in_data;\n  %s* out_data;\n  int32_t count;\n  int32_t next_idx;\n  int32_t rem_workers;\n  TynelClosure fn;\n  TynelPromise* out_prom;\n  TynelError* first_err;\n} %s;\n", stT, tCT, rCT, stT)
+			fmt.Fprintf(&b, "typedef struct %s {\n  TynelOsMutex mu;\n  %s* in_data;\n  %s* out_data;\n  int32_t count;\n  int32_t next_idx;\n  int32_t rem_workers;\n  TynelClosure fn;\n  TynelPromise* out_prom;\n  TynelError* first_err;\n} %s;\n", stT, tCT, rCT, stT)
 			fmt.Fprintf(&b, "static void* %s(void* raw) {\n  %s* st = (%s*)raw;\n", wFn, stT, stT)
-			b.WriteString("  while (1) {\n#ifndef _WIN32\n    pthread_mutex_lock(&st->mu);\n#endif\n")
-			b.WriteString("    if (st->first_err || st->next_idx >= st->count) {\n#ifndef _WIN32\n      pthread_mutex_unlock(&st->mu);\n#endif\n      break;\n    }\n")
-			b.WriteString("    int32_t idx = st->next_idx++;\n#ifndef _WIN32\n    pthread_mutex_unlock(&st->mu);\n#endif\n")
+			b.WriteString("  while (1) {\n    tynel_os_mutex_lock(&st->mu);\n")
+			b.WriteString("    if (st->first_err || st->next_idx >= st->count) {\n      tynel_os_mutex_unlock(&st->mu);\n      break;\n    }\n")
+			b.WriteString("    int32_t idx = st->next_idx++;\n    tynel_os_mutex_unlock(&st->mu);\n")
 			b.WriteString("    TynelError* err = NULL;\n    TynelTryFrame tf;\n    tf.prev = tynel_try_top; tf.caught = NULL; tf.gc_root_top = tynel_gc_root_top; tynel_try_top = &tf;\n")
 			b.WriteString("    if (TYNEL_SETJMP(tf.env) == 0) {\n")
 			fmt.Fprintf(&b, "      TynelPromise* p = tynel_invoke_%d(st->fn, st->in_data[idx]);\n", fnTypeID)
@@ -313,11 +314,11 @@ func (e *emitter) emitAsyncSyncNativeExpr(ex *nir.Expr) (string, int, error) {
 			}
 			b.WriteString("      }\n      if (tynel_try_top == &tf) tynel_try_top = tf.prev;\n")
 			b.WriteString("    } else {\n      if (tynel_try_top == &tf) tynel_try_top = tf.prev;\n      err = tf.caught ? tf.caught : tynel_make_std_error(\"mapConcurrent threw\");\n    }\n")
-			b.WriteString("    if (err) {\n#ifndef _WIN32\n      pthread_mutex_lock(&st->mu);\n#endif\n      if (!st->first_err) st->first_err = err;\n#ifndef _WIN32\n      pthread_mutex_unlock(&st->mu);\n#endif\n      break;\n    }\n  }\n")
-			b.WriteString("#ifndef _WIN32\n  pthread_mutex_lock(&st->mu);\n#endif\n  st->rem_workers--;\n  int is_last = (st->rem_workers == 0);\n#ifndef _WIN32\n  pthread_mutex_unlock(&st->mu);\n#endif\n")
+			b.WriteString("    if (err) {\n      tynel_os_mutex_lock(&st->mu);\n      if (!st->first_err) st->first_err = err;\n      tynel_os_mutex_unlock(&st->mu);\n      break;\n    }\n  }\n")
+			b.WriteString("  tynel_os_mutex_lock(&st->mu);\n  st->rem_workers--;\n  int is_last = (st->rem_workers == 0);\n  tynel_os_mutex_unlock(&st->mu);\n")
 			b.WriteString("  if (is_last) {\n    if (st->first_err) {\n      tynel_promise_settle_reject(st->out_prom, st->first_err);\n    } else {\n")
 			fmt.Fprintf(&b, "      TynelSlice res = { st->out_data, st->count, st->count };\n      tynel_promise_settle_resolve(st->out_prom, %s(res));\n    }\n", sliceBoxFn)
-			b.WriteString("#ifndef _WIN32\n    pthread_mutex_destroy(&st->mu);\n#endif\n    free(st);\n  }\n  return NULL;\n}\n")
+			b.WriteString("    tynel_os_mutex_destroy(&st->mu);\n    free(st);\n  }\n  return NULL;\n}\n")
 
 			fmt.Fprintf(&b, "static TynelPromise* %s(TynelSlice items, double limit_d, TynelClosure fn) {\n", fnName)
 			b.WriteString("  int64_t lim = 0;\n  if (!tynel_check_safe_int(limit_d, &lim) || lim < 1) {\n")
@@ -326,7 +327,7 @@ func (e *emitter) emitAsyncSyncNativeExpr(ex *nir.Expr) (string, int, error) {
 			fmt.Fprintf(&b, "    TynelSlice empty = { NULL, 0, 0 };\n    return tynel_promise_resolved(%d, %s(empty));\n  }\n", resID, sliceBoxFn)
 			fmt.Fprintf(&b, "  TynelPromise* out = tynel_promise_new_pending(%d);\n", resID)
 			fmt.Fprintf(&b, "  %s* st = (%s*)calloc(1, sizeof(%s)); if (!st) tynel_data_error();\n", stT, stT, stT)
-			b.WriteString("#ifndef _WIN32\n  pthread_mutex_init(&st->mu, NULL);\n#endif\n")
+			b.WriteString("  tynel_os_mutex_init(&st->mu);\n")
 			fmt.Fprintf(&b, "  st->in_data = (%s*)items.data;\n  st->count = items.length;\n", tCT)
 			fmt.Fprintf(&b, "  st->out_data = (%s*)tynel_alloc((size_t)items.length * sizeof(%s), %d);\n", rCT, rCT, outArrID)
 			b.WriteString("  st->fn = fn;\n  st->out_prom = out;\n")
@@ -935,7 +936,7 @@ func (e *emitter) emitNetNativeExpr(ex *nir.Expr) (string, int, error) {
 	args := make([]string, len(ex.Args))
 	argTypes := make([]int, len(ex.Args))
 	for i := range ex.Args {
-		a, at, err := e.emitExpr(&ex.Args[i])
+		a, at, err := e.materializeExpr(&ex.Args[i])
 		if err != nil {
 			return "", 0, err
 		}

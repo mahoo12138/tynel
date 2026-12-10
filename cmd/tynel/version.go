@@ -32,6 +32,7 @@ type versionJSON struct {
 	RuntimeABI       string   `json:"runtimeABI"`
 	RuntimeABIV2     string   `json:"runtimeABIV2"`
 	RuntimeABIV3     string   `json:"runtimeABIV3"`
+	RuntimeABIV4     string   `json:"runtimeABIV4"`
 	NativeABI        string   `json:"nativeABI"`
 	StdlibVersion    string   `json:"stdlibVersion"`
 	StdlibModules    int      `json:"stdlibModules"`
@@ -58,6 +59,7 @@ func (a *app) version(args []string) error {
 			RuntimeABI:    abi.VersionString(),
 			RuntimeABIV2:  abi.VersionV2String(),
 			RuntimeABIV3:  abi.VersionV3String(),
+			RuntimeABIV4:  abi.VersionV4String(),
 			NativeABI:     natives.VersionString(),
 			StdlibVersion: stdlib.VersionString(),
 			StdlibModules: len(stdlib.Modules()),

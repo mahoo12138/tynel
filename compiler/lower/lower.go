@@ -4501,7 +4501,13 @@ func (l *lowerer) indirectCall(n, callee *frontend.Node, sc *scope, depth int) (
 	if err != nil {
 		return nil, nil, err
 	}
-	pre := append(basePre, argPre...)
+	pre := basePre
+	if (len(argPre) > 0 && (exprMayHaveEffect(base) || exprReadsMutableState(base))) || (anyExprHasEffect(exprs) && exprReadsMutableState(base)) {
+		name := l.tempName()
+		pre = append(pre, l.emitTemp(sc, name, base, l.pos(callee.Start), calleeID))
+		base = localExpr(name, l.pos(callee.Start))
+	}
+	pre = append(pre, argPre...)
 	return &nir.Expr{Op: nir.OpInvoke, Callee: base, Args: exprs, Type: def.Result, Pos: l.pos(n.Start)}, pre, nil
 }
 
@@ -4629,16 +4635,7 @@ func (l *lowerer) callArguments(args []frontend.Node, paramIDs []int, sc *scope,
 	exprs := make([]nir.Expr, len(args))
 	var pre []nir.Stmt
 	var pending []int
-	for i := range args {
-		arg, argPre, err := l.valueAs(&args[i], paramIDs[i], "调用的实参", sc, depth+1)
-		if err != nil {
-			return nil, nil, err
-		}
-		exprs[i] = *arg
-		if len(argPre) == 0 {
-			pending = append(pending, i)
-			continue
-		}
+	flushPending := func() {
 		for _, j := range pending {
 			name := l.tempName()
 			value := exprs[j]
@@ -4648,11 +4645,35 @@ func (l *lowerer) callArguments(args []frontend.Node, paramIDs []int, sc *scope,
 			exprs[j] = nir.Expr{Op: nir.OpLocal, Name: name}
 		}
 		pending = nil
-		pre = append(pre, argPre...)
-		name := l.tempName()
-		value := exprs[i]
-		pre = append(pre, l.emitTemp(sc, name, &value, l.pos(args[i].Start), paramIDs[i]))
-		exprs[i] = nir.Expr{Op: nir.OpLocal, Name: name}
+	}
+	for i := range args {
+		arg, argPre, err := l.valueAs(&args[i], paramIDs[i], "调用的实参", sc, depth+1)
+		if err != nil {
+			return nil, nil, err
+		}
+		exprs[i] = *arg
+		if len(argPre) > 0 {
+			flushPending()
+			pre = append(pre, argPre...)
+			name := l.tempName()
+			value := exprs[i]
+			pre = append(pre, l.emitTemp(sc, name, &value, l.pos(args[i].Start), paramIDs[i]))
+			exprs[i] = nir.Expr{Op: nir.OpLocal, Name: name}
+			continue
+		}
+		if exprMayHaveEffect(arg) {
+			needFlush := false
+			for _, j := range pending {
+				if exprReadsMutableState(&exprs[j]) {
+					needFlush = true
+					break
+				}
+			}
+			if needFlush {
+				flushPending()
+			}
+		}
+		pending = append(pending, i)
 	}
 	return exprs, pre, nil
 }
@@ -5036,7 +5057,7 @@ func (l *lowerer) pairOperands(leftNode, rightNode *frontend.Node, sc *scope, de
 		return nil, nil, nil, err
 	}
 	pre := leftPre
-	if len(rightPre) > 0 {
+	if len(rightPre) > 0 || (exprMayHaveEffect(right) && exprReadsMutableState(left)) {
 		name := l.tempName()
 		value := *left
 		pre = append(pre, l.emitTemp(sc, name, &value, l.pos(leftNode.Start), l.nodeNirType(leftNode)))
@@ -5044,6 +5065,47 @@ func (l *lowerer) pairOperands(leftNode, rightNode *frontend.Node, sc *scope, de
 	}
 	pre = append(pre, rightPre...)
 	return left, right, pre, nil
+}
+
+func exprMayHaveEffect(e *nir.Expr) bool {
+	if e == nil {
+		return false
+	}
+	switch e.Op {
+	case nir.OpCall, nir.OpInvoke, nir.OpNative, nir.OpAwait:
+		return true
+	}
+	if exprMayHaveEffect(e.Left) || exprMayHaveEffect(e.Right) || exprMayHaveEffect(e.Operand) || exprMayHaveEffect(e.Callee) {
+		return true
+	}
+	for i := range e.Args {
+		if exprMayHaveEffect(&e.Args[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+func anyExprHasEffect(exprs []nir.Expr) bool {
+	for i := range exprs {
+		if exprMayHaveEffect(&exprs[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+func exprReadsMutableState(e *nir.Expr) bool {
+	if e == nil {
+		return false
+	}
+	switch e.Op {
+	case nir.OpField, nir.OpGlobal, nir.OpLen:
+		return true
+	case nir.OpCall, nir.OpInvoke, nir.OpNative, nir.OpAwait:
+		return false
+	}
+	return exprReadsMutableState(e.Left) || exprReadsMutableState(e.Right) || exprReadsMutableState(e.Operand)
 }
 
 // conditional 降低 cond ? then : else。条件在外层求值一次；两条分支各自带

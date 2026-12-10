@@ -49,7 +49,7 @@ func (e *emitter) emitClassStmt(st nir.Stmt, indent string) (string, error) {
 
 	parentMetaExpr := "NULL"
 	if st.Parent != nil {
-		parentExpr, _, err := e.emitExpr(st.Parent)
+		parentExpr, _, err := e.emitExprInto(&b, indent, st.Parent)
 		if err != nil {
 			return "", err
 		}
@@ -68,7 +68,7 @@ func (e *emitter) emitClassStmt(st nir.Stmt, indent string) (string, error) {
 	capVars := make([]string, len(st.Items))
 	capCTs := make([]string, len(st.Items))
 	for i := range st.Items {
-		val, valType, err := e.emitExpr(&st.Items[i])
+		val, valType, err := e.emitExprInto(&b, indent, &st.Items[i])
 		if err != nil {
 			return "", err
 		}
@@ -139,7 +139,7 @@ func (e *emitter) emitClassStmt(st nir.Stmt, indent string) (string, error) {
 
 	staticsExpr := "NULL"
 	if st.Value != nil {
-		sv, _, err := e.emitExpr(st.Value)
+		sv, _, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
@@ -162,7 +162,7 @@ func (e *emitter) emitClassStmt(st nir.Stmt, indent string) (string, error) {
 }
 
 func (e *emitter) emitConstructExpr(ex *nir.Expr) (string, int, error) {
-	callee, calleeType, err := e.emitExpr(ex.Callee)
+	callee, calleeType, err := e.materializeExpr(ex.Callee)
 	if err != nil {
 		return "", 0, err
 	}
@@ -175,7 +175,7 @@ func (e *emitter) emitConstructExpr(ex *nir.Expr) (string, int, error) {
 	args = append(args, callee)
 	for i := range sig.Params {
 		if i < len(ex.Args) {
-			a, _, err := e.emitExpr(&ex.Args[i])
+			a, _, err := e.materializeExpr(&ex.Args[i])
 			if err != nil {
 				return "", 0, err
 			}
@@ -192,11 +192,11 @@ func (e *emitter) emitConstructExpr(ex *nir.Expr) (string, int, error) {
 }
 
 func (e *emitter) emitInstanceOfExpr(ex *nir.Expr) (string, int, error) {
-	left, leftType, err := e.emitExpr(ex.Left)
+	left, leftType, err := e.materializeExpr(ex.Left)
 	if err != nil {
 		return "", 0, err
 	}
-	right, _, err := e.emitExpr(ex.Right)
+	right, _, err := e.materializeExpr(ex.Right)
 	if err != nil {
 		return "", 0, err
 	}
@@ -309,7 +309,7 @@ func (e *emitter) emitCollectionNativeExpr(ex *nir.Expr) (string, int, error) {
 	args := make([]string, len(ex.Args))
 	argTypes := make([]int, len(ex.Args))
 	for i := range ex.Args {
-		a, at, err := e.emitExpr(&ex.Args[i])
+		a, at, err := e.materializeExpr(&ex.Args[i])
 		if err != nil {
 			return "", 0, err
 		}
@@ -986,7 +986,7 @@ func (e *emitter) emitPhase4ObjectNativeExpr(ex *nir.Expr) (string, int, error) 
 	args := make([]string, len(ex.Args))
 	argTypes := make([]int, len(ex.Args))
 	for i := range ex.Args {
-		a, at, err := e.emitExpr(&ex.Args[i])
+		a, at, err := e.materializeExpr(&ex.Args[i])
 		if err != nil {
 			return "", 0, err
 		}

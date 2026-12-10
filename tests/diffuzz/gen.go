@@ -29,7 +29,7 @@ func (p Program) Render() string {
 		b.WriteString(d.Code)
 		b.WriteString("\n\n")
 	}
-	b.WriteString("function run(): void {\n")
+	b.WriteString("async function run(): Promise<void> {\n")
 	for _, s := range p.Prelude {
 		b.WriteString("  " + s + "\n")
 	}
@@ -41,13 +41,14 @@ func (p Program) Render() string {
 	for _, s := range p.Epilogue {
 		b.WriteString("  " + s + "\n")
 	}
-	b.WriteString("}\n\nrun();\n")
+	b.WriteString("}\n\nexport {};\nawait run();\n")
 	return b.String()
 }
 
 // Generate 基于给定种子确定性地生成一个静态类型合法、必然终止的随机 Tynel 程序，
 // 覆盖数值/位运算、字符串与模板字面量、静态对象展开、数组与元组解构、判别联合缩窄、
-// 可变闭包装箱、类/异常栈展开与 using LIFO 资源释放。
+// 泛型/条件类型/infer/交叉类型、递归类型、类继承与多态、可变闭包装箱、
+// 副作用参数求值顺序、async/await 异常栈展开与 using/await using LIFO 资源释放。
 func Generate(seed int64) Program {
 	rng := rand.New(rand.NewSource(seed))
 	prog := Program{
@@ -79,6 +80,27 @@ func Generate(seed int64) Program {
 }`,
 			},
 			{
+				Name: "UnwrapAndMerge",
+				Code: `type Wrapped<T> = { item: T };
+type Unwrap<T> = T extends Wrapped<infer U> ? U : T;
+type TaggedNum = { n: number } & { tag: string };
+function identity<T>(x: T): T {
+  return x;
+}`,
+			},
+			{
+				Name: "NumTree",
+				Code: `type NumTree =
+  | { kind: "leaf"; v: number }
+  | { kind: "node"; left: NumTree; right: NumTree };
+function sumTree(t: NumTree): number {
+  if (t.kind === "leaf") {
+    return t.v;
+  }
+  return sumTree(t.left) + sumTree(t.right);
+}`,
+			},
+			{
 				Name: "makeCounter",
 				Code: `function makeCounter(start: number, step: number): (delta: number) => number {
   let cur: number = start;
@@ -104,6 +126,19 @@ func Generate(seed int64) Program {
 }`,
 			},
 			{
+				Name: "ScaledBox",
+				Code: `class ScaledBox extends Box {
+  factor: number;
+  constructor(v: number, l: string, f: number) {
+    super(v, l);
+    this.factor = f;
+  }
+  bump(k: number): number {
+    return super.bump(k * this.factor);
+  }
+}`,
+			},
+			{
 				Name: "ScopeGuard",
 				Code: `class ScopeGuard {
   id: number;
@@ -115,6 +150,15 @@ func Generate(seed int64) Program {
   [Symbol.dispose](): void {
     this.out[this.id] = ` + "`d${this.id}`" + `;
   }
+}`,
+			},
+			{
+				Name: "AsyncHelpers",
+				Code: `async function asyncStep(v: number, delta: number): Promise<number> {
+  return v + delta;
+}
+function combineOrdered(a: number, b: number, c: number): number {
+  return a * 100 + b * 10 + c;
 }`,
 			},
 		},
@@ -130,7 +174,7 @@ func Generate(seed int64) Program {
 		},
 	}
 
-	numStmts := 6 + rng.Intn(6) // 6..11 条复合语义语句
+	numStmts := 7 + rng.Intn(6) // 7..12 条复合语义语句
 	for i := 0; i < numStmts; i++ {
 		prog.MainStmts = append(prog.MainStmts, genStmt(rng, i))
 	}
@@ -138,7 +182,7 @@ func Generate(seed int64) Program {
 }
 
 func genStmt(rng *rand.Rand, idx int) string {
-	switch rng.Intn(8) {
+	switch rng.Intn(12) {
 	case 0:
 		// 数值算术、取余与 32 位位运算组合
 		a := rng.Intn(25) - 12
@@ -230,6 +274,55 @@ func genStmt(rng *rand.Rand, idx int) string {
     acc = acc + box_%d.label.length;
   }
 }`, idx, initV, pickWord(rng), idx, bumpV, shouldThrow, idx, idx)
+
+	case 7:
+		// 泛型 + 条件类型 infer + 交叉类型
+		v := rng.Intn(17) + 1
+		w := pickWord(rng)
+		return fmt.Sprintf(`{
+  const unwrapped_%d: Unwrap<Wrapped<number>> = identity<number>(%d);
+  const tagged_%d: TaggedNum = { n: unwrapped_%d, tag: %q };
+  acc = acc + tagged_%d.n + tagged_%d.tag.length;
+}`, idx, v, idx, idx, w, idx, idx)
+
+	case 8:
+		// 递归判别联合类型求值
+		v1 := rng.Intn(9) + 1
+		v2 := rng.Intn(9) + 1
+		v3 := rng.Intn(9) + 1
+		return fmt.Sprintf(`{
+  const tree_%d: NumTree = {
+    kind: "node",
+    left: { kind: "leaf", v: %d },
+    right: {
+      kind: "node",
+      left: { kind: "leaf", v: %d },
+      right: { kind: "leaf", v: %d },
+    },
+  };
+  acc = acc + sumTree(tree_%d);
+}`, idx, v1, v2, v3, idx)
+
+	case 9:
+		// 类继承 + super 方法重写多态分发
+		v := rng.Intn(10) + 1
+		f := rng.Intn(3) + 2
+		k := rng.Intn(5) + 1
+		return fmt.Sprintf(`{
+  const sb_%d: Box = new ScaledBox(%d, %q, %d);
+  acc = acc + sb_%d.bump(%d);
+}`, idx, v, pickWord(rng), f, idx, k)
+
+	case 10:
+		// 确定性实参求值顺序 + 异步 await 组合
+		d1 := rng.Intn(5) + 1
+		d2 := rng.Intn(5) + 1
+		return fmt.Sprintf(`{
+  const ctr_%d = makeCounter(1, 1);
+  const ord_%d: number = combineOrdered(ctr_%d(0), ctr_%d(0), ctr_%d(0));
+  const aw_%d: number = await asyncStep(%d, %d);
+  acc = acc + (ord_%d %% 97) + aw_%d;
+}`, idx, idx, idx, idx, idx, idx, d1, d2, idx, idx)
 
 	default:
 		// using LIFO 释放 + 有限 while 循环

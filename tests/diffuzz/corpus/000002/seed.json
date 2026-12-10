@@ -1,0 +1,6 @@
+{
+  "id": "000002",
+  "seed": 260102,
+  "category": "exception-o2-volatile",
+  "description": "C99 -O2 setjmp/longjmp mutated local variable preservation across try/catch/finally"
+}

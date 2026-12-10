@@ -17,7 +17,7 @@ Tynel 是一门以 **TypeScript 语法为长期入口（TypeScript Syntax Supers
 | Standard Library | `tynel-stdlib/1`（**17** 个 `@tynel/*` 模块，摘要 `e7d8ddda93bd`） |
 | Toolchain | `tynel-toolchain/1`（上游 `go1.27.3`，补丁集 `462004ead5de`，运行时 `4475daf19669`） |
 | Backend & FeatureMatrix | `c99`（differential，`tynel-runtime-abi/4`，Types 13/13（+1 编译期擦除）、Stmts 28/28、Exprs 32/32）；`gofork`（production，`tynel-runtime-abi/4`，Types 13/13（+1 编译期擦除）、Stmts 28/28、Exprs 32/32） |
-| Validation & CI | `130` 份验收报告、最新决策 `docs/decisions/0011-stage-24-language-and-abi-stabilization.md`；CI 矩阵（`darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64`）：[`tier1-matrix.yml`](.github/workflows/tier1-matrix.yml) |
+| Validation & CI | `131` 份验收报告、最新决策 `docs/decisions/0011-stage-24-language-and-abi-stabilization.md`；CI 矩阵（`darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64`）：[`tier1-matrix.yml`](.github/workflows/tier1-matrix.yml) |
 <!-- release-manifest:readme-status:end -->
 
 核心文档导航：

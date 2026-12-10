@@ -357,11 +357,14 @@ func (b *Backend) Build(ctx context.Context, prepared *backend.Prepared, req bac
 		ctx = context.Background()
 	}
 	args := []string{"-std=c99", "-pedantic-errors", "-O2"}
-	if !strings.HasPrefix(reqTarget, "windows/") {
+	if strings.HasPrefix(reqTarget, "windows/") {
+		args = append(args, extraFlags...)
+		args = append(args, "-o", req.OutputPath, srcFile, "-lm", "-lws2_32", "-lshell32")
+	} else {
 		args = append(args, "-pthread")
+		args = append(args, extraFlags...)
+		args = append(args, "-o", req.OutputPath, srcFile, "-lm")
 	}
-	args = append(args, extraFlags...)
-	args = append(args, "-o", req.OutputPath, srcFile, "-lm")
 	cmd := exec.CommandContext(ctx, ccBin, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -433,6 +436,8 @@ type emitter struct {
 	mutatedLocals         map[string]bool
 	boxedLocals           map[string]bool
 	tryStack              []*c99TryCtx
+	exprPre               *strings.Builder
+	exprIndent            string
 	strPool               map[string]string
 	strDecls              []string
 	funcThunks            map[string]string
@@ -445,11 +450,64 @@ type emitter struct {
 	usedNatives           bool
 }
 
+func isPureConstantExpr(ex *nir.Expr) bool {
+	if ex == nil {
+		return true
+	}
+	switch ex.Op {
+	case nir.OpNumber, nir.OpBool, nir.OpString, nir.OpNull, nir.OpUndefined, nir.OpFunc:
+		return true
+	default:
+		return false
+	}
+}
+
+func (e *emitter) emitExprInto(b *strings.Builder, indent string, ex *nir.Expr) (string, int, error) {
+	prevPre := e.exprPre
+	prevIndent := e.exprIndent
+	e.exprPre = b
+	e.exprIndent = indent
+	expr, typ, err := e.emitExpr(ex)
+	e.exprPre = prevPre
+	e.exprIndent = prevIndent
+	return expr, typ, err
+}
+
+func (e *emitter) materializeExpr(ex *nir.Expr) (string, int, error) {
+	expr, typ, err := e.emitExpr(ex)
+	if err != nil {
+		return "", 0, err
+	}
+	if e.exprPre == nil || typ == nir.TypeVoid || isPureConstantExpr(ex) {
+		return expr, typ, nil
+	}
+	ct, err := e.cType(typ)
+	if err != nil {
+		return "", 0, err
+	}
+	e.tmpIdx++
+	tmp := fmt.Sprintf("_ev_%d", e.tmpIdx)
+	fmt.Fprintf(e.exprPre, "%s%s %s = %s;\n", e.exprIndent, ct, tmp, expr)
+	e.exprPre.WriteString(e.emitGCRootReg(tmp, typ, e.exprIndent))
+	return tmp, typ, nil
+}
+
+func (e *emitter) materializeExprInto(b *strings.Builder, indent string, ex *nir.Expr) (string, int, error) {
+	prevPre := e.exprPre
+	prevIndent := e.exprIndent
+	e.exprPre = b
+	e.exprIndent = indent
+	expr, typ, err := e.materializeExpr(ex)
+	e.exprPre = prevPre
+	e.exprIndent = prevIndent
+	return expr, typ, err
+}
+
 func (e *emitter) emit() (string, error) {
 	var b strings.Builder
 	b.WriteString("#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n")
 	b.WriteString(abi.EmitCHeaderV4())
-	b.WriteString("\n#include <math.h>\n#include <setjmp.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#ifdef _WIN32\n#include <fcntl.h>\n#include <io.h>\n#endif\n#if defined(_WIN64) && defined(__MINGW32__)\n#define TYNEL_SETJMP(env) _setjmp((env), NULL)\n#else\n#define TYNEL_SETJMP(env) setjmp((env))\n#endif\n\n")
+	b.WriteString("\n#ifdef _WIN32\n#ifndef _WIN32_WINNT\n#define _WIN32_WINNT 0x0600\n#endif\n#ifndef WIN32_LEAN_AND_MEAN\n#define WIN32_LEAN_AND_MEAN\n#endif\n#include <winsock2.h>\n#include <ws2tcpip.h>\n#include <windows.h>\n#include <process.h>\n#include <shellapi.h>\n#include <fcntl.h>\n#include <io.h>\n#include <direct.h>\n#include <sys/stat.h>\n#endif\n#include <math.h>\n#include <setjmp.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#if defined(_WIN64) && defined(__MINGW32__)\n#define TYNEL_SETJMP(env) _setjmp((env), NULL)\n#else\n#define TYNEL_SETJMP(env) setjmp((env))\n#endif\n\n")
 	b.WriteString(c99GCHelpers)
 	b.WriteString("\n")
 	b.WriteString(c99RuntimeHelpers)
@@ -683,7 +741,7 @@ func (e *emitter) emit() (string, error) {
 	}
 	argInit := "  (void)argc; (void)argv;\n"
 	if e.usedNatives {
-		argInit = "  tynel_argc = argc; tynel_argv = argv;\n"
+		argInit = "  tynel_argc = argc; tynel_argv = argv;\n#ifdef _WIN32\n  {\n    int _wargc = 0;\n    LPWSTR* _wargv = CommandLineToArgvW(GetCommandLineW(), &_wargc);\n    if (_wargv && _wargc > 0) {\n      char** _u8argv = (char**)calloc((size_t)_wargc + 1u, sizeof(char*));\n      if (_u8argv) {\n        for (int _wi = 0; _wi < _wargc; _wi++) {\n          int _need = WideCharToMultiByte(CP_UTF8, 0, _wargv[_wi], -1, NULL, 0, NULL, NULL);\n          if (_need > 0) {\n            _u8argv[_wi] = (char*)malloc((size_t)_need);\n            if (_u8argv[_wi]) WideCharToMultiByte(CP_UTF8, 0, _wargv[_wi], -1, _u8argv[_wi], _need, NULL, NULL);\n          } else {\n            _u8argv[_wi] = (char*)calloc(1u, 1u);\n          }\n        }\n        tynel_argc = _wargc;\n        tynel_argv = _u8argv;\n      }\n      LocalFree(_wargv);\n    }\n  }\n#endif\n"
 	}
 	var globalRegs strings.Builder
 	for _, g := range e.mod.Globals {
@@ -692,7 +750,7 @@ func (e *emitter) emit() (string, error) {
 			fmt.Fprintf(&globalRegs, "  tynel_gc_add_global((void*)&%s, sizeof(%s));\n", gn, gn)
 		}
 	}
-	fmt.Fprintf(&b, "int main(int argc, char** argv) {\n%s#ifdef _WIN32\n  _setmode(_fileno(stdout), _O_BINARY);\n  _setmode(_fileno(stderr), _O_BINARY);\n#endif\n  atexit(tynel_runtime_shutdown);\n%s  %s;\n  tynel_runtime_shutdown();\n  return 0;\n}\n", argInit, globalRegs.String(), entryCall)
+	fmt.Fprintf(&b, "int main(int argc, char** argv) {\n  tynel_gc_os_init();\n  tynel_promise_os_init();\n%s#ifdef _WIN32\n  _setmode(_fileno(stdin), _O_BINARY);\n  _setmode(_fileno(stdout), _O_BINARY);\n  _setmode(_fileno(stderr), _O_BINARY);\n  SetConsoleOutputCP(CP_UTF8);\n  SetConsoleCP(CP_UTF8);\n#endif\n  atexit(tynel_runtime_shutdown);\n%s  %s;\n  tynel_runtime_shutdown();\n  return 0;\n}\n", argInit, globalRegs.String(), entryCall)
 	return b.String(), nil
 }
 
@@ -777,7 +835,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			b.WriteString(code)
 			return b.String(), nil
 		}
-		expr, _, err := e.emitExpr(st.Value)
+		expr, _, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
@@ -787,7 +845,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		}
 		b.WriteString(code)
 	case nir.OpPrint:
-		expr, typ, err := e.emitExpr(st.Value)
+		expr, typ, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
@@ -802,7 +860,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			return "", diagnostic.New(diagnostic.Capability, "c99.unsupported-print", "不支持打印类型 ID %d", typ)
 		}
 	case nir.OpDiscard:
-		expr, typ, err := e.emitExpr(st.Value)
+		expr, typ, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
@@ -812,7 +870,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			fmt.Fprintf(&b, "%s(void)(%s);\n", indent, expr)
 		}
 	case nir.OpLet:
-		expr, typ, err := e.emitExpr(st.Value)
+		expr, typ, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
@@ -823,23 +881,23 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		e.locals[st.Name] = typ
 		b.WriteString(e.emitLocalDecl(st.Name, typ, ct, expr, indent))
 	case nir.OpSet:
-		expr, _, err := e.emitExpr(st.Value)
+		expr, _, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "%s%s = %s;\n", indent, e.localLValue(st.Name), expr)
 	case nir.OpSetGlobal:
-		expr, _, err := e.emitExpr(st.Value)
+		expr, _, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "%sg_%s = %s;\n", indent, mangle(st.Name), expr)
 	case nir.OpSetField:
-		obj, objType, err := e.emitExpr(st.Object)
+		obj, objType, err := e.materializeExprInto(&b, indent, st.Object)
 		if err != nil {
 			return "", err
 		}
-		val, _, err := e.emitExpr(st.Value)
+		val, _, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
@@ -849,15 +907,15 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			fmt.Fprintf(&b, "%s(%s)->f_%s = %s;\n", indent, obj, mangle(st.Name), val)
 		}
 	case nir.OpSetIndex:
-		arr, arrType, err := e.emitExpr(st.Object)
+		arr, arrType, err := e.materializeExprInto(&b, indent, st.Object)
 		if err != nil {
 			return "", err
 		}
-		idx, _, err := e.emitExpr(st.Index)
+		idx, _, err := e.materializeExprInto(&b, indent, st.Index)
 		if err != nil {
 			return "", err
 		}
-		val, _, err := e.emitExpr(st.Value)
+		val, _, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
@@ -888,7 +946,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		initExpr := fmt.Sprintf("(%s)tynel_alloc(sizeof(TynelObj_%d), %d)", ct, st.Type, st.Type)
 		b.WriteString(e.emitLocalDecl(st.Name, st.Type, ct, initExpr, indent))
 		for _, f := range st.Fields {
-			val, _, err := e.emitExpr(&f.Value)
+			val, _, err := e.emitExprInto(&b, indent, &f.Value)
 			if err != nil {
 				return "", err
 			}
@@ -915,7 +973,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		var capExprs []string
 		var capCTs []string
 		for i := range st.Items {
-			val, valType, err := e.emitExpr(&st.Items[i])
+			val, valType, err := e.materializeExprInto(&b, indent, &st.Items[i])
 			if err != nil {
 				return "", err
 			}
@@ -987,7 +1045,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		initExpr := fmt.Sprintf("(%s)tynel_alloc(sizeof(TynelTup_%d), %d)", ct, st.Type, st.Type)
 		b.WriteString(e.emitLocalDecl(st.Name, st.Type, ct, initExpr, indent))
 		for i := range st.Items {
-			val, _, err := e.emitExpr(&st.Items[i])
+			val, _, err := e.emitExprInto(&b, indent, &st.Items[i])
 			if err != nil {
 				return "", err
 			}
@@ -1007,7 +1065,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			lv := e.localLValue(st.Name)
 			fmt.Fprintf(&b, "%s%s.data = tynel_alloc((size_t)%d * sizeof(%s), %d);\n", indent, lv, n, elemCT, st.Type)
 			for i := range st.Items {
-				val, _, err := e.emitExpr(&st.Items[i])
+				val, _, err := e.emitExprInto(&b, indent, &st.Items[i])
 				if err != nil {
 					return "", err
 				}
@@ -1015,7 +1073,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			}
 		}
 	case nir.OpIndex:
-		base, baseType, err := e.emitExpr(st.Value)
+		base, baseType, err := e.materializeExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
@@ -1033,7 +1091,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			initExpr := fmt.Sprintf("(%s)->e_%d", base, int(slotVal))
 			b.WriteString(e.emitLocalDecl(st.Name, st.Type, resCT, initExpr, indent))
 		} else {
-			idx, _, err := e.emitExpr(st.Index)
+			idx, _, err := e.emitExprInto(&b, indent, st.Index)
 			if err != nil {
 				return "", err
 			}
@@ -1048,7 +1106,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		val, valType, err := e.emitExpr(st.Value)
+		val, valType, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
@@ -1065,7 +1123,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		uExpr, uType, err := e.emitExpr(st.Value)
+		uExpr, uType, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
@@ -1080,7 +1138,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		fmt.Fprintf(&b, "%s{ %s %s = %s; if (%s->tag != %d) tynel_data_error(); %s = %s->v.m_%d; }\n",
 			indent, uCT, tU, uExpr, tU, st.Type, e.localLValue(st.Name), tU, st.Type)
 	case nir.OpIf:
-		cond, _, err := e.emitExpr(st.Cond)
+		cond, _, err := e.emitExprInto(&b, indent, st.Cond)
 		if err != nil {
 			return "", err
 		}
@@ -1107,7 +1165,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		}
 		fmt.Fprintf(&b, "%s}\n%stynel_gc_root_top = %s;\n", indent, indent, gcSave)
 	case nir.OpShort:
-		left, _, err := e.emitExpr(st.Left)
+		left, _, err := e.emitExprInto(&b, indent, st.Left)
 		if err != nil {
 			return "", err
 		}
@@ -1129,7 +1187,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			}
 			b.WriteString(code)
 		}
-		rightVal, _, err := e.emitExpr(st.Value)
+		rightVal, _, err := e.emitExprInto(&b, indent+"  ", st.Value)
 		if err != nil {
 			return "", err
 		}
@@ -1139,7 +1197,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		cond, _, err := e.emitExpr(st.Cond)
+		cond, _, err := e.emitExprInto(&b, indent, st.Cond)
 		if err != nil {
 			return "", err
 		}
@@ -1157,7 +1215,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			}
 			b.WriteString(code)
 		}
-		tv, _, err := e.emitExpr(st.ThenValue)
+		tv, _, err := e.emitExprInto(&b, indent+"  ", st.ThenValue)
 		if err != nil {
 			return "", err
 		}
@@ -1169,7 +1227,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			}
 			b.WriteString(code)
 		}
-		ev, _, err := e.emitExpr(st.ElseValue)
+		ev, _, err := e.emitExprInto(&b, indent+"  ", st.ElseValue)
 		if err != nil {
 			return "", err
 		}
@@ -1189,7 +1247,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			}
 			b.WriteString(code)
 		}
-		cond, _, err := e.emitExpr(st.Cond)
+		cond, _, err := e.emitExprInto(&b, indent+"  ", st.Cond)
 		if err != nil {
 			return "", err
 		}
@@ -1207,33 +1265,33 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 	case nir.OpContinue:
 		b.WriteString(e.emitBranchAction("continue", st.Target, indent))
 	case nir.OpThrow:
-		val, _, err := e.emitExpr(st.Value)
+		val, _, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "%stynel_throw(%s);\n", indent, val)
 	case nir.OpErrorAttach:
-		obj, _, err := e.emitExpr(st.Object)
+		obj, _, err := e.materializeExprInto(&b, indent, st.Object)
 		if err != nil {
 			return "", err
 		}
-		val, _, err := e.emitExpr(st.Value)
+		val, _, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "%stynel_error_attach(%s, (void*)(%s), %d);\n", indent, obj, val, st.ID)
 	case nir.OpErrorSetName:
-		obj, _, err := e.emitExpr(st.Object)
+		obj, _, err := e.materializeExprInto(&b, indent, st.Object)
 		if err != nil {
 			return "", err
 		}
-		val, _, err := e.emitExpr(st.Value)
+		val, _, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "%stynel_error_set_name(%s, %s);\n", indent, obj, val)
 	case nir.OpErrorUnwrap:
-		val, _, err := e.emitExpr(st.Value)
+		val, _, err := e.emitExprInto(&b, indent, st.Value)
 		if err != nil {
 			return "", err
 		}
@@ -1621,7 +1679,12 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 		}
 		args := make([]string, len(ex.Args))
 		for i := range ex.Args {
-			a, _, err := e.emitExpr(&ex.Args[i])
+			var (a string; err error)
+			if len(ex.Args) >= 2 {
+				a, _, err = e.materializeExpr(&ex.Args[i])
+			} else {
+				a, _, err = e.emitExpr(&ex.Args[i])
+			}
 			if err != nil {
 				return "", 0, err
 			}
@@ -1663,14 +1726,14 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 		}
 		return fmt.Sprintf("((TynelClosure){ (TynelFnPtr)%s, NULL })", thunkName), ex.Type, nil
 	case nir.OpInvoke:
-		callee, calleeType, err := e.emitExpr(ex.Callee)
+		callee, calleeType, err := e.materializeExpr(ex.Callee)
 		if err != nil {
 			return "", 0, err
 		}
 		invokeArgs := make([]string, 0, 1+len(ex.Args))
 		invokeArgs = append(invokeArgs, callee)
 		for i := range ex.Args {
-			a, _, err := e.emitExpr(&ex.Args[i])
+			a, _, err := e.materializeExpr(&ex.Args[i])
 			if err != nil {
 				return "", 0, err
 			}
@@ -1678,7 +1741,7 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 		}
 		return fmt.Sprintf("tynel_invoke_%d(%s)", calleeType, strings.Join(invokeArgs, ", ")), ex.Type, nil
 	case nir.OpBinary:
-		l, _, err := e.emitExpr(ex.Left)
+		l, _, err := e.materializeExpr(ex.Left)
 		if err != nil {
 			return "", 0, err
 		}
@@ -1722,7 +1785,7 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 		}
 		return fmt.Sprintf("((uint8_t)(!(%s)))", op), nir.TypeBool, nil
 	case nir.OpCompare:
-		l, lt, err := e.emitExpr(ex.Left)
+		l, lt, err := e.materializeExpr(ex.Left)
 		if err != nil {
 			return "", 0, err
 		}
@@ -1751,7 +1814,7 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 		}
 		return fmt.Sprintf("((uint8_t)((%s) %s (%s)))", l, cOp, r), nir.TypeBool, nil
 	case nir.OpConcat:
-		l, _, err := e.emitExpr(ex.Left)
+		l, _, err := e.materializeExpr(ex.Left)
 		if err != nil {
 			return "", 0, err
 		}
@@ -2169,7 +2232,7 @@ func (e *emitter) emitNativeExpr(ex *nir.Expr) (string, int, error) {
 	e.usedNatives = true
 	args := make([]string, len(ex.Args))
 	for i := range ex.Args {
-		a, _, err := e.emitExpr(&ex.Args[i])
+		a, _, err := e.materializeExpr(&ex.Args[i])
 		if err != nil {
 			return "", 0, err
 		}
@@ -2485,8 +2548,22 @@ static void tynel_print_number(double v) {
 }
 
 #ifndef _WIN32
-static pthread_mutex_t tynel_promise_mu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t tynel_promise_cv = PTHREAD_COND_INITIALIZER;
+static TynelOsMutex tynel_promise_mu = PTHREAD_MUTEX_INITIALIZER;
+static TynelOsCond tynel_promise_cv = PTHREAD_COND_INITIALIZER;
+static void tynel_promise_os_init(void) {}
+#else
+static TynelOsMutex tynel_promise_mu;
+static TynelOsCond tynel_promise_cv;
+static INIT_ONCE tynel_promise_init_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK tynel_promise_win_init_cb(PINIT_ONCE once, PVOID param, PVOID* ctx) {
+  (void)once; (void)param; (void)ctx;
+  tynel_os_mutex_init(&tynel_promise_mu);
+  tynel_os_cond_init(&tynel_promise_cv);
+  return TRUE;
+}
+static void tynel_promise_os_init(void) {
+  InitOnceExecuteOnce(&tynel_promise_init_once, tynel_promise_win_init_cb, NULL, NULL);
+}
 #endif
 
 static TynelPromise* tynel_promise_new_pending(uint32_t type_id) {
@@ -2499,20 +2576,15 @@ static TynelPromise* tynel_promise_new_pending(uint32_t type_id) {
 
 static void tynel_promise_settle_resolve(TynelPromise* p, void* boxed_val) {
   if (!p) return;
-#ifndef _WIN32
-  pthread_mutex_lock(&tynel_promise_mu);
-#endif
+  tynel_promise_os_init();
+  tynel_os_mutex_lock(&tynel_promise_mu);
   if (p->state == 0) {
     p->value = boxed_val;
     p->err = NULL;
     p->state = 1;
-#ifndef _WIN32
-    pthread_cond_broadcast(&tynel_promise_cv);
-#endif
+    tynel_os_cond_broadcast(&tynel_promise_cv);
   }
-#ifndef _WIN32
-  pthread_mutex_unlock(&tynel_promise_mu);
-#endif
+  tynel_os_mutex_unlock(&tynel_promise_mu);
 }
 
 static void tynel_promise_settle_reject(TynelPromise* p, TynelError* err) {
@@ -2520,43 +2592,34 @@ static void tynel_promise_settle_reject(TynelPromise* p, TynelError* err) {
   if (!err) {
     err = tynel_new_error(0, 0, tynel_ascii_to_string("Error"), (TynelString){ NULL, 0 });
   }
-#ifndef _WIN32
-  pthread_mutex_lock(&tynel_promise_mu);
-#endif
+  tynel_promise_os_init();
+  tynel_os_mutex_lock(&tynel_promise_mu);
   if (p->state == 0) {
     p->value = NULL;
     p->err = err;
     p->state = 2;
-#ifndef _WIN32
-    pthread_cond_broadcast(&tynel_promise_cv);
-#endif
+    tynel_os_cond_broadcast(&tynel_promise_cv);
   }
-#ifndef _WIN32
-  pthread_mutex_unlock(&tynel_promise_mu);
-#endif
+  tynel_os_mutex_unlock(&tynel_promise_mu);
 }
 
 static int32_t tynel_promise_state_load(TynelPromise* p) {
   if (!p) return 0;
-#ifndef _WIN32
-  pthread_mutex_lock(&tynel_promise_mu);
+  tynel_promise_os_init();
+  tynel_os_mutex_lock(&tynel_promise_mu);
   int32_t st = p->state;
-  pthread_mutex_unlock(&tynel_promise_mu);
+  tynel_os_mutex_unlock(&tynel_promise_mu);
   return st;
-#else
-  return p->state;
-#endif
 }
 
 static void tynel_promise_wait_settled(TynelPromise* p) {
   if (!p) return;
-#ifndef _WIN32
-  pthread_mutex_lock(&tynel_promise_mu);
+  tynel_promise_os_init();
+  tynel_os_mutex_lock(&tynel_promise_mu);
   while (p->state == 0) {
-    pthread_cond_wait(&tynel_promise_cv, &tynel_promise_mu);
+    tynel_os_cond_wait(&tynel_promise_cv, &tynel_promise_mu);
   }
-  pthread_mutex_unlock(&tynel_promise_mu);
-#endif
+  tynel_os_mutex_unlock(&tynel_promise_mu);
 }
 
 static TynelPromise* tynel_promise_resolved(uint32_t type_id, void* boxed_val) {
@@ -2596,7 +2659,6 @@ static void tynel_promise_await_void(TynelPromise* p) {
   (void)tynel_promise_await_raw(p);
 }
 
-#ifndef _WIN32
 typedef struct TynelRaceArgs {
   TynelPromise* out;
   TynelPromise** items;
@@ -2610,7 +2672,8 @@ static void* tynel_promise_race_worker(void* raw) {
   int32_t count = a->count;
   free(a);
   (void)tynel_thread_state();
-  pthread_mutex_lock(&tynel_promise_mu);
+  tynel_promise_os_init();
+  tynel_os_mutex_lock(&tynel_promise_mu);
   while (out->state == 0) {
     int found = 0;
     for (int32_t i = 0; i < count; i++) {
@@ -2618,35 +2681,34 @@ static void* tynel_promise_race_worker(void* raw) {
       if (!p) {
         out->err = tynel_new_error(0, 1, tynel_ascii_to_string("TypeError"), tynel_ascii_to_string("nil Promise in Promise.race"));
         out->state = 2;
-        pthread_cond_broadcast(&tynel_promise_cv);
+        tynel_os_cond_broadcast(&tynel_promise_cv);
         found = 1;
         break;
       }
       if (p->state == 1) {
         out->value = p->value;
         out->state = 1;
-        pthread_cond_broadcast(&tynel_promise_cv);
+        tynel_os_cond_broadcast(&tynel_promise_cv);
         found = 1;
         break;
       }
       if (p->state == 2) {
         out->err = p->err;
         out->state = 2;
-        pthread_cond_broadcast(&tynel_promise_cv);
+        tynel_os_cond_broadcast(&tynel_promise_cv);
         found = 1;
         break;
       }
     }
     if (found) break;
-    pthread_cond_wait(&tynel_promise_cv, &tynel_promise_mu);
+    tynel_os_cond_wait(&tynel_promise_cv, &tynel_promise_mu);
   }
-  pthread_mutex_unlock(&tynel_promise_mu);
+  tynel_os_mutex_unlock(&tynel_promise_mu);
   free(items);
   tynel_thread_state_deactivate();
   tynel_gc_task_leave();
   return NULL;
 }
-#endif
 
 static TynelPromise* tynel_promise_race(uint32_t type_id, TynelSlice items) {
   if (items.length == 0) {
@@ -2663,7 +2725,6 @@ static TynelPromise* tynel_promise_race(uint32_t type_id, TynelSlice items) {
     if (st == 1) return tynel_promise_resolved(type_id, p->value);
   }
   TynelPromise* out = tynel_promise_new_pending(type_id);
-#ifndef _WIN32
   TynelRaceArgs* a = (TynelRaceArgs*)malloc(sizeof(TynelRaceArgs));
   TynelPromise** copy = (TynelPromise**)malloc((size_t)items.length * sizeof(TynelPromise*));
   if (!a || !copy) tynel_data_error();
@@ -2672,19 +2733,12 @@ static TynelPromise* tynel_promise_race(uint32_t type_id, TynelSlice items) {
   a->items = copy;
   a->count = items.length;
   tynel_gc_task_enter();
-  pthread_t tid;
-  pthread_attr_t attr;
-  pthread_attr_init(&attr);
-  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-  if (pthread_create(&tid, &attr, tynel_promise_race_worker, a) != 0) {
-    pthread_attr_destroy(&attr);
+  if (tynel_os_spawn_detached(tynel_promise_race_worker, a) != 0) {
     free(copy);
     free(a);
     tynel_gc_task_leave();
     tynel_data_error();
   }
-  pthread_attr_destroy(&attr);
-#endif
   return out;
 }
 

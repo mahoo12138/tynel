@@ -1,0 +1,6 @@
+{
+  "id": "000001",
+  "seed": 260101,
+  "category": "eval-order",
+  "description": "Stage 26.1 deterministic left-to-right call argument evaluation order across GoFork and C99"
+}

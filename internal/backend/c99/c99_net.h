@@ -2,8 +2,8 @@
 #define TYNEL_C99_NET_H
 
 /* ------------------------------------------------------------------ */
-/* @tynel/net (14) Async POSIX Socket & HTTP/1.1 C99 Runtime          */
-/* Zero external dependencies; ISO C99 + POSIX sockets + pthreads     */
+/* @tynel/net (14) Async Socket & HTTP/1.1 C99 Runtime                */
+/* Zero external dependencies; ISO C99 + POSIX sockets / Winsock2     */
 /* ------------------------------------------------------------------ */
 
 #ifndef _WIN32
@@ -16,6 +16,11 @@
 #include <signal.h>
 #include <sys/socket.h>
 #include <unistd.h>
+typedef int TynelSockFd;
+#define TYNEL_INVALID_SOCK (-1)
+#else
+typedef SOCKET TynelSockFd;
+#define TYNEL_INVALID_SOCK INVALID_SOCKET
 #endif
 
 #define TYNEL_NET_MAX_READ_BYTES (16 * 1024 * 1024)
@@ -56,7 +61,7 @@ static void tynel_net_init_once(void) {
   pthread_once(&tynel_net_sigpipe_once, tynel_net_ignore_sigpipe_init);
 }
 
-static void tynel_net_set_nosigpipe(int fd) {
+static void tynel_net_set_nosigpipe(TynelSockFd fd) {
 #ifdef SO_NOSIGPIPE
   int one = 1;
   setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
@@ -65,20 +70,147 @@ static void tynel_net_set_nosigpipe(int fd) {
 #endif
 }
 
-static ssize_t tynel_net_send_once(int fd, const void* buf, size_t len) {
+static void tynel_sock_close(TynelSockFd fd) {
+  close(fd);
+}
+
+static void tynel_sock_shutdown_rw(TynelSockFd fd) {
+  shutdown(fd, SHUT_RDWR);
+}
+
+static void tynel_sock_shutdown_wr(TynelSockFd fd) {
+  shutdown(fd, SHUT_WR);
+}
+
+static int tynel_net_last_err(void) {
+  return errno;
+}
+
+static int tynel_net_is_eintr(int err) {
+  return err == EINTR;
+}
+
+static int tynel_net_is_inprogress(int err) {
+  return err == EINPROGRESS;
+}
+
+static void tynel_net_err_str(int err, char* buf, size_t cap) {
+  snprintf(buf, cap, "%s", strerror(err));
+}
+
+static const char* tynel_net_gai_err_str(int gai) {
+  return gai_strerror(gai);
+}
+
+static int tynel_net_poll_one(TynelSockFd fd, short events, int timeout_ms) {
+  struct pollfd pfd;
+  pfd.fd = fd;
+  pfd.events = events;
+  pfd.revents = 0;
+  return poll(&pfd, 1, timeout_ms);
+}
+
+static intptr_t tynel_net_send_once(TynelSockFd fd, const void* buf, size_t len) {
 #ifdef MSG_NOSIGNAL
-  return send(fd, buf, len, MSG_NOSIGNAL);
+  return (intptr_t)send(fd, buf, len, MSG_NOSIGNAL);
 #else
-  return send(fd, buf, len, 0);
+  return (intptr_t)send(fd, buf, len, 0);
 #endif
 }
 
-static int tynel_net_send_all(int fd, const uint8_t* data, size_t len, size_t* out_written) {
+static intptr_t tynel_net_recv_once(TynelSockFd fd, void* buf, size_t len) {
+  return (intptr_t)recv(fd, buf, len, 0);
+}
+#else
+static INIT_ONCE tynel_net_wsa_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK tynel_net_wsa_init_cb(PINIT_ONCE once, PVOID param, PVOID* ctx) {
+  (void)once; (void)param; (void)ctx;
+  WSADATA wsa;
+  WSAStartup(MAKEWORD(2, 2), &wsa);
+  return TRUE;
+}
+
+static void tynel_net_init_once(void) {
+  InitOnceExecuteOnce(&tynel_net_wsa_once, tynel_net_wsa_init_cb, NULL, NULL);
+}
+
+static void tynel_net_set_nosigpipe(TynelSockFd fd) {
+  (void)fd;
+}
+
+static void tynel_sock_close(TynelSockFd fd) {
+  closesocket(fd);
+}
+
+static void tynel_sock_shutdown_rw(TynelSockFd fd) {
+  shutdown(fd, SD_BOTH);
+}
+
+static void tynel_sock_shutdown_wr(TynelSockFd fd) {
+  shutdown(fd, SD_SEND);
+}
+
+static int tynel_net_last_err(void) {
+  return (int)WSAGetLastError();
+}
+
+static int tynel_net_is_eintr(int err) {
+  return err == WSAEINTR;
+}
+
+static int tynel_net_is_inprogress(int err) {
+  return err == WSAEWOULDBLOCK || err == WSAEINPROGRESS;
+}
+
+static void tynel_net_err_str(int err, char* buf, size_t cap) {
+  DWORD n = FormatMessageA(
+      FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+      NULL,
+      (DWORD)err,
+      MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+      buf,
+      (DWORD)cap,
+      NULL);
+  if (n == 0) {
+    snprintf(buf, cap, "WSA error %d", err);
+    return;
+  }
+  while (n > 0 && (buf[n - 1] == '\r' || buf[n - 1] == '\n' || buf[n - 1] == ' ')) {
+    buf[--n] = '\0';
+  }
+}
+
+static const char* tynel_net_gai_err_str(int gai) {
+  return gai_strerrorA(gai);
+}
+
+static int tynel_net_poll_one(TynelSockFd fd, short events, int timeout_ms) {
+  WSAPOLLFD pfd;
+  pfd.fd = fd;
+  pfd.events = events;
+  pfd.revents = 0;
+  return WSAPoll(&pfd, 1, timeout_ms);
+}
+
+static intptr_t tynel_net_send_once(TynelSockFd fd, const void* buf, size_t len) {
+  int chunk = len > 2147483647u ? 2147483647 : (int)len;
+  int n = send(fd, (const char*)buf, chunk, 0);
+  return (n == SOCKET_ERROR) ? (intptr_t)-1 : (intptr_t)n;
+}
+
+static intptr_t tynel_net_recv_once(TynelSockFd fd, void* buf, size_t len) {
+  int chunk = len > 2147483647u ? 2147483647 : (int)len;
+  int n = recv(fd, (char*)buf, chunk, 0);
+  return (n == SOCKET_ERROR) ? (intptr_t)-1 : (intptr_t)n;
+}
+#endif
+
+static int tynel_net_send_all(TynelSockFd fd, const uint8_t* data, size_t len, size_t* out_written) {
   size_t off = 0;
   while (off < len) {
-    ssize_t n = tynel_net_send_once(fd, data + off, len - off);
+    intptr_t n = tynel_net_send_once(fd, data + off, len - off);
     if (n < 0) {
-      if (errno == EINTR) continue;
+      if (tynel_net_is_eintr(tynel_net_last_err())) continue;
       if (out_written) *out_written = off;
       return 0;
     }
@@ -129,34 +261,34 @@ static TynelString tynel_net_format_sockaddr(const struct sockaddr* sa) {
   char out[INET6_ADDRSTRLEN + 16];
   if (sa->sa_family == AF_INET) {
     const struct sockaddr_in* in = (const struct sockaddr_in*)sa;
-    if (!inet_ntop(AF_INET, &in->sin_addr, ip, sizeof(ip))) return (TynelString){ NULL, 0 };
+    if (!inet_ntop(AF_INET, (const void*)&in->sin_addr, ip, sizeof(ip))) return (TynelString){ NULL, 0 };
     snprintf(out, sizeof(out), "%s:%u", ip, (unsigned)ntohs(in->sin_port));
     return tynel_ascii_to_string(out);
   }
   if (sa->sa_family == AF_INET6) {
     const struct sockaddr_in6* in6 = (const struct sockaddr_in6*)sa;
-    if (!inet_ntop(AF_INET6, &in6->sin6_addr, ip, sizeof(ip))) return (TynelString){ NULL, 0 };
+    if (!inet_ntop(AF_INET6, (const void*)&in6->sin6_addr, ip, sizeof(ip))) return (TynelString){ NULL, 0 };
     snprintf(out, sizeof(out), "[%s]:%u", ip, (unsigned)ntohs(in6->sin6_port));
     return tynel_ascii_to_string(out);
   }
   return (TynelString){ NULL, 0 };
 }
 
-static TynelString tynel_net_fd_local_addr(int fd) {
+static TynelString tynel_net_fd_local_addr(TynelSockFd fd) {
   struct sockaddr_storage ss;
-  socklen_t slen = sizeof(ss);
+  socklen_t slen = (socklen_t)sizeof(ss);
   if (getsockname(fd, (struct sockaddr*)&ss, &slen) != 0) return (TynelString){ NULL, 0 };
   return tynel_net_format_sockaddr((const struct sockaddr*)&ss);
 }
 
-static TynelString tynel_net_fd_remote_addr(int fd) {
+static TynelString tynel_net_fd_remote_addr(TynelSockFd fd) {
   struct sockaddr_storage ss;
-  socklen_t slen = sizeof(ss);
+  socklen_t slen = (socklen_t)sizeof(ss);
   if (getpeername(fd, (struct sockaddr*)&ss, &slen) != 0) return (TynelString){ NULL, 0 };
   return tynel_net_format_sockaddr((const struct sockaddr*)&ss);
 }
 
-static int tynel_net_dial_tcp_fd(const char* host, const char* port, double timeout_ms, TynelString* out_err) {
+static TynelSockFd tynel_net_dial_tcp_fd(const char* host, const char* port, double timeout_ms, TynelString* out_err) {
   tynel_net_init_once();
   double tms = (isfinite(timeout_ms) && timeout_ms > 0.0) ? timeout_ms : TYNEL_NET_DEFAULT_TIMEOUT_MS;
   struct addrinfo hints;
@@ -167,65 +299,86 @@ static int tynel_net_dial_tcp_fd(const char* host, const char* port, double time
   int gai = getaddrinfo(host[0] ? host : NULL, port, &hints, &res);
   if (gai != 0) {
     char msg[256];
-    snprintf(msg, sizeof(msg), "tcpConnect failed: %s", gai_strerror(gai));
+    snprintf(msg, sizeof(msg), "tcpConnect failed: %s", tynel_net_gai_err_str(gai));
     *out_err = tynel_ascii_to_string(msg);
-    return -1;
+    return TYNEL_INVALID_SOCK;
   }
-  int last_errno = ECONNREFUSED;
-  int sock = -1;
+#ifndef _WIN32
+  int last_err = ECONNREFUSED;
+  int timeout_err = ETIMEDOUT;
+  int refused_err = ECONNREFUSED;
+#else
+  int last_err = WSAECONNREFUSED;
+  int timeout_err = WSAETIMEDOUT;
+  int refused_err = WSAECONNREFUSED;
+#endif
+  TynelSockFd sock = TYNEL_INVALID_SOCK;
   for (struct addrinfo* p = res; p; p = p->ai_next) {
-    int fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
-    if (fd < 0) { last_errno = errno; continue; }
+    TynelSockFd fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+    if (fd == TYNEL_INVALID_SOCK) { last_err = tynel_net_last_err(); continue; }
     tynel_net_set_nosigpipe(fd);
+#ifndef _WIN32
     int flags = fcntl(fd, F_GETFL, 0);
     if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-    int rc = connect(fd, p->ai_addr, p->ai_addrlen);
+#else
+    u_long nb_on = 1u;
+    ioctlsocket(fd, FIONBIO, &nb_on);
+#endif
+    int rc = connect(fd, p->ai_addr, (int)p->ai_addrlen);
     if (rc == 0) {
+#ifndef _WIN32
       if (flags >= 0) fcntl(fd, F_SETFL, flags);
+#else
+      u_long nb_off = 0u;
+      ioctlsocket(fd, FIONBIO, &nb_off);
+#endif
       sock = fd;
       break;
     }
-    if (errno == EINPROGRESS) {
-      struct pollfd pfd;
-      pfd.fd = fd;
-      pfd.events = POLLOUT;
-      pfd.revents = 0;
+    int cerr = tynel_net_last_err();
+    if (tynel_net_is_inprogress(cerr)) {
       int wait_i = tms > 2147483647.0 ? 2147483647 : (int)ceil(tms);
-      int pr = poll(&pfd, 1, wait_i);
+      int pr = tynel_net_poll_one(fd, POLLOUT, wait_i);
       if (pr > 0) {
         int so_err = 0;
-        socklen_t elen = sizeof(so_err);
-        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &so_err, &elen) == 0 && so_err == 0) {
+        socklen_t elen = (socklen_t)sizeof(so_err);
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, (char*)&so_err, &elen) == 0 && so_err == 0) {
+#ifndef _WIN32
           if (flags >= 0) fcntl(fd, F_SETFL, flags);
+#else
+          u_long nb_off = 0u;
+          ioctlsocket(fd, FIONBIO, &nb_off);
+#endif
           sock = fd;
           break;
         }
-        last_errno = so_err ? so_err : ECONNREFUSED;
+        last_err = so_err ? so_err : refused_err;
       } else if (pr == 0) {
-        last_errno = ETIMEDOUT;
+        last_err = timeout_err;
       } else {
-        last_errno = errno;
+        last_err = tynel_net_last_err();
       }
     } else {
-      last_errno = errno;
+      last_err = cerr;
     }
-    close(fd);
+    tynel_sock_close(fd);
   }
   freeaddrinfo(res);
-  if (sock < 0) {
-    char msg[256];
-    snprintf(msg, sizeof(msg), "tcpConnect failed: %s", strerror(last_errno));
+  if (sock == TYNEL_INVALID_SOCK) {
+    char ebuf[192], msg[256];
+    tynel_net_err_str(last_err, ebuf, sizeof(ebuf));
+    snprintf(msg, sizeof(msg), "tcpConnect failed: %s", ebuf);
     *out_err = tynel_ascii_to_string(msg);
   }
   return sock;
 }
 
-static int tynel_net_listen_tcp_fd(const char* addr, TynelString* out_bound, TynelString* out_err) {
+static TynelSockFd tynel_net_listen_tcp_fd(const char* addr, TynelString* out_bound, TynelString* out_err) {
   tynel_net_init_once();
   char host[256], port[32];
   if (!tynel_net_parse_host_port(addr, host, sizeof(host), port, sizeof(port))) {
     *out_err = tynel_ascii_to_string("tcpListen failed: invalid address");
-    return -1;
+    return TYNEL_INVALID_SOCK;
   }
   struct addrinfo hints;
   memset(&hints, 0, sizeof(hints));
@@ -236,54 +389,54 @@ static int tynel_net_listen_tcp_fd(const char* addr, TynelString* out_bound, Tyn
   int gai = getaddrinfo(host[0] ? host : NULL, port, &hints, &res);
   if (gai != 0) {
     char msg[256];
-    snprintf(msg, sizeof(msg), "tcpListen failed: %s", gai_strerror(gai));
+    snprintf(msg, sizeof(msg), "tcpListen failed: %s", tynel_net_gai_err_str(gai));
     *out_err = tynel_ascii_to_string(msg);
-    return -1;
+    return TYNEL_INVALID_SOCK;
   }
-  int fd = -1;
-  int last_errno = EADDRINUSE;
+  TynelSockFd fd = TYNEL_INVALID_SOCK;
+#ifndef _WIN32
+  int last_err = EADDRINUSE;
+#else
+  int last_err = WSAEADDRINUSE;
+#endif
   for (struct addrinfo* p = res; p; p = p->ai_next) {
-    int s = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
-    if (s < 0) { last_errno = errno; continue; }
+    TynelSockFd s = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+    if (s == TYNEL_INVALID_SOCK) { last_err = tynel_net_last_err(); continue; }
     int one = 1;
-    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof(one));
     tynel_net_set_nosigpipe(s);
-    if (bind(s, p->ai_addr, p->ai_addrlen) == 0 && listen(s, 128) == 0) {
+    if (bind(s, p->ai_addr, (int)p->ai_addrlen) == 0 && listen(s, 128) == 0) {
       fd = s;
       break;
     }
-    last_errno = errno;
-    close(s);
+    last_err = tynel_net_last_err();
+    tynel_sock_close(s);
   }
   freeaddrinfo(res);
-  if (fd < 0) {
-    char msg[256];
-    snprintf(msg, sizeof(msg), "tcpListen failed: %s", strerror(last_errno));
+  if (fd == TYNEL_INVALID_SOCK) {
+    char ebuf[192], msg[256];
+    tynel_net_err_str(last_err, ebuf, sizeof(ebuf));
+    snprintf(msg, sizeof(msg), "tcpListen failed: %s", ebuf);
     *out_err = tynel_ascii_to_string(msg);
-    return -1;
+    return TYNEL_INVALID_SOCK;
   }
   *out_bound = tynel_net_fd_local_addr(fd);
   return fd;
 }
-#endif
 
 /* ================================================================== */
 /* Registries: TcpListener, TcpConn, HttpServer                       */
 /* ================================================================== */
 
 typedef struct TynelTcpListenerImpl {
-#ifndef _WIN32
-  pthread_mutex_t mu;
-#endif
-  int fd;
+  TynelOsMutex mu;
+  TynelSockFd fd;
   uint8_t closed;
 } TynelTcpListenerImpl;
 
 typedef struct TynelTcpConnImpl {
-#ifndef _WIN32
-  pthread_mutex_t mu;
-#endif
-  int fd;
+  TynelOsMutex mu;
+  TynelSockFd fd;
   uint8_t closed;
 } TynelTcpConnImpl;
 
@@ -303,10 +456,8 @@ typedef void (*TynelHttpHandlerInvoke)(
     TynelString* out_body);
 
 typedef struct TynelHttpServerImpl {
-#ifndef _WIN32
-  pthread_mutex_t mu;
-#endif
-  int fd;
+  TynelOsMutex mu;
+  TynelSockFd fd;
   uint8_t closed;
   TynelClosure handler;
   TynelHttpHandlerInvoke invoke;
@@ -355,7 +506,7 @@ static void* tynel_net_dns_worker(void* raw) {
     tynel_promise_settle_resolve(out, maker(0, (TynelSlice){ NULL, 0, 0 }, tynel_ascii_to_string("dnsLookup: host must not be empty")));
     return NULL;
   }
-#ifndef _WIN32
+  tynel_net_init_once();
   size_t hlen = 0;
   char* host_c = (char*)tynel_string_to_utf8_cstr(host, &hlen);
   struct addrinfo hints;
@@ -366,7 +517,7 @@ static void* tynel_net_dns_worker(void* raw) {
   int gai = getaddrinfo(host_c, NULL, &hints, &res);
   if (gai != 0) {
     char msg[256];
-    snprintf(msg, sizeof(msg), "dnsLookup failed: %s", gai_strerror(gai));
+    snprintf(msg, sizeof(msg), "dnsLookup failed: %s", tynel_net_gai_err_str(gai));
     tynel_promise_settle_resolve(out, maker(0, (TynelSlice){ NULL, 0, 0 }, tynel_ascii_to_string(msg)));
     return NULL;
   }
@@ -401,9 +552,6 @@ static void* tynel_net_dns_worker(void* raw) {
   }
   free(addrs);
   tynel_promise_settle_resolve(out, maker(1, sl, (TynelString){ NULL, 0 }));
-#else
-  tynel_promise_settle_resolve(out, maker(0, (TynelSlice){ NULL, 0, 0 }, tynel_ascii_to_string("dnsLookup unsupported on win32")));
-#endif
   return NULL;
 }
 
@@ -423,25 +571,20 @@ static TynelPromise* tynel_net_dns_lookup_raw(uint32_t prom_type, TynelString ho
 /* ================================================================== */
 
 static TynelPromise* tynel_net_tcp_listen_raw(uint32_t prom_type, TynelString addr, TynelNetListenerMaker maker) {
-#ifndef _WIN32
   size_t alen = 0;
   char* addr_c = (char*)tynel_string_to_utf8_cstr(addr, &alen);
   TynelString bound = { NULL, 0 };
   TynelString err = { NULL, 0 };
-  int fd = tynel_net_listen_tcp_fd(addr_c, &bound, &err);
-  if (fd < 0) {
+  TynelSockFd fd = tynel_net_listen_tcp_fd(addr_c, &bound, &err);
+  if (fd == TYNEL_INVALID_SOCK) {
     return tynel_promise_resolved(prom_type, maker(0, 0.0, (TynelString){ NULL, 0 }, err));
   }
   TynelTcpListenerImpl* ln = (TynelTcpListenerImpl*)calloc(1, sizeof(TynelTcpListenerImpl));
   if (!ln) tynel_data_error();
-  pthread_mutex_init(&ln->mu, NULL);
+  tynel_os_mutex_init(&ln->mu);
   ln->fd = fd;
   double id = (double)tynel_reg_tcpln_add(ln);
   return tynel_promise_resolved(prom_type, maker(1, id, bound, (TynelString){ NULL, 0 }));
-#else
-  (void)addr;
-  return tynel_promise_resolved(prom_type, maker(0, 0.0, (TynelString){ NULL, 0 }, tynel_ascii_to_string("tcpListen unsupported on win32")));
-#endif
 }
 
 typedef struct TynelTcpAcceptArgs {
@@ -456,41 +599,37 @@ static void* tynel_net_tcp_accept_worker(void* raw) {
   double ln_id = a->ln_id;
   TynelNetConnMaker maker = a->maker;
   free(a);
-#ifndef _WIN32
   TynelTcpListenerImpl* ln = tynel_reg_tcpln_get(ln_id);
   if (!ln) {
     tynel_promise_settle_resolve(out, maker(0, 0.0, (TynelString){ NULL, 0 }, (TynelString){ NULL, 0 }, tynel_ascii_to_string("tcpAccept: invalid listener handle")));
     return NULL;
   }
-  pthread_mutex_lock(&ln->mu);
-  int lfd = ln->closed ? -1 : ln->fd;
-  pthread_mutex_unlock(&ln->mu);
-  if (lfd < 0) {
+  tynel_os_mutex_lock(&ln->mu);
+  TynelSockFd lfd = ln->closed ? TYNEL_INVALID_SOCK : ln->fd;
+  tynel_os_mutex_unlock(&ln->mu);
+  if (lfd == TYNEL_INVALID_SOCK) {
     tynel_promise_settle_resolve(out, maker(0, 0.0, (TynelString){ NULL, 0 }, (TynelString){ NULL, 0 }, tynel_ascii_to_string("tcpAccept: listener is closed")));
     return NULL;
   }
   struct sockaddr_storage ss;
-  socklen_t slen = sizeof(ss);
-  int cfd = accept(lfd, (struct sockaddr*)&ss, &slen);
-  if (cfd < 0) {
-    char msg[256];
-    snprintf(msg, sizeof(msg), "tcpAccept failed: %s", strerror(errno));
+  socklen_t slen = (socklen_t)sizeof(ss);
+  TynelSockFd cfd = accept(lfd, (struct sockaddr*)&ss, &slen);
+  if (cfd == TYNEL_INVALID_SOCK) {
+    char ebuf[192], msg[256];
+    tynel_net_err_str(tynel_net_last_err(), ebuf, sizeof(ebuf));
+    snprintf(msg, sizeof(msg), "tcpAccept failed: %s", ebuf);
     tynel_promise_settle_resolve(out, maker(0, 0.0, (TynelString){ NULL, 0 }, (TynelString){ NULL, 0 }, tynel_ascii_to_string(msg)));
     return NULL;
   }
   tynel_net_set_nosigpipe(cfd);
   TynelTcpConnImpl* conn = (TynelTcpConnImpl*)calloc(1, sizeof(TynelTcpConnImpl));
   if (!conn) tynel_data_error();
-  pthread_mutex_init(&conn->mu, NULL);
+  tynel_os_mutex_init(&conn->mu);
   conn->fd = cfd;
   double cid = (double)tynel_reg_tcpconn_add(conn);
   TynelString la = tynel_net_fd_local_addr(cfd);
   TynelString ra = tynel_net_fd_remote_addr(cfd);
   tynel_promise_settle_resolve(out, maker(1, cid, la, ra, (TynelString){ NULL, 0 }));
-#else
-  (void)ln_id;
-  tynel_promise_settle_resolve(out, maker(0, 0.0, (TynelString){ NULL, 0 }, (TynelString){ NULL, 0 }, tynel_ascii_to_string("tcpAccept unsupported on win32")));
-#endif
   return NULL;
 }
 
@@ -510,17 +649,15 @@ static TynelPromise* tynel_net_tcp_listener_close_raw(uint32_t prom_type, double
   if (!ln) {
     return tynel_promise_resolved(prom_type, maker(0, tynel_ascii_to_string("tcpListenerClose: invalid listener handle")));
   }
-#ifndef _WIN32
-  pthread_mutex_lock(&ln->mu);
-  int fd = ln->closed ? -1 : ln->fd;
+  tynel_os_mutex_lock(&ln->mu);
+  TynelSockFd fd = ln->closed ? TYNEL_INVALID_SOCK : ln->fd;
   ln->closed = 1;
-  ln->fd = -1;
-  pthread_mutex_unlock(&ln->mu);
-  if (fd >= 0) {
-    shutdown(fd, SHUT_RDWR);
-    close(fd);
+  ln->fd = TYNEL_INVALID_SOCK;
+  tynel_os_mutex_unlock(&ln->mu);
+  if (fd != TYNEL_INVALID_SOCK) {
+    tynel_sock_shutdown_rw(fd);
+    tynel_sock_close(fd);
   }
-#endif
   return tynel_promise_resolved(prom_type, maker(1, (TynelString){ NULL, 0 }));
 }
 
@@ -538,7 +675,6 @@ static void* tynel_net_tcp_connect_worker(void* raw) {
   double tms = a->timeout_ms;
   TynelNetConnMaker maker = a->maker;
   free(a);
-#ifndef _WIN32
   size_t alen = 0;
   char* addr_c = (char*)tynel_string_to_utf8_cstr(addr, &alen);
   char host[256], port[32];
@@ -547,23 +683,19 @@ static void* tynel_net_tcp_connect_worker(void* raw) {
     return NULL;
   }
   TynelString err = { NULL, 0 };
-  int fd = tynel_net_dial_tcp_fd(host, port, tms, &err);
-  if (fd < 0) {
+  TynelSockFd fd = tynel_net_dial_tcp_fd(host, port, tms, &err);
+  if (fd == TYNEL_INVALID_SOCK) {
     tynel_promise_settle_resolve(out, maker(0, 0.0, (TynelString){ NULL, 0 }, (TynelString){ NULL, 0 }, err));
     return NULL;
   }
   TynelTcpConnImpl* conn = (TynelTcpConnImpl*)calloc(1, sizeof(TynelTcpConnImpl));
   if (!conn) tynel_data_error();
-  pthread_mutex_init(&conn->mu, NULL);
+  tynel_os_mutex_init(&conn->mu);
   conn->fd = fd;
   double cid = (double)tynel_reg_tcpconn_add(conn);
   TynelString la = tynel_net_fd_local_addr(fd);
   TynelString ra = tynel_net_fd_remote_addr(fd);
   tynel_promise_settle_resolve(out, maker(1, cid, la, ra, (TynelString){ NULL, 0 }));
-#else
-  (void)addr; (void)tms;
-  tynel_promise_settle_resolve(out, maker(0, 0.0, (TynelString){ NULL, 0 }, (TynelString){ NULL, 0 }, tynel_ascii_to_string("tcpConnect unsupported on win32")));
-#endif
   return NULL;
 }
 
@@ -618,20 +750,21 @@ static void* tynel_net_tcp_read_worker(void* raw) {
     tynel_promise_settle_resolve(out, maker(0, tynel_bytes_bytes_new(0.0), 0, tynel_ascii_to_string("tcpRead: invalid connection handle")));
     return NULL;
   }
-#ifndef _WIN32
-  pthread_mutex_lock(&conn->mu);
-  int fd = conn->closed ? -1 : conn->fd;
-  pthread_mutex_unlock(&conn->mu);
-  if (fd < 0) {
+  tynel_os_mutex_lock(&conn->mu);
+  TynelSockFd fd = conn->closed ? TYNEL_INVALID_SOCK : conn->fd;
+  tynel_os_mutex_unlock(&conn->mu);
+  if (fd == TYNEL_INVALID_SOCK) {
     tynel_promise_settle_resolve(out, maker(0, tynel_bytes_bytes_new(0.0), 0, tynel_ascii_to_string("tcpRead: connection is closed")));
     return NULL;
   }
   uint8_t* tmp = (uint8_t*)malloc(n);
   if (!tmp) tynel_data_error();
-  ssize_t r = -1;
+  intptr_t r = -1;
+  int rerr = 0;
   do {
-    r = recv(fd, tmp, n, 0);
-  } while (r < 0 && errno == EINTR);
+    r = tynel_net_recv_once(fd, tmp, n);
+    rerr = (r < 0) ? tynel_net_last_err() : 0;
+  } while (r < 0 && tynel_net_is_eintr(rerr));
   if (r > 0) {
     TynelBytes* b = tynel_bytes_bytes_new((double)r);
     if (b->data) memcpy(b->data, tmp, (size_t)r);
@@ -644,12 +777,10 @@ static void* tynel_net_tcp_read_worker(void* raw) {
     tynel_promise_settle_resolve(out, maker(1, tynel_bytes_bytes_new(0.0), 1, (TynelString){ NULL, 0 }));
     return NULL;
   }
-  char msg[256];
-  snprintf(msg, sizeof(msg), "tcpRead failed: %s", strerror(errno));
+  char ebuf[192], msg[256];
+  tynel_net_err_str(rerr, ebuf, sizeof(ebuf));
+  snprintf(msg, sizeof(msg), "tcpRead failed: %s", ebuf);
   tynel_promise_settle_resolve(out, maker(0, tynel_bytes_bytes_new(0.0), 0, tynel_ascii_to_string(msg)));
-#else
-  tynel_promise_settle_resolve(out, maker(0, tynel_bytes_bytes_new(0.0), 0, tynel_ascii_to_string("tcpRead unsupported on win32")));
-#endif
   return NULL;
 }
 
@@ -688,30 +819,26 @@ static void* tynel_net_tcp_write_worker(void* raw) {
     tynel_promise_settle_resolve(out, maker(0, 0.0, tynel_ascii_to_string("tcpWrite: invalid connection handle")));
     return NULL;
   }
-#ifndef _WIN32
-  pthread_mutex_lock(&conn->mu);
-  int fd = conn->closed ? -1 : conn->fd;
-  pthread_mutex_unlock(&conn->mu);
-  if (fd < 0) {
+  tynel_os_mutex_lock(&conn->mu);
+  TynelSockFd fd = conn->closed ? TYNEL_INVALID_SOCK : conn->fd;
+  tynel_os_mutex_unlock(&conn->mu);
+  if (fd == TYNEL_INVALID_SOCK) {
     free(data);
     tynel_promise_settle_resolve(out, maker(0, 0.0, tynel_ascii_to_string("tcpWrite: connection is closed")));
     return NULL;
   }
   size_t written = 0;
   int ok = tynel_net_send_all(fd, data, len, &written);
-  int err_no = errno;
+  int err_no = tynel_net_last_err();
   free(data);
   if (!ok) {
-    char msg[256];
-    snprintf(msg, sizeof(msg), "tcpWrite failed: %s", strerror(err_no));
+    char ebuf[192], msg[256];
+    tynel_net_err_str(err_no, ebuf, sizeof(ebuf));
+    snprintf(msg, sizeof(msg), "tcpWrite failed: %s", ebuf);
     tynel_promise_settle_resolve(out, maker(0, (double)written, tynel_ascii_to_string(msg)));
     return NULL;
   }
   tynel_promise_settle_resolve(out, maker(1, (double)written, (TynelString){ NULL, 0 }));
-#else
-  free(data);
-  tynel_promise_settle_resolve(out, maker(0, 0.0, tynel_ascii_to_string("tcpWrite unsupported on win32")));
-#endif
   return NULL;
 }
 
@@ -740,17 +867,15 @@ static TynelPromise* tynel_net_tcp_close_raw(uint32_t prom_type, double conn_id,
   if (!conn) {
     return tynel_promise_resolved(prom_type, maker(0, tynel_ascii_to_string("tcpClose: invalid connection handle")));
   }
-#ifndef _WIN32
-  pthread_mutex_lock(&conn->mu);
-  int fd = conn->closed ? -1 : conn->fd;
+  tynel_os_mutex_lock(&conn->mu);
+  TynelSockFd fd = conn->closed ? TYNEL_INVALID_SOCK : conn->fd;
   conn->closed = 1;
-  conn->fd = -1;
-  pthread_mutex_unlock(&conn->mu);
-  if (fd >= 0) {
-    shutdown(fd, SHUT_RDWR);
-    close(fd);
+  conn->fd = TYNEL_INVALID_SOCK;
+  tynel_os_mutex_unlock(&conn->mu);
+  if (fd != TYNEL_INVALID_SOCK) {
+    tynel_sock_shutdown_rw(fd);
+    tynel_sock_close(fd);
   }
-#endif
   return tynel_promise_resolved(prom_type, maker(1, (TynelString){ NULL, 0 }));
 }
 
@@ -945,7 +1070,6 @@ static void* tynel_net_http_fetch_worker(void* raw) {
     tynel_promise_settle_resolve(out, maker(0, 0.0, (TynelString){ NULL, 0 }, NULL, NULL, 0, (TynelString){ NULL, 0 }, tynel_ascii_to_string("httpFetch: url must not be empty")));
     return NULL;
   }
-#ifndef _WIN32
   size_t ulen = 0;
   char* url_c = (char*)tynel_string_to_utf8_cstr(url, &ulen);
   char host[256], port[32], target[4096];
@@ -961,8 +1085,8 @@ static void* tynel_net_http_fetch_worker(void* raw) {
     return NULL;
   }
   TynelString dial_err = { NULL, 0 };
-  int fd = tynel_net_dial_tcp_fd(host, port, tms, &dial_err);
-  if (fd < 0) {
+  TynelSockFd fd = tynel_net_dial_tcp_fd(host, port, tms, &dial_err);
+  if (fd == TYNEL_INVALID_SOCK) {
     free(h_names); free(h_vals);
     tynel_promise_settle_resolve(out, maker(0, 0.0, (TynelString){ NULL, 0 }, NULL, NULL, 0, (TynelString){ NULL, 0 }, dial_err));
     return NULL;
@@ -1016,7 +1140,7 @@ static void* tynel_net_http_fetch_worker(void* raw) {
   }
   if (!tynel_net_send_all(fd, req.data, req.len, NULL)) {
     free(req.data);
-    close(fd);
+    tynel_sock_close(fd);
     tynel_promise_settle_resolve(out, maker(0, 0.0, (TynelString){ NULL, 0 }, NULL, NULL, 0, (TynelString){ NULL, 0 }, tynel_ascii_to_string("httpFetch failed: write error")));
     return NULL;
   }
@@ -1031,20 +1155,16 @@ static void* tynel_net_http_fetch_worker(void* raw) {
   for (;;) {
     double rem = wait_ms - ((tynel_time_monotonic_ns() / 1e6) - start_ms);
     if (rem <= 0.0) { read_err = 2; break; }
-    struct pollfd pfd;
-    pfd.fd = fd;
-    pfd.events = POLLIN;
-    pfd.revents = 0;
-    int pr = poll(&pfd, 1, rem > 2147483647.0 ? 2147483647 : (int)ceil(rem));
+    int pr = tynel_net_poll_one(fd, POLLIN, rem > 2147483647.0 ? 2147483647 : (int)ceil(rem));
     if (pr < 0) {
-      if (errno == EINTR) continue;
+      if (tynel_net_is_eintr(tynel_net_last_err())) continue;
       read_err = 1;
       break;
     }
     if (pr == 0) { read_err = 2; break; }
-    ssize_t nr = recv(fd, chunk, sizeof(chunk), 0);
+    intptr_t nr = tynel_net_recv_once(fd, chunk, sizeof(chunk));
     if (nr < 0) {
-      if (errno == EINTR) continue;
+      if (tynel_net_is_eintr(tynel_net_last_err())) continue;
       read_err = 1;
       break;
     }
@@ -1055,7 +1175,7 @@ static void* tynel_net_http_fetch_worker(void* raw) {
     }
     tynel_bb_append(&resp, chunk, (size_t)nr);
   }
-  close(fd);
+  tynel_sock_close(fd);
 
   if (read_err != 0 || resp.len == 0) {
     free(resp.data);
@@ -1153,10 +1273,6 @@ static void* tynel_net_http_fetch_worker(void* raw) {
   free(rnames);
   free(rvals);
   tynel_promise_settle_resolve(out, res_obj);
-#else
-  free(h_names); free(h_vals);
-  tynel_promise_settle_resolve(out, maker(0, 0.0, (TynelString){ NULL, 0 }, NULL, NULL, 0, (TynelString){ NULL, 0 }, tynel_ascii_to_string("httpFetch unsupported on win32")));
-#endif
   return NULL;
 }
 
@@ -1212,16 +1328,15 @@ static TynelPromise* tynel_net_http_post_raw(
 }
 
 /* HTTP Server */
-#ifndef _WIN32
 typedef struct TynelHttpConnArgs {
   TynelHttpServerImpl* srv;
-  int cfd;
+  TynelSockFd cfd;
 } TynelHttpConnArgs;
 
 static void* tynel_net_http_conn_worker(void* raw) {
   TynelHttpConnArgs* a = (TynelHttpConnArgs*)raw;
   TynelHttpServerImpl* srv = a->srv;
-  int cfd = a->cfd;
+  TynelSockFd cfd = a->cfd;
   free(a);
 
   TynelByteBuf buf = { NULL, 0, 0 };
@@ -1230,13 +1345,9 @@ static void* tynel_net_http_conn_worker(void* raw) {
   int found_hdr = 0;
   /* Read headers */
   while (!found_hdr) {
-    struct pollfd pfd;
-    pfd.fd = cfd;
-    pfd.events = POLLIN;
-    pfd.revents = 0;
-    int pr = poll(&pfd, 1, 10000);
+    int pr = tynel_net_poll_one(cfd, POLLIN, 10000);
     if (pr <= 0) break;
-    ssize_t nr = recv(cfd, tmp, sizeof(tmp), 0);
+    intptr_t nr = tynel_net_recv_once(cfd, tmp, sizeof(tmp));
     if (nr <= 0) break;
     tynel_bb_append(&buf, tmp, (size_t)nr);
     if (buf.len > 1048576u) break;
@@ -1250,18 +1361,18 @@ static void* tynel_net_http_conn_worker(void* raw) {
   }
   if (!found_hdr) {
     free(buf.data);
-    close(cfd);
+    tynel_sock_close(cfd);
     return NULL;
   }
 
   /* Parse request line: METHOD TARGET HTTP/1.1 */
   const char* head = (const char*)buf.data;
   const char* line_end = strstr(head, "\r\n");
-  if (!line_end) { free(buf.data); close(cfd); return NULL; }
+  if (!line_end) { free(buf.data); tynel_sock_close(cfd); return NULL; }
   const char* sp1 = (const char*)memchr(head, ' ', (size_t)(line_end - head));
-  if (!sp1) { free(buf.data); close(cfd); return NULL; }
+  if (!sp1) { free(buf.data); tynel_sock_close(cfd); return NULL; }
   const char* sp2 = (const char*)memchr(sp1 + 1, ' ', (size_t)(line_end - (sp1 + 1)));
-  if (!sp2) { free(buf.data); close(cfd); return NULL; }
+  if (!sp2) { free(buf.data); tynel_sock_close(cfd); return NULL; }
 
   TynelString method = tynel_utf8_to_string_lossy((const uint8_t*)head, (size_t)(sp1 - head));
   const char* target_s = sp1 + 1;
@@ -1317,7 +1428,7 @@ static void* tynel_net_http_conn_worker(void* raw) {
   size_t body_start = hdr_end + 4u;
   if (has_cl && content_len <= TYNEL_NET_MAX_HTTP_BODY) {
     while (buf.len - body_start < content_len) {
-      ssize_t nr = recv(cfd, tmp, sizeof(tmp), 0);
+      intptr_t nr = tynel_net_recv_once(cfd, tmp, sizeof(tmp));
       if (nr <= 0) break;
       tynel_bb_append(&buf, tmp, (size_t)nr);
     }
@@ -1398,35 +1509,34 @@ static void* tynel_net_http_conn_worker(void* raw) {
 
   tynel_net_send_all(cfd, out.data, out.len, NULL);
   free(out.data);
-  shutdown(cfd, SHUT_WR);
-  close(cfd);
+  tynel_sock_shutdown_wr(cfd);
+  tynel_sock_close(cfd);
   return NULL;
 }
 
 static void* tynel_net_http_accept_loop(void* raw) {
   TynelHttpServerImpl* srv = (TynelHttpServerImpl*)raw;
   for (;;) {
-    pthread_mutex_lock(&srv->mu);
-    int lfd = srv->closed ? -1 : srv->fd;
-    pthread_mutex_unlock(&srv->mu);
-    if (lfd < 0) break;
+    tynel_os_mutex_lock(&srv->mu);
+    TynelSockFd lfd = srv->closed ? TYNEL_INVALID_SOCK : srv->fd;
+    tynel_os_mutex_unlock(&srv->mu);
+    if (lfd == TYNEL_INVALID_SOCK) break;
     struct sockaddr_storage ss;
-    socklen_t slen = sizeof(ss);
-    int cfd = accept(lfd, (struct sockaddr*)&ss, &slen);
-    if (cfd < 0) {
-      if (errno == EINTR) continue;
+    socklen_t slen = (socklen_t)sizeof(ss);
+    TynelSockFd cfd = accept(lfd, (struct sockaddr*)&ss, &slen);
+    if (cfd == TYNEL_INVALID_SOCK) {
+      if (tynel_net_is_eintr(tynel_net_last_err())) continue;
       break;
     }
     tynel_net_set_nosigpipe(cfd);
     TynelHttpConnArgs* ca = (TynelHttpConnArgs*)malloc(sizeof(TynelHttpConnArgs));
-    if (!ca) { close(cfd); continue; }
+    if (!ca) { tynel_sock_close(cfd); continue; }
     ca->srv = srv;
     ca->cfd = cfd;
     tynel_spawn_worker(tynel_net_http_conn_worker, ca);
   }
   return NULL;
 }
-#endif
 
 static TynelPromise* tynel_net_http_serve_raw(
     uint32_t prom_type,
@@ -1434,28 +1544,23 @@ static TynelPromise* tynel_net_http_serve_raw(
     TynelClosure handler,
     TynelHttpHandlerInvoke invoke,
     TynelNetHttpServerMaker maker) {
-#ifndef _WIN32
   size_t alen = 0;
   char* addr_c = (char*)tynel_string_to_utf8_cstr(addr, &alen);
   TynelString bound = { NULL, 0 };
   TynelString err = { NULL, 0 };
-  int fd = tynel_net_listen_tcp_fd(addr_c, &bound, &err);
-  if (fd < 0) {
+  TynelSockFd fd = tynel_net_listen_tcp_fd(addr_c, &bound, &err);
+  if (fd == TYNEL_INVALID_SOCK) {
     return tynel_promise_resolved(prom_type, maker(0, 0.0, (TynelString){ NULL, 0 }, err));
   }
   TynelHttpServerImpl* srv = (TynelHttpServerImpl*)calloc(1, sizeof(TynelHttpServerImpl));
   if (!srv) tynel_data_error();
-  pthread_mutex_init(&srv->mu, NULL);
+  tynel_os_mutex_init(&srv->mu);
   srv->fd = fd;
   srv->handler = handler;
   srv->invoke = invoke;
   double id = (double)tynel_reg_httpsrv_add(srv);
   tynel_spawn_worker(tynel_net_http_accept_loop, srv);
   return tynel_promise_resolved(prom_type, maker(1, id, bound, (TynelString){ NULL, 0 }));
-#else
-  (void)addr; (void)handler; (void)invoke;
-  return tynel_promise_resolved(prom_type, maker(0, 0.0, (TynelString){ NULL, 0 }, tynel_ascii_to_string("httpServe unsupported on win32")));
-#endif
 }
 
 static TynelPromise* tynel_net_http_server_close_raw(uint32_t prom_type, double srv_id, TynelNetStatusMaker maker) {
@@ -1463,17 +1568,15 @@ static TynelPromise* tynel_net_http_server_close_raw(uint32_t prom_type, double 
   if (!srv) {
     return tynel_promise_resolved(prom_type, maker(0, tynel_ascii_to_string("httpServerClose: invalid server handle")));
   }
-#ifndef _WIN32
-  pthread_mutex_lock(&srv->mu);
-  int fd = srv->closed ? -1 : srv->fd;
+  tynel_os_mutex_lock(&srv->mu);
+  TynelSockFd fd = srv->closed ? TYNEL_INVALID_SOCK : srv->fd;
   srv->closed = 1;
-  srv->fd = -1;
-  pthread_mutex_unlock(&srv->mu);
-  if (fd >= 0) {
-    shutdown(fd, SHUT_RDWR);
-    close(fd);
+  srv->fd = TYNEL_INVALID_SOCK;
+  tynel_os_mutex_unlock(&srv->mu);
+  if (fd != TYNEL_INVALID_SOCK) {
+    tynel_sock_shutdown_rw(fd);
+    tynel_sock_close(fd);
   }
-#endif
   return tynel_promise_resolved(prom_type, maker(1, (TynelString){ NULL, 0 }));
 }
 

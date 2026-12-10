@@ -519,6 +519,226 @@ static void tynel_fs_set_errno(int e, TynelString* out_code, TynelString* out_er
   *out_err = tynel_ascii_to_string(strerror(e));
 }
 
+#ifdef _WIN32
+#include <wchar.h>
+
+static wchar_t* tynel_win_utf8_to_wide(const char* u8) {
+  if (!u8) return NULL;
+  int wlen = MultiByteToWideChar(CP_UTF8, 0, u8, -1, NULL, 0);
+  if (wlen <= 0) {
+    wchar_t* empty = (wchar_t*)calloc(1, sizeof(wchar_t));
+    if (!empty) tynel_data_error();
+    return empty;
+  }
+  wchar_t* ws = (wchar_t*)malloc((size_t)wlen * sizeof(wchar_t));
+  if (!ws) tynel_data_error();
+  MultiByteToWideChar(CP_UTF8, 0, u8, -1, ws, wlen);
+  return ws;
+}
+
+static TynelString tynel_win_wide_to_string(const wchar_t* ws, int32_t wlen) {
+  if (!ws || wlen <= 0) return (TynelString){ NULL, 0 };
+  uint16_t* dst = (uint16_t*)tynel_arena_alloc(&tynel_global_arena, (size_t)wlen * sizeof(uint16_t));
+  for (int32_t i = 0; i < wlen; i++) dst[i] = (uint16_t)ws[i];
+  return (TynelString){ dst, wlen };
+}
+
+static const char* tynel_win_err_code(DWORD e) {
+  switch (e) {
+    case ERROR_FILE_NOT_FOUND:
+    case ERROR_PATH_NOT_FOUND:
+    case ERROR_INVALID_DRIVE:
+    case ERROR_BAD_NETPATH:
+      return "ENOENT";
+    case ERROR_ALREADY_EXISTS:
+    case ERROR_FILE_EXISTS:
+      return "EEXIST";
+    case ERROR_DIRECTORY:
+      return "ENOTDIR";
+    case ERROR_ACCESS_DENIED:
+    case ERROR_SHARING_VIOLATION:
+    case ERROR_LOCK_VIOLATION:
+      return "EACCES";
+    case ERROR_DIR_NOT_EMPTY:
+      return "ENOTEMPTY";
+    case ERROR_FILENAME_EXCED_RANGE:
+      return "ENAMETOOLONG";
+    case ERROR_DISK_FULL:
+    case ERROR_HANDLE_DISK_FULL:
+      return "ENOSPC";
+    case ERROR_WRITE_PROTECT:
+      return "EROFS";
+    case ERROR_NOT_SAME_DEVICE:
+      return "EXDEV";
+    case ERROR_INVALID_PARAMETER:
+    case ERROR_INVALID_NAME:
+    case ERROR_BAD_PATHNAME:
+      return "EINVAL";
+    case ERROR_INVALID_HANDLE:
+      return "EBADF";
+    default:
+      return "EIO";
+  }
+}
+
+static void tynel_win_set_err(DWORD e, TynelString* out_code, TynelString* out_err) {
+  *out_code = tynel_ascii_to_string(tynel_win_err_code(e));
+  char buf[256];
+  DWORD n = FormatMessageA(
+      FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+      NULL,
+      e,
+      MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+      buf,
+      (DWORD)sizeof(buf),
+      NULL);
+  if (n == 0) {
+    snprintf(buf, sizeof(buf), "win32 error %lu", (unsigned long)e);
+  } else {
+    while (n > 0 && (buf[n - 1] == '\r' || buf[n - 1] == '\n' || buf[n - 1] == ' ')) {
+      buf[--n] = '\0';
+    }
+  }
+  *out_err = tynel_ascii_to_string(buf);
+}
+
+static int tynel_fs_remove_all_w(const wchar_t* wpath, TynelString* out_code, TynelString* out_err) {
+  DWORD attrs = GetFileAttributesW(wpath);
+  if (attrs == INVALID_FILE_ATTRIBUTES) {
+    DWORD e = GetLastError();
+    if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) return 1;
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  if (!(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+    if (attrs & FILE_ATTRIBUTE_READONLY) {
+      SetFileAttributesW(wpath, attrs & ~FILE_ATTRIBUTE_READONLY);
+    }
+    if (!DeleteFileW(wpath)) {
+      DWORD e = GetLastError();
+      if (e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND) {
+        tynel_win_set_err(e, out_code, out_err);
+        return 0;
+      }
+    }
+    return 1;
+  }
+  if (!(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+    size_t plen = wcslen(wpath);
+    wchar_t* pattern = (wchar_t*)malloc((plen + 3u) * sizeof(wchar_t));
+    if (!pattern) tynel_data_error();
+    memcpy(pattern, wpath, plen * sizeof(wchar_t));
+    size_t pos = plen;
+    if (pos > 0 && pattern[pos - 1] != L'\\' && pattern[pos - 1] != L'/') {
+      pattern[pos++] = L'\\';
+    }
+    pattern[pos++] = L'*';
+    pattern[pos] = L'\0';
+    WIN32_FIND_DATAW ffd;
+    HANDLE hf = FindFirstFileW(pattern, &ffd);
+    free(pattern);
+    if (hf != INVALID_HANDLE_VALUE) {
+      do {
+        if ((ffd.cFileName[0] == L'.' && ffd.cFileName[1] == L'\0') ||
+            (ffd.cFileName[0] == L'.' && ffd.cFileName[1] == L'.' && ffd.cFileName[2] == L'\0')) {
+          continue;
+        }
+        size_t clen = wcslen(ffd.cFileName);
+        wchar_t* child = (wchar_t*)malloc((plen + 2u + clen) * sizeof(wchar_t));
+        if (!child) tynel_data_error();
+        memcpy(child, wpath, plen * sizeof(wchar_t));
+        size_t cpos = plen;
+        if (cpos > 0 && child[cpos - 1] != L'\\' && child[cpos - 1] != L'/') {
+          child[cpos++] = L'\\';
+        }
+        memcpy(child + cpos, ffd.cFileName, (clen + 1u) * sizeof(wchar_t));
+        int ok = tynel_fs_remove_all_w(child, out_code, out_err);
+        free(child);
+        if (!ok) {
+          FindClose(hf);
+          return 0;
+        }
+      } while (FindNextFileW(hf, &ffd));
+      FindClose(hf);
+    }
+  }
+  if (!RemoveDirectoryW(wpath)) {
+    DWORD e = GetLastError();
+    if (e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND) {
+      tynel_win_set_err(e, out_code, out_err);
+      return 0;
+    }
+  }
+  return 1;
+}
+
+typedef struct TynelWinPipeReader {
+  HANDLE hpipe;
+  uint8_t* buf;
+  size_t len;
+  size_t cap;
+} TynelWinPipeReader;
+
+static unsigned __stdcall tynel_win_pipe_reader_fn(void* raw) {
+  TynelWinPipeReader* r = (TynelWinPipeReader*)raw;
+  r->cap = 1024u;
+  r->len = 0u;
+  r->buf = (uint8_t*)malloc(r->cap);
+  if (!r->buf) tynel_data_error();
+  for (;;) {
+    if (r->cap - r->len < 512u) {
+      r->cap *= 2u;
+      r->buf = (uint8_t*)realloc(r->buf, r->cap);
+      if (!r->buf) tynel_data_error();
+    }
+    DWORD nr = 0;
+    if (!ReadFile(r->hpipe, r->buf + r->len, (DWORD)(r->cap - r->len), &nr, NULL) || nr == 0) {
+      break;
+    }
+    r->len += (size_t)nr;
+  }
+  return 0u;
+}
+
+static void tynel_win_append_quoted_arg(wchar_t** buf, size_t* len, size_t* cap, const wchar_t* arg) {
+  int need_quote = (*arg == L'\0');
+  for (const wchar_t* p = arg; *p; p++) {
+    if (*p == L' ' || *p == L'\t' || *p == L'"') { need_quote = 1; break; }
+  }
+  #define WIN_CMD_PUSH(ch) do { \
+    if (*len + 2u >= *cap) { \
+      *cap = (*cap > 0) ? (*cap * 2u) : 256u; \
+      *buf = (wchar_t*)realloc(*buf, (*cap) * sizeof(wchar_t)); \
+      if (!*buf) tynel_data_error(); \
+    } \
+    (*buf)[(*len)++] = (ch); \
+    (*buf)[*len] = L'\0'; \
+  } while (0)
+
+  if (!need_quote) {
+    for (const wchar_t* p = arg; *p; p++) WIN_CMD_PUSH(*p);
+    return;
+  }
+  WIN_CMD_PUSH(L'"');
+  for (const wchar_t* p = arg; *p; p++) {
+    size_t bs = 0;
+    while (*p == L'\\') { bs++; p++; }
+    if (*p == L'\0') {
+      for (size_t k = 0; k < bs * 2u; k++) WIN_CMD_PUSH(L'\\');
+      break;
+    } else if (*p == L'"') {
+      for (size_t k = 0; k < bs * 2u + 1u; k++) WIN_CMD_PUSH(L'\\');
+      WIN_CMD_PUSH(L'"');
+    } else {
+      for (size_t k = 0; k < bs; k++) WIN_CMD_PUSH(L'\\');
+      WIN_CMD_PUSH(*p);
+    }
+  }
+  WIN_CMD_PUSH(L'"');
+  #undef WIN_CMD_PUSH
+}
+#endif
+
 static uint8_t tynel_fs_read_file_bytes_impl(
     TynelString p,
     uint8_t** out_buf,
@@ -598,9 +818,74 @@ static uint8_t tynel_fs_read_file_bytes_impl(
   *out_len = len;
   return 1;
 #else
-  *out_code = tynel_ascii_to_string("EIO");
-  *out_err = tynel_ascii_to_string("unsupported on win32");
-  return 0;
+  wchar_t* wpath = tynel_win_utf8_to_wide(path);
+  DWORD attrs = GetFileAttributesW(wpath);
+  if (attrs == INVALID_FILE_ATTRIBUTES) {
+    DWORD e = GetLastError();
+    free(wpath);
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  if (attrs & FILE_ATTRIBUTE_DIRECTORY) {
+    free(wpath);
+    *out_code = tynel_ascii_to_string("EISDIR");
+    *out_err = tynel_ascii_to_string("is a directory");
+    return 0;
+  }
+  HANDLE h = CreateFileW(
+      wpath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+      NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+  free(wpath);
+  if (h == INVALID_HANDLE_VALUE) {
+    tynel_win_set_err(GetLastError(), out_code, out_err);
+    return 0;
+  }
+  LARGE_INTEGER fsz;
+  fsz.QuadPart = 0;
+  if (GetFileSizeEx(h, &fsz) && fsz.QuadPart > (LONGLONG)TYNEL_MAX_IO_BYTES) {
+    CloseHandle(h);
+    *out_code = tynel_ascii_to_string("EFBIG");
+    *out_err = tynel_ascii_to_string("file exceeds 64 MiB limit");
+    return 0;
+  }
+  size_t cap = (fsz.QuadPart > 0) ? (size_t)fsz.QuadPart : 256u;
+  uint8_t* buf = (uint8_t*)malloc(cap + 1u);
+  if (!buf) tynel_data_error();
+  size_t len = 0;
+  for (;;) {
+    if (len == cap) {
+      size_t nc = cap * 2u;
+      if (nc > TYNEL_MAX_IO_BYTES + 1u) nc = TYNEL_MAX_IO_BYTES + 1u;
+      if (nc == cap) break;
+      uint8_t* nb = (uint8_t*)realloc(buf, nc + 1u);
+      if (!nb) tynel_data_error();
+      buf = nb;
+      cap = nc;
+    }
+    size_t want = (TYNEL_MAX_IO_BYTES + 1u) - len;
+    if (want > cap - len) want = cap - len;
+    DWORD nr = 0;
+    if (!ReadFile(h, buf + len, (DWORD)want, &nr, NULL)) {
+      DWORD e = GetLastError();
+      CloseHandle(h);
+      free(buf);
+      tynel_win_set_err(e, out_code, out_err);
+      return 0;
+    }
+    if (nr == 0) break;
+    len += (size_t)nr;
+    if (len > TYNEL_MAX_IO_BYTES) {
+      CloseHandle(h);
+      free(buf);
+      *out_code = tynel_ascii_to_string("EFBIG");
+      *out_err = tynel_ascii_to_string("file exceeds 64 MiB limit");
+      return 0;
+    }
+  }
+  CloseHandle(h);
+  *out_buf = buf;
+  *out_len = len;
+  return 1;
 #endif
 }
 
@@ -670,9 +955,44 @@ static uint8_t tynel_fs_write_bytes_impl(
   }
   return 1;
 #else
-  *out_code = tynel_ascii_to_string("EIO");
-  *out_err = tynel_ascii_to_string("unsupported on win32");
-  return 0;
+  wchar_t* wpath = tynel_win_utf8_to_wide(path);
+  DWORD attrs = GetFileAttributesW(wpath);
+  if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+    free(wpath);
+    *out_code = tynel_ascii_to_string("EISDIR");
+    *out_err = tynel_ascii_to_string("is a directory");
+    return 0;
+  }
+  HANDLE h = CreateFileW(
+      wpath,
+      append ? FILE_APPEND_DATA : GENERIC_WRITE,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+      NULL,
+      append ? OPEN_ALWAYS : CREATE_ALWAYS,
+      FILE_ATTRIBUTE_NORMAL,
+      NULL);
+  free(wpath);
+  if (h == INVALID_HANDLE_VALUE) {
+    tynel_win_set_err(GetLastError(), out_code, out_err);
+    return 0;
+  }
+  size_t off = 0;
+  while (off < len) {
+    DWORD chunk = (len - off > 2147483647u) ? 2147483647u : (DWORD)(len - off);
+    DWORD nw = 0;
+    if (!WriteFile(h, data + off, chunk, &nw, NULL)) {
+      DWORD e = GetLastError();
+      CloseHandle(h);
+      tynel_win_set_err(e, out_code, out_err);
+      return 0;
+    }
+    off += (size_t)nw;
+  }
+  if (!CloseHandle(h)) {
+    tynel_win_set_err(GetLastError(), out_code, out_err);
+    return 0;
+  }
+  return 1;
 #endif
 }
 
@@ -716,8 +1036,20 @@ static uint8_t tynel_fs_exists_raw(TynelString p, uint8_t* out_val, TynelString*
   *out_val = 1;
   return 1;
 #else
-  *out_code = tynel_ascii_to_string("EIO");
-  return 0;
+  wchar_t* wpath = tynel_win_utf8_to_wide(path);
+  DWORD attrs = GetFileAttributesW(wpath);
+  free(wpath);
+  if (attrs == INVALID_FILE_ATTRIBUTES) {
+    DWORD e = GetLastError();
+    if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND || e == ERROR_INVALID_DRIVE) {
+      *out_val = 0;
+      return 1;
+    }
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  *out_val = 1;
+  return 1;
 #endif
 }
 
@@ -746,8 +1078,20 @@ static uint8_t tynel_fs_stat_raw(
   *out_size = (double)st.st_size;
   return 1;
 #else
-  *out_code = tynel_ascii_to_string("EIO");
-  return 0;
+  wchar_t* wpath = tynel_win_utf8_to_wide(path);
+  WIN32_FILE_ATTRIBUTE_DATA fad;
+  BOOL ok = GetFileAttributesExW(wpath, GetFileExInfoStandard, &fad);
+  free(wpath);
+  if (!ok) {
+    tynel_win_set_err(GetLastError(), out_code, out_err);
+    return 0;
+  }
+  uint8_t is_dir = (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? 1 : 0;
+  *out_is_dir = is_dir;
+  *out_is_file = is_dir ? 0 : 1;
+  uint64_t sz = ((uint64_t)fad.nFileSizeHigh << 32) | (uint64_t)fad.nFileSizeLow;
+  *out_size = (double)sz;
+  return 1;
 #endif
 }
 
@@ -812,8 +1156,69 @@ static uint8_t tynel_fs_read_dir_raw(
   free(items);
   return 1;
 #else
-  *out_code = tynel_ascii_to_string("EIO");
-  return 0;
+  wchar_t* wpath = tynel_win_utf8_to_wide(path);
+  DWORD attrs = GetFileAttributesW(wpath);
+  if (attrs == INVALID_FILE_ATTRIBUTES) {
+    DWORD e = GetLastError();
+    free(wpath);
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  if (!(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+    free(wpath);
+    *out_code = tynel_ascii_to_string("ENOTDIR");
+    *out_err = tynel_ascii_to_string("not a directory");
+    return 0;
+  }
+  size_t plen = wcslen(wpath);
+  wchar_t* pattern = (wchar_t*)malloc((plen + 3u) * sizeof(wchar_t));
+  if (!pattern) tynel_data_error();
+  memcpy(pattern, wpath, plen * sizeof(wchar_t));
+  free(wpath);
+  size_t pos = plen;
+  if (pos > 0 && pattern[pos - 1] != L'\\' && pattern[pos - 1] != L'/') {
+    pattern[pos++] = L'\\';
+  }
+  pattern[pos++] = L'*';
+  pattern[pos] = L'\0';
+  WIN32_FIND_DATAW ffd;
+  HANDLE hf = FindFirstFileW(pattern, &ffd);
+  free(pattern);
+  if (hf == INVALID_HANDLE_VALUE) {
+    DWORD e = GetLastError();
+    if (e == ERROR_FILE_NOT_FOUND) return 1;
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  int32_t cap = 16;
+  int32_t count = 0;
+  TynelString* items = (TynelString*)malloc((size_t)cap * sizeof(TynelString));
+  if (!items) tynel_data_error();
+  do {
+    if ((ffd.cFileName[0] == L'.' && ffd.cFileName[1] == L'\0') ||
+        (ffd.cFileName[0] == L'.' && ffd.cFileName[1] == L'.' && ffd.cFileName[2] == L'\0')) {
+      continue;
+    }
+    if (count >= cap) {
+      cap *= 2;
+      items = (TynelString*)realloc(items, (size_t)cap * sizeof(TynelString));
+      if (!items) tynel_data_error();
+    }
+    items[count++] = tynel_win_wide_to_string(ffd.cFileName, (int32_t)wcslen(ffd.cFileName));
+  } while (FindNextFileW(hf, &ffd));
+  FindClose(hf);
+  if (count > 1) {
+    qsort(items, (size_t)count, sizeof(TynelString), tynel_qsort_str_cmp);
+  }
+  if (count > 0) {
+    TynelString* out_arr = (TynelString*)tynel_alloc((size_t)count * sizeof(TynelString), 0);
+    memcpy(out_arr, items, (size_t)count * sizeof(TynelString));
+    out_val->data = out_arr;
+    out_val->length = count;
+    out_val->capacity = count;
+  }
+  free(items);
+  return 1;
 #endif
 }
 
@@ -829,7 +1234,14 @@ static uint8_t tynel_fs_mkdir_raw(TynelString p, TynelString* out_code, TynelStr
   }
   return 1;
 #else
-  return 0;
+  wchar_t* wpath = tynel_win_utf8_to_wide(path);
+  BOOL ok = CreateDirectoryW(wpath, NULL);
+  free(wpath);
+  if (!ok) {
+    tynel_win_set_err(GetLastError(), out_code, out_err);
+    return 0;
+  }
+  return 1;
 #endif
 }
 
@@ -863,7 +1275,38 @@ static uint8_t tynel_fs_mkdir_all_raw(TynelString p, TynelString* out_code, Tyne
   }
   return 1;
 #else
-  return 0;
+  wchar_t* wpath = tynel_win_utf8_to_wide(path);
+  size_t len = wcslen(wpath);
+  size_t start = 0;
+  if (len >= 2 && wpath[1] == L':') start = 2;
+  for (size_t i = start + 1; i <= len; i++) {
+    if (wpath[i] == L'/' || wpath[i] == L'\\' || wpath[i] == L'\0') {
+      wchar_t saved = wpath[i];
+      wpath[i] = L'\0';
+      if (wpath[0] != L'\0' && !(wcslen(wpath) == 2 && wpath[1] == L':') &&
+          !(wcslen(wpath) == 1 && (wpath[0] == L'/' || wpath[0] == L'\\'))) {
+        if (!CreateDirectoryW(wpath, NULL)) {
+          DWORD e = GetLastError();
+          if (e == ERROR_ALREADY_EXISTS) {
+            DWORD attrs = GetFileAttributesW(wpath);
+            if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+              free(wpath);
+              *out_code = tynel_ascii_to_string("ENOTDIR");
+              *out_err = tynel_ascii_to_string("parent is not a directory");
+              return 0;
+            }
+          } else {
+            free(wpath);
+            tynel_win_set_err(e, out_code, out_err);
+            return 0;
+          }
+        }
+      }
+      wpath[i] = saved;
+    }
+  }
+  free(wpath);
+  return 1;
 #endif
 }
 
@@ -872,11 +1315,30 @@ static uint8_t tynel_fs_remove_raw(TynelString p, TynelString* out_code, TynelSt
   *out_err = (TynelString){ NULL, 0 };
   char* path = NULL;
   if (!tynel_fs_check_path(p, &path, out_code, out_err)) return 0;
+#ifndef _WIN32
   if (remove(path) != 0) {
     tynel_fs_set_errno(errno, out_code, out_err);
     return 0;
   }
   return 1;
+#else
+  wchar_t* wpath = tynel_win_utf8_to_wide(path);
+  DWORD attrs = GetFileAttributesW(wpath);
+  if (attrs == INVALID_FILE_ATTRIBUTES) {
+    DWORD e = GetLastError();
+    free(wpath);
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  BOOL ok = (attrs & FILE_ATTRIBUTE_DIRECTORY) ? RemoveDirectoryW(wpath) : DeleteFileW(wpath);
+  DWORD e = ok ? 0 : GetLastError();
+  free(wpath);
+  if (!ok) {
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  return 1;
+#endif
 }
 
 #ifndef _WIN32
@@ -935,7 +1397,10 @@ static uint8_t tynel_fs_remove_all_raw(TynelString p, TynelString* out_code, Tyn
   uint8_t ok = tynel_fs_remove_all_cstr(path, out_code, out_err) ? 1 : 0;
   return ok;
 #else
-  return 0;
+  wchar_t* wpath = tynel_win_utf8_to_wide(path);
+  uint8_t ok = tynel_fs_remove_all_w(wpath, out_code, out_err) ? 1 : 0;
+  free(wpath);
+  return ok;
 #endif
 }
 
@@ -948,11 +1413,25 @@ static uint8_t tynel_fs_rename_raw(TynelString oldp, TynelString newp, TynelStri
   if (!tynel_fs_check_path(newp, &new_c, out_code, out_err)) {
     return 0;
   }
+#ifndef _WIN32
   if (rename(old_c, new_c) != 0) {
     tynel_fs_set_errno(errno, out_code, out_err);
     return 0;
   }
   return 1;
+#else
+  wchar_t* wold = tynel_win_utf8_to_wide(old_c);
+  wchar_t* wnew = tynel_win_utf8_to_wide(new_c);
+  BOOL ok = MoveFileExW(wold, wnew, MOVEFILE_REPLACE_EXISTING);
+  DWORD e = ok ? 0 : GetLastError();
+  free(wold);
+  free(wnew);
+  if (!ok) {
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  return 1;
+#endif
 }
 
 static uint8_t tynel_fs_copy_file_raw(TynelString src, TynelString dst, TynelString* out_code, TynelString* out_err) {
@@ -1023,7 +1502,30 @@ static uint8_t tynel_fs_copy_file_raw(TynelString src, TynelString dst, TynelStr
   }
   return 1;
 #else
-  return 0;
+  wchar_t* wsrc = tynel_win_utf8_to_wide(src_c);
+  DWORD attrs = GetFileAttributesW(wsrc);
+  if (attrs == INVALID_FILE_ATTRIBUTES) {
+    DWORD e = GetLastError();
+    free(wsrc);
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  if (attrs & FILE_ATTRIBUTE_DIRECTORY) {
+    free(wsrc);
+    *out_code = tynel_ascii_to_string("EISDIR");
+    *out_err = tynel_ascii_to_string("cannot copy directory");
+    return 0;
+  }
+  wchar_t* wdst = tynel_win_utf8_to_wide(dst_c);
+  BOOL ok = CopyFileW(wsrc, wdst, FALSE);
+  DWORD e = ok ? 0 : GetLastError();
+  free(wsrc);
+  free(wdst);
+  if (!ok) {
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  return 1;
 #endif
 }
 
@@ -1050,7 +1552,23 @@ static uint8_t tynel_fs_cwd_raw(TynelString* out_val, TynelString* out_code, Tyn
   free(buf);
   return 1;
 #else
-  return 0;
+  DWORD need = GetCurrentDirectoryW(0, NULL);
+  if (need == 0) {
+    tynel_win_set_err(GetLastError(), out_code, out_err);
+    return 0;
+  }
+  wchar_t* wbuf = (wchar_t*)malloc((size_t)(need + 1u) * sizeof(wchar_t));
+  if (!wbuf) tynel_data_error();
+  DWORD got = GetCurrentDirectoryW(need + 1u, wbuf);
+  if (got == 0) {
+    DWORD e = GetLastError();
+    free(wbuf);
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  *out_val = tynel_win_wide_to_string(wbuf, (int32_t)got);
+  free(wbuf);
+  return 1;
 #endif
 }
 
@@ -1070,7 +1588,33 @@ static uint8_t tynel_fs_realpath_raw(TynelString p, TynelString* out_val, TynelS
   free(resolved);
   return 1;
 #else
-  return 0;
+  wchar_t* wpath = tynel_win_utf8_to_wide(path);
+  if (GetFileAttributesW(wpath) == INVALID_FILE_ATTRIBUTES) {
+    DWORD e = GetLastError();
+    free(wpath);
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  DWORD need = GetFullPathNameW(wpath, 0, NULL, NULL);
+  if (need == 0) {
+    DWORD e = GetLastError();
+    free(wpath);
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  wchar_t* wfull = (wchar_t*)malloc((size_t)(need + 1u) * sizeof(wchar_t));
+  if (!wfull) tynel_data_error();
+  DWORD got = GetFullPathNameW(wpath, need + 1u, wfull, NULL);
+  free(wpath);
+  if (got == 0) {
+    DWORD e = GetLastError();
+    free(wfull);
+    tynel_win_set_err(e, out_code, out_err);
+    return 0;
+  }
+  *out_val = tynel_win_wide_to_string(wfull, (int32_t)got);
+  free(wfull);
+  return 1;
 #endif
 }
 
@@ -1101,6 +1645,15 @@ static uint8_t tynel_fs_symlink_target_raw(TynelString p, TynelString* out_val, 
     if (!buf) tynel_data_error();
   }
 #else
+  wchar_t* wpath = tynel_win_utf8_to_wide(path);
+  DWORD attrs = GetFileAttributesW(wpath);
+  free(wpath);
+  if (attrs == INVALID_FILE_ATTRIBUTES) {
+    tynel_win_set_err(GetLastError(), out_code, out_err);
+    return 0;
+  }
+  *out_code = tynel_ascii_to_string("EINVAL");
+  *out_err = tynel_ascii_to_string("not a symbolic link");
   return 0;
 #endif
 }
@@ -1160,7 +1713,55 @@ static uint8_t tynel_fs_make_temp_dir_raw(
   free(tmpl);
   return 1;
 #else
-  return 0;
+  wchar_t* wbase = NULL;
+  if (dir_c[0] != '\0') {
+    wbase = tynel_win_utf8_to_wide(dir_c);
+  } else {
+    DWORD tlen = GetTempPathW(0, NULL);
+    wbase = (wchar_t*)malloc((size_t)(tlen + 2u) * sizeof(wchar_t));
+    if (!wbase) tynel_data_error();
+    GetTempPathW(tlen + 1u, wbase);
+  }
+  size_t blen = wcslen(wbase);
+  while (blen > 1 && (wbase[blen - 1] == L'\\' || wbase[blen - 1] == L'/') &&
+         !(blen == 3 && wbase[1] == L':')) {
+    blen--;
+  }
+  wchar_t* wpre = tynel_win_utf8_to_wide(pre_c);
+  size_t plen = wcslen(wpre);
+  wchar_t* tmpl = (wchar_t*)malloc((blen + 2u + plen + 32u) * sizeof(wchar_t));
+  if (!tmpl) tynel_data_error();
+  memcpy(tmpl, wbase, blen * sizeof(wchar_t));
+  size_t pos = blen;
+  if (pos > 0 && tmpl[pos - 1] != L'\\' && tmpl[pos - 1] != L'/') tmpl[pos++] = L'\\';
+  if (plen > 0) {
+    memcpy(tmpl + pos, wpre, plen * sizeof(wchar_t));
+    pos += plen;
+  }
+  free(wbase);
+  free(wpre);
+  static uint64_t tynel_tmp_seq = 0;
+  uint64_t seed = ((uint64_t)GetCurrentProcessId() << 32) ^ (uint64_t)GetTickCount64();
+  int created_ok = 0;
+  DWORD last_err = ERROR_ALREADY_EXISTS;
+  for (int attempt = 0; attempt < 256; attempt++) {
+    uint64_t r = seed ^ (++tynel_tmp_seq * 2654435761ULL);
+    swprintf(tmpl + pos, 32u, L"%06x", (unsigned)(r & 0xFFFFFFu));
+    if (CreateDirectoryW(tmpl, NULL)) {
+      created_ok = 1;
+      break;
+    }
+    last_err = GetLastError();
+    if (last_err != ERROR_ALREADY_EXISTS) break;
+  }
+  if (!created_ok) {
+    tynel_win_set_err(last_err, out_code, out_err);
+    free(tmpl);
+    return 0;
+  }
+  *out_val = tynel_win_wide_to_string(tmpl, (int32_t)wcslen(tmpl));
+  free(tmpl);
+  return 1;
 #endif
 }
 
@@ -1175,10 +1776,29 @@ static uint8_t tynel_process_get_env_raw(TynelString name, TynelString* out_val)
   }
   size_t len = 0;
   uint8_t* u8 = tynel_string_to_utf8_cstr(name, &len);
+#ifndef _WIN32
   const char* val = getenv((const char*)u8);
   if (!val) return 0;
   *out_val = tynel_utf8_to_string_lossy((const uint8_t*)val, strlen(val));
   return 1;
+#else
+  wchar_t* wname = tynel_win_utf8_to_wide((const char*)u8);
+  DWORD need = GetEnvironmentVariableW(wname, NULL, 0);
+  if (need == 0) {
+    DWORD e = GetLastError();
+    free(wname);
+    if (e == ERROR_ENVVAR_NOT_FOUND) return 0;
+    *out_val = (TynelString){ NULL, 0 };
+    return 1;
+  }
+  wchar_t* wval = (wchar_t*)malloc((size_t)(need + 1u) * sizeof(wchar_t));
+  if (!wval) tynel_data_error();
+  DWORD got = GetEnvironmentVariableW(wname, wval, need + 1u);
+  free(wname);
+  *out_val = tynel_win_wide_to_string(wval, (int32_t)got);
+  free(wval);
+  return 1;
+#endif
 }
 
 static TynelSlice tynel_process_env_keys(void) {
@@ -1218,7 +1838,38 @@ static TynelSlice tynel_process_env_keys(void) {
   free(keys);
   return out;
 #else
-  return (TynelSlice){ NULL, 0, 0 };
+  LPWCH env_block = GetEnvironmentStringsW();
+  if (!env_block) return (TynelSlice){ NULL, 0, 0 };
+  int32_t cap = 32;
+  int32_t count = 0;
+  TynelString* keys = (TynelString*)malloc((size_t)cap * sizeof(TynelString));
+  if (!keys) tynel_data_error();
+  for (const wchar_t* p = env_block; *p != L'\0'; p += wcslen(p) + 1u) {
+    const wchar_t* eq = wcschr(p, L'=');
+    if (!eq || eq == p) continue;
+    TynelString k = tynel_win_wide_to_string(p, (int32_t)(eq - p));
+    int dup = 0;
+    for (int32_t i = 0; i < count; i++) {
+      if (tynel_str_eq(keys[i], k)) { dup = 1; break; }
+    }
+    if (dup) continue;
+    if (count >= cap) {
+      cap *= 2;
+      keys = (TynelString*)realloc(keys, (size_t)cap * sizeof(TynelString));
+      if (!keys) tynel_data_error();
+    }
+    keys[count++] = k;
+  }
+  FreeEnvironmentStringsW(env_block);
+  if (count > 1) qsort(keys, (size_t)count, sizeof(TynelString), tynel_qsort_str_cmp);
+  TynelSlice out = { NULL, count, count };
+  if (count > 0) {
+    TynelString* arr = (TynelString*)tynel_alloc((size_t)count * sizeof(TynelString), 0);
+    memcpy(arr, keys, (size_t)count * sizeof(TynelString));
+    out.data = arr;
+  }
+  free(keys);
+  return out;
 #endif
 }
 
@@ -1511,9 +2162,182 @@ static uint8_t tynel_process_exec_raw(
   *out_err = tynel_ascii_to_string("process terminated by signal");
   return 0;
 #else
-  free(extra_env);
+  /* Build Windows UTF-16 command line */
+  wchar_t* cmdline = NULL;
+  size_t cmd_len = 0, cmd_cap = 0;
+  for (int32_t i = 0; i < args.length + 1; i++) {
+    if (i > 0) {
+      if (cmd_len + 2u >= cmd_cap) {
+        cmd_cap = (cmd_cap > 0) ? (cmd_cap * 2u) : 256u;
+        cmdline = (wchar_t*)realloc(cmdline, cmd_cap * sizeof(wchar_t));
+        if (!cmdline) tynel_data_error();
+      }
+      cmdline[cmd_len++] = L' ';
+      cmdline[cmd_len] = L'\0';
+    }
+    wchar_t* warg = tynel_win_utf8_to_wide(argv_exec[i]);
+    tynel_win_append_quoted_arg(&cmdline, &cmd_len, &cmd_cap, warg);
+    free(warg);
+  }
   free(argv_exec);
-  *out_err = tynel_ascii_to_string("exec unsupported on win32");
+
+  wchar_t* wcwd = NULL;
+  if (cwd.length > 0) {
+    size_t clen = 0;
+    char* cwd_c = (char*)tynel_string_to_utf8_cstr(cwd, &clen);
+    wcwd = tynel_win_utf8_to_wide(cwd_c);
+  }
+
+  /* Optional UTF-16 environment block */
+  wchar_t* env_block = NULL;
+  if (clear_env || env.length > 0) {
+    size_t ecap = 256u, elen = 0u;
+    env_block = (wchar_t*)malloc(ecap * sizeof(wchar_t));
+    if (!env_block) tynel_data_error();
+    if (!clear_env) {
+      LPWCH cur_env = GetEnvironmentStringsW();
+      if (cur_env) {
+        for (const wchar_t* p = cur_env; *p != L'\0'; p += wcslen(p) + 1u) {
+          size_t slen = wcslen(p) + 1u;
+          while (elen + slen + 2u > ecap) {
+            ecap *= 2u;
+            env_block = (wchar_t*)realloc(env_block, ecap * sizeof(wchar_t));
+            if (!env_block) tynel_data_error();
+          }
+          memcpy(env_block + elen, p, slen * sizeof(wchar_t));
+          elen += slen;
+        }
+        FreeEnvironmentStringsW(cur_env);
+      }
+    }
+    for (int32_t i = 0; i < env.length; i++) {
+      wchar_t* we = tynel_win_utf8_to_wide(extra_env[i]);
+      size_t slen = wcslen(we) + 1u;
+      while (elen + slen + 2u > ecap) {
+        ecap *= 2u;
+        env_block = (wchar_t*)realloc(env_block, ecap * sizeof(wchar_t));
+        if (!env_block) tynel_data_error();
+      }
+      memcpy(env_block + elen, we, slen * sizeof(wchar_t));
+      elen += slen;
+      free(we);
+    }
+    if (elen == 0) env_block[elen++] = L'\0';
+    env_block[elen++] = L'\0';
+  }
+  free(extra_env);
+
+  SECURITY_ATTRIBUTES sa;
+  memset(&sa, 0, sizeof(sa));
+  sa.nLength = sizeof(sa);
+  sa.bInheritHandle = TRUE;
+
+  HANDLE in_rd = NULL, in_wr = NULL;
+  HANDLE out_rd = NULL, out_wr = NULL;
+  HANDLE err_rd = NULL, err_wr = NULL;
+  if (!CreatePipe(&in_rd, &in_wr, &sa, 0) ||
+      !CreatePipe(&out_rd, &out_wr, &sa, 0) ||
+      !CreatePipe(&err_rd, &err_wr, &sa, 0)) {
+    TynelString ign_code = { NULL, 0 };
+    tynel_win_set_err(GetLastError(), &ign_code, out_err);
+    if (in_rd) CloseHandle(in_rd);
+    if (in_wr) CloseHandle(in_wr);
+    if (out_rd) CloseHandle(out_rd);
+    if (out_wr) CloseHandle(out_wr);
+    if (err_rd) CloseHandle(err_rd);
+    if (err_wr) CloseHandle(err_wr);
+    free(env_block);
+    free(wcwd);
+    free(cmdline);
+    return 0;
+  }
+  SetHandleInformation(in_wr, HANDLE_FLAG_INHERIT, 0);
+  SetHandleInformation(out_rd, HANDLE_FLAG_INHERIT, 0);
+  SetHandleInformation(err_rd, HANDLE_FLAG_INHERIT, 0);
+
+  STARTUPINFOW si;
+  PROCESS_INFORMATION pi;
+  memset(&si, 0, sizeof(si));
+  memset(&pi, 0, sizeof(pi));
+  si.cb = sizeof(si);
+  si.dwFlags = STARTF_USESTDHANDLES;
+  si.hStdInput = in_rd;
+  si.hStdOutput = out_wr;
+  si.hStdError = err_wr;
+
+  DWORD flags = CREATE_NO_WINDOW | (env_block ? CREATE_UNICODE_ENVIRONMENT : 0);
+  BOOL started = CreateProcessW(NULL, cmdline, NULL, NULL, TRUE, flags, env_block, wcwd, &si, &pi);
+  DWORD start_err = started ? 0 : GetLastError();
+  free(env_block);
+  free(wcwd);
+  free(cmdline);
+  CloseHandle(in_rd);
+  CloseHandle(out_wr);
+  CloseHandle(err_wr);
+
+  if (!started) {
+    CloseHandle(in_wr);
+    CloseHandle(out_rd);
+    CloseHandle(err_rd);
+    TynelString ign_code = { NULL, 0 };
+    tynel_win_set_err(start_err, &ign_code, out_err);
+    return 0;
+  }
+
+  /* Write stdin and close stdin pipe */
+  if (stdin_str.length > 0) {
+    size_t stdin_len = 0;
+    uint8_t* stdin_u8 = tynel_string_to_utf8_cstr(stdin_str, &stdin_len);
+    size_t off = 0;
+    while (off < stdin_len) {
+      DWORD chunk = (stdin_len - off > 2147483647u) ? 2147483647u : (DWORD)(stdin_len - off);
+      DWORD nw = 0;
+      if (!WriteFile(in_wr, stdin_u8 + off, chunk, &nw, NULL) || nw == 0) break;
+      off += (size_t)nw;
+    }
+  }
+  CloseHandle(in_wr);
+
+  /* Drain stdout and stderr concurrently */
+  TynelWinPipeReader out_r = { out_rd, NULL, 0, 0 };
+  TynelWinPipeReader err_r = { err_rd, NULL, 0, 0 };
+  HANDLE th_out = (HANDLE)_beginthreadex(NULL, 0, tynel_win_pipe_reader_fn, &out_r, 0, NULL);
+  HANDLE th_err = (HANDLE)_beginthreadex(NULL, 0, tynel_win_pipe_reader_fn, &err_r, 0, NULL);
+
+  DWORD wait_ms = (timeout_ms > 0.0)
+      ? (timeout_ms > 2147483647.0 ? 2147483647u : (DWORD)ceil(timeout_ms))
+      : INFINITE;
+  DWORD wr = WaitForSingleObject(pi.hProcess, wait_ms);
+  uint8_t timed_out = 0;
+  if (wr == WAIT_TIMEOUT) {
+    timed_out = 1;
+    TerminateProcess(pi.hProcess, 1u);
+    WaitForSingleObject(pi.hProcess, 5000u);
+  }
+  DWORD exit_code = 0;
+  GetExitCodeProcess(pi.hProcess, &exit_code);
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+
+  if (th_out) { WaitForSingleObject(th_out, 5000u); CloseHandle(th_out); }
+  if (th_err) { WaitForSingleObject(th_err, 5000u); CloseHandle(th_err); }
+  CloseHandle(out_rd);
+  CloseHandle(err_rd);
+
+  *out_stdout = tynel_utf8_to_string_lossy(out_r.buf, out_r.len);
+  *out_stderr = tynel_utf8_to_string_lossy(err_r.buf, err_r.len);
+  free(out_r.buf);
+  free(err_r.buf);
+
+  if (timed_out) {
+    *out_timed_out = 1;
+    *out_exit_code = -1.0;
+    *out_err = tynel_ascii_to_string("process timed out");
+    return 0;
+  }
+  *out_exit_code = (double)exit_code;
+  if (exit_code == 0) return 1;
+  *out_err = tynel_ascii_to_string("exit status nonzero");
   return 0;
 #endif
 }
