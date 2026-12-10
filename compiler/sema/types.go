@@ -315,6 +315,41 @@ func (e *Evaluator) evalIntersection(members []frontend.Type, depth int) (*front
 		cp := *nonUnknown[0]
 		return &cp, nil
 	}
+	// 交叉类型对联合类型的分配律：(A | B) & C => (A & C) | (B & C)。
+	for idx, m := range nonUnknown {
+		if m.Kind != frontend.KindUnion {
+			continue
+		}
+		var distributed []frontend.Type
+		var firstErr error
+		for _, um := range m.Members {
+			branch := make([]frontend.Type, 0, len(nonUnknown))
+			for j, other := range nonUnknown {
+				if j == idx {
+					branch = append(branch, um)
+				} else {
+					branch = append(branch, *other)
+				}
+			}
+			res, err := e.evalIntersection(branch, depth+1)
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			if res != nil && res.Kind != frontend.KindNever {
+				distributed = append(distributed, *res)
+			}
+		}
+		if len(distributed) == 0 {
+			if firstErr != nil {
+				return nil, firstErr
+			}
+			return &frontend.Type{Kind: frontend.KindNever}, nil
+		}
+		return e.evalUnion(distributed, depth+1)
+	}
 	mergedProps := make(map[string]frontend.Property)
 	var propOrder []string
 	for _, m := range nonUnknown {

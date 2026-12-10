@@ -113,7 +113,7 @@ Tynel 维护受控的 Go Toolchain Fork（`tynel-toolchain/1`，overlay 模式�
 | Runtime & Native ABI | Runtime ABI 最新 `tynel-runtime-abi/4`（支持 `tynel-runtime-abi/1` / `tynel-runtime-abi/2` / `tynel-runtime-abi/3` / `tynel-runtime-abi/4`）；Native ABI `tynel-native-abi/1`（**333 项**原生绑定，摘要 `89aa7a199ee3`） |
 | Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，提交 `2aae1000ea1d`，补丁集 `462004ead5de`，运行时 `4475daf19669`） |
 | 标准库 | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**，摘要 `e7d8ddda93bd`） |
-| 后端与 FeatureMatrix | `c99`（differential，`tynel-runtime-abi/4`，Types 13/14、Stmts 28/28、Exprs 32/32）；`gofork`（production，`tynel-runtime-abi/4`，Types 14/14、Stmts 28/28、Exprs 32/32） |
+| 后端与 FeatureMatrix | `c99`（differential，`tynel-runtime-abi/4`，Types 13/13（+1 编译期擦除）、Stmts 28/28、Exprs 32/32）；`gofork`（production，`tynel-runtime-abi/4`，Types 13/13（+1 编译期擦除）、Stmts 28/28、Exprs 32/32） |
 | CI 验证目标矩阵 | `darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64`（共 `130` 份验收报告，最新 ADR `docs/decisions/0011-stage-24-language-and-abi-stabilization.md`） |
 <!-- release-manifest:language-baseline-table:end -->
 

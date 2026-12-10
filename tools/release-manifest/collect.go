@@ -368,6 +368,7 @@ func parseBackendSource(filePath string) (*backend.FeatureMatrix, string, string
 	levelConsts := map[string]backend.SupportLevel{
 		"SupportFull":        backend.SupportFull,
 		"SupportLimited":     backend.SupportLimited,
+		"SupportErased":      backend.SupportErased,
 		"SupportUnsupported": backend.SupportUnsupported,
 	}
 	abiFuncs := map[string]string{
@@ -609,6 +610,8 @@ func countLevels(group map[string]backend.SupportLevel) FeatureGroupCounts {
 			c.Supported++
 		case backend.SupportLimited:
 			c.Limited++
+		case backend.SupportErased:
+			c.Erased++
 		case backend.SupportUnsupported:
 			c.Unsupported++
 		}

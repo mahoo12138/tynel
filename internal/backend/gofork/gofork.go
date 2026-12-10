@@ -32,7 +32,8 @@ const (
 	CGOEnabled = "0"
 )
 
-// FeatureMatrix 返回 Go Fork 后端对 NIR v6 的完整支持矩阵。
+// FeatureMatrix 返回 Go Fork 后端对 NIR Schema 7 的完整支持矩阵。
+// 静态类型能力（如 intersection）在 SEMA / Lower 阶段完全求值并展平，标记为 SupportErased。
 func FeatureMatrix() *backend.FeatureMatrix {
 	return &backend.FeatureMatrix{
 		TypeKinds: map[string]backend.SupportLevel{
@@ -47,7 +48,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.TypeKindPromise:       backend.SupportFull,
 			nir.TypeKindTuple:         backend.SupportFull,
 			nir.TypeKindUnion:         backend.SupportFull,
-			nir.TypeKindIntersect:     backend.SupportLimited,
+			nir.TypeKindIntersect:     backend.SupportErased,
 			nir.TypeKindFunction:      backend.SupportFull,
 			nir.TypeKindConstructor:   backend.SupportFull,
 		},
@@ -126,8 +127,9 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			"async":        backend.SupportFull,
 			"closures":     backend.SupportFull,
 			"exceptions":   backend.SupportFull,
-			"native-abi":   backend.SupportFull,
+			"native-abi":          backend.SupportFull,
 			"collections":         backend.SupportFull,
+			"gc":                  backend.SupportFull,
 			"first-class-classes": backend.SupportFull,
 			"dynamic-class-gc":    backend.SupportFull,
 		},

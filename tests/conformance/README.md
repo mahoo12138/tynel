@@ -38,8 +38,9 @@ tests/conformance/
 
 ## 差分仲裁原则
 
-1. **Node.js 仅作参考，不作规范裁判**：对于 `nodeReference.mode` 为 `diverges` 的用例（例如数组越界退出码 `6`、未捕获异常退出码 `8`、永久拒绝 `any`/`as`/`==`、`@tynel/*` 标准库等），一律以 Tynel 语言规范与本套件预期为准。
-2. **Go Fork 与 C99 同 NIR 强一致**：凡是 `gofork` 与 `c99` 共同声明 `supported` 的用例，测试运行器将**同一份 NIR 快照**分别交由两个后端编译运行，强制断言退出码与标准输出逐字节一致；若 C99 声明 `unsupported`，则强制断言其构建前以退出码 `3` 和预期诊断码显式拒绝。
+1. **完整 2×2 全链路矩阵（双 Checker × 双 Backend）**：每条一致性用例强制声明 `checkerModes: ["default", "sema"]` 与 `backends: { "gofork", "c99" }`。运行器会分别保留 `default` 与 `TYNEL_CHECKER=sema` 产出的两份独立 NIR（均经 `nir.Verify` 校验），并分别在 `gofork` 与 `c99` 上独立构建运行（共 4 条全链路），强制断言全部 2×2 受支持单元的退出码、标准输出与副作用顺序逐字节完全一致。
+2. **Node.js 仅作参考，不作规范裁判**：对于 `nodeReference.mode` 为 `diverges` 的用例（例如数组越界退出码 `6`、未捕获异常退出码 `8`、永久拒绝 `any`/`as`/`==`、`@tynel/*` 标准库等），一律以 Tynel 语言规范与本套件预期为准。
+3. **显式拒绝契约**：若某后端声明为 `unsupported`，运行器强制断言该后端在构建前以退出码 `3` 和预期诊断码显式拒绝。
 
 ## 运行方式
 

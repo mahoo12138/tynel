@@ -1,8 +1,8 @@
-// Package c99 实现一个不依赖 Go Runtime 的最小非 Go 原生后端原型（NIR Schema 6 → C99 → 原生机器码）。
+// Package c99 实现不依赖 Go Runtime 的独立 C99 原生差分后端（NIR Schema 7 → C99 → 原生机器码）。
 //
-// 本后端严格遵循 compiler/backend.Backend 窄接口与 Runtime ABI v2（tynel-runtime-abi/2），
-// 直接消费已验证的 NIR Schema 6 JSON 快照，经由系统 C99 编译器（cc）产出零 Go Runtime 依赖的
-// 独立原生可执行文件，用于实证 NIR 与 Runtime ABI 脱离 Go IR 强耦合。
+// 本后端严格遵循 compiler/backend.Backend 窄接口与 Runtime ABI v4（tynel-runtime-abi/4），
+// 直接消费已验证的 NIR Schema 7 JSON 快照，经由系统 C99 编译器（cc）产出零 Go Runtime 依赖的
+// 独立原生可执行文件，并与 gofork 生产后端保持全量语义与能力矩阵对齐。
 package c99
 
 import (
@@ -38,7 +38,8 @@ var theoreticalTargets = []string{
 	"windows/amd64",
 }
 
-// FeatureMatrix 返回 C99 后端对 NIR v6 类型、语句操作码、表达式操作码与语言特性的支持矩阵。
+// FeatureMatrix 返回 C99 后端对 NIR Schema 7 类型、语句操作码、表达式操作码与语言特性的支持矩阵。
+// 静态类型能力（如 intersection）在 SEMA / Lower 阶段完全求值并展平，标记为 SupportErased。
 func FeatureMatrix() *backend.FeatureMatrix {
 	return &backend.FeatureMatrix{
 		TypeKinds: map[string]backend.SupportLevel{
@@ -53,7 +54,7 @@ func FeatureMatrix() *backend.FeatureMatrix {
 			nir.TypeKindBytes:         backend.SupportFull,
 			nir.TypeKindError:         backend.SupportFull,
 			nir.TypeKindPromise:       backend.SupportFull,
-			nir.TypeKindIntersect:     backend.SupportUnsupported,
+			nir.TypeKindIntersect:     backend.SupportErased,
 			nir.TypeKindFunction:      backend.SupportFull,
 			nir.TypeKindConstructor:   backend.SupportFull,
 		},
@@ -428,6 +429,9 @@ type emitter struct {
 	curFuncResult         int
 	curFuncAsync          bool
 	curFuncPromiseType    int
+	curFuncHasSetjmp      bool
+	mutatedLocals         map[string]bool
+	boxedLocals           map[string]bool
 	tryStack              []*c99TryCtx
 	strPool               map[string]string
 	strDecls              []string
@@ -573,6 +577,12 @@ func (e *emitter) emit() (string, error) {
 		}
 		e.locals = make(map[string]int)
 		e.params = make(map[string]int, len(fn.Params))
+		e.curFuncHasSetjmp = fn.Async || hasOpTry(fn.Body)
+		e.mutatedLocals = make(map[string]bool)
+		e.boxedLocals = make(map[string]bool)
+		if e.curFuncHasSetjmp {
+			collectMutatedLocals(fn.Body, e.mutatedLocals)
+		}
 		e.tryStack = nil
 		for _, p := range fn.Params {
 			e.params[p.Name] = p.Type
@@ -811,14 +821,13 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			return "", err
 		}
 		e.locals[st.Name] = typ
-		fmt.Fprintf(&b, "%s%s l_%s = %s;\n", indent, ct, mangle(st.Name), expr)
-		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), typ, indent))
+		b.WriteString(e.emitLocalDecl(st.Name, typ, ct, expr, indent))
 	case nir.OpSet:
 		expr, _, err := e.emitExpr(st.Value)
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "%sl_%s = %s;\n", indent, mangle(st.Name), expr)
+		fmt.Fprintf(&b, "%s%s = %s;\n", indent, e.localLValue(st.Name), expr)
 	case nir.OpSetGlobal:
 		expr, _, err := e.emitExpr(st.Value)
 		if err != nil {
@@ -868,24 +877,22 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			return "", err
 		}
 		e.locals[st.Name] = st.Type
-		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
-			indent, ct, mangle(st.Name), ct, st.Type, st.Type)
-		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
+		initExpr := fmt.Sprintf("(%s)tynel_alloc(sizeof(TynelObj_%d), %d)", ct, st.Type, st.Type)
+		b.WriteString(e.emitLocalDecl(st.Name, st.Type, ct, initExpr, indent))
 	case nir.OpObject:
 		ct, err := e.cType(st.Type)
 		if err != nil {
 			return "", err
 		}
 		e.locals[st.Name] = st.Type
-		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_alloc(sizeof(TynelObj_%d), %d);\n",
-			indent, ct, mangle(st.Name), ct, st.Type, st.Type)
-		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
+		initExpr := fmt.Sprintf("(%s)tynel_alloc(sizeof(TynelObj_%d), %d)", ct, st.Type, st.Type)
+		b.WriteString(e.emitLocalDecl(st.Name, st.Type, ct, initExpr, indent))
 		for _, f := range st.Fields {
 			val, _, err := e.emitExpr(&f.Value)
 			if err != nil {
 				return "", err
 			}
-			fmt.Fprintf(&b, "%sl_%s->f_%s = %s;\n", indent, mangle(st.Name), mangle(f.Name), val)
+			fmt.Fprintf(&b, "%s(%s)->f_%s = %s;\n", indent, e.localLValue(st.Name), mangle(f.Name), val)
 		}
 	case nir.OpClosure:
 		fn, ok := e.funcs[st.Function]
@@ -963,8 +970,8 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			}
 			envPtrExpr = fmt.Sprintf("(void*)%s", envVar)
 		}
-		fmt.Fprintf(&b, "%sTynelClosure l_%s = { (TynelFnPtr)%s, %s };\n", indent, mangle(st.Name), thunkName, envPtrExpr)
-		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
+		initExpr := fmt.Sprintf("((TynelClosure){ (TynelFnPtr)%s, %s })", thunkName, envPtrExpr)
+		b.WriteString(e.emitLocalDecl(st.Name, st.Type, "TynelClosure", initExpr, indent))
 	case nir.OpClass:
 		code, err := e.emitClassStmt(st, indent)
 		if err != nil {
@@ -977,15 +984,14 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			return "", err
 		}
 		e.locals[st.Name] = st.Type
-		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_alloc(sizeof(TynelTup_%d), %d);\n",
-			indent, ct, mangle(st.Name), ct, st.Type, st.Type)
-		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
+		initExpr := fmt.Sprintf("(%s)tynel_alloc(sizeof(TynelTup_%d), %d)", ct, st.Type, st.Type)
+		b.WriteString(e.emitLocalDecl(st.Name, st.Type, ct, initExpr, indent))
 		for i := range st.Items {
 			val, _, err := e.emitExpr(&st.Items[i])
 			if err != nil {
 				return "", err
 			}
-			fmt.Fprintf(&b, "%sl_%s->e_%d = %s;\n", indent, mangle(st.Name), i, val)
+			fmt.Fprintf(&b, "%s(%s)->e_%d = %s;\n", indent, e.localLValue(st.Name), i, val)
 		}
 	case nir.OpArray:
 		td := e.types[st.Type]
@@ -995,16 +1001,17 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		}
 		e.locals[st.Name] = st.Type
 		n := len(st.Items)
-		fmt.Fprintf(&b, "%sTynelSlice l_%s = { NULL, %d, %d };\n", indent, mangle(st.Name), n, n)
-		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
+		initExpr := fmt.Sprintf("((TynelSlice){ NULL, %d, %d })", n, n)
+		b.WriteString(e.emitLocalDecl(st.Name, st.Type, "TynelSlice", initExpr, indent))
 		if n > 0 {
-			fmt.Fprintf(&b, "%sl_%s.data = tynel_alloc((size_t)%d * sizeof(%s), %d);\n", indent, mangle(st.Name), n, elemCT, st.Type)
+			lv := e.localLValue(st.Name)
+			fmt.Fprintf(&b, "%s%s.data = tynel_alloc((size_t)%d * sizeof(%s), %d);\n", indent, lv, n, elemCT, st.Type)
 			for i := range st.Items {
 				val, _, err := e.emitExpr(&st.Items[i])
 				if err != nil {
 					return "", err
 				}
-				fmt.Fprintf(&b, "%s((%s*)l_%s.data)[%d] = %s;\n", indent, elemCT, mangle(st.Name), i, val)
+				fmt.Fprintf(&b, "%s((%s*)%s.data)[%d] = %s;\n", indent, elemCT, lv, i, val)
 			}
 		}
 	case nir.OpIndex:
@@ -1023,7 +1030,8 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			fmt.Fprintf(&b, "%s%s l_%s = (%s)->e_%d;\n", indent, resCT, mangle(st.Name), base, int(slotVal))
+			initExpr := fmt.Sprintf("(%s)->e_%d", base, int(slotVal))
+			b.WriteString(e.emitLocalDecl(st.Name, st.Type, resCT, initExpr, indent))
 		} else {
 			idx, _, err := e.emitExpr(st.Index)
 			if err != nil {
@@ -1032,10 +1040,9 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			e.tmpIdx++
 			tArr := fmt.Sprintf("_iarr_%d", e.tmpIdx)
 			fmt.Fprintf(&b, "%sTynelSlice %s = %s;\n", indent, tArr, base)
-			fmt.Fprintf(&b, "%s%s l_%s = ((%s*)%s.data)[tynel_check_index(%s, %s.length)];\n",
-				indent, resCT, mangle(st.Name), resCT, tArr, idx, tArr)
+			initExpr := fmt.Sprintf("((%s*)%s.data)[tynel_check_index(%s, %s.length)]", resCT, tArr, idx, tArr)
+			b.WriteString(e.emitLocalDecl(st.Name, st.Type, resCT, initExpr, indent))
 		}
-		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
 	case nir.OpWrap:
 		ct, err := e.cType(st.Type)
 		if err != nil {
@@ -1046,12 +1053,12 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			return "", err
 		}
 		e.locals[st.Name] = st.Type
-		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_alloc(sizeof(TynelUnion_%d), %d);\n",
-			indent, ct, mangle(st.Name), ct, st.Type, st.Type)
-		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
-		fmt.Fprintf(&b, "%sl_%s->tag = %d;\n", indent, mangle(st.Name), valType)
+		initExpr := fmt.Sprintf("(%s)tynel_alloc(sizeof(TynelUnion_%d), %d)", ct, st.Type, st.Type)
+		b.WriteString(e.emitLocalDecl(st.Name, st.Type, ct, initExpr, indent))
+		lv := e.localLValue(st.Name)
+		fmt.Fprintf(&b, "%s(%s)->tag = %d;\n", indent, lv, valType)
 		if valType != nir.TypeNull && valType != nir.TypeUndefined {
-			fmt.Fprintf(&b, "%sl_%s->v.m_%d = %s;\n", indent, mangle(st.Name), valType, val)
+			fmt.Fprintf(&b, "%s(%s)->v.m_%d = %s;\n", indent, lv, valType, val)
 		}
 	case nir.OpUnwrap:
 		ct, err := e.cType(st.Type)
@@ -1069,10 +1076,9 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		e.locals[st.Name] = st.Type
 		e.tmpIdx++
 		tU := fmt.Sprintf("_unw_%d", e.tmpIdx)
-		fmt.Fprintf(&b, "%s%s l_%s;\n", indent, ct, mangle(st.Name))
-		fmt.Fprintf(&b, "%s{ %s %s = %s; if (%s->tag != %d) tynel_data_error(); l_%s = %s->v.m_%d; }\n",
-			indent, uCT, tU, uExpr, tU, st.Type, mangle(st.Name), tU, st.Type)
-		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
+		b.WriteString(e.emitLocalDecl(st.Name, st.Type, ct, "", indent))
+		fmt.Fprintf(&b, "%s{ %s %s = %s; if (%s->tag != %d) tynel_data_error(); %s = %s->v.m_%d; }\n",
+			indent, uCT, tU, uExpr, tU, st.Type, e.localLValue(st.Name), tU, st.Type)
 	case nir.OpIf:
 		cond, _, err := e.emitExpr(st.Cond)
 		if err != nil {
@@ -1108,12 +1114,13 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		e.locals[st.Name] = nir.TypeBool
 		e.tmpIdx++
 		gcSave := fmt.Sprintf("_gc_sh_%d", e.tmpIdx)
-		fmt.Fprintf(&b, "%suint8_t l_%s = (%s);\n", indent, mangle(st.Name), left)
+		b.WriteString(e.emitLocalDecl(st.Name, nir.TypeBool, "uint8_t", "("+left+")", indent))
+		lv := e.localLValue(st.Name)
 		fmt.Fprintf(&b, "%sTynelGCRootNode* %s = tynel_gc_root_top;\n", indent, gcSave)
 		if st.Operator == "&&" {
-			fmt.Fprintf(&b, "%sif (l_%s) {\n", indent, mangle(st.Name))
+			fmt.Fprintf(&b, "%sif (%s) {\n", indent, lv)
 		} else {
-			fmt.Fprintf(&b, "%sif (!l_%s) {\n", indent, mangle(st.Name))
+			fmt.Fprintf(&b, "%sif (!%s) {\n", indent, lv)
 		}
 		for _, s := range st.Right {
 			code, err := e.emitStmt(s, indent+"  ")
@@ -1126,7 +1133,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "%s  l_%s = (%s);\n%s}\n%stynel_gc_root_top = %s;\n", indent, mangle(st.Name), rightVal, indent, indent, gcSave)
+		fmt.Fprintf(&b, "%s  %s = (%s);\n%s}\n%stynel_gc_root_top = %s;\n", indent, lv, rightVal, indent, indent, gcSave)
 	case nir.OpSelect:
 		ct, err := e.cType(st.Type)
 		if err != nil {
@@ -1139,7 +1146,8 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		e.locals[st.Name] = st.Type
 		e.tmpIdx++
 		gcSave := fmt.Sprintf("_gc_sel_%d", e.tmpIdx)
-		fmt.Fprintf(&b, "%s%s l_%s;\n", indent, ct, mangle(st.Name))
+		b.WriteString(e.emitLocalDecl(st.Name, st.Type, ct, "", indent))
+		lv := e.localLValue(st.Name)
 		fmt.Fprintf(&b, "%sTynelGCRootNode* %s = tynel_gc_root_top;\n", indent, gcSave)
 		fmt.Fprintf(&b, "%sif (%s) {\n", indent, cond)
 		for _, s := range st.Then {
@@ -1153,7 +1161,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "%s  l_%s = %s;\n%s} else {\n", indent, mangle(st.Name), tv, indent)
+		fmt.Fprintf(&b, "%s  %s = %s;\n%s} else {\n", indent, lv, tv, indent)
 		for _, s := range st.Else {
 			code, err := e.emitStmt(s, indent+"  ")
 			if err != nil {
@@ -1165,8 +1173,7 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "%s  l_%s = %s;\n%s}\n%stynel_gc_root_top = %s;\n", indent, mangle(st.Name), ev, indent, indent, gcSave)
-		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
+		fmt.Fprintf(&b, "%s  %s = %s;\n%s}\n%stynel_gc_root_top = %s;\n", indent, lv, ev, indent, indent, gcSave)
 	case nir.OpWhile:
 		if len(e.tryStack) > 0 {
 			e.tryStack[len(e.tryStack)-1].innerLoops[st.ID] = true
@@ -1235,8 +1242,8 @@ func (e *emitter) emitStmt(st nir.Stmt, indent string) (string, error) {
 			return "", err
 		}
 		e.locals[st.Name] = st.Type
-		fmt.Fprintf(&b, "%s%s l_%s = (%s)tynel_error_unwrap(%s);\n", indent, ct, mangle(st.Name), ct, val)
-		b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
+		initExpr := fmt.Sprintf("(%s)tynel_error_unwrap(%s)", ct, val)
+		b.WriteString(e.emitLocalDecl(st.Name, st.Type, ct, initExpr, indent))
 	case nir.OpTry:
 		code, err := e.emitTry(st, indent)
 		if err != nil {
@@ -1432,8 +1439,7 @@ func (e *emitter) emitTryCatch(st nir.Stmt, indent string) (string, error) {
 	if st.CatchName != "" {
 		prevType, hadPrev := e.locals[st.CatchName]
 		e.locals[st.CatchName] = st.Type
-		fmt.Fprintf(&b, "%s  TynelError* l_%s = _try_frame_%d.caught;\n", inner, mangle(st.CatchName), id)
-		b.WriteString(e.emitGCRootReg("l_"+mangle(st.CatchName), st.Type, inner+"  "))
+		b.WriteString(e.emitLocalDecl(st.CatchName, st.Type, "TynelError*", fmt.Sprintf("_try_frame_%d.caught", id), inner+"  "))
 		for _, s := range st.Catch {
 			code, err := e.emitStmt(s, inner+"  ")
 			if err != nil {
@@ -1605,7 +1611,7 @@ func (e *emitter) emitExpr(ex *nir.Expr) (string, int, error) {
 	case nir.OpParam:
 		return "p_" + mangle(ex.Name), e.params[ex.Name], nil
 	case nir.OpLocal:
-		return "l_" + mangle(ex.Name), e.locals[ex.Name], nil
+		return e.localLValue(ex.Name), e.locals[ex.Name], nil
 	case nir.OpGlobal:
 		return "g_" + mangle(ex.Name), e.globals[ex.Name], nil
 	case nir.OpCall:
@@ -1980,12 +1986,96 @@ func isGCPointerType(typeID int) bool {
 	}
 }
 
+func hasOpTry(stmts []nir.Stmt) bool {
+	for i := range stmts {
+		st := &stmts[i]
+		if st.Op == nir.OpTry {
+			return true
+		}
+		for _, sub := range [][]nir.Stmt{st.Then, st.Else, st.Right, st.CondPre, st.Body, st.Catch, st.Finally} {
+			if hasOpTry(sub) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func collectMutatedLocals(stmts []nir.Stmt, out map[string]bool) {
+	for i := range stmts {
+		st := &stmts[i]
+		if st.Op == nir.OpSet {
+			out[st.Name] = true
+		}
+		for _, sub := range [][]nir.Stmt{st.Then, st.Else, st.Right, st.CondPre, st.Body, st.Catch, st.Finally} {
+			collectMutatedLocals(sub, out)
+		}
+	}
+}
+
+func (e *emitter) isValueStructCType(ct string) bool {
+	return ct == "TynelString" || ct == "TynelSlice" || ct == "TynelClosure" || ct == "TynelConstructor"
+}
+
+func (e *emitter) shouldProtectLocal(name string) bool {
+	return e.curFuncHasSetjmp && e.mutatedLocals[name]
+}
+
+func (e *emitter) emitLocalDecl(name string, typeID int, ct, initExpr, indent string) string {
+	var b strings.Builder
+	m := mangle(name)
+	varName := "l_" + m
+	if e.shouldProtectLocal(name) {
+		if e.isValueStructCType(ct) {
+			e.boxedLocals[name] = true
+			fmt.Fprintf(&b, "%s%s* %s = (%s*)tynel_alloc(sizeof(%s), 0);\n", indent, ct, varName, ct, ct)
+			if initExpr != "" {
+				fmt.Fprintf(&b, "%s*%s = %s;\n", indent, varName, initExpr)
+			}
+			e.tmpIdx++
+			fmt.Fprintf(&b, "%sTynelGCRootNode _gcr_%d = { tynel_gc_root_top, (void*)(uintptr_t)&%s, sizeof(%s) }; tynel_gc_root_top = &_gcr_%d;\n",
+				indent, e.tmpIdx, varName, varName, e.tmpIdx)
+			return b.String()
+		}
+		if strings.HasSuffix(ct, "*") {
+			if initExpr != "" {
+				fmt.Fprintf(&b, "%s%s volatile %s = %s;\n", indent, ct, varName, initExpr)
+			} else {
+				fmt.Fprintf(&b, "%s%s volatile %s = NULL;\n", indent, ct, varName)
+			}
+			b.WriteString(e.emitGCRootReg(varName, typeID, indent))
+			return b.String()
+		}
+		if initExpr != "" {
+			fmt.Fprintf(&b, "%svolatile %s %s = %s;\n", indent, ct, varName, initExpr)
+		} else {
+			fmt.Fprintf(&b, "%svolatile %s %s;\n", indent, ct, varName)
+		}
+		return b.String()
+	}
+	if initExpr != "" {
+		fmt.Fprintf(&b, "%s%s %s = %s;\n", indent, ct, varName, initExpr)
+	} else {
+		fmt.Fprintf(&b, "%s%s %s;\n", indent, ct, varName)
+	}
+	b.WriteString(e.emitGCRootReg(varName, typeID, indent))
+	return b.String()
+}
+
+func (e *emitter) localLValue(name string) string {
+	m := mangle(name)
+	if e.boxedLocals[name] {
+		return "(*l_" + m + ")"
+	}
+	return "l_" + m
+}
+
 func (e *emitter) emitGCRootReg(varName string, typeID int, indent string) string {
 	if !isGCPointerType(typeID) {
 		return ""
 	}
 	e.tmpIdx++
-	return fmt.Sprintf("%sTynelGCRootNode _gcr_%d = { tynel_gc_root_top, (void*)&%s, sizeof(%s) }; tynel_gc_root_top = &_gcr_%d;\n",
+	return fmt.Sprintf("%sTynelGCRootNode _gcr_%d = { tynel_gc_root_top, (void*)(uintptr_t)&%s, sizeof(%s) }; tynel_gc_root_top = &_gcr_%d;\n",
 		indent, e.tmpIdx, varName, varName, e.tmpIdx)
 }
 

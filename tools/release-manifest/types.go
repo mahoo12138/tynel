@@ -156,6 +156,7 @@ type FeatureGroupCounts struct {
 	Total       int `json:"total"`
 	Supported   int `json:"supported"`
 	Limited     int `json:"limited"`
+	Erased      int `json:"erased,omitempty"`
 	Unsupported int `json:"unsupported"`
 }
 

@@ -87,9 +87,14 @@ func formatBackendSummaryLine(m *ReleaseManifest) string {
 	var parts []string
 	for _, b := range m.Backends {
 		s := b.FeatureSummary
-		parts = append(parts, fmt.Sprintf("`%s`（%s，`%s`，Types %d/%d、Stmts %d/%d、Exprs %d/%d）",
+		typeDesc := fmt.Sprintf("Types %d/%d", s.TypeKinds.Supported+s.TypeKinds.Limited, s.TypeKinds.Total)
+		if s.TypeKinds.Erased > 0 {
+			runtimeTotal := s.TypeKinds.Total - s.TypeKinds.Erased
+			typeDesc = fmt.Sprintf("Types %d/%d（+%d 编译期擦除）", s.TypeKinds.Supported+s.TypeKinds.Limited, runtimeTotal, s.TypeKinds.Erased)
+		}
+		parts = append(parts, fmt.Sprintf("`%s`（%s，`%s`，%s、Stmts %d/%d、Exprs %d/%d）",
 			b.Name, b.Role, b.ABIVersion,
-			s.TypeKinds.Supported+s.TypeKinds.Limited, s.TypeKinds.Total,
+			typeDesc,
 			s.StmtOps.Supported+s.StmtOps.Limited, s.StmtOps.Total,
 			s.ExprOps.Supported+s.ExprOps.Limited, s.ExprOps.Total))
 	}

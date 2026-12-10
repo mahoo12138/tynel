@@ -149,13 +149,12 @@ func (e *emitter) emitClassStmt(st nir.Stmt, indent string) (string, error) {
 	}
 
 	e.locals[st.Name] = st.Type
-	fmt.Fprintf(&b, "%sTynelConstructor l_%s = { %s, %s, %s };\n",
-		indent, mangle(st.Name), metaVar, ctorExpr, staticsExpr)
-	b.WriteString(e.emitGCRootReg("l_"+mangle(st.Name), st.Type, indent))
+	initExpr := fmt.Sprintf("((TynelConstructor){ %s, %s, %s })", metaVar, ctorExpr, staticsExpr)
+	b.WriteString(e.emitLocalDecl(st.Name, st.Type, "TynelConstructor", initExpr, indent))
 
 	if st.StaticInit != "" {
 		initArgs := make([]string, 0, 1+len(capVars))
-		initArgs = append(initArgs, "l_"+mangle(st.Name))
+		initArgs = append(initArgs, e.localLValue(st.Name))
 		initArgs = append(initArgs, capVars...)
 		fmt.Fprintf(&b, "%sfn_%s(%s);\n", indent, mangle(st.StaticInit), strings.Join(initArgs, ", "))
 	}

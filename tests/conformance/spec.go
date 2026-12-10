@@ -154,10 +154,18 @@ func validateCase(repoRoot string, c CaseSpec) error {
 	if len(c.CheckerModes) == 0 {
 		return fmt.Errorf("%s: checkerModes 不能为空", c.ID)
 	}
+	seenMode := make(map[string]bool, len(c.CheckerModes))
 	for _, mode := range c.CheckerModes {
 		if mode != "default" && mode != "sema" {
 			return fmt.Errorf("%s: 未知 checkerMode %q", c.ID, mode)
 		}
+		if seenMode[mode] {
+			return fmt.Errorf("%s: checkerModes 包含重复项 %q", c.ID, mode)
+		}
+		seenMode[mode] = true
+	}
+	if !seenMode["default"] || !seenMode["sema"] {
+		return fmt.Errorf("%s: 完整 2×2 Conformance 要求 checkerModes 同时包含 default 与 sema，收到 %v", c.ID, c.CheckerModes)
 	}
 	return nil
 }

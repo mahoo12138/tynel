@@ -8,6 +8,7 @@ type SupportLevel string
 const (
 	SupportFull        SupportLevel = "supported"
 	SupportLimited     SupportLevel = "limited"
+	SupportErased      SupportLevel = "erased"
 	SupportUnsupported SupportLevel = "unsupported"
 )
 

@@ -221,7 +221,8 @@
           "total": 14,
           "supported": 13,
           "limited": 0,
-          "unsupported": 1
+          "erased": 1,
+          "unsupported": 0
         },
         "stmtOps": {
           "total": 28,
@@ -249,7 +250,7 @@
           "constructor": "supported",
           "error": "supported",
           "function": "supported",
-          "intersection": "unsupported",
+          "intersection": "erased",
           "list": "supported",
           "map": "supported",
           "object": "supported",
@@ -360,7 +361,8 @@
         "typeKinds": {
           "total": 14,
           "supported": 13,
-          "limited": 1,
+          "limited": 0,
+          "erased": 1,
           "unsupported": 0
         },
         "stmtOps": {
@@ -376,8 +378,8 @@
           "unsupported": 0
         },
         "features": {
-          "total": 14,
-          "supported": 14,
+          "total": 15,
+          "supported": 15,
           "limited": 0,
           "unsupported": 0
         }
@@ -389,7 +391,7 @@
           "constructor": "supported",
           "error": "supported",
           "function": "supported",
-          "intersection": "limited",
+          "intersection": "erased",
           "list": "supported",
           "map": "supported",
           "object": "supported",
@@ -473,6 +475,7 @@
           "dynamic-class-gc": "supported",
           "exceptions": "supported",
           "first-class-classes": "supported",
+          "gc": "supported",
           "native-abi": "supported",
           "objects": "supported",
           "strings": "supported",

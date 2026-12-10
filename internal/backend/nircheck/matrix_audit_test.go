@@ -113,7 +113,7 @@ var canonicalCoreFeatures = []string{
 
 func isValidSupportLevel(lvl backend.SupportLevel) bool {
 	switch lvl {
-	case backend.SupportFull, backend.SupportLimited, backend.SupportUnsupported:
+	case backend.SupportFull, backend.SupportLimited, backend.SupportErased, backend.SupportUnsupported:
 		return true
 	}
 	return false
@@ -435,6 +435,84 @@ func TestS131GoForkAcceptsFullNIRModule(t *testing.T) {
 		}},
 	}
 	if err := nircheck.Module(gofork.Name, gofork.FeatureMatrix(), mod); err != nil {
-		t.Fatalf("gofork rejected valid NIR Schema 6 module: %v", err)
+		t.Fatalf("gofork rejected valid NIR Schema 7 module: %v", err)
+	}
+}
+
+// TestStage26BackendCapabilityMatrixParityAndStaticSeparation 审计 GoFork 与 C99 的能力矩阵完全对齐，
+// 并明确区分“前端 SEMA/Lower 静态擦除类型（SupportErased）”与“后端运行时能力（SupportFull）”。
+func TestStage26BackendCapabilityMatrixParityAndStaticSeparation(t *testing.T) {
+	gfCaps := gofork.Capabilities()
+	c99Caps := c99.Capabilities()
+
+	if gfCaps.ABIVersion != c99Caps.ABIVersion {
+		t.Fatalf("ABIVersion mismatch: gofork=%q c99=%q", gfCaps.ABIVersion, c99Caps.ABIVersion)
+	}
+	if gfCaps.NIRContract != c99Caps.NIRContract {
+		t.Fatalf("NIRContract mismatch: gofork=%q c99=%q", gfCaps.NIRContract, c99Caps.NIRContract)
+	}
+
+	gf := gfCaps.Features
+	cm := c99Caps.Features
+
+	// 1. 静态类型能力（intersection）在前端擦除，双后端统一声明 SupportErased 且不应接受未擦除的原始 NIR 节点。
+	if gf.TypeKinds[nir.TypeKindIntersect] != backend.SupportErased {
+		t.Errorf("gofork TypeKindIntersect = %q, want %q", gf.TypeKinds[nir.TypeKindIntersect], backend.SupportErased)
+	}
+	if cm.TypeKinds[nir.TypeKindIntersect] != backend.SupportErased {
+		t.Errorf("c99 TypeKindIntersect = %q, want %q", cm.TypeKinds[nir.TypeKindIntersect], backend.SupportErased)
+	}
+	for _, kind := range canonicalTypeKinds {
+		if gf.TypeKinds[kind] != cm.TypeKinds[kind] {
+			t.Errorf("TypeKind %q parity mismatch: gofork=%q c99=%q", kind, gf.TypeKinds[kind], cm.TypeKinds[kind])
+		}
+		if kind != nir.TypeKindIntersect && gf.TypeKinds[kind] != backend.SupportFull {
+			t.Errorf("runtime TypeKind %q expected SupportFull on both backends, got %q", kind, gf.TypeKinds[kind])
+		}
+	}
+
+	// 2. 双后端在全部 NIR 语句与表达式操作码上严格对齐为 SupportFull。
+	for _, op := range canonicalStmtOps {
+		if gf.StmtOps[op] != backend.SupportFull || cm.StmtOps[op] != backend.SupportFull {
+			t.Errorf("StmtOp %q parity mismatch: gofork=%q c99=%q", op, gf.StmtOps[op], cm.StmtOps[op])
+		}
+	}
+	for _, op := range canonicalExprOps {
+		if gf.ExprOps[op] != backend.SupportFull || cm.ExprOps[op] != backend.SupportFull {
+			t.Errorf("ExprOp %q parity mismatch: gofork=%q c99=%q", op, gf.ExprOps[op], cm.ExprOps[op])
+		}
+	}
+
+	// 3. 共享高层运行时特性严格对齐（允许后端额外声明实现特有优化如 arena-short-lived）。
+	sharedFeatures := append(append([]string{}, canonicalCoreFeatures...), "gc", "first-class-classes", "dynamic-class-gc")
+	for _, feat := range sharedFeatures {
+		if gf.Features[feat] != backend.SupportFull || cm.Features[feat] != backend.SupportFull {
+			t.Errorf("shared feature %q parity mismatch: gofork=%q c99=%q", feat, gf.Features[feat], cm.Features[feat])
+		}
+	}
+
+	// 4. 若人工构造了未在前端擦除的 TypeKindIntersect，双后端的 nircheck 必须一致拒绝。
+	unerasedMod := &nir.Module{
+		SchemaVersion: nir.SchemaVersion,
+		Types: []nir.TypeDef{
+			{ID: 8, Kind: nir.TypeKindObject, Properties: []nir.TypeProperty{{Name: "a", Type: nir.TypeNumber}}},
+			{ID: 9, Kind: nir.TypeKindObject, Properties: []nir.TypeProperty{{Name: "b", Type: nir.TypeString}}},
+			{ID: 10, Kind: nir.TypeKindIntersect, Members: []int{8, 9}},
+		},
+		Entry:     "main",
+		Functions: []nir.Function{{Name: "main", Result: nir.TypeVoid}},
+	}
+	for _, tc := range []struct {
+		name   string
+		matrix *backend.FeatureMatrix
+	}{
+		{gofork.Name, gf},
+		{c99.BackendName, cm},
+	} {
+		err := nircheck.Module(tc.name, tc.matrix, unerasedMod)
+		var diag *diagnostic.Diagnostic
+		if !errors.As(err, &diag) || diag.Code != "backend.unsupported-nir-type" {
+			t.Errorf("backend %s should reject unerased TypeKindIntersect with backend.unsupported-nir-type, got: %v", tc.name, err)
+		}
 	}
 }

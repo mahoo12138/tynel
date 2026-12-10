@@ -247,12 +247,12 @@
 | 221 | `DeleteExpression` | Expression | `not-targeted` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | delete obj.prop 破坏静态对象形状契约，不纳入 Tynel 语言目标 |
 | 222 | `TypeOfExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `is`, `string` | `supported` | `supported` | 支持静态类型与联合缩窄上的 typeof 表达式（含 switch (typeof x)） |
 | 223 | `VoidExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `discard`, `undefined` | `supported` | `supported` | 一元 void expr 对操作数求值并丢弃结果，产生 undefined（联合/typeof/void return）（S22.4 已完成） |
-| 224 | `AwaitExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `await`, `promise` | `supported` | `supported` | 支持 async 函数/方法/箭头函数/异步生成器及模块顶层 await；C99 后端构建前显式拒绝 |
+| 224 | `AwaitExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `await`, `promise` | `supported` | `supported` | 支持 async 函数/方法/箭头函数/异步生成器及模块顶层 await，GoFork 与 C99 双后端均支持 |
 | 225 | `PrefixUnaryExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `unary`, `not`, `binary`, `set` | `supported` | `supported` | 支持 !、-、+、~，以及独立语句/for 更新位置的 ++/--；值位置 ++/-- 按 cap.inc-dec 拒绝 |
 | 226 | `PostfixUnaryExpression` | Expression | `partial` | `extracted` | `checked` | `conditional (cap.inc-dec)` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 仅支持独立语句与 for 更新位置的 x++/x--；表达式值位置按 cap.inc-dec 拒绝 |
 | 227 | `BinaryExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `concat`, `compare`, `short` … | `supported` | `supported` | 支持算术/位运算/比较/短路/??/in/instanceof、独立赋值及逻辑复合赋值（\|\|=、&&=、??=）；**、**=、==、!=、逗号运算符与值位置赋值见对应运算符 Token 条目 |
 | 228 | `ConditionalExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `select` | `supported` | `supported` | 三元条件表达式 cond ? a : b，未选中分支不求值 |
-| 229 | `TemplateExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `concat`, `string`, `toString` | `supported` | `supported` | 模板字符串插值，GoFork 全支持；纯字符串插值在 C99 可用，含非字符串插值生成 OpToString 在 C99 后端显式拒绝 |
+| 229 | `TemplateExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `concat`, `string`, `toString` | `supported` | `supported` | 模板字符串插值（含字符串与数值/布尔 OpToString 转换），GoFork 与 C99 双后端全支持 |
 | 230 | `YieldExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `setField`, `while` | `supported` | `supported` | 支持同步/异步生成器内的 yield 与 yield* 委托；Generator.next(arg) 双向传参仍按 cap.arg-count 拒绝 |
 | 231 | `SpreadElement` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `array`, `tuple`, `call` | `supported` | `supported` | 支持数组字面量、元组字面量与普通函数调用点展开；泛型函数/标准库原生调用点展开仍拒绝 |
 | 232 | `ClassExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `class`, `construct`, `constructor` | `supported` | `supported` | Stage 23 落地：支持表达式位置类定义、闭包捕获（含可变 let 堆装箱）、静态初始化块及循环求值动态唯一类 ID（ADR 0010） |
@@ -274,7 +274,7 @@
 | 248 | `WhileStatement` | Element | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `while` | `supported` | `supported` | 支持函数内 while 与循环不变式缩窄失效；模块顶层拒绝 |
 | 249 | `ForStatement` | Element | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `while`, `let`, `set` | `supported` | `supported` | 支持经典 for (let i = ...; cond; update)；省略条件无限循环 for(;;) 与模块顶层 for 仍拒绝 |
 | 250 | `ForInStatement` | Element | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `while`, `array`, `index`, `string` | `supported` | `supported` | Stage 18 S18.7 落地：支持静态对象/接口/交叉对象/类实例键枚举（跳过 #private）；数组与模块级 for...in 拒绝 |
-| 251 | `ForOfStatement` | Element | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `while`, `index`, `call` | `supported` | `supported` | 支持数组、Generator、[Symbol.iterator]() 类及 for await...of（AsyncGenerator/[Symbol.asyncIterator]()/Promise[]）；模块级与解构循环变量仍拒绝 |
+| 251 | `ForOfStatement` | Element | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `while`, `index`, `call` | `supported` | `supported` | 支持数组、Generator、[Symbol.iterator]() 类及 for await...of（含 Stage 25.3 解构循环变量）；模块顶层仍拒绝 |
 | 252 | `ContinueStatement` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `continue` | `supported` | `supported` | 支持普通与带标签 continue（含穿透 try/finally 与 using 释放） |
 | 253 | `BreakStatement` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `break` | `supported` | `supported` | 支持循环/switch 与带标签 break（含穿透 try/finally 与 using 释放） |
 | 254 | `ReturnStatement` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `return` | `supported` | `supported` | 支持带值与 void return，含 try/finally 与 using 清理穿透 |
@@ -355,7 +355,7 @@
 | 39 | `PlusToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `concat` | `supported` | `supported` | number 加法与 string 拼接（拒绝隐式跨类型拼接） |
 | 40 | `MinusToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `unary` | `supported` | `supported` | 二元减法与一元取负 |
 | 41 | `AsteriskToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary` | `supported` | `supported` | 乘法与生成器 * 标记 |
-| 42 | `AsteriskAsteriskToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `native` | `supported` | `supported` | Stage 22 S22.2b 落地：幂运算符 `**` 复用内置 ECMA-262 原语 `tynel.math.pow`（nir.OpNative，零 NIR Schema 6 扩展）；C99 后端构建前按 OpNative 显式拒绝 |
+| 42 | `AsteriskAsteriskToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `native` | `supported` | `supported` | Stage 22 S22.2b 落地：幂运算符 `**` 复用内置 ECMA-262 原语 `tynel.math.pow`（nir.OpNative，零 NIR 扩展），GoFork 与 C99 双后端均支持 |
 | 43 | `SlashToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary` | `supported` | `supported` | IEEE 754 binary64 除法 |
 | 44 | `PercentToken` | Punctuation | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary` | `supported` | `supported` | binary64 取余 fmod |
 | 45 | `PlusPlusToken` | Punctuation | `partial` | `extracted` | `checked` | `conditional (cap.inc-dec)` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 仅独立语句与 for 更新支持 ++ |
@@ -375,7 +375,7 @@
 | 64 | `PlusEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `concat`, `set`, `setField` … | `supported` | `supported` | 支持 number 与 string 复合赋值 += |
 | 65 | `MinusEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 数值复合赋值 -= |
 | 66 | `AsteriskEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 数值复合赋值 *= |
-| 67 | `AsteriskAsteriskEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `native`, `set`, `setField`, `setIndex` | `supported` | `supported` | Stage 22 S22.2b 落地：幂复合赋值 `**=` 复用 `tynel.math.pow`（支持局部/闭包/字段/静态字段/数组/访问器/for 更新，零 NIR Schema 6 扩展）；C99 后端因不支持必填 OpNative 构建前显式拒绝 |
+| 67 | `AsteriskAsteriskEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `native`, `set`, `setField`, `setIndex` | `supported` | `supported` | Stage 22 S22.2b 落地：幂复合赋值 `**=` 复用 `tynel.math.pow`（支持局部/闭包/字段/静态字段/数组/访问器/for 更新，零 NIR 扩展），GoFork 与 C99 双后端均支持 |
 | 68 | `SlashEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 数值复合赋值 /= |
 | 69 | `PercentEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 数值复合赋值 %= |
 | 70 | `LessThanLessThanEqualsToken` | Assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `binary`, `set`, `setField`, `setIndex` | `supported` | `supported` | 位运算复合赋值 <<= |

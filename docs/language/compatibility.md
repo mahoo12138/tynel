@@ -35,7 +35,7 @@
 | Runtime & Native ABI | Runtime ABI 最新 `tynel-runtime-abi/4`（支持 `tynel-runtime-abi/1` / `tynel-runtime-abi/2` / `tynel-runtime-abi/3` / `tynel-runtime-abi/4`）；Native ABI `tynel-native-abi/1`（**333 项**原生绑定，摘要 `89aa7a199ee3`） |
 | Go 工具链 | `tynel-toolchain/1`（上游 `go1.27.3`，提交 `2aae1000ea1d`，补丁集 `462004ead5de`，运行时 `4475daf19669`） |
 | 标准库 | `tynel-stdlib/1`（**17 个 `@tynel/*` 模块**，摘要 `e7d8ddda93bd`） |
-| 后端与 FeatureMatrix | `c99`（differential，`tynel-runtime-abi/4`，Types 13/14、Stmts 28/28、Exprs 32/32）；`gofork`（production，`tynel-runtime-abi/4`，Types 14/14、Stmts 28/28、Exprs 32/32） |
+| 后端与 FeatureMatrix | `c99`（differential，`tynel-runtime-abi/4`，Types 13/13（+1 编译期擦除）、Stmts 28/28、Exprs 32/32）；`gofork`（production，`tynel-runtime-abi/4`，Types 13/13（+1 编译期擦除）、Stmts 28/28、Exprs 32/32） |
 | CI 验证目标矩阵 | `darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64`（共 `130` 份验收报告，最新 ADR `docs/decisions/0011-stage-24-language-and-abi-stabilization.md`） |
 <!-- release-manifest:compatibility-baseline-table:end -->
 
@@ -136,8 +136,10 @@ Stage 22 Wave A–E 已将矩阵中 `planned` 缺口清零（`0` 项）；随后
 | --- | --- | --- |
 | CLI 核心（`version`/`check`/`build`/`run`/`build-ir`/`dump`/`toolchain`） | `supported` | 退出码 `0`–`8` 与 `--diagnostics=json` 稳定；`run`/`build` 默认目标自动匹配当前宿主平台 |
 | 开发工具链（`init`/`pkg`/`fmt`/`test`/`doc`/`lsp`/`debug`/`profile`） | `supported` | 已完成 Stage 17–25 语法与 17 个标准库模块全量回归适配（含 Windows 大小写不敏感 LSP VFS） |
-| `gofork` 生产后端 | `supported` | 遵循冻结的 `tynel-runtime-abi/4` 与 `tynel-nir/7`，FeatureMatrix `Types 14/14`（`intersection` 在 SEMA/Lower 展平为 `limited`）、`Stmts 28/28`、`Exprs 32/32`、`Features 14/14`，覆盖全部 17 个 `@tynel/*` 模块 |
-| `c99` 差分后端 | `supported` | 遵循统一冻结的 `tynel-runtime-abi/4` 与 `tynel-nir/7`，FeatureMatrix `Types 13/14`（仅 `intersection` 由 SEMA/Lower 展平）、`Stmts 28/28`、`Exprs 32/32`、`Features 16/16`；完整支持基础类型、控制流、对象/数组/元组/联合、字符串、`OpToString`、闭包、异常、一等类值、`async`/`Promise`、`OpNative` 与可变容器句柄（含 Arena + GC 内存模型与 Unix ASan+UBSan 压测） |
+| `gofork` 生产后端 | `supported` | 遵循冻结的 `tynel-runtime-abi/4` 与 `tynel-nir/7`，FeatureMatrix `Types 13/13`（`+1` 编译期擦除 `intersection`）、`Stmts 28/28`、`Exprs 32/32`、`Features 15/15`（含 `gc`/`first-class-classes`/`dynamic-class-gc`），覆盖全部 17 个 `@tynel/*` 模块 |
+| `c99` 差分后端 | `supported` | 遵循统一冻结的 `tynel-runtime-abi/4` 与 `tynel-nir/7`，FeatureMatrix `Types 13/13`（`+1` 编译期擦除 `intersection`）、`Stmts 28/28`、`Exprs 32/32`、`Features 16/16`（在共享 15 项基础上含 `arena-short-lived`）；与 `gofork` 在全部 NIR 运行时类型、操作码及共享特性上保持 100% 对齐（由 `TestStage26BackendCapabilityMatrixParityAndStaticSeparation` 守卫） |
+
+> **静态类型能力 vs. 后端运行时能力边界**：条件类型、映射类型、`infer`、模板字面量类型、交叉类型（`A & B`，标记为 `SupportErased`）、`keyof`/索引访问、`satisfies`、泛型单态化与流敏感缩窄均由前端 `compiler/sema` 与 `compiler/lower` 在编译期完全求值并擦除/展平，不作为独立运行时类型进入 NIR；后端 `FeatureMatrix` 仅度量进入 NIR Schema 7 后的运行时类型（13 种）、语句操作码（28 种）、表达式操作码（32 种）及宿主运行时特性。
 | `darwin/arm64` | `supported` | Tier 1（本地与 CI 实机编译运行全量验证） |
 | `linux/amd64`、`linux/arm64`、`windows/amd64` | `supported`（CI 实机） | Tier 2（已接入 `tier1-matrix.yml` 多平台实机原生测试、C99 差分与自举 CI 门禁） |
 | `darwin/amd64` | `planned` | 纯 Go `CGO_ENABLED=0` 交叉编译通过，晋升 Tier 1/2 需补齐持续实机运行门禁 |

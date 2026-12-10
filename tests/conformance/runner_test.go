@@ -69,10 +69,12 @@ func TestConformanceManifestAndCoverage(t *testing.T) {
 	}
 }
 
-// TestConformanceSuite 执行全部语言级一致性测试：
-//  1. 按 checkerModes 验证默认检查器与 TYNEL_CHECKER=sema 独立语义检查器；
-//  2. 对 compile=ok 的用例生成单份 NIR，分别在 Go Fork 与 C99 后端构建运行（或校验 C99 显式拒绝）；
-//  3. 强制断言 GoFork 与 C99 对共同支持语义的退出码、标准输出与副作用顺序逐字节一致；
+// TestConformanceSuite 执行全部语言级 2×2 一致性测试（双 Checker × 双 Backend）：
+//  1. 按 checkerModes 分别执行默认检查器（default）与独立语义检查器（TYNEL_CHECKER=sema），
+//     保留各模式产出的独立 NIR 并经 nir.DecodeBytes + nir.Verify 双重校验；
+//  2. 对每个 (checkerMode, backend) 组合独立构建并执行（共 2×2 = 4 条全链路，
+//     或校验 unsupported 后端在构建前以退出码 3 显式拒绝）；
+//  3. 强制断言全部 2×2 受支持单元的退出码、标准输出与副作用顺序逐字节强一致；
 //  4. 若宿主存在 Node.js，仅对 nodeReference.mode 为 exact/spelling 的用例执行参考对照，
 //     对 mode=diverges 的用例以 Tynel 规范为准。
 func TestConformanceSuite(t *testing.T) {
@@ -88,6 +90,13 @@ func TestConformanceSuite(t *testing.T) {
 	}
 	nodeBin, _ := exec.LookPath("node")
 
+	type cellOutcome struct {
+		mode    string
+		backend string
+		exit    int
+		stdout  string
+	}
+
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.ID, func(t *testing.T) {
@@ -96,15 +105,20 @@ func TestConformanceSuite(t *testing.T) {
 			}
 			entryPath := filepath.Join(tc.Dir, filepath.FromSlash(tc.Entry))
 
-			// 1. 按声明的 checkerModes 执行前端与语义/能力检查，并保留默认模式产出的 NIR。
+			// 1. 按声明的 checkerModes 分别产出并校验各模式自己的 NIR（不再丢弃 sema NIR）。
 			multiFile := countTSFiles(tc.Dir) > 1
-			var defaultNIR []byte
+			nirByMode := make(map[string][]byte, len(tc.CheckerModes))
 			for _, mode := range tc.CheckerModes {
 				if multiFile {
 					nirBytes := dumpMergedNIRWithMode(t, root, tc.Dir, tc.Entry, mode)
-					if mode == "default" || defaultNIR == nil {
-						defaultNIR = nirBytes
+					mod, err := nir.DecodeBytes(nirBytes, nir.DefaultLimits())
+					if err != nil {
+						t.Fatalf("[%s] 多文件 NIR 解码失败: %v", mode, err)
 					}
+					if err := nir.Verify(mod); err != nil {
+						t.Fatalf("[%s] 多文件 NIR 校验失败: %v", mode, err)
+					}
+					nirByMode[mode] = nirBytes
 					continue
 				}
 				res := analyzeWithMode(t, h, entryPath, mode, tc.Compile == "ok")
@@ -118,89 +132,84 @@ func TestConformanceSuite(t *testing.T) {
 				if res.NIR == nil {
 					t.Fatalf("[%s] 前端未返回 NIR", mode)
 				}
-				if mode == "default" || defaultNIR == nil {
-					encoded, err := nir.EncodeBytes(res.NIR)
-					if err != nil {
-						t.Fatalf("NIR 编码失败: %v", err)
-					}
-					defaultNIR = encoded
+				if err := nir.Verify(res.NIR); err != nil {
+					t.Fatalf("[%s] NIR 校验失败: %v", mode, err)
 				}
+				encoded, err := nir.EncodeBytes(res.NIR)
+				if err != nil {
+					t.Fatalf("[%s] NIR 编码失败: %v", mode, err)
+				}
+				nirByMode[mode] = encoded
 			}
 			if tc.Compile != "ok" {
 				return
 			}
 
+			// 2. 完整 2×2 执行矩阵：(checkerMode ∈ checkerModes) × (backend ∈ {gofork, c99})
 			outDir := t.TempDir()
 			safeName := strings.ReplaceAll(tc.ID, "/", "_")
+			var outcomes []cellOutcome
 
-			// 2. Go Fork 生产后端构建与执行
-			var goOut string
-			var goCode int
-			if tc.Backends["gofork"] == "supported" {
-				goRec, err := build.Run(build.Options{
-					Root:        root,
-					InputData:   defaultNIR,
-					Output:      toolchain.HostBinaryRelPath(filepath.Join(outDir, safeName+"_gofork")),
-					BackendName: "gofork",
-				}, toolchain.Exec{})
-				if err != nil {
-					t.Fatalf("gofork 构建失败: %v", err)
-				}
-				goOut, goCode = runNative(t, goRec.Output.Path, tc.Env)
-				if goCode != tc.ExpectedExitCode {
-					t.Fatalf("gofork 退出码=%d，期望 %d；stdout=%q", goCode, tc.ExpectedExitCode, goOut)
-				}
-				if tc.ExpectedStdout != "" && goOut != tc.ExpectedStdout {
-					t.Fatalf("gofork 输出不匹配：\ngot:  %q\nwant: %q", goOut, tc.ExpectedStdout)
-				}
-				if err := verifyEffectsOrder(goOut, tc.ExpectedEffects); err != nil {
-					t.Fatalf("gofork %v", err)
+			for _, mode := range tc.CheckerModes {
+				modeNIR := nirByMode[mode]
+				for _, backendName := range []string{"gofork", "c99"} {
+					cellLabel := mode + "/" + backendName
+					binRel := toolchain.HostBinaryRelPath(filepath.Join(outDir, safeName+"_"+mode+"_"+backendName))
+					if tc.Backends[backendName] == "supported" {
+						rec, err := build.Run(build.Options{
+							Root:        root,
+							InputData:   modeNIR,
+							Output:      binRel,
+							BackendName: backendName,
+						}, toolchain.Exec{})
+						if err != nil {
+							t.Fatalf("[%s] 构建失败: %v", cellLabel, err)
+						}
+						out, code := runNative(t, rec.Output.Path, tc.Env)
+						if code != tc.ExpectedExitCode {
+							t.Fatalf("[%s] 退出码=%d，期望 %d；stdout=%q", cellLabel, code, tc.ExpectedExitCode, out)
+						}
+						if tc.ExpectedStdout != "" && out != tc.ExpectedStdout {
+							t.Fatalf("[%s] 输出不匹配：\ngot:  %q\nwant: %q", cellLabel, out, tc.ExpectedStdout)
+						}
+						if err := verifyEffectsOrder(out, tc.ExpectedEffects); err != nil {
+							t.Fatalf("[%s] %v", cellLabel, err)
+						}
+						outcomes = append(outcomes, cellOutcome{
+							mode:    mode,
+							backend: backendName,
+							exit:    code,
+							stdout:  out,
+						})
+					} else {
+						_, err := build.Run(build.Options{
+							Root:        root,
+							InputData:   modeNIR,
+							Output:      binRel + "_reject",
+							BackendName: backendName,
+						}, toolchain.Exec{})
+						if err == nil {
+							t.Fatalf("[%s] 声明为 unsupported，但构建未拒绝", cellLabel)
+						}
+						if gotExit := diagnostic.ExitCode(err); gotExit != diagnostic.ExitCapability {
+							t.Fatalf("[%s] 拒绝退出码=%d，期望 %d（err=%v）", cellLabel, gotExit, diagnostic.ExitCapability, err)
+						}
+						wantDiag := tc.BackendRejectDiag[backendName]
+						if !strings.Contains(err.Error(), wantDiag) {
+							t.Fatalf("[%s] 拒绝诊断=%q，期望包含 %q", cellLabel, err.Error(), wantDiag)
+						}
+					}
 				}
 			}
 
-			// 3. C99 差分后端：共同支持时强一致，不支持时必须构建前显式拒绝（退出码 3）
-			if tc.Backends["c99"] == "supported" {
-				cRec, err := build.Run(build.Options{
-					Root:        root,
-					InputData:   defaultNIR,
-					Output:      toolchain.HostBinaryRelPath(filepath.Join(outDir, safeName+"_c99")),
-					BackendName: "c99",
-				}, toolchain.Exec{})
-				if err != nil {
-					t.Fatalf("c99 构建失败: %v", err)
-				}
-				cOut, cCode := runNative(t, cRec.Output.Path, tc.Env)
-				if cCode != tc.ExpectedExitCode {
-					t.Fatalf("c99 退出码=%d，期望 %d；stdout=%q", cCode, tc.ExpectedExitCode, cOut)
-				}
-				if tc.ExpectedStdout != "" && cOut != tc.ExpectedStdout {
-					t.Fatalf("c99 输出不匹配：\ngot:  %q\nwant: %q", cOut, tc.ExpectedStdout)
-				}
-				if err := verifyEffectsOrder(cOut, tc.ExpectedEffects); err != nil {
-					t.Fatalf("c99 %v", err)
-				}
-				if tc.Backends["gofork"] == "supported" {
-					if goCode != cCode || goOut != cOut {
-						t.Fatalf("GoFork 与 C99 双后端差分不一致：\ngofork(exit=%d): %q\nc99(exit=%d):    %q",
-							goCode, goOut, cCode, cOut)
+			// 3. 2×2 四向强一致断言：所有受支持单元必须产出完全一致的退出码与标准输出。
+			if len(outcomes) > 1 {
+				ref := outcomes[0]
+				for _, cur := range outcomes[1:] {
+					if cur.exit != ref.exit || cur.stdout != ref.stdout {
+						t.Fatalf("2×2 矩阵差分不一致：[%s/%s](exit=%d) != [%s/%s](exit=%d)\nref stdout: %q\ncur stdout: %q",
+							ref.mode, ref.backend, ref.exit, cur.mode, cur.backend, cur.exit, ref.stdout, cur.stdout)
 					}
-				}
-			} else {
-				_, err := build.Run(build.Options{
-					Root:        root,
-					InputData:   defaultNIR,
-					Output:      toolchain.HostBinaryRelPath(filepath.Join(outDir, safeName+"_c99_reject")),
-					BackendName: "c99",
-				}, toolchain.Exec{})
-				if err == nil {
-					t.Fatalf("c99 声明为 unsupported，但构建未拒绝")
-				}
-				if gotExit := diagnostic.ExitCode(err); gotExit != diagnostic.ExitCapability {
-					t.Fatalf("c99 拒绝退出码=%d，期望 %d（err=%v）", gotExit, diagnostic.ExitCapability, err)
-				}
-				wantDiag := tc.BackendRejectDiag["c99"]
-				if !strings.Contains(err.Error(), wantDiag) {
-					t.Fatalf("c99 拒绝诊断=%q，期望包含 %q", err.Error(), wantDiag)
 				}
 			}
 

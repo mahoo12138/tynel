@@ -1,0 +1,35 @@
+{
+  "id": "memory/gc-closure-unwind-using-cancel",
+  "category": "memory",
+  "entry": "main.ts",
+  "description": "GOGC=1 下闭包装箱与 ClassExpression GC 存活、using LIFO 异常栈展开以及 await using 异步取消释放的 2×2 双后端一致性验证",
+  "specRef": "docs/language/semantics/memory-model.md",
+  "compile": "ok",
+  "expectedExitCode": 0,
+  "expectedEffects": [
+    "gc-closure:19",
+    "before-throw:outer:inner",
+    "dispose:inner",
+    "dispose:outer",
+    "caught:RangeError:unwind-boom",
+    "finally:sync",
+    "async-dispose:async-res",
+    "finally:async",
+    "async-cancel:true:active=0"
+  ],
+  "backends": {
+    "gofork": "supported",
+    "c99": "supported"
+  },
+  "nodeReference": {
+    "mode": "diverges",
+    "reason": "使用 @tynel/async 结构化取消与 runtimeGc/runtimeStats 契约，以 Tynel 规范与双后端一致为准"
+  },
+  "checkerModes": [
+    "default",
+    "sema"
+  ],
+  "env": [
+    "GOGC=1"
+  ]
+}

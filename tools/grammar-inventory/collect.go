@@ -194,6 +194,7 @@ func parseFeatureMatrix(filePath string) (*backend.FeatureMatrix, error) {
 	levelConsts := map[string]backend.SupportLevel{
 		"SupportFull":        backend.SupportFull,
 		"SupportLimited":     backend.SupportLimited,
+		"SupportErased":      backend.SupportErased,
 		"SupportUnsupported": backend.SupportUnsupported,
 	}
 

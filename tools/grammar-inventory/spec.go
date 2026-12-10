@@ -301,7 +301,7 @@ var parseTreeSpecs = map[string]NodeSpec{
 	"AwaitExpression": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
 		NIRRequires: []string{nir.OpAwait}, NIRTypes: []string{nir.TypeKindPromise}, NIRFeature: "async",
-		Notes: "支持 async 函数/方法/箭头函数/异步生成器及模块顶层 await；C99 后端构建前显式拒绝",
+		Notes: "支持 async 函数/方法/箭头函数/异步生成器及模块顶层 await，GoFork 与 C99 双后端均支持",
 	},
 	"PrefixUnaryExpression": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
@@ -326,7 +326,7 @@ var parseTreeSpecs = map[string]NodeSpec{
 	"TemplateExpression": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
 		NIRRequires: []string{nir.OpConcat}, NIRAlternatives: []string{nir.OpString, nir.OpToString},
-		Notes: "模板字符串插值，GoFork 全支持；纯字符串插值在 C99 可用，含非字符串插值生成 OpToString 在 C99 后端显式拒绝",
+		Notes: "模板字符串插值（含字符串与数值/布尔 OpToString 转换），GoFork 与 C99 双后端全支持",
 	},
 	"YieldExpression": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
@@ -431,7 +431,7 @@ var parseTreeSpecs = map[string]NodeSpec{
 	"ForOfStatement": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
 		NIRRequires: []string{nir.OpWhile}, NIRAlternatives: []string{nir.OpIndex, nir.OpCall},
-		Notes: "支持数组、Generator、[Symbol.iterator]() 类及 for await...of（AsyncGenerator/[Symbol.asyncIterator]()/Promise[]）；模块级与解构循环变量仍拒绝",
+		Notes: "支持数组、Generator、[Symbol.iterator]() 类及 for await...of（含 Stage 25.3 解构循环变量）；模块顶层仍拒绝",
 	},
 	"ContinueStatement": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
@@ -736,7 +736,7 @@ var semanticTokenSpecs = map[string]NodeSpec{
 	"AsteriskAsteriskToken": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
 		NIRRequires: []string{nir.OpNative},
-		Notes:       "Stage 22 S22.2b 落地：幂运算符 `**` 复用内置 ECMA-262 原语 `tynel.math.pow`（nir.OpNative，零 NIR Schema 6 扩展）；C99 后端构建前按 OpNative 显式拒绝",
+		Notes:       "Stage 22 S22.2b 落地：幂运算符 `**` 复用内置 ECMA-262 原语 `tynel.math.pow`（nir.OpNative，零 NIR 扩展），GoFork 与 C99 双后端均支持",
 	},
 	"EqualsEqualsToken": {
 		Status: "rejected", Parser: "extracted", SEMA: "checked", Capability: "rejected", DiagCode: "cap.bad-operator", Lowering: "rejected",
@@ -749,7 +749,7 @@ var semanticTokenSpecs = map[string]NodeSpec{
 	"AsteriskAsteriskEqualsToken": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
 		NIRRequires: []string{nir.OpNative}, NIRAlternatives: []string{nir.OpSet, nir.OpSetField, nir.OpSetIndex},
-		Notes: "Stage 22 S22.2b 落地：幂复合赋值 `**=` 复用 `tynel.math.pow`（支持局部/闭包/字段/静态字段/数组/访问器/for 更新，零 NIR Schema 6 扩展）；C99 后端因不支持必填 OpNative 构建前显式拒绝",
+		Notes: "Stage 22 S22.2b 落地：幂复合赋值 `**=` 复用 `tynel.math.pow`（支持局部/闭包/字段/静态字段/数组/访问器/for 更新，零 NIR 扩展），GoFork 与 C99 双后端均支持",
 	},
 	"BarBarEqualsToken": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
