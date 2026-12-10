@@ -1,9 +1,9 @@
 # Tynel 语言语义索引
 
-> 文档版本：1.0（Stage 16 基线对齐）
-> 修订日期：2026-12-04
-> 当前里程碑：Stage 16（Language Baseline）已完成（代码审计基线 `490f5f7`，NIR Schema `6`，独立 SEMA，`tynel-stdlib/1` 16 模块 / 249 项 Native ABI 绑定，详见 [Stage 16 综合审计报告](../../validation/stage-16-language-baseline.md)）；后续演进进入 **Stage 17–20（类型系统完备化、TypeScript 语言补齐、Go Runtime 并发能力扩展与全链路集成）**
-> 关联文档：[语言宪章](../../../LANGUAGE.md)、[兼容性矩阵](../compatibility.md)、[版本与兼容性政策](../versioning-policy.md)、[长期路线图](../../../ROADMAP.md)、[v1 版本冻结规范](../../reference/release-v1-freeze.md)
+> 文档版本：2.0（Stage 25 基线对齐）
+> 修订日期：2026-12-10
+> 当前里程碑：**Stage 25**（全仓加固、RE2 正则字面量与 `for...of` 解构循环变量；`tynel 0.1.0`，基线提交 `96a4179`，冻结 NIR Schema 7 / `tynel-nir/7` 与 Runtime ABI v4 / `tynel-runtime-abi/4`，独立 SEMA 支持 `default (tsgo + sema)` 与 `TYNEL_CHECKER=sema`，`tynel-stdlib/1` 共 **17 个 `@tynel/*` 模块 / 333 项 `tynel-native-abi/1` 绑定**；详见 [ADR 0011](../../decisions/0011-stage-24-language-and-abi-stabilization.md) 与 [Release Manifest](../../release-manifest.json)）
+> 关联文档：[语言宪章](../../../LANGUAGE.md)、[兼容性矩阵](../compatibility.md)、[Grammar Inventory（351 个 `ast.Kind` / 114 条 `GrammarForm`）](../grammar-inventory-ts702.md)、[版本与兼容性政策](../versioning-policy.md)、[长期路线图](../../../ROADMAP.md)、[v1 版本冻结规范](../../reference/release-v1-freeze.md)
 
 ## 1. 作用
 
@@ -14,7 +14,7 @@
 | 状态 | 含义 |
 | --- | --- |
 | 已定义 | 有明确的 Tynel 规则、可执行用例和验证记录 |
-| 部分定义 | 只覆盖 Preview 0 的子集，未覆盖部分不得类推 |
+| 部分定义 | 仅覆盖已验收的受控子集（具体边界以 [Grammar Inventory](../grammar-inventory-ts702.md) 为准），未覆盖部分不得类推 |
 | 已确认 | 决策已记录，尚未实现，不能当成当前能力 |
 | RFC 草案 | 已有设计提案，尚未决策 |
 | 未定义 | 尚无 Tynel 规则，等待 RFC 或 ADR |
@@ -24,63 +24,50 @@
 
 | 领域 | 规则摘要 | 详细文档与证据 |
 | --- | --- | --- |
-| `number` 表示 | 固定为 IEEE 754 binary64；NIR 保存 64 位位模式；负零、NaN 和正负无穷有固定行为 | [比较语义](../../reference/comparison.md)、[03.02 验收](../../validation/03-02-compare.md) |
-| 数字字面量 | 按 JavaScript `Number` 规则解析，不在后端做十进制重解析 | [降低器](../../reference/lowering.md)、[02.05 验收](../../validation/02-05-lower.md) |
-| 算术运算 | `+` `-` `*` `/` 接受两个 `number`；左右操作数按源码顺序求值 | [降低器](../../reference/lowering.md) |
-| 比较与严格相等 | `<` `<=` `>` `>=` 只接受 `number`；`===` `!==` 要求两侧同为 `number`、`boolean`、`string` 或同一对象形状；对象比较引用身份；NaN 比较遵循 IEEE 754 | [比较语义](../../reference/comparison.md)、[03.02 验收](../../validation/03-02-compare.md) |
-| `string`（部分定义） | UTF-16 code unit 存储；字面量、`+` 拼接、`length`、`===` / `!==` 和 `console.log` 可用；索引、`slice`、模板插值和字符串方法未定义 | [字符串 RFC](strings.md)、[S2.1 验收](../../validation/s2-01-nir-schema-3-string.md) |
-| 静态对象（部分定义） | 静态形状、必填属性、对象字面量、字段读取和引用身份；对象 `===` 不比较内容 | [对象与数组 RFC](objects-arrays.md)、[S2.2 验收](../../validation/s2-02-objects.md) |
-| 数组与元组（部分定义） | 同质数组与定长元组；字面量按源码顺序求值，索引先求值数组再求值下标；`length` 返回当前元素个数；S4.4 `@tynel/collections` 提供独立复制的 `T[]` 辅助函数；数组越界按数据错误退出 6，元组越界在编译期拒绝；方法语法与数组 `===` 仍未开放 | [对象与数组 RFC](objects-arrays.md)、[S2.3 验收](../../validation/s2-03-arrays.md)、[S4.4 验收](../../validation/s4-04-collections-module.md) |
-| 可空联合（部分定义） | `T \| null` / `T \| undefined`；空值比较生成标签检查；前端缩窄后的成员读取由降低器显式拆箱；标签不一致按数据错误退出 6 | [联合与空值 RFC](unions-null.md)、[S2.4 验收](../../validation/s2-04-nullable-unions.md) |
-| 函数值（部分定义） | 无捕获箭头（表达式体或块体）与匿名函数表达式提升成合成具名函数；顶层函数值、函数类型参数/返回值和间接调用；函数值不能输出，也没有身份比较 | [函数与闭包 RFC](functions.md)、[S2.5 验收](../../validation/s2-05-function-values.md)、[S3.4 验收](../../validation/s3-04-block-functions.md) |
-| 泛型函数（部分定义） | 调用点从实参推断类型实参，按具体类型单态化成独立函数；NIR 不保留类型参数；泛型接口和约束驱动操作未定义 | [泛型 RFC](generics.md)、[S2.6 验收](../../validation/s2-06-generics.md) |
-| `boolean` | `true` / `false` 是独立标量；不做数字真假转换；`!` 只接受 `boolean` | [03.01 验收](../../validation/03-01-boolean.md) |
-| `void` | 只表示「没有值」；只能作为函数返回类型和调用语句的结果 | [输出格式](../../reference/output.md)、[02.06 验收](../../validation/02-06-void.md) |
-| 求值顺序 | 调用实参、二元操作数、条件与分支准备语句按源码顺序执行；右侧准备语句不能提前到左侧之前 | [降低器](../../reference/lowering.md)、[03.07 验收](../../validation/03-07-combine.md) |
-| 条件求值 | `if` 和 `while` 的条件必须是 `boolean`；条件只求值一次；未选中的分支不执行但照样检查 | [分支](../../reference/branches.md)、[03.03 验收](../../validation/03-03-branch.md) |
-| 返回路径 | 有值函数的每条路径都必须结束；`if` 只有两臂都结束才算覆盖 | [返回路径](../../reference/returns.md)、[03.04 验收](../../validation/03-04-returns.md) |
-| 布尔短路 | `&&` / `||` 左侧求值一次；未选中的右侧不执行；结果绑定到临时值 | [短路求值](../../reference/short-circuit.md)、[03.05 验收](../../validation/03-05-short.md) |
-| 三元式 | 条件求值一次；只有选中的分支执行；两臂必须同为标量、同一对象形状、同一数组或同一元组 | [三元式](../../reference/ternary.md)、[03.06 验收](../../validation/03-06-ternary.md) |
-| 声明与可变性 | `const` 不可赋值；`let` 必须带初值；赋值右值先求值再写入；简单赋值、`+=` / `-=` / `*=` / `/=` 与 `++` / `--` 只作为独立语句或 `for` 更新 | [声明与可变存储](../../reference/mutability.md)、[04.01 验收](../../validation/04-01-mutability.md)、[S3.12 验收](../../validation/s3-12-compound-assign-inc-dec.md) |
-| 循环与跳转 | `while` 每轮重新检查条件，可能零次执行；经典 `for`、同质数组 `for...of` 与至少执行一次的 `do...while` 可用；`break` / `continue` 无标签时作用于最近循环，带标签时跨层指向同名循环，`continue` 执行目标循环的更新或条件步骤；循环体有独立作用域 | [循环跳转](../../reference/jumps.md)、[04.03 验收](../../validation/04-03-while.md)、[S3.11 验收](../../validation/s3-11-labeled-loops.md) |
+| `number` 与数字字面量 | 固定为 IEEE 754 binary64；按 JavaScript `Number` 规则解析并在 NIR 保存 64 位位模式，不在后端重解析；负零、NaN 和正负无穷有固定行为 | [比较语义](../../reference/comparison.md)、[降低器](../../reference/lowering.md)、[03.02 验收](../../validation/03-02-compare.md) |
+| 算术、位运算与幂运算 | `+` `-` `*` `/` `%`、一元 `-x` / `+x` / `~x`、幂运算 `**` / `**=`（复用 ECMA-262 `tynel.math.pow` 原语）与 32 位位运算（`&` `\|` `^` `<<` `>>` `>>>` 及对应复合赋值，遵循 `ToInt32`/`ToUint32`）；左右操作数按源码顺序求值 | [降低器](../../reference/lowering.md)、[兼容性矩阵](../compatibility.md) |
+| 比较与严格相等 | `<` `<=` `>` `>=` 只接受 `number`；`===` `!==` 要求两侧类型兼容，对象与类实例比较引用身份，NaN 比较遵循 IEEE 754；永久拒绝宽松相等 `==` / `!=` | [比较语义](../../reference/comparison.md)、[03.02 验收](../../validation/03-02-compare.md) |
+| `string` 与模板字面量（部分定义） | UTF-16 code unit 存储；支持字面量、`+` / `+=` 拼接、`length`、`===` / `!==`、`console.log`、模板字符串插值（`` `...${expr}...` ``）与标签模板（`` tag`...${x}...` ``）；字符串处理由 `@tynel/text` 提供，字符串下标访问 `str[i]` 与原型方法仍处于 `deferred` | [字符串 RFC](strings.md)、[S2.1 验收](../../validation/s2-01-nir-schema-3-string.md)、[Grammar Inventory](../grammar-inventory-ts702.md) |
+| RE2 正则字面量（部分定义） | Stage 25.2 落地：支持线性时间 RE2 正则字面量 `/pattern/flags`（无状态 `i`/`m`/`s` 标志、`.test()`、`.source` 与 `RegExp` 传递），零 NIR/ABI 改动桥接 `@tynel/regex`；有状态或非 RE2 标志（`g`/`y`/`u`/`v`/`d`）与非法语法在能力层按 `cap.unsupported-regex-flag` / `cap.invalid-regex` 拒绝 | [Grammar Inventory](../grammar-inventory-ts702.md)、[兼容性矩阵](../compatibility.md) |
+| 静态对象（部分定义） | 静态形状、必填与可选属性、简写属性 `{ x, y }`、字段读写、对象展开 `{ ...a, ...b }`、解构与 `...rest`、递归对象/接口、`for...in` 静态键枚举、引用身份 `===`；对象字面量内联方法/访问器与动态计算属性名（除内置 `Symbol.*` 协议外）仍未开放 | [对象与数组 RFC](objects-arrays.md)、[S2.2 验收](../../validation/s2-02-objects.md)、[S7.5 验收](../../validation/s7-05-spread-and-in-narrowing.md) |
+| 数组与元组（部分定义） | 同质数组与定长/可变参数元组（含具名 `[x: T]` 与可选 `[y?: U]` 元组元素）；下标读写（数组越界按数据错误退出 `6` 且无部分写入，元组越界编译期拒绝）、`length`、展开 `[...xs]`、解构与空槽跳过；稀疏空槽 `[1, , 2]` 拒绝，集合操作通过 `@tynel/collections` 提供 | [对象与数组 RFC](objects-arrays.md)、[S2.3 验收](../../validation/s2-03-arrays.md)、[S7.5 验收](../../validation/s7-05-spread-and-in-narrowing.md) |
+| 联合、`null` 与 `undefined` | 多成员联合、可空联合、判别联合与字面量类型；支持 `typeof`、`in`、`instanceof`、用户类型守卫（`x is T`）与断言函数（`asserts x` / `asserts x is T`）控制流缩窄、`??` / `??=`、`?.` / `?.[]` / `?.()`、`switch` 穷尽检查；标签不一致按数据错误退出 `6` | [联合与空值 RFC](unions-null.md)、[类型系统规范](type-system.md)、[S2.4 验收](../../validation/s2-04-nullable-unions.md) |
+| 函数值、闭包与生成器（部分定义） | 顶层具名函数（含重载）、箭头函数（表达式体/块体/`void`/`async`）、函数表达式、词法闭包（可变 `let` 堆装箱捕获）、可选/默认/剩余参数与参数解构、间接调用、同步/异步生成器（`function*` / `async function*` / `yield` / `yield*`）；块内嵌套 `function` 声明、生成器函数表达式与 `Generator.next(arg)` 双向传参仍 `deferred` | [函数与闭包 RFC](functions.md)、[组合语义规范](compositional-semantics.md)、[S2.5 验收](../../validation/s2-05-function-values.md) |
+| 泛型（函数、接口、别名、类与方法） | 支持泛型函数、泛型接口、泛型类型别名、泛型类与泛型方法，`extends` 约束、默认类型参数、`in`/`out` 型变标注、显式与多轮上下文类型推导；按具体类型单态化，NIR 不保留类型参数；泛型函数的可选/默认/剩余参数仍 `deferred` | [泛型 RFC](generics.md)、[组合语义规范](compositional-semantics.md)、[S2.6 验收](../../validation/s2-06-generics.md) |
+| 高级类型系统与独立语义层（SEMA） | 独立语义检查器 `compiler/sema`（支持 `default` 与 `TYNEL_CHECKER=sema`），覆盖协归纳结构子类型与递归类型、交叉类型 `A & B`、`keyof T`、索引访问 `T[K]`、条件类型与 `infer`（含联合分布与型变感知合并）、映射类型（`±readonly`/`±?`/`as` 键重映射）、模板字面量类型与内置字符串变换（展开上限 `128`）、标准工具类型、`unknown` / `satisfies`、`typeof x`（`TypeQuery`）、多态 `this` 类型，以及确定性求值深度/缓存/步数预算（`maxEvalDepth=64`、`defaultMaxEvalSteps=10_000`） | [类型系统规范](type-system.md)、[兼容性矩阵](../compatibility.md) |
+| `boolean` 与 `void` | `true` / `false` 为独立标量，不做隐式真假转换，`!` 只接受 `boolean`；`void` 表示无值，一元 `void expr` 求值操作数并产生 `undefined` | [输出格式](../../reference/output.md)、[03.01 验收](../../validation/03-01-boolean.md)、[02.06 验收](../../validation/02-06-void.md) |
+| 求值顺序、条件与短路 | 调用实参、二元操作数、条件与分支准备语句按源码顺序求值；`if` / `while` 条件必须为 `boolean`；`&&` / `\|\|` / `??` 及对应逻辑复合赋值（`&&=` / `\|\|=` / `??=`）严格短路，三元式未选中分支不求值；有值函数每条路径必须返回 | [降低器](../../reference/lowering.md)、[分支](../../reference/branches.md)、[返回路径](../../reference/returns.md)、[短路求值](../../reference/short-circuit.md)、[三元式](../../reference/ternary.md) |
+| 声明、可变性与确定性资源释放 | 块级 `const` / `let`、模块级 `const`（禁止模块级 `let` 与 `var`）；独立赋值、复合赋值与 `++` / `--`（仅独立语句或 `for` 更新）；块级 `using` / `await using` 按严格 LIFO 顺序及异常展开调用 `[Symbol.dispose]` / `[Symbol.asyncDispose]` | [声明与可变存储](../../reference/mutability.md)、[04.01 验收](../../validation/04-01-mutability.md)、[S3.12 验收](../../validation/s3-12-compound-assign-inc-dec.md) |
+| 循环与跳转 | 函数/块内 `while`、`do...while`、经典 `for`、`for...in`（静态对象/类实例）、`for...of` / `for await...of`（数组、Generator、`[Symbol.iterator]`/`[Symbol.asyncIterator]`，含 Stage 25.3 解构循环变量 `for (const [k, v] of ...)` / `for (const { a, b } of ...)`）；支持无标签与带标签 `break` / `continue`（含穿透 `try/finally` 与 `using` 释放） | [循环跳转](../../reference/jumps.md)、[04.03 验收](../../validation/04-03-while.md)、[S3.11 验收](../../validation/s3-11-labeled-loops.md) |
 | 递归与调用层 | 直接递归和相互递归共用签名预登记规则；每层调用持有独立参数和局部值 | [递归与调用层](../../reference/recursion.md)、[04.05 验收](../../validation/04-05-recursion.md) |
-| 模块绑定 | 命名导入绑定到导出声明的完整身份；类型导入不产生运行时绑定 | [跨模块名称绑定](../../reference/module-bindings.md)、[05.04 验收](../../validation/05-04-bindings.md) |
-| 模块初始化 | 按源码导入顺序深度优先；共享依赖只执行一次；纯类型依赖不执行 | [初始化顺序](../../reference/init-order.md)、[05.05 验收](../../validation/05-05-init.md) |
-| 模块合并 | 全部模块合并成一个 NIR；模块函数加前缀，模块体变成 `__init$N`；入口按顺序调度 | [合并模块](../../reference/merged-program.md)、[05.06 验收](../../validation/05-06-merge.md) |
-| 输出 | `console.log` 只接受一个 `number`、`boolean` 或 `string`；有限值最短可回读，负零、NaN、正负无穷有固定拼写；字符串在输出边界转成 UTF-8 | [输出格式](../../reference/output.md)、[02.06 验收](../../validation/02-06-void.md) |
-| `@tynel/math` 与 Native ABI v1（部分定义） | 8 个编译期 binary64 常量与 22 个纯数学函数（命名与重命名导入），实参从左到右求值，`round` / `pow` / `min` / `max` 遵守 ECMA-262 与负零/NaN 规则；原生函数暂不可直接作函数值，全局 `Math` 保持拒绝 | [S4.1 规格](../../specs/s4-01-math-module/spec.md)、[S4.1 验收](../../validation/s4-01-math-module.md) |
-| `@tynel/text`（部分定义） | 21 个定长 UTF-16 纯文本函数（`slice`/`substring`/`indexOf`/`lastIndexOf`/前后缀/`trim`/`charAt`/`charCodeAt`/`fromCharCode`/`repeat`），保留孤立代理项、`NaN` 与 ECMA-262 空白集边界；`repeat` 非法次数按状态 `6` 退出，字符串下标与方法仍拒绝 | [S4.2 规格](../../specs/s4-02-text-module/spec.md)、[S4.2 验收](../../validation/s4-02-text-module.md) |
-| `@tynel/process` 与 `@tynel/io`（部分定义） | `@tynel/process` 提供 `argCount`、`argAt`（越界退出 `6`）与受控 `exit`；`@tynel/io` 提供按源码顺序的 UTF-8 `writeStdout*` 与 `writeStderr*`；`tynel run -- <args...>` 透传参数，stdin 与环境变量仍未定义 | [S4.3 规格](../../specs/s4-03-process-io-modules/spec.md)、[S4.3 验收](../../validation/s4-03-process-io-modules.md) |
-| `@tynel/collections`（部分定义） | 导出受控不变品牌类型 `List<T>`（纯类型导入、`*struct { items []T }` 引用身份 `===`/`!==`）与 `17` 个集合/数组函数（`alloc`/`read`/`mutate`/`pure` 副作用分类、ECMA-262 切片、非法下标/容量/空弹出退出 `6`）；`Map` / `Set`、`.push()` 与未确定泛型调用仍未定义 | [S4.4 规格](../../specs/s4-04-collections-module/spec.md)、[S4.4 验收](../../validation/s4-04-collections-module.md) |
-| `@tynel/path` 与 `@tynel/fs`（部分定义） | `@tynel/path` 提供 POSIX 纯词法路径常量/函数（UTF-16、`parse`/`format`、`ParsedPath`）；`@tynel/fs` 采用无异常扁平 `FsStatus` / `FsResult<T>` / `FsStat` 显式错误返回（UTF-8、`64 MiB` 读取上限、`EINVAL`/`ENOENT`/`EACCES`/`EISDIR`/`ENOTDIR`）；流句柄与二进制字节缓冲仍未定义 | [S4.5 规格](../../specs/s4-05-path-fs-modules/spec.md)、[S4.5 验收](../../validation/s4-05-path-fs-modules.md) |
-| `@tynel/time` 与标准库清单（部分定义） | `@tynel/time` 提供毫秒常量（`MILLISECOND`..`DAY`）、墙上/单调时钟与同步休眠（`clock` 副作用，非法休眠退出 `6`），以及无异常 `TimeResult<T>` / `UtcDateTime` 严格 UTC 历法与 RFC 3339 解析格式化（`[0000..9999]`）；`tynel-stdlib/1` 清单（9 模块、111 项 `tynel-native-abi/1` 绑定）经 `dump stdlib` 与 `release.json` v3 校验；本地时区与异步定时器仍未定义 | [S4.6 规格](../../specs/s4-06-time-stdlib-release/spec.md)、[S4.6 验收](../../validation/s4-06-time-stdlib-release.md)、[Stage 6 综合验收](../../validation/stage-6-tooling.md) |
-| `@tynel/test`（部分定义） | Stage 6 `S6.3` 新增第 9 个内置标准库模块，提供 10 项类型安全原生断言原语；`runtime/testrt` 在断言失败时以专用退出码 `7` 终止测试用例；与 `tynel test` 子进程隔离发现器配合工作 | [S6.3 规格](../../specs/s6-03-test-runner/spec.md)、[S6.3 验收](../../validation/s6-03-test-runner.md) |
-| 错误分类与语言级异常 | 源码错误（退出 1）、能力限制（退出 3）、数据错误（退出 6）、断言失败（退出 7）与未捕获语言级 `Error` 异常（退出 8）严格分界；支持 `try` / `catch` / `finally` / `throw`、内置 `Error`（含 `TypeError` / `RangeError` / `SyntaxError` / `ReferenceError` 及 `.ts` 源码栈回溯）与跨模块/跨闭包展开 | [错误模型 RFC](errors.md)、[S7.1 验收](../../validation/s7-01-errors-and-unwinding.md)、[S7.2 验收](../../validation/s7-02-error-subtypes-and-cross-boundary-unwinding.md) |
-| 一等类、继承与构造器模型 | 静态 `class`、`ClassExpression`、`constructor`、参数属性、`#private`/静态字段与 `static {}` 初始化块、单继承、`abstract`、`super(...)`/`super.m()`、`new.target`、一等构造器值（`new Ctor(...)`、`C1 === C2`、`x instanceof Ctor`）及静态虚表派发；编译期拒绝抽象类实例化与未绑定方法逃逸 | [一等类与构造器模型规范](classes-and-constructors.md)、[ADR 0009](../../decisions/0009-first-class-classes-rfc.md)、[ADR 0010](../../decisions/0010-nir-schema-7-and-runtime-abi-v3.md) |
-| 泛型、类、闭包与异步组合语义 | 泛型类/方法单态化与构造器工厂、箭头函数词法 `this` 与可变装箱捕获、`ClassExpression` 独立运行时身份、`async` 方法跨 `await` 的 `this` 存活与 `try/catch/finally` 异常转拒绝；GoFork 与 C99 双后端严格对拍 | [组合语义规范](compositional-semantics.md)、[泛型 RFC](generics.md)、[函数与闭包 RFC](functions.md) |
-| 展开（`spread`）与 `in` 缩窄 | 静态形状下的 `[...xs]`、`{ ...a, ...b }`、`fn(...args)` 调用点展开与静态字符串键 `"prop" in obj` 缩窄；保持从左到右求值与数组引用隔离 | [S7.5 验收](../../validation/s7-05-spread-and-in-narrowing.md) |
-| `enum`、函数重载与模块默认导出/`export *` | 确定性数字/字符串 `enum`（含 `switch` 穷尽检查）、同文件函数/方法重载、`export default` / 默认与混合导入、`export * from`（含冲突导出检测）；拒绝 `const enum`、计算成员与反向映射 | [S7.6 验收](../../validation/s7-06-enum-overloads-and-modules.md) |
-| 异步与结构化并发 | `async`/`await`、`Promise<T>`（单次落定与异常转拒绝）、`Promise.resolve/reject/all/race/allSettled`、`@tynel/async`（`Task`/`TaskGroup`/`CancellationToken`/`Deferred`/`Timer`/`Ticker`/`mapConcurrent`）与 `@tynel/sync`（`Channel`/`Select`/`Mutex`/`RWMutex`/`Semaphore`/`Cond`/`WaitGroup`/`Once`/`AtomicInt`/`AtomicBool`） | [异步与并发规范](async-concurrency.md)、[组合语义规范](compositional-semantics.md) |
-| 并发内存模型与对象身份 | DRF-SC 内存模型：冻结程序顺序、模块初始化、Task Spawn/Await、Deferred、Channel、Mutex/RWMutex/Semaphore/WaitGroup/Once 及 Atomic SeqCst 的 Happens-Before 偏序规则；静态对象与 `class` 实例保持引用身份（`===` 比较指针）与跨任务 GC 可见性 | [并发内存模型规范](memory-model.md)、[Runtime ABI 规范](../../reference/runtime-abi.md) |
+| 模块、命名空间与初始化 | ESM 相对 `.ts`/`.d.ts`、`@tynel/*` 与本地包导入导出（含默认导出、`export *`、`export * as ns` 聚合再导出与冲突检测）；`namespace` 确定性降级；模块按源码导入顺序深度优先初始化一次，合并为统一 NIR（Schema 7），纯类型导入不产生运行时绑定 | [跨模块名称绑定](../../reference/module-bindings.md)、[初始化顺序](../../reference/init-order.md)、[合并模块](../../reference/merged-program.md)、[S7.6 验收](../../validation/s7-06-enum-overloads-and-modules.md) |
+| 输出 | `console.log` 按固定格式输出 `number`、`boolean`、`string` 等基本值；有限值最短可回读，负零、NaN、正负无穷有固定拼写；字符串在输出边界转为 UTF-8 | [输出格式](../../reference/output.md)、[02.06 验收](../../validation/02-06-void.md) |
+| 错误分类与语言级异常 | 9 级进程退出码（`0` 成功、`1` 源码错误、`2` CLI 用法错误、`3` 能力限制、`4` 环境缺失、`5` 内部故障、`6` 数据错误、`7` 测试断言失败、`8` 未捕获语言级异常）严格分界；支持 `try` / `catch` / `finally` / `throw`、内置 `Error`（含 `TypeError` / `RangeError` / `SyntaxError` / `ReferenceError`、用户子类、`.ts` 源码栈回溯与 Runtime ABI v4 标准化 `TynelError.payload`）及跨模块/跨闭包/异步展开；禁止 `throw` 非 `Error` 值 | [错误模型 RFC](errors.md)、[S7.1 验收](../../validation/s7-01-errors-and-unwinding.md)、[S7.2 验收](../../validation/s7-02-error-subtypes-and-cross-boundary-unwinding.md)、[ADR 0011](../../decisions/0011-stage-24-language-and-abi-stabilization.md) |
+| 一等类、继承与构造器模型 | 静态 `class`、`ClassExpression`、`constructor`、参数属性、`#private` 字段/方法/访问器、静态字段与 `static {}` 初始化块、单继承、`abstract`、`super(...)` / `super.m()`、`new.target`、一等构造器类型（`new (...) => T` / `abstract new (...) => T` / `{ new (...): T }`）与构造器值（`new Ctor(...)`、`C1 === C2`、`x instanceof Ctor`）及静态虚表派发；编译期拒绝抽象类实例化与未绑定方法逃逸 | [一等类与构造器模型规范](classes-and-constructors.md)、[ADR 0009](../../decisions/0009-first-class-classes-rfc.md)、[ADR 0010](../../decisions/0010-nir-schema-7-and-runtime-abi-v3.md)、[ADR 0011](../../decisions/0011-stage-24-language-and-abi-stabilization.md) |
+| 泛型、类、闭包与异步组合语义 | 泛型类/方法单态化与构造器工厂、箭头函数词法 `this` 与可变装箱捕获、`ClassExpression` 独立运行时身份、`async` 方法跨 `await` 的 `this` 存活与 `try/catch/finally` 异常转拒绝；GoFork 与 C99 双后端（统一 Runtime ABI v4）严格对拍 | [组合语义规范](compositional-semantics.md)、[泛型 RFC](generics.md)、[函数与闭包 RFC](functions.md) |
+| 展开（`spread`）与 `in` 缩窄 | 静态形状下的 `[...xs]`、`{ ...a, ...b }`、`fn(...args)` 调用点展开与静态字符串键 `"prop" in obj` 缩窄；保持从左到右求值与数组引用隔离；泛型与原生调用点展开仍 `deferred` | [S7.5 验收](../../validation/s7-05-spread-and-in-narrowing.md) |
+| `enum` 与函数/方法重载 | 确定性数字/字符串 `enum`（含 `switch` 穷尽检查）、同文件函数/方法重载；`const enum`、运行时计算成员、反向映射与局部块内 `enum` 仍 `deferred` | [S7.6 验收](../../validation/s7-06-enum-overloads-and-modules.md) |
+| 异步与结构化并发 | `async`/`await`（含顶层 `await`）、`Promise<T>`（单次落定与异常转拒绝）、`Promise.resolve/reject/all/race/allSettled`、`@tynel/async`（`Task`/`TaskGroup`/`CancellationToken`/`Deferred`/`Timer`/`Ticker`/`mapConcurrent`/`runtimeStats`/`runtimeGc`）与 `@tynel/sync`（`Channel`/`Select`/`Mutex`/`RWMutex`/`Semaphore`/`Cond`/`WaitGroup`/`Once`/`AtomicInt`/`AtomicBool`） | [异步与并发规范](async-concurrency.md)、[组合语义规范](compositional-semantics.md) |
+| 并发内存模型与对象身份 | DRF-SC 内存模型：冻结程序顺序、模块初始化、Task Spawn/Await、Deferred、Channel、Mutex/RWMutex/Semaphore/WaitGroup/Once 及 Atomic SeqCst 的 Happens-Before 偏序规则；静态对象与 `class` 实例保持引用身份（`===` 比较指针）与跨任务 GC 可见性 | [并发内存模型规范](memory-model.md)、[Runtime ABI 规范](../../reference/runtime-abi.md)、[ADR 0011](../../decisions/0011-stage-24-language-and-abi-stabilization.md) |
+| `@tynel/*` 标准库与 Native ABI v1 | `tynel-stdlib/1` 包含 **17 个内置模块**、**333 项 `tynel-native-abi/1` 绑定**（零 Go 内部类型泄漏）：`@tynel/math`、`@tynel/text`（含 `StringBuilder`）、`@tynel/collections`（`List`/`Map`/`Set`，`SameValueZero` 与受控不变品牌句柄）、`@tynel/bytes`、`@tynel/encoding`、`@tynel/json`、`@tynel/regex`、`@tynel/crypto`、`@tynel/path`、`@tynel/fs`、`@tynel/io`、`@tynel/process`、`@tynel/time`、`@tynel/async`、`@tynel/sync`、`@tynel/net`、`@tynel/test` | [Release Manifest](../../release-manifest.json)、[兼容性矩阵](../compatibility.md)、[Stage 20 综合验收](../../validation/stage-20-language-and-runtime-integration.md) |
 
-标为「部分定义」的行只覆盖已经实现并通过验证的子集：字符串有最小闭环，对象有静态形状第一个切片，数组和元组有字面量、索引与长度，联合有可空两成员切片，函数值有无捕获箭头与间接调用切片，泛型有函数单态化切片；未覆盖部分不能从当前实现类推。
+标为「部分定义」的行只覆盖已经实现并通过验证的受控子集；每个多上下文 AST 节点的细粒度支持与受限边界（114 条 `GrammarForm` 及可执行测试证据）均以 [TypeScript 7.0.2 Grammar Inventory](../grammar-inventory-ts702.md) 为唯一真源，未覆盖部分不得从当前实现类推。
 
-## 3. 未定义的语义
+## 3. 未定义、延期与边界语义
 
-以下领域尚未形成完整的 Tynel 规范，或仅处于 Stage 6B 规划状态。实现中出现的任何布局、指针或运行时行为都只是当前后端选择，不能作为语言语义引用。Stage 2 的五份 RFC 已经确认；Stage 3 与 Stage 4–6 已验收项已回填至第 2 节与[兼容性矩阵](../compatibility.md)；Stage 6B 的 14 个工作包边界见 [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md) 与 [Stage 6B 实施计划](../../plans/stage-6b.md)，在未实现并验收前仍维持当前拒绝或未定义状态。
+以下领域尚未纳入当前冻结基线（NIR Schema 7 / Runtime ABI v4），或属于明确拒绝/不纳入目标的边界。在通过独立 RFC/ADR 并完成六层门禁验收前，均维持当前显式拒绝状态（详见 [Grammar Inventory 缺口台账](../grammar-inventory-ts702.md#2-已审计的真实缺口台账planned--deferred)）。
 
-| 领域 | 状态 | 必须先决定的问题 | 决策入口 |
+| 领域 | 状态 | 必须先决定的问题 / 边界说明 | 决策入口 |
 | --- | --- | --- | --- |
-| 对象模型（扩展） | 已确认（S3.9 已实现可选属性；写入与递归规划于 `S6B.1`/`S6B.4`） | 字段写入求值顺序与局部变更（`S6B.1`）；递归对象/接口（`S6B.4`）；显式 `undefined` 字段值与结构性放宽 | [对象与数组 RFC](objects-arrays.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
-| 数组模型（扩展） | 已确认（下标写入规划于 `S6B.1`） | 数组下标原位写入与越界无部分写入不变量（`S6B.1`）；方法语法、扩容与身份比较；首版只做同质字面量、索引和长度 | [对象与数组 RFC](objects-arrays.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
-| 联合、`null` 与 `undefined`（扩展） | 已确认（多成员/判别联合与 `switch` 规划于 `S6B.5`） | 字面量类型、多成员/判别联合、`tag` 与 `typeof` 缩窄及 `switch` 语义（`S6B.5`）；嵌套链；显式 `undefined` 字段值与 `in` 缩窄 | [联合与空值 RFC](unions-null.md)、[ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md) |
-| 函数值、闭包与参数/模块装配（扩展） | 已确认（`S6B.3`/`S6B.6`/`S6B.7`） | 模块级 `const` 函数内读取与 `Globals`（`S6B.3`）；默认/剩余参数与解构/再导出（`S6B.6`）；`void` 匿名函数、闭包装箱捕获与循环变量作用域（`S6B.7`） | [函数与闭包 RFC](functions.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
-| 泛型表示（扩展） | 已确认（泛型接口与类型别名规划于 `S6B.4`） | 泛型接口与泛型别名单态化（`S6B.4`）；显式类型实参、默认类型参数与约束驱动操作 | [泛型 RFC](generics.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
-| 一元取负 `-x`、取余 `%` 与 32 位位运算 | 已计划（`S6B.2`） | `math.Mod` 与 `-0`/`NaN` 边界、ECMA-262 `ToInt32`/`ToUint32` 与移位掩码（`S6B.2`）；`bigint` 与定宽整数继续延后 | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
-| 模板插值与工程级 `@tynel/*` 标准库扩展 | 已计划（`S6B.6`、`S6B.8`–`S6B.12`） | 模板插值格式化边界（`S6B.6`）；`Map`/`Set` `SameValueZero`（`S6B.8`）；`StringBuilder`/UTF-8 换算（`S6B.9`）；`Bytes`/SHA-256/`fs` 二进制（`S6B.10`）；无反射 `JsonValue`（`S6B.11`）；stdin 与受控 `exec`（`S6B.12`） | [ADR 0006](../../decisions/0006-bootstrap-readiness-language-and-stdlib.md)、[Stage 6B 计划](../../plans/stage-6b.md) |
-| 异步、结构化并发与内存模型 | 已转正（见第 2 节 Stage 24 冻结基线） | 已完成 `async`/`await`、`@tynel/async`、`@tynel/sync` 与 DRF-SC Happens-Before 内存模型双后端冻结 | [并发内存模型规范](memory-model.md)、[异步与并发规范](async-concurrency.md) |
-| FFI 与 Native ABI | 部分定义（Stage 6B/7 保持 196 项绑定零破坏兼容） | `tynel-native-abi/1` 向后兼容增补；通用 C FFI 与跨语言生命周期待后续切片 | [Stage 7 综合验收](../../validation/stage-7-errors-and-syntax.md) |
-| 高级类型演算与自有类型检查器 | 已计划（规划于 Stage 9） | 自有 Checker 下的交叉/`keyof`/索引访问/映射类型与泛型约束（Stage 9）；`bigint` 延后 | [ADR 0007](../../decisions/0007-defer-bootstrap-and-language-completeness-roadmap.md) |
+| JSX / TSX（14 项 AST/Token 节点） | `deferred` | 独立 UI/跨端组件语义与渲染协议，保留给独立 RFC | [Grammar Inventory](../grammar-inventory-ts702.md) |
+| 装饰器（`Decorator`） | `deferred` | 类/方法/字段/访问器/参数装饰器的编译期元编程与执行时机语义 | [Grammar Inventory](../grammar-inventory-ts702.md) |
+| `BigInt`（`BigIntLiteral` / `BigIntKeyword`） | `deferred` | 任意精度整数表示、NIR 编码、跨后端 ABI 与运算符语义（类型枚举已预留 `KindBigInt`） | [Grammar Inventory](../grammar-inventory-ts702.md) |
+| 通用 `symbol` 与 `unique symbol` | `deferred` | 除内置 `Symbol.iterator`/`asyncIterator`/`dispose`/`asyncDispose` 协议外，通用符号值与身份语义尚未定义 | [Grammar Inventory](../grammar-inventory-ts702.md) |
+| 动态索引与可调用对象类型签名 | `deferred` | 动态索引签名 `{ [k: string]: V }`（推荐改用 `Map<K, V>`）与可调用对象接口签名 `{ (x: T): R }` 的静态布局语义 | [Grammar Inventory](../grammar-inventory-ts702.md) |
+| 对象字面量方法/访问器与字符串下标 | `deferred` | 对象字面量内联方法/getter/setter（`{ m() {}, get x() {} }`）及字符串下标访问 `str[i]`（当前使用 `@tynel/text`） | [Grammar Inventory](../grammar-inventory-ts702.md) |
+| 其余延期语法形态 | `deferred` | `accessor` 自动访问器、`import defer`、`ImportType`、`ImportAttributes`（`with { ... }`）、`debugger`、构造器外 `new.target` 与 `import.meta`、模块顶层控制流、局部块内嵌套 `function`/`class`/`enum`、`const enum`、泛型函数可选/默认/剩余参数与 `Generator.next(arg)` | [Grammar Inventory](../grammar-inventory-ts702.md) |
+| 通用 C FFI 与外部原生扩展 | 未定义 | `tynel-native-abi/1` 当前仅承载受控内置标准库（333 项绑定向后兼容演进）；面向用户代码的通用 C FFI 与跨语言生命周期管理待独立 RFC | [Runtime ABI 规范](../../reference/runtime-abi.md) |
+| 类型逃逸、宽松相等与动态 JS 特性 | 不适用 / `rejected` | `any`、`as`/`<T>x`/`x!`、`==`/`!=`、`var` 为永久拒绝红线；`with`、`delete`、`eval`、CommonJS `import = require` / `export =`、UMD `export as namespace` 永久不纳入目标 | [语言宪章](../../../LANGUAGE.md) |
 
 ## 4. 语义文档的最低内容
 

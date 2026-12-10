@@ -60,22 +60,22 @@
 > 细粒度 Grammar Form（Schema v2）：已为 **46** 个多上下文 `ast.Kind` 拆出 **114** 条独立 `GrammarForm`（`63` 条 `supported`、`51` 条显式受限/拒绝/延期），全部 **114/114** 条 Form 均已绑定并经 AST 核验可执行测试证据（共 **152** 条绑定，覆盖 `30` 个测试文件 / `51` 个测试函数），详见 [grammar-inventory-ts702.md](grammar-inventory-ts702.md#3-多上下文-ast-kind-的-grammar-form-细粒度矩阵)。
 <!-- grammar-inventory:compatibility-summary:end -->
 
-### 3.2 Stage 22 `planned` 缺口清零结论（0 项剩余）
+### 3.2 Stage 22–25 `planned` 缺口清零与特性演进结论（0 项剩余）
 
-Stage 22 Wave A–E（`S22.0`、`S22.1`、`S22.2a/b`、`S22.3`、`S22.4`）已全部收口：完成了 `ImportAttributes` / `ImportAttribute` 显式拒绝（`cap.unsupported-syntax`），`ClassExpression` 经 RFC [0009-first-class-classes-rfc.md](../decisions/0009-first-class-classes-rfc.md) 评估转入 `deferred`，以及 `ShorthandPropertyAssignment`、`EmptyStatement`、`NamespaceExport`、`||=`、`&&=`、`??=`、`**`、`**=`、`NamedTupleMember`、`OptionalType`、`TypeQuery`、`ThisType`、`VoidExpression`、`ClassStaticBlockDeclaration`、`TaggedTemplateExpression` 共 15 项缺口落地（全部保持 NIR Schema 6 零扩展与零 `runtime` 改动）。当前覆盖矩阵中 `planned` 缺口已清零（`0` 项）。
+Stage 22 Wave A–E 已将矩阵中 `planned` 缺口清零（`0` 项）；随后 **Stage 23** 落地一等类值与构造器模型（`ClassExpression`、`ConstructSignature`、`ConstructorType` 及构造器内 `MetaProperty` `new.target`，升级至 NIR Schema 7），**Stage 24** 经 [ADR 0011](../decisions/0011-stage-24-language-and-abi-stabilization.md) 正式冻结 NIR Schema 7 与跨后端 Runtime ABI v4，**Stage 25** 进一步在零 NIR/ABI 改动下落地线性时间 RE2 正则字面量（`RegularExpressionLiteral` 桥接 `@tynel/regex`）与 `for...of` / `for await...of` 解构循环变量。
 
-### 3.3 已支持核心语言能力速览（108 项 `parse-tree` + 56 项语义 Token）
+### 3.3 已支持核心语言能力速览（112 项 `parse-tree` + 57 项语义 Token）
 
-- **基础值与复合结构**：`number`（IEEE 754 binary64）、`boolean`、`string`（UTF-16 码元、模板插值与标签模板 `` tag`...${x}...` ``）、`null`/`undefined`/`void`/`never`、静态对象（读写、递归、可选属性、简写属性 `{ x, y }`、展开 `{...a}`）、同质数组（读写、越界退出码 `6`、展开 `[...xs]`）、定长/可变参数元组、确定性数字/字符串 `enum`。
-- **声明、函数与类**：顶层函数、泛型函数/类/方法、函数与方法重载、可选/默认/剩余参数、箭头函数与函数表达式、词法闭包（可变 `let` 堆装箱）、解构与 `...rest`、`class`（继承、抽象类、`super`、`instanceof`、`get`/`set` 访问器、`#private` 私有字段/方法/访问器、`static { ... }` 静态代码块、`Error` 子类）、`namespace`（确定性 `$ns$` 降级）、用户侧 `.d.ts` 类型消费。
-- **表达式与控制流**：算术/取余/幂运算 `**`（GoFork 复用 `tynel.math.pow` 原语）/32 位位运算、严格比较、短路逻辑、三元式、`??`、`?.`/`?.[]`/`?.()`、独立赋值与复合赋值（含幂赋值 `**=` 与短路逻辑赋值 `||=`/`&&=`/`??=`）/`++`/`--`、一元 `void expr`、`typeof`/`in`/`instanceof` 缩窄、`satisfies`、空语句 `;`、`if`/`else`、`while`/`do...while`/`for`/`for...of`/`for await...of`/`for...in`、`switch`（穷尽检查）、循环标签、`try`/`catch`/`finally`/`throw`、`async`/`await` 与 `Promise<T>`、`function*`/`async function*`/`yield`/`yield*`、块级 `using`/`await using`（严格 LIFO 与异常展开）。
+- **基础值与复合结构**：`number`（IEEE 754 binary64）、`boolean`、`string`（UTF-16 码元、模板插值与标签模板 `` tag`...${x}...` ``）、线性时间 RE2 正则字面量（`/pattern/flags`，支持无状态 `i`/`m`/`s` 标志、`.test()`、`.source` 与 `RegExp` 传递）、`null`/`undefined`/`void`/`never`、静态对象（读写、递归、可选属性、简写属性 `{ x, y }`、展开 `{...a}`）、同质数组（读写、越界退出码 `6`、展开 `[...xs]`）、定长/可变参数元组、确定性数字/字符串 `enum`。
+- **声明、函数与一等类**：顶层函数、泛型函数/类/方法、函数与方法重载、可选/默认/剩余参数、箭头函数与函数表达式、词法闭包（可变 `let` 堆装箱）、解构与 `...rest`、`class` 与一等类值（`ClassExpression`、`new.target`、构造器类型 `new (...) => T` 与构造器签名、继承、抽象类、`super`、`instanceof`、`get`/`set` 访问器、`#private` 私有字段/方法/访问器、`static { ... }` 静态代码块、`Error` 子类）、`namespace`（确定性 `$ns$` 降级）、用户侧 `.d.ts` 类型消费。
+- **表达式与控制流**：算术/取余/幂运算 `**`（复用 `tynel.math.pow` 原语）/32 位位运算、严格比较、短路逻辑、三元式、`??`、`?.`/`?.[]`/`?.()`、独立赋值与复合赋值（含幂赋值 `**=` 与短路逻辑赋值 `||=`/`&&=`/`??=`）/`++`/`--`、一元 `void expr`、`typeof`/`in`/`instanceof` 缩窄、`satisfies`、空语句 `;`、`if`/`else`、`while`/`do...while`/`for`/`for...of`/`for await...of`（含 Stage 25.3 解构循环变量）/`for...in`、`switch`（穷尽检查）、循环标签、`try`/`catch`/`finally`/`throw`、`async`/`await` 与 `Promise<T>`、`function*`/`async function*`/`yield`/`yield*`、块级 `using`/`await using`（严格 LIFO 与异常展开）。
 - **模块与 Tynel 扩展**：相对 `.ts`/`.d.ts` ESM 导入导出（含 `export * as ns from ...` 聚合命名空间再导出）、`@tynel/*` 17 个内置标准库模块、本地包（`tynel.json`/`tynel.lock`）、不变品牌值类型（`List`/`Map`/`Set`/`Bytes`/`StringBuilder`）及 9 级进程退出码（`0`–`8`）。
 
 ### 3.4 永久拒绝与延期边界
 
 - **永久 `rejected`（7 项）**：`AnyKeyword`（`cap.any`）、`AsExpression` / `TypeAssertionExpression` / `NonNullExpression`（`cap.type-escape`）、`EqualsEqualsToken` / `ExclamationEqualsToken`（`cap.bad-operator`）、`VarKeyword`（`cap.unsupported-syntax`）。
 - **永久 `not-targeted`（5 项）**：`WithStatement`、`DeleteExpression`、`ImportEqualsDeclaration`、`ExternalModuleReference`、`NamespaceExportDeclaration`（以及 `eval`、动态 `Function`、CommonJS `require`、npm/Node 宿主兼容）。
-- **`deferred` 待独立 RFC（31 项）**：JSX/TSX（14 项含文本 Token）、`Decorator`、`BigInt`（2 项）、`RegularExpressionLiteral`、`SymbolKeyword`、`AccessorKeyword`、`DeferKeyword`、`CallSignature`、`ConstructSignature`、`IndexSignature`、`ConstructorType`、`ClassExpression`（RFC 0009）、`ImportType`、`MetaProperty`、`DebuggerStatement`、`ImportAttributes`（2 项）。
+- **`deferred` 待独立 RFC（26 项：19 项 `parse-tree` + 7 项语义 Token）**：JSX/TSX（14 项含文本 Token）、`Decorator`、`BigInt`（2 项：`BigIntLiteral`、`BigIntKeyword`）、`SymbolKeyword`、`AccessorKeyword`、`DeferKeyword`、`CallSignature`、`IndexSignature`、`ImportType`、`DebuggerStatement`、`ImportAttributes`（2 项）。（注：`ClassExpression`、`ConstructSignature`、`ConstructorType` 已在 Stage 23 晋升 `supported`；`MetaProperty` 与 `RegularExpressionLiteral` 已按上下文拆分为 `partial`，分别支持构造器内 `new.target` 与无状态 RE2 `i`/`m`/`s` 标志。）
 
 ---
 
@@ -114,19 +114,19 @@ Stage 22 Wave A–E（`S22.0`、`S22.1`、`S22.2a/b`、`S22.3`、`S22.4`）已�
 
 ## 5. Go Runtime / Tynel Runtime 能力矩阵
 
-> 审计范围：`runtime/*`（18 个包）与 `compiler/stdlib/declarations/*.d.ts`（17 个模块，322 项 Native ABI 绑定）。所有公共 API 经 `compiler/stdlib/governance_audit_test.go` 守卫零 Go 内部类型泄漏。
+> 审计范围：`runtime/*`（18 个包）与 `compiler/stdlib/declarations/*.d.ts`（17 个模块，**333 项** `tynel-native-abi/1` 绑定）。所有公共 API 经 `compiler/stdlib/governance_audit_test.go` 守卫零 Go 内部类型泄漏。
 
 | Go Runtime 能力域 | Go 底层能力 | Tynel 公共契约 | 状态 | 说明 |
 | --- | --- | --- | --- | --- |
-| GC、对象分配与生命周期 | Go 三色并发 GC、写屏障 | GC 可见对象/数组/闭包布局（ABI v1）、`using`/`await using` 接入 `ResourceScope` | `supported` | `GOGC=1` 高频 GC 压测与 S21-B 句柄销毁回收测试通过 |
-| 异步结果与任务调度 | goroutine 调度器 | `Promise<T>`、`async`/`await`、`@tynel/async`（44 项：`Task<T>`、`TaskGroup`、`Timer`、`Ticker`、`RuntimeStats`） | `supported` | 严格禁止泄漏 goroutine；含取消/超时与 S21 竞态加固 |
+| GC、对象分配与生命周期 | Go 三色并发 GC、写屏障 | 跨后端统一 Runtime ABI v4（`tynel-runtime-abi/4`，兼容 `v1..v4`）GC 可见对象/数组/闭包/容器句柄布局、`using`/`await using` 接入 `ResourceScope` | `supported` | `GOGC=1` 高频 GC 压测、S21-B 句柄销毁回收与 C99 ASan+UBSan 压测通过 |
+| 异步结果与任务调度 | goroutine 调度器 | `Promise<T>`、`async`/`await`、`@tynel/async`（46 项：`Task<T>`、`TaskGroup`、`Deferred`、`Timer`、`Ticker`、`RuntimeStats`） | `supported` | 严格禁止泄漏 goroutine；含取消/超时与竞态加固 |
 | 通道与多路选择 | Go `chan`、`select` | `@tynel/sync`（`Channel<T>`、`SelectCase`、零 `reflect` 异构 `Select`） | `supported` | 含 `selectRecv`/`selectSend`/`selectTimeout`/`selectWait`/`selectTry` |
-| 同步原语 | `sync.Mutex`/`RWMutex`/`WaitGroup`/`Once`/`Cond`/信号量 | `@tynel/sync`（6 类原语共 27 项操作） | `supported` | 零额外协程泄漏、受控 `Error` 校验与显式销毁生命周期 |
-| 原子操作与内存模型 | `sync/atomic`、Go Memory Model | `@tynel/sync`（`AtomicInt`/`AtomicBool` 11 项顺序一致原语） | `supported` | `AtomicInt` 严格限制在 `±(2^53-1)` 安全整数范围，溢出抛 `RangeError` |
-| 定时器与周期触发 | `time.Timer`、`time.Ticker` | `@tynel/time` + `@tynel/async`（`Timer`、`Ticker`） | `supported` | 基于 `AfterFunc` 零额外协程泄漏 |
-| 网络、文件、路径、进程与 I/O | netpoller、`net`/`crypto/tls`/`net/http`、`os`/`os/exec` | `@tynel/net`（25）、`@tynel/fs`（21）、`@tynel/path`（15）、`@tynel/process`（11）、`@tynel/io`（8） | `supported` | S21 已修复 Windows `ReadDir` `ENOTDIR`、文件读写与路径规范化 |
-| 文本、集合、字节、编码、正则、JSON、加密、数学、测试 | Go stdlib 与线性正则/UTF-16 实现 | `@tynel/text`（46）、`@tynel/collections`（41）、`@tynel/math`（30）、`@tynel/bytes`（18）、`@tynel/json`（17）、`@tynel/encoding`（16）、`@tynel/regex`（13）、`@tynel/test`（10）、`@tynel/crypto`（3） | `supported` | 全部通过零 Go 类型泄漏审计 |
-| 运行时观测与诊断 | `runtime.MemStats`、`pprof`、DWARF | `tynel debug`/`profile`、`@tynel/async` `runtimeStats()` 与 `runtimeGc()` | `supported` | S21-B 明确 `activeTasks` 空闲归零契约 |
+| 同步原语 | `sync.Mutex`/`RWMutex`/`WaitGroup`/`Once`/`Cond`/信号量 | `@tynel/sync`（6 类原语，连同通道/原子共 72 项导出） | `supported` | 零额外协程泄漏、受控 `Error` 校验与显式销毁生命周期 |
+| 原子操作与内存模型 | `sync/atomic`、Go Memory Model | `@tynel/sync`（`AtomicInt`/`AtomicBool` 顺序一致原语） | `supported` | `AtomicInt` 严格限制在 `±(2^53-1)` 安全整数范围，溢出抛 `RangeError` |
+| 定时器与周期触发 | `time.Timer`、`time.Ticker` | `@tynel/time`（16）+ `@tynel/async`（`Timer`、`Ticker`） | `supported` | 基于 `AfterFunc` 零额外协程泄漏 |
+| 网络、文件、路径、进程与 I/O | netpoller、`net`/`crypto/tls`/`net/http`、`os`/`os/exec` | `@tynel/net`（25）、`@tynel/fs`（21）、`@tynel/path`（15）、`@tynel/process`（11）、`@tynel/io`（8） | `supported` | 覆盖 Windows `ReadDir` `ENOTDIR`、文件读写与路径规范化 |
+| 文本、集合、字节、编码、正则、JSON、加密、数学、测试 | Go stdlib 与线性正则/UTF-16 实现 | `@tynel/text`（46）、`@tynel/collections`（41）、`@tynel/math`（30）、`@tynel/bytes`（18）、`@tynel/json`（17）、`@tynel/encoding`（16）、`@tynel/regex`（13，Stage 25.2 正则字面量桥接）、`@tynel/test`（10）、`@tynel/crypto`（3） | `supported` | 全部通过零 Go 类型泄漏审计 |
+| 运行时观测与诊断 | `runtime.MemStats`、`pprof`、DWARF | `tynel debug`/`profile`、`@tynel/async` `runtimeStats()` 与 `runtimeGc()` | `supported` | 明确 `activeTasks` 空闲归零契约 |
 
 ---
 
@@ -134,13 +134,13 @@ Stage 22 Wave A–E（`S22.0`、`S22.1`、`S22.2a/b`、`S22.3`、`S22.4`）已�
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
-| CLI 核心（`version`/`check`/`build`/`run`/`build-ir`/`dump`） | `supported` | 退出码 `0`–`8` 与 `--diagnostics=json` 稳定；`run`/`build` 默认目标自动匹配当前宿主平台 |
-| 开发工具链（`init`/`pkg`/`fmt`/`test`/`doc`/`lsp`/`debug`/`profile`） | `supported` | 已完成 Stage 17–21 语法与 17 个标准库模块全量回归适配（含 Windows 大小写不敏感 LSP VFS） |
-| `gofork` 生产后端 | `supported` | 覆盖全部 NIR Schema 7 操作码（含一等类 `OpClass`/`OpConstruct`/`OpInstanceOf`）与 17 个 `@tynel/*` 模块（`TypeKindIntersect` 在 SEMA/Lower 展平） |
-| `c99` 差分后端 | `supported`（受控子集） | 遵循 Runtime ABI v3，支持基础类型、控制流、对象/数组/元组/联合、字符串、闭包、异常与一等类值（Arena 内存模型）；对 `async`/`Promise`、`OpNative`、`OpToString` 与集合句柄通过 `FeatureMatrix` 构建前显式拒绝 |
+| CLI 核心（`version`/`check`/`build`/`run`/`build-ir`/`dump`/`toolchain`） | `supported` | 退出码 `0`–`8` 与 `--diagnostics=json` 稳定；`run`/`build` 默认目标自动匹配当前宿主平台 |
+| 开发工具链（`init`/`pkg`/`fmt`/`test`/`doc`/`lsp`/`debug`/`profile`） | `supported` | 已完成 Stage 17–25 语法与 17 个标准库模块全量回归适配（含 Windows 大小写不敏感 LSP VFS） |
+| `gofork` 生产后端 | `supported` | 遵循冻结的 `tynel-runtime-abi/4` 与 `tynel-nir/7`，FeatureMatrix `Types 14/14`（`intersection` 在 SEMA/Lower 展平为 `limited`）、`Stmts 28/28`、`Exprs 32/32`、`Features 14/14`，覆盖全部 17 个 `@tynel/*` 模块 |
+| `c99` 差分后端 | `supported` | 遵循统一冻结的 `tynel-runtime-abi/4` 与 `tynel-nir/7`，FeatureMatrix `Types 13/14`（仅 `intersection` 由 SEMA/Lower 展平）、`Stmts 28/28`、`Exprs 32/32`、`Features 16/16`；完整支持基础类型、控制流、对象/数组/元组/联合、字符串、`OpToString`、闭包、异常、一等类值、`async`/`Promise`、`OpNative` 与可变容器句柄（含 Arena + GC 内存模型与 Unix ASan+UBSan 压测） |
 | `darwin/arm64` | `supported` | Tier 1（本地与 CI 实机编译运行全量验证） |
-| `linux/amd64`、`windows/amd64` | `supported`（CI 实机） | Stage 21 已打通 Linux ELF 与 Windows 原生测试/C99/自举 CI 门禁 |
-| `linux/arm64`、`darwin/amd64` | `planned` | 纯 Go `CGO_ENABLED=0` 交叉编译通过，晋升 Tier 1 需补齐持续实机运行门禁 |
+| `linux/amd64`、`linux/arm64`、`windows/amd64` | `supported`（CI 实机） | Tier 2（已接入 `tier1-matrix.yml` 多平台实机原生测试、C99 差分与自举 CI 门禁） |
+| `darwin/amd64` | `planned` | 纯 Go `CGO_ENABLED=0` 交叉编译通过，晋升 Tier 1/2 需补齐持续实机运行门禁 |
 
 ---
 
@@ -153,9 +153,9 @@ Stage 22 Wave A–E（`S22.0`、`S22.1`、`S22.2a/b`、`S22.3`、`S22.4`）已�
 3. **工具链与双后端回归**：运行 `compiler/format`、`compiler/docgen`、`internal/lsp` 与 `internal/backend/...` 测试，确认无崩溃与差分回归。
 4. **文档同步**：同步更新本文件、`ROADMAP.md` 与 `docs/validation/` 实测记录后方可合入。
 
-## 8. 并发内存模型与 Happens-Before 契约（Stage 19 `S19.5`）
+## 8. 并发内存模型与 Happens-Before 契约（Stage 24 冻结，见 [ADR 0011](../decisions/0011-stage-24-language-and-abi-stabilization.md)）
 
-Tynel 并发程序运行在 Go 内存模型之上，全部公开同步与原子原语提供如下跨任务 **happens-before** 保证（无同步原语保护的并发读写构成数据竞争，属于未定义行为）：
+Tynel 采用 DRF-SC 并发内存模型（完整 15 条规则见 [并发内存模型规范](semantics/memory-model.md)），全部公开同步与原子原语提供如下跨任务 **happens-before** 保证（无同步原语保护的并发读写构成数据竞争，属于未定义行为）：
 
 1. **任务派发与汇合（`@tynel/async`）**：`taskSpawn` / `taskGroupSpawn` happens-before 子任务体开始执行；子任务落定 happens-before 对应 `taskAwait` / `taskGroupWait` 返回。
 2. **通道与多路选择（`@tynel/sync`）**：向 `Channel<T>` 发送值（含 `selectSend`）happens-before 对应 `channelRecv` / `channelTryRecv` / `selectRecv` 返回；`channelClose` happens-before 观察到 `closed === true` 的接收返回。
