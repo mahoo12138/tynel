@@ -69,7 +69,7 @@ func TestIsolatedPasteboardRoundTrip(t *testing.T) {
 
 func TestSettledWindowSleeps(t *testing.T) {
 	var ticks atomic.Int32
-	pump := newFramePump(0, func() {
+	pump := newFramePump(0, 0, func() {
 		ticks.Add(1)
 	})
 	defer pump.Invalidate()

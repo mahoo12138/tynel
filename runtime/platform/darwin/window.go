@@ -360,7 +360,11 @@ func (b *Backend) CreateWindow(opts platform.WindowOptions) (platform.Window, er
 			size:       platform.Size{Width: opts.Width, Height: opts.Height},
 			scale:      scale,
 		}
-		w.pump = newFramePump(nsView, func() {
+		if opts.Visible {
+			objc.Send(nsWin, objc.RegisterSelector("makeKeyAndOrderFront:"), 0)
+		}
+
+		w.pump = newFramePump(nsView, nsWin, func() {
 			sz := w.ContentSize()
 			b.pushEvent(platform.Event{
 				Kind:        platform.EventFrameTick,
@@ -370,6 +374,7 @@ func (b *Backend) CreateWindow(opts platform.WindowOptions) (platform.Window, er
 				Scale:       w.ScaleFactor(),
 				TimestampNs: time.Now().UnixNano(),
 			})
+			b.wakeEventLoop()
 		})
 
 		winRegistryMu.Lock()
@@ -380,10 +385,6 @@ func (b *Backend) CreateWindow(opts platform.WindowOptions) (platform.Window, er
 		b.mu.Lock()
 		b.windows[id] = w
 		b.mu.Unlock()
-
-		if opts.Visible {
-			objc.Send(nsWin, objc.RegisterSelector("makeKeyAndOrderFront:"), 0)
-		}
 	})
 	return w, nil
 }
@@ -450,6 +451,13 @@ func (w *Window) IsFrameLoopActive() bool {
 		return false
 	}
 	return w.pump.IsActive()
+}
+
+func (w *Window) ConsumeFrameRequest() bool {
+	if w.pump == nil {
+		return false
+	}
+	return w.pump.ConsumePollRequest()
 }
 
 func (w *Window) NativeLayer() uintptr { return uintptr(w.metalLayer) }
