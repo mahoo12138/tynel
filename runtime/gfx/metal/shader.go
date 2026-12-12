@@ -1,6 +1,8 @@
 package metal
 
 import (
+	"encoding/binary"
+	"fmt"
 	"math"
 	"unsafe"
 
@@ -15,14 +17,14 @@ const (
 	primKindGlyphBGRA uint32 = 4
 )
 
-// GpuPrimitive 与 MSL 中的 struct GpuPrimitive 严格 16 字节对齐、逐字段匹配（总计 112 字节）。
+// GpuPrimitive 与 MSL 中的 struct GpuPrimitive 严格 16 字节对齐、逐字段匹配（总计 96 字节）。
 type GpuPrimitive struct {
 	Bounds [4]float32 // x, y, w, h (逻辑坐标；Shadow 已包含 spread)
 	Color0 [4]float32 // bgColor / shadowColor / startColor (非预乘 0..1)
 	Color1 [4]float32 // borderColor / endColor (非预乘 0..1)
 	Radii  [4]float32 // tl, tr, br, bl
 	Params [4]float32 // Quad:(borderWidth, cornerStyle, 0, 0) / Shadow:(blurRadius, 0, 0, 0) / Gradient:(angleRad, kind, 0, 0)
-	Kind   uint32     // 0=Quad, 1=Shadow, 2=Gradient
+	Kind   uint32     // 0=Quad, 1=Shadow, 2=Gradient, 3=GlyphR8, 4=GlyphBGRA
 	Pad0   uint32
 	Pad1   uint32
 	Pad2   uint32
@@ -69,32 +71,32 @@ type drawBatch struct {
 
 // buildBatches 将 Scene 命令流展平为连续的 GpuPrimitive 数组与按裁剪区合并的实例化批次。
 func buildBatches(sc *scene.Scene, physW, physH int, scale float32) ([]GpuPrimitive, []drawBatch) {
+	prims, batches, _ := buildBatchesInto(sc, physW, physH, scale, nil, nil, nil)
+	return prims, batches
+}
+
+// buildBatchesInto 复用调用方提供的切片缓冲构建批处理，消除每帧 Go 堆分配。
+func buildBatchesInto(
+	sc *scene.Scene,
+	physW, physH int,
+	scale float32,
+	prims []GpuPrimitive,
+	batches []drawBatch,
+	clipStack []scissorRect,
+) ([]GpuPrimitive, []drawBatch, []scissorRect) {
+	prims = prims[:0]
+	batches = batches[:0]
+	clipStack = clipStack[:0]
 	if sc == nil || len(sc.Commands) == 0 || physW <= 0 || physH <= 0 {
-		return nil, nil
+		return prims, batches, clipStack
 	}
 	if scale <= 0 {
 		scale = 1
 	}
 
 	full := scissorRect{0, 0, uint64(physW), uint64(physH)}
-	clipStack := []scissorRect{full}
+	clipStack = append(clipStack, full)
 	cur := full
-
-	prims := make([]GpuPrimitive, 0, len(sc.Commands))
-	batches := make([]drawBatch, 0, 8)
-
-	appendPrim := func(p GpuPrimitive) {
-		if cur.W == 0 || cur.H == 0 {
-			return
-		}
-		idx := len(prims)
-		prims = append(prims, p)
-		if len(batches) > 0 && batches[len(batches)-1].scissor == cur {
-			batches[len(batches)-1].count++
-		} else {
-			batches = append(batches, drawBatch{scissor: cur, start: idx, count: 1})
-		}
-	}
 
 	for _, cmd := range sc.Commands {
 		switch cmd.Op {
@@ -109,12 +111,13 @@ func buildBatches(sc *scene.Scene, physW, physH int, scale float32) ([]GpuPrimit
 			}
 		case scene.OpQuad:
 			q := cmd.Quad
-			if q.Bounds.W <= 0 || q.Bounds.H <= 0 {
+			if q.Bounds.W <= 0 || q.Bounds.H <= 0 || cur.W == 0 || cur.H == 0 {
 				continue
 			}
 			r0, g0, b0, a0 := q.BgColor.Components()
 			r1, g1, b1, a1 := q.BorderColor.Components()
-			appendPrim(GpuPrimitive{
+			idx := len(prims)
+			prims = append(prims, GpuPrimitive{
 				Bounds: [4]float32{q.Bounds.X, q.Bounds.Y, q.Bounds.W, q.Bounds.H},
 				Color0: [4]float32{r0, g0, b0, a0},
 				Color1: [4]float32{r1, g1, b1, a1},
@@ -122,29 +125,41 @@ func buildBatches(sc *scene.Scene, physW, physH int, scale float32) ([]GpuPrimit
 				Params: [4]float32{q.BorderWidth, float32(q.CornerStyle), 0, 0},
 				Kind:   primKindQuad,
 			})
+			if len(batches) > 0 && batches[len(batches)-1].scissor == cur {
+				batches[len(batches)-1].count++
+			} else {
+				batches = append(batches, drawBatch{scissor: cur, start: idx, count: 1})
+			}
 		case scene.OpShadow:
 			s := cmd.Shadow
 			w := s.Bounds.W + 2*s.Spread
 			h := s.Bounds.H + 2*s.Spread
-			if w <= 0 || h <= 0 {
+			if w <= 0 || h <= 0 || cur.W == 0 || cur.H == 0 {
 				continue
 			}
 			r0, g0, b0, a0 := s.Color.Components()
-			appendPrim(GpuPrimitive{
+			idx := len(prims)
+			prims = append(prims, GpuPrimitive{
 				Bounds: [4]float32{s.Bounds.X - s.Spread, s.Bounds.Y - s.Spread, w, h},
 				Color0: [4]float32{r0, g0, b0, a0},
 				Radii:  [4]float32{s.Radii.TL, s.Radii.TR, s.Radii.BR, s.Radii.BL},
 				Params: [4]float32{s.BlurRadius, 0, 0, 0},
 				Kind:   primKindShadow,
 			})
+			if len(batches) > 0 && batches[len(batches)-1].scissor == cur {
+				batches[len(batches)-1].count++
+			} else {
+				batches = append(batches, drawBatch{scissor: cur, start: idx, count: 1})
+			}
 		case scene.OpGradient:
 			g := cmd.Gradient
-			if g.Bounds.W <= 0 || g.Bounds.H <= 0 {
+			if g.Bounds.W <= 0 || g.Bounds.H <= 0 || cur.W == 0 || cur.H == 0 {
 				continue
 			}
 			r0, g0, b0, a0 := g.StartColor.Components()
 			r1, g1, b1, a1 := g.EndColor.Components()
-			appendPrim(GpuPrimitive{
+			idx := len(prims)
+			prims = append(prims, GpuPrimitive{
 				Bounds: [4]float32{g.Bounds.X, g.Bounds.Y, g.Bounds.W, g.Bounds.H},
 				Color0: [4]float32{r0, g0, b0, a0},
 				Color1: [4]float32{r1, g1, b1, a1},
@@ -152,9 +167,14 @@ func buildBatches(sc *scene.Scene, physW, physH int, scale float32) ([]GpuPrimit
 				Params: [4]float32{g.AngleRad, float32(g.Kind), 0, 0},
 				Kind:   primKindGradient,
 			})
+			if len(batches) > 0 && batches[len(batches)-1].scissor == cur {
+				batches[len(batches)-1].count++
+			} else {
+				batches = append(batches, drawBatch{scissor: cur, start: idx, count: 1})
+			}
 		case scene.OpGlyphRun:
 			gl := cmd.Glyph
-			if gl.Bounds.W <= 0 || gl.Bounds.H <= 0 {
+			if gl.Bounds.W <= 0 || gl.Bounds.H <= 0 || cur.W == 0 || cur.H == 0 {
 				continue
 			}
 			r0, g0, b0, a0 := gl.Color.Components()
@@ -162,15 +182,222 @@ func buildBatches(sc *scene.Scene, physW, physH int, scale float32) ([]GpuPrimit
 			if gl.AtlasKind == scene.AtlasBGRA8 {
 				kind = primKindGlyphBGRA
 			}
-			appendPrim(GpuPrimitive{
+			idx := len(prims)
+			prims = append(prims, GpuPrimitive{
 				Bounds: [4]float32{gl.Bounds.X, gl.Bounds.Y, gl.Bounds.W, gl.Bounds.H},
 				Color0: [4]float32{r0, g0, b0, a0},
 				Radii:  [4]float32{gl.U0, gl.V0, gl.U1, gl.V1},
 				Kind:   kind,
 			})
+			if len(batches) > 0 && batches[len(batches)-1].scissor == cur {
+				batches[len(batches)-1].count++
+			} else {
+				batches = append(batches, drawBatch{scissor: cur, start: idx, count: 1})
+			}
 		}
 	}
-	return prims, batches
+	return prims, batches, clipStack
+}
+
+func unpackRGBA32(v uint32) [4]float32 {
+	return [4]float32{
+		float32((v>>24)&0xFF) / 255.0,
+		float32((v>>16)&0xFF) / 255.0,
+		float32((v>>8)&0xFF) / 255.0,
+		float32(v&0xFF) / 255.0,
+	}
+}
+
+func dlReadF32(data []byte, off int) float32 {
+	return math.Float32frombits(binary.LittleEndian.Uint32(data[off : off+4]))
+}
+
+// buildBatchesFromDisplayList 直接从二进制 Display List 流零分配解码为 GpuPrimitive 与 drawBatch，
+// 跳过 scene.Decode 的中间 Command 切片分配，大幅降低 120Hz 渲染路径的 CPU 与 GC 压力。
+func buildBatchesFromDisplayList(
+	data []byte,
+	physW, physH int,
+	scale float32,
+	prims []GpuPrimitive,
+	batches []drawBatch,
+	clipStack []scissorRect,
+) (scene.RGBA, []GpuPrimitive, []drawBatch, []scissorRect, error) {
+	prims = prims[:0]
+	batches = batches[:0]
+	clipStack = clipStack[:0]
+	if len(data) < scene.HeaderSize {
+		return 0, prims, batches, clipStack, scene.ErrTruncated
+	}
+	magic := binary.LittleEndian.Uint32(data[0:4])
+	if magic != scene.Magic {
+		return 0, prims, batches, clipStack, fmt.Errorf("%w: got 0x%08x", scene.ErrBadMagic, magic)
+	}
+	ver := binary.LittleEndian.Uint16(data[4:6])
+	if ver != scene.Version {
+		return 0, prims, batches, clipStack, fmt.Errorf("%w: got %d", scene.ErrBadVersion, ver)
+	}
+	clearColor := scene.RGBA(binary.LittleEndian.Uint32(data[8:12]))
+	declaredCount := binary.LittleEndian.Uint32(data[12:16])
+
+	if physW <= 0 || physH <= 0 {
+		return clearColor, prims, batches, clipStack, nil
+	}
+	if scale <= 0 {
+		scale = 1
+	}
+
+	full := scissorRect{0, 0, uint64(physW), uint64(physH)}
+	clipStack = append(clipStack, full)
+	cur := full
+
+	off := scene.HeaderSize
+	var cmdSeen uint32
+	for off < len(data) {
+		if declaredCount > 0 && cmdSeen >= declaredCount {
+			break
+		}
+		if off+scene.CmdHeaderSize > len(data) {
+			return clearColor, prims, batches, clipStack, scene.ErrTruncated
+		}
+		op := scene.OpCode(binary.LittleEndian.Uint16(data[off : off+2]))
+		off += scene.CmdHeaderSize
+		cmdSeen++
+
+		switch op {
+		case scene.OpPushClip:
+			if off+scene.PushClipPayloadSize > len(data) {
+				return clearColor, prims, batches, clipStack, scene.ErrTruncated
+			}
+			r := scene.Rect{
+				X: dlReadF32(data, off+0),
+				Y: dlReadF32(data, off+4),
+				W: dlReadF32(data, off+8),
+				H: dlReadF32(data, off+12),
+			}
+			off += scene.PushClipPayloadSize
+			next := intersectScissor(cur, rectToScissor(r, scale, physW, physH))
+			clipStack = append(clipStack, next)
+			cur = next
+
+		case scene.OpPopClip:
+			if len(clipStack) > 1 {
+				clipStack = clipStack[:len(clipStack)-1]
+				cur = clipStack[len(clipStack)-1]
+			}
+
+		case scene.OpQuad:
+			if off+scene.QuadPayloadSize > len(data) {
+				return clearColor, prims, batches, clipStack, scene.ErrTruncated
+			}
+			bw := dlReadF32(data, off+8)
+			bh := dlReadF32(data, off+12)
+			if bw > 0 && bh > 0 && cur.W > 0 && cur.H > 0 {
+				idx := len(prims)
+				prims = append(prims, GpuPrimitive{
+					Bounds: [4]float32{dlReadF32(data, off+0), dlReadF32(data, off+4), bw, bh},
+					Color0: unpackRGBA32(binary.LittleEndian.Uint32(data[off+16 : off+20])),
+					Color1: unpackRGBA32(binary.LittleEndian.Uint32(data[off+20 : off+24])),
+					Radii:  [4]float32{dlReadF32(data, off+24), dlReadF32(data, off+28), dlReadF32(data, off+32), dlReadF32(data, off+36)},
+					Params: [4]float32{dlReadF32(data, off+40), float32(binary.LittleEndian.Uint32(data[off+44 : off+48])), 0, 0},
+					Kind:   primKindQuad,
+				})
+				if len(batches) > 0 && batches[len(batches)-1].scissor == cur {
+					batches[len(batches)-1].count++
+				} else {
+					batches = append(batches, drawBatch{scissor: cur, start: idx, count: 1})
+				}
+			}
+			off += scene.QuadPayloadSize
+
+		case scene.OpShadow:
+			if off+scene.ShadowPayloadSize > len(data) {
+				return clearColor, prims, batches, clipStack, scene.ErrTruncated
+			}
+			spread := dlReadF32(data, off+40)
+			w := dlReadF32(data, off+8) + 2*spread
+			h := dlReadF32(data, off+12) + 2*spread
+			if w > 0 && h > 0 && cur.W > 0 && cur.H > 0 {
+				idx := len(prims)
+				prims = append(prims, GpuPrimitive{
+					Bounds: [4]float32{dlReadF32(data, off+0) - spread, dlReadF32(data, off+4) - spread, w, h},
+					Color0: unpackRGBA32(binary.LittleEndian.Uint32(data[off+16 : off+20])),
+					Radii:  [4]float32{dlReadF32(data, off+20), dlReadF32(data, off+24), dlReadF32(data, off+28), dlReadF32(data, off+32)},
+					Params: [4]float32{dlReadF32(data, off+36), 0, 0, 0},
+					Kind:   primKindShadow,
+				})
+				if len(batches) > 0 && batches[len(batches)-1].scissor == cur {
+					batches[len(batches)-1].count++
+				} else {
+					batches = append(batches, drawBatch{scissor: cur, start: idx, count: 1})
+				}
+			}
+			off += scene.ShadowPayloadSize
+
+		case scene.OpGradient:
+			if off+scene.GradientPayloadSize > len(data) {
+				return clearColor, prims, batches, clipStack, scene.ErrTruncated
+			}
+			bw := dlReadF32(data, off+8)
+			bh := dlReadF32(data, off+12)
+			if bw > 0 && bh > 0 && cur.W > 0 && cur.H > 0 {
+				idx := len(prims)
+				prims = append(prims, GpuPrimitive{
+					Bounds: [4]float32{dlReadF32(data, off+0), dlReadF32(data, off+4), bw, bh},
+					Color0: unpackRGBA32(binary.LittleEndian.Uint32(data[off+16 : off+20])),
+					Color1: unpackRGBA32(binary.LittleEndian.Uint32(data[off+20 : off+24])),
+					Radii:  [4]float32{dlReadF32(data, off+24), dlReadF32(data, off+28), dlReadF32(data, off+32), dlReadF32(data, off+36)},
+					Params: [4]float32{dlReadF32(data, off+40), float32(binary.LittleEndian.Uint32(data[off+44 : off+48])), 0, 0},
+					Kind:   primKindGradient,
+				})
+				if len(batches) > 0 && batches[len(batches)-1].scissor == cur {
+					batches[len(batches)-1].count++
+				} else {
+					batches = append(batches, drawBatch{scissor: cur, start: idx, count: 1})
+				}
+			}
+			off += scene.GradientPayloadSize
+
+		case scene.OpGlyphRun:
+			if off+scene.GlyphPayloadSize > len(data) {
+				return clearColor, prims, batches, clipStack, scene.ErrTruncated
+			}
+			bw := dlReadF32(data, off+8)
+			bh := dlReadF32(data, off+12)
+			if bw > 0 && bh > 0 && cur.W > 0 && cur.H > 0 {
+				kind := primKindGlyphR8
+				if scene.AtlasKind(binary.LittleEndian.Uint32(data[off+36:off+40])) == scene.AtlasBGRA8 {
+					kind = primKindGlyphBGRA
+				}
+				idx := len(prims)
+				prims = append(prims, GpuPrimitive{
+					Bounds: [4]float32{dlReadF32(data, off+0), dlReadF32(data, off+4), bw, bh},
+					Color0: unpackRGBA32(binary.LittleEndian.Uint32(data[off+32 : off+36])),
+					Radii:  [4]float32{dlReadF32(data, off+16), dlReadF32(data, off+20), dlReadF32(data, off+24), dlReadF32(data, off+28)},
+					Kind:   kind,
+				})
+				if len(batches) > 0 && batches[len(batches)-1].scissor == cur {
+					batches[len(batches)-1].count++
+				} else {
+					batches = append(batches, drawBatch{scissor: cur, start: idx, count: 1})
+				}
+			}
+			off += scene.GlyphPayloadSize
+
+		case scene.OpImage:
+			if off+scene.ImagePayloadSize > len(data) {
+				return clearColor, prims, batches, clipStack, scene.ErrTruncated
+			}
+			off += scene.ImagePayloadSize
+
+		default:
+			return clearColor, prims, batches, clipStack, fmt.Errorf("%w: %d", scene.ErrUnknownOp, op)
+		}
+	}
+
+	if declaredCount > 0 && cmdSeen != declaredCount {
+		return clearColor, prims, batches, clipStack, fmt.Errorf("%w: declared %d, decoded %d", scene.ErrCmdOverflow, declaredCount, cmdSeen)
+	}
+	return clearColor, prims, batches, clipStack, nil
 }
 
 func rectToScissor(r scene.Rect, scale float32, maxW, maxH int) scissorRect {

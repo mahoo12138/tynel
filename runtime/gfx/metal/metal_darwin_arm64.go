@@ -12,6 +12,7 @@ package metal
 import (
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 	"unsafe"
@@ -56,14 +57,110 @@ func ensureMetal() error {
 	return metalInitErr
 }
 
-// Renderer 封装一个可复用的 Metal 批处理渲染上下文。
+const primBufferRingSize = 3
+
+type metalSels struct {
+	clsRPD             objc.ID
+	renderPassDesc     objc.SEL
+	colorAttachments   objc.SEL
+	objAtIdx           objc.SEL
+	setTexture         objc.SEL
+	setLoadAction      objc.SEL
+	setStoreAction     objc.SEL
+	setClearColor      objc.SEL
+	renderCmdEnc       objc.SEL
+	setPSO             objc.SEL
+	setVertBuf         objc.SEL
+	setFragBuf         objc.SEL
+	setVertBytes       objc.SEL
+	setFragBytes       objc.SEL
+	setFragTex         objc.SEL
+	setScissor         objc.SEL
+	drawPrims          objc.SEL
+	endEncoding        objc.SEL
+	contents           objc.SEL
+	newBufWithLen      objc.SEL
+	release            objc.SEL
+	setDevice          objc.SEL
+	setPixelFormat     objc.SEL
+	setFramebufferOnly objc.SEL
+	setDrawableSize    objc.SEL
+	setPresentsWithTx  objc.SEL
+	setMaxDrawables    objc.SEL
+	setDisplaySync     objc.SEL
+	respondsToSel      objc.SEL
+	nextDrawable       objc.SEL
+	texture            objc.SEL
+	commandBuffer      objc.SEL
+	presentDrawable    objc.SEL
+	present            objc.SEL
+	commit             objc.SEL
+	waitUntilScheduled objc.SEL
+}
+
+func initMetalSels() metalSels {
+	return metalSels{
+		clsRPD:             objc.ID(objc.GetClass("MTLRenderPassDescriptor")),
+		renderPassDesc:     objc.RegisterSelector("renderPassDescriptor"),
+		colorAttachments:   objc.RegisterSelector("colorAttachments"),
+		objAtIdx:           objc.RegisterSelector("objectAtIndexedSubscript:"),
+		setTexture:         objc.RegisterSelector("setTexture:"),
+		setLoadAction:      objc.RegisterSelector("setLoadAction:"),
+		setStoreAction:     objc.RegisterSelector("setStoreAction:"),
+		setClearColor:      objc.RegisterSelector("setClearColor:"),
+		renderCmdEnc:       objc.RegisterSelector("renderCommandEncoderWithDescriptor:"),
+		setPSO:             objc.RegisterSelector("setRenderPipelineState:"),
+		setVertBuf:         objc.RegisterSelector("setVertexBuffer:offset:atIndex:"),
+		setFragBuf:         objc.RegisterSelector("setFragmentBuffer:offset:atIndex:"),
+		setVertBytes:       objc.RegisterSelector("setVertexBytes:length:atIndex:"),
+		setFragBytes:       objc.RegisterSelector("setFragmentBytes:length:atIndex:"),
+		setFragTex:         objc.RegisterSelector("setFragmentTexture:atIndex:"),
+		setScissor:         objc.RegisterSelector("setScissorRect:"),
+		drawPrims:          objc.RegisterSelector("drawPrimitives:vertexStart:vertexCount:instanceCount:"),
+		endEncoding:        objc.RegisterSelector("endEncoding"),
+		contents:           objc.RegisterSelector("contents"),
+		newBufWithLen:      objc.RegisterSelector("newBufferWithLength:options:"),
+		release:            objc.RegisterSelector("release"),
+		setDevice:          objc.RegisterSelector("setDevice:"),
+		setPixelFormat:     objc.RegisterSelector("setPixelFormat:"),
+		setFramebufferOnly: objc.RegisterSelector("setFramebufferOnly:"),
+		setDrawableSize:    objc.RegisterSelector("setDrawableSize:"),
+		setPresentsWithTx:  objc.RegisterSelector("setPresentsWithTransaction:"),
+		setMaxDrawables:    objc.RegisterSelector("setMaximumDrawableCount:"),
+		setDisplaySync:     objc.RegisterSelector("setDisplaySyncEnabled:"),
+		respondsToSel:      objc.RegisterSelector("respondsToSelector:"),
+		nextDrawable:       objc.RegisterSelector("nextDrawable"),
+		texture:            objc.RegisterSelector("texture"),
+		commandBuffer:      objc.RegisterSelector("commandBuffer"),
+		presentDrawable:    objc.RegisterSelector("presentDrawable:"),
+		present:            objc.RegisterSelector("present"),
+		commit:             objc.RegisterSelector("commit"),
+		waitUntilScheduled: objc.RegisterSelector("waitUntilScheduled"),
+	}
+}
+
+// Renderer 封装一个可复用的 Metal 批处理渲染上下文（三缓冲共享 MTLBuffer + 零分配批处理复用）。
 type Renderer struct {
 	mu           sync.Mutex
 	device       objc.ID
 	commandQueue objc.ID
 	pipeline     objc.ID
-	primBuffer   objc.ID
-	primBufCap   int
+	sels         metalSels
+
+	primBuffers [primBufferRingSize]objc.ID
+	primBufCaps [primBufferRingSize]int
+	bufSlot     int
+
+	primsBuf   []GpuPrimitive
+	batchesBuf []drawBatch
+	clipStack  []scissorRect
+
+	configuredLayer objc.ID
+	lastPhysW       int
+	lastPhysH       int
+	lastSyncFlag    bool
+	hasSyncFlag     bool
+
 	atlasR8Tex   objc.ID
 	atlasR8W     int
 	atlasR8H     int
@@ -163,6 +260,10 @@ func NewRenderer() (*Renderer, error) {
 			device:       dev,
 			commandQueue: queue,
 			pipeline:     pso,
+			sels:         initMetalSels(),
+			primsBuf:     make([]GpuPrimitive, 0, 2048),
+			batchesBuf:   make([]drawBatch, 0, 32),
+			clipStack:    make([]scissorRect, 0, 16),
 		}
 	})
 	if initErr != nil {
@@ -201,7 +302,10 @@ func (r *Renderer) Close() {
 	}
 	r.closed = true
 	objc.WithAutoreleasePool(func() {
-		rel := objc.RegisterSelector("release")
+		rel := r.sels.release
+		if rel == 0 {
+			rel = objc.RegisterSelector("release")
+		}
 		if r.atlasR8Tex != 0 {
 			objc.Send(r.atlasR8Tex, rel)
 			r.atlasR8Tex = 0
@@ -210,9 +314,12 @@ func (r *Renderer) Close() {
 			objc.Send(r.atlasBGRATex, rel)
 			r.atlasBGRATex = 0
 		}
-		if r.primBuffer != 0 {
-			objc.Send(r.primBuffer, rel)
-			r.primBuffer = 0
+		for i := range r.primBuffers {
+			if r.primBuffers[i] != 0 {
+				objc.Send(r.primBuffers[i], rel)
+				r.primBuffers[i] = 0
+				r.primBufCaps[i] = 0
+			}
 		}
 		if r.pipeline != 0 {
 			objc.Send(r.pipeline, rel)
@@ -274,7 +381,7 @@ func (r *Renderer) syncSingleAtlas(a *atlas.Atlas, pixelFmt uintptr, texSlot *ob
 			return errors.New("metal: 创建字形图集纹理失败")
 		}
 		if *texSlot != 0 {
-			objc.Send(*texSlot, objc.RegisterSelector("release"))
+			objc.Send(*texSlot, r.sels.release)
 		}
 		*texSlot = tex
 		*curW = w
@@ -319,94 +426,222 @@ func (r *Renderer) syncSingleAtlas(a *atlas.Atlas, pixelFmt uintptr, texSlot *ob
 	return nil
 }
 
-func (r *Renderer) ensurePrimBuffer(byteLen int) error {
+func (r *Renderer) ensurePrimBuffer(slot, byteLen int) (objc.ID, error) {
 	if byteLen < 4096 {
 		byteLen = 4096
 	}
-	if r.primBuffer != 0 && r.primBufCap >= byteLen {
-		return nil
+	if r.primBuffers[slot] != 0 && r.primBufCaps[slot] >= byteLen {
+		return r.primBuffers[slot], nil
 	}
-	newCap := r.primBufCap * 2
+	newCap := r.primBufCaps[slot] * 2
 	if newCap < byteLen {
 		newCap = byteLen
 	}
-	buf := objc.Send(r.device, objc.RegisterSelector("newBufferWithLength:options:"), uintptr(newCap), mtlResourceStorageModeShared)
+	buf := objc.Send(r.device, r.sels.newBufWithLen, uintptr(newCap), mtlResourceStorageModeShared)
 	if buf == 0 {
-		return fmt.Errorf("metal: 分配共享缓冲 (%d 字节) 失败", newCap)
+		return 0, fmt.Errorf("metal: 分配共享缓冲 (%d 字节) 失败", newCap)
 	}
-	if r.primBuffer != 0 {
-		objc.Send(r.primBuffer, objc.RegisterSelector("release"))
+	if r.primBuffers[slot] != 0 {
+		objc.Send(r.primBuffers[slot], r.sels.release)
 	}
-	r.primBuffer = buf
-	r.primBufCap = newCap
-	return nil
+	r.primBuffers[slot] = buf
+	r.primBufCaps[slot] = newCap
+	return buf, nil
 }
 
-func (r *Renderer) encodePass(cmdBuf, targetTex objc.ID, sc *scene.Scene, physW, physH int, scale float32) (int, int, error) {
-	prims, batches := buildBatches(sc, physW, physH, scale)
+func (r *Renderer) encodePreparedPass(
+	cmdBuf, targetTex objc.ID,
+	clearColor scene.RGBA,
+	prims []GpuPrimitive,
+	batches []drawBatch,
+	physW, physH int,
+	scale float32,
+) (int, int, error) {
+	var activeBuf objc.ID
 	if len(prims) > 0 {
+		slot := r.bufSlot
+		r.bufSlot = (r.bufSlot + 1) % primBufferRingSize
 		needBytes := len(prims) * int(unsafe.Sizeof(GpuPrimitive{}))
-		if err := r.ensurePrimBuffer(needBytes); err != nil {
+		buf, err := r.ensurePrimBuffer(slot, needBytes)
+		if err != nil {
 			return 0, 0, err
 		}
-		dstPtr := objc.Send(r.primBuffer, objc.RegisterSelector("contents"))
+		dstPtr := objc.Send(buf, r.sels.contents)
 		if dstPtr == 0 {
 			return 0, 0, errors.New("metal: 共享缓冲 contents 为 nil")
 		}
 		srcBytes := unsafe.Slice((*byte)(unsafe.Pointer(&prims[0])), needBytes)
 		dstBytes := unsafe.Slice((*byte)(unsafe.Pointer(dstPtr)), needBytes)
 		copy(dstBytes, srcBytes)
+		activeBuf = buf
 	}
 
-	rpdCls := objc.GetClass("MTLRenderPassDescriptor")
-	rpd := objc.Send(objc.ID(rpdCls), objc.RegisterSelector("renderPassDescriptor"))
-	att0 := objc.Send(objc.Send(rpd, objc.RegisterSelector("colorAttachments")), objc.RegisterSelector("objectAtIndexedSubscript:"), 0)
-	objc.Send(att0, objc.RegisterSelector("setTexture:"), uintptr(targetTex))
-	objc.Send(att0, objc.RegisterSelector("setLoadAction:"), mtlLoadActionClear)
-	objc.Send(att0, objc.RegisterSelector("setStoreAction:"), mtlStoreActionStore)
+	rpd := objc.Send(r.sels.clsRPD, r.sels.renderPassDesc)
+	att0 := objc.Send(objc.Send(rpd, r.sels.colorAttachments), r.sels.objAtIdx, 0)
+	objc.Send(att0, r.sels.setTexture, uintptr(targetTex))
+	objc.Send(att0, r.sels.setLoadAction, mtlLoadActionClear)
+	objc.Send(att0, r.sels.setStoreAction, mtlStoreActionStore)
 
-	cr, cg, cb, ca := sc.ClearColor.Components()
-	setClearColor(att0, float64(cr*ca), float64(cg*ca), float64(cb*ca), float64(ca))
+	cr, cg, cb, ca := clearColor.Components()
+	setClearColor(att0, r.sels.setClearColor, float64(cr*ca), float64(cg*ca), float64(cb*ca), float64(ca))
 
-	enc := objc.Send(cmdBuf, objc.RegisterSelector("renderCommandEncoderWithDescriptor:"), uintptr(rpd))
+	enc := objc.Send(cmdBuf, r.sels.renderCmdEnc, uintptr(rpd))
 	if enc == 0 {
 		return 0, 0, errors.New("metal: renderCommandEncoderWithDescriptor 返回 nil")
 	}
 
-	if len(batches) > 0 {
-		objc.Send(enc, objc.RegisterSelector("setRenderPipelineState:"), uintptr(r.pipeline))
-		objc.Send(enc, objc.RegisterSelector("setVertexBuffer:offset:atIndex:"), uintptr(r.primBuffer), 0, 0)
-		objc.Send(enc, objc.RegisterSelector("setFragmentBuffer:offset:atIndex:"), uintptr(r.primBuffer), 0, 0)
+	if len(batches) > 0 && activeBuf != 0 {
+		objc.Send(enc, r.sels.setPSO, uintptr(r.pipeline))
+		objc.Send(enc, r.sels.setVertBuf, uintptr(activeBuf), 0, 0)
+		objc.Send(enc, r.sels.setFragBuf, uintptr(activeBuf), 0, 0)
 
 		uniforms := FrameUniforms{
 			ViewportW: float32(physW),
 			ViewportH: float32(physH),
 			Scale:     scale,
 		}
-		objc.Send(enc, objc.RegisterSelector("setVertexBytes:length:atIndex:"), uintptr(unsafe.Pointer(&uniforms)), unsafe.Sizeof(uniforms), 1)
-		objc.Send(enc, objc.RegisterSelector("setFragmentBytes:length:atIndex:"), uintptr(unsafe.Pointer(&uniforms)), unsafe.Sizeof(uniforms), 1)
+		objc.Send(enc, r.sels.setVertBytes, uintptr(unsafe.Pointer(&uniforms)), unsafe.Sizeof(uniforms), 1)
+		objc.Send(enc, r.sels.setFragBytes, uintptr(unsafe.Pointer(&uniforms)), unsafe.Sizeof(uniforms), 1)
 		if r.atlasR8Tex != 0 {
-			objc.Send(enc, objc.RegisterSelector("setFragmentTexture:atIndex:"), uintptr(r.atlasR8Tex), 0)
+			objc.Send(enc, r.sels.setFragTex, uintptr(r.atlasR8Tex), 0)
 		}
 		if r.atlasBGRATex != 0 {
-			objc.Send(enc, objc.RegisterSelector("setFragmentTexture:atIndex:"), uintptr(r.atlasBGRATex), 1)
+			objc.Send(enc, r.sels.setFragTex, uintptr(r.atlasBGRATex), 1)
 		}
 
-		selScissor := objc.RegisterSelector("setScissorRect:")
-		selVertBytes := objc.RegisterSelector("setVertexBytes:length:atIndex:")
-		selDraw := objc.RegisterSelector("drawPrimitives:vertexStart:vertexCount:instanceCount:")
-
-		for _, b := range batches {
-			scRect := b.scissor
-			setScissorRect(enc, selScissor, &scRect)
-			baseIdx := uint32(b.start)
-			objc.Send(enc, selVertBytes, uintptr(unsafe.Pointer(&baseIdx)), 4, 2)
-			objc.Send(enc, selDraw, mtlPrimitiveTypeTriangleStrip, 0, 4, uintptr(b.count))
+		for i := range batches {
+			scRect := batches[i].scissor
+			setScissorRect(enc, r.sels.setScissor, &scRect)
+			baseIdx := uint32(batches[i].start)
+			objc.Send(enc, r.sels.setVertBytes, uintptr(unsafe.Pointer(&baseIdx)), 4, 2)
+			objc.Send(enc, r.sels.drawPrims, mtlPrimitiveTypeTriangleStrip, 0, 4, uintptr(batches[i].count))
 		}
 	}
 
-	objc.Send(enc, objc.RegisterSelector("endEncoding"))
+	objc.Send(enc, r.sels.endEncoding)
 	return len(batches), len(prims), nil
+}
+
+func (r *Renderer) encodePass(cmdBuf, targetTex objc.ID, sc *scene.Scene, physW, physH int, scale float32) (int, int, error) {
+	r.primsBuf, r.batchesBuf, r.clipStack = buildBatchesInto(sc, physW, physH, scale, r.primsBuf, r.batchesBuf, r.clipStack)
+	return r.encodePreparedPass(cmdBuf, targetTex, sc.ClearColor, r.primsBuf, r.batchesBuf, physW, physH, scale)
+}
+
+func (r *Renderer) configureLayerLocked(layer objc.ID, physW, physH int, syncTransaction bool) {
+	if r.configuredLayer != layer {
+		objc.Send(layer, r.sels.setDevice, uintptr(r.device))
+		objc.Send(layer, r.sels.setPixelFormat, mtlPixelFormatBGRA8Unorm)
+		objc.Send(layer, r.sels.setFramebufferOnly, 1)
+		if objc.SendBool(layer, r.sels.respondsToSel, uintptr(r.sels.setMaxDrawables)) {
+			objc.Send(layer, r.sels.setMaxDrawables, primBufferRingSize)
+		}
+		if objc.SendBool(layer, r.sels.respondsToSel, uintptr(r.sels.setDisplaySync)) {
+			objc.Send(layer, r.sels.setDisplaySync, 1)
+		}
+		r.configuredLayer = layer
+		r.lastPhysW = 0
+		r.lastPhysH = 0
+		r.hasSyncFlag = false
+	}
+	if r.lastPhysW != physW || r.lastPhysH != physH {
+		objc.SendWithSize(layer, r.sels.setDrawableSize, objc.CGSize{
+			Width:  float64(physW),
+			Height: float64(physH),
+		})
+		r.lastPhysW = physW
+		r.lastPhysH = physH
+	}
+	if !r.hasSyncFlag || r.lastSyncFlag != syncTransaction {
+		var syncFlag uintptr
+		if syncTransaction {
+			syncFlag = 1
+		}
+		objc.Send(layer, r.sels.setPresentsWithTx, syncFlag)
+		r.lastSyncFlag = syncTransaction
+		r.hasSyncFlag = true
+	}
+}
+
+// PresentDisplayList 直接从二进制 Display List 零中间分配解码并呈递到 CAMetalLayer。
+func (r *Renderer) PresentDisplayList(layerPtr uintptr, data []byte, physW, physH int, scale float32, syncTransaction bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return errors.New("metal: 渲染器已关闭")
+	}
+	if layerPtr == 0 {
+		return errors.New("metal: 无效的 CAMetalLayer 句柄")
+	}
+	if physW <= 0 || physH <= 0 {
+		return nil
+	}
+	decodeStart := time.Now()
+	clearColor, prims, batches, clips, err := buildBatchesFromDisplayList(
+		data, physW, physH, scale, r.primsBuf, r.batchesBuf, r.clipStack,
+	)
+	r.primsBuf = prims
+	r.batchesBuf = batches
+	r.clipStack = clips
+	if err != nil {
+		return err
+	}
+	decodeDur := time.Since(decodeStart)
+
+	var renderErr error
+	var drawableDur, encodeDur time.Duration
+	var nilDrawable bool
+	poolStart := time.Now()
+	objc.WithAutoreleasePool(func() {
+		layer := objc.ID(layerPtr)
+		r.configureLayerLocked(layer, physW, physH, syncTransaction)
+
+		// nextDrawable 在 displaySyncEnabled=YES 时自动对齐硬件 60Hz/120Hz VSync 节拍；
+		// 将耗时统计拆分为 decode + encode，避免将 VSync 等待时间混入 FRAME 渲染耗时。
+		drawableStart := time.Now()
+		drawable := objc.Send(layer, r.sels.nextDrawable)
+		drawableDur = time.Since(drawableStart)
+		if drawable == 0 {
+			// 窗口最小化或被遮挡无法获取 drawable 时短暂让出 CPU，避免空转
+			nilDrawable = true
+			time.Sleep(8 * time.Millisecond)
+			return
+		}
+		encodeStart := time.Now()
+		tex := objc.Send(drawable, r.sels.texture)
+		if tex == 0 {
+			return
+		}
+		cmdBuf := objc.Send(r.commandQueue, r.sels.commandBuffer)
+		if cmdBuf == 0 {
+			renderErr = errors.New("metal: commandBuffer 返回 nil")
+			return
+		}
+		draws, insts, err := r.encodePreparedPass(cmdBuf, tex, clearColor, r.primsBuf, r.batchesBuf, physW, physH, scale)
+		if err != nil {
+			renderErr = err
+			return
+		}
+		if syncTransaction {
+			objc.Send(cmdBuf, r.sels.commit)
+			objc.Send(cmdBuf, r.sels.waitUntilScheduled)
+			objc.Send(drawable, r.sels.present)
+		} else {
+			objc.Send(cmdBuf, r.sels.presentDrawable, uintptr(drawable))
+			objc.Send(cmdBuf, r.sels.commit)
+		}
+		encodeDur = time.Since(encodeStart)
+		r.lastStats = FrameStats{
+			DrawCalls:     draws,
+			InstanceCount: insts,
+			FrameTimeUs:   (decodeDur + encodeDur).Microseconds(),
+		}
+	})
+	poolOverhead := time.Since(poolStart) - drawableDur - encodeDur
+	if poolOverhead < 0 {
+		poolOverhead = 0
+	}
+	recordMetalTrace(decodeDur, drawableDur, encodeDur, poolOverhead, nilDrawable)
+	return renderErr
 }
 
 // PresentToLayer 将 Scene 渲染到原生 CAMetalLayer；若 syncTransaction 为 true（live resize 帧），
@@ -427,28 +662,17 @@ func (r *Renderer) PresentToLayer(layerPtr uintptr, sc *scene.Scene, physW, phys
 	var renderErr error
 	objc.WithAutoreleasePool(func() {
 		layer := objc.ID(layerPtr)
-		objc.Send(layer, objc.RegisterSelector("setDevice:"), uintptr(r.device))
-		objc.Send(layer, objc.RegisterSelector("setPixelFormat:"), mtlPixelFormatBGRA8Unorm)
-		objc.Send(layer, objc.RegisterSelector("setFramebufferOnly:"), 1)
-		objc.SendWithSize(layer, objc.RegisterSelector("setDrawableSize:"), objc.CGSize{
-			Width:  float64(physW),
-			Height: float64(physH),
-		})
-		var syncFlag uintptr
-		if syncTransaction {
-			syncFlag = 1
-		}
-		objc.Send(layer, objc.RegisterSelector("setPresentsWithTransaction:"), syncFlag)
+		r.configureLayerLocked(layer, physW, physH, syncTransaction)
 
-		drawable := objc.Send(layer, objc.RegisterSelector("nextDrawable"))
+		drawable := objc.Send(layer, r.sels.nextDrawable)
 		if drawable == 0 {
 			return
 		}
-		tex := objc.Send(drawable, objc.RegisterSelector("texture"))
+		tex := objc.Send(drawable, r.sels.texture)
 		if tex == 0 {
 			return
 		}
-		cmdBuf := objc.Send(r.commandQueue, objc.RegisterSelector("commandBuffer"))
+		cmdBuf := objc.Send(r.commandQueue, r.sels.commandBuffer)
 		if cmdBuf == 0 {
 			renderErr = errors.New("metal: commandBuffer 返回 nil")
 			return
@@ -459,12 +683,12 @@ func (r *Renderer) PresentToLayer(layerPtr uintptr, sc *scene.Scene, physW, phys
 			return
 		}
 		if syncTransaction {
-			objc.Send(cmdBuf, objc.RegisterSelector("commit"))
-			objc.Send(cmdBuf, objc.RegisterSelector("waitUntilScheduled"))
-			objc.Send(drawable, objc.RegisterSelector("present"))
+			objc.Send(cmdBuf, r.sels.commit)
+			objc.Send(cmdBuf, r.sels.waitUntilScheduled)
+			objc.Send(drawable, r.sels.present)
 		} else {
-			objc.Send(cmdBuf, objc.RegisterSelector("presentDrawable:"), uintptr(drawable))
-			objc.Send(cmdBuf, objc.RegisterSelector("commit"))
+			objc.Send(cmdBuf, r.sels.presentDrawable, uintptr(drawable))
+			objc.Send(cmdBuf, r.sels.commit)
 		}
 		r.lastStats = FrameStats{
 			DrawCalls:     draws,
@@ -551,11 +775,11 @@ func (r *Renderer) RenderOffscreen(sc *scene.Scene, physW, physH int, scale floa
 }
 
 // setClearColor 通过 AAPCS64 HFA（d0..d3）调用 [MTLRenderPassColorAttachmentDescriptor setClearColor:]。
-func setClearColor(att objc.ID, r, g, b, a float64) {
+func setClearColor(att objc.ID, sel objc.SEL, r, g, b, a float64) {
 	var f ffi.CallFrame
 	f.Fn = objc.MsgSendAddr()
 	f.X[0] = uintptr(att)
-	f.X[1] = uintptr(objc.RegisterSelector("setClearColor:"))
+	f.X[1] = uintptr(sel)
 	f.D[0] = ffi.Float64Bits(r)
 	f.D[1] = ffi.Float64Bits(g)
 	f.D[2] = ffi.Float64Bits(b)
@@ -566,4 +790,56 @@ func setClearColor(att objc.ID, r, g, b, a float64) {
 // setScissorRect 通过 AAPCS64 >16B 结构体间接指针规则调用 [MTLRenderCommandEncoder setScissorRect:]。
 func setScissorRect(enc objc.ID, sel objc.SEL, rect *scissorRect) {
 	objc.Send(enc, sel, uintptr(unsafe.Pointer(rect)))
+}
+
+var (
+	metalTraceOnce       sync.Once
+	metalTraceOn         bool
+	metalTraceMu         sync.Mutex
+	metalTraceWinStart   time.Time
+	metalTraceFrames     int
+	metalTraceNilDraws   int
+	metalTraceDecodeUs   int64
+	metalTraceDrawableUs int64
+	metalTraceEncodeUs   int64
+	metalTracePoolUs     int64
+)
+
+func recordMetalTrace(decodeDur, drawableDur, encodeDur, poolDur time.Duration, nilDrawable bool) {
+	metalTraceOnce.Do(func() {
+		metalTraceOn = os.Getenv("TYNEL_PERF_TRACE") == "1"
+	})
+	if !metalTraceOn {
+		return
+	}
+	metalTraceMu.Lock()
+	defer metalTraceMu.Unlock()
+	now := time.Now()
+	if metalTraceWinStart.IsZero() {
+		metalTraceWinStart = now
+	}
+	metalTraceFrames++
+	if nilDrawable {
+		metalTraceNilDraws++
+	}
+	metalTraceDecodeUs += decodeDur.Microseconds()
+	metalTraceDrawableUs += drawableDur.Microseconds()
+	metalTraceEncodeUs += encodeDur.Microseconds()
+	metalTracePoolUs += poolDur.Microseconds()
+	if el := now.Sub(metalTraceWinStart); el >= time.Second {
+		n := float64(max(1, metalTraceFrames))
+		fmt.Fprintf(os.Stderr, "[perf:metal] frames=%d fps=%.1f nilDraw=%d avgDecode=%.2fms avgNextDrawable=%.2fms avgEncode=%.2fms avgPool=%.2fms\n",
+			metalTraceFrames, float64(metalTraceFrames)/el.Seconds(), metalTraceNilDraws,
+			float64(metalTraceDecodeUs)/n/1000.0,
+			float64(metalTraceDrawableUs)/n/1000.0,
+			float64(metalTraceEncodeUs)/n/1000.0,
+			float64(metalTracePoolUs)/n/1000.0)
+		metalTraceWinStart = now
+		metalTraceFrames = 0
+		metalTraceNilDraws = 0
+		metalTraceDecodeUs = 0
+		metalTraceDrawableUs = 0
+		metalTraceEncodeUs = 0
+		metalTracePoolUs = 0
+	}
 }

@@ -22,6 +22,9 @@ func (r *Renderer) SyncAtlas(atlases *atlas.Set) error { return errUnsupported }
 func (r *Renderer) PresentToLayer(layerPtr uintptr, sc *scene.Scene, physW, physH int, scale float32, syncTransaction bool) error {
 	return errUnsupported
 }
+func (r *Renderer) PresentDisplayList(layerPtr uintptr, data []byte, physW, physH int, scale float32, syncTransaction bool) error {
+	return errUnsupported
+}
 func (r *Renderer) RenderOffscreen(sc *scene.Scene, physW, physH int, scale float32) (*raster.Image, error) {
 	return nil, errUnsupported
 }
