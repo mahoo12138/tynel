@@ -1,7 +1,7 @@
 # Tynel 标准库公共 API 契约（`tynel-stdlib/1`）
 
 > 状态：**已定义（Stage 24 冻结基线）**
-> 契约标识：`tynel-stdlib/1` · `tynel-native-abi/1`（17 个 `@tynel/*` 模块 · 15 项编译期常量 · 333 项原生绑定 · 60 项公共类型）
+> 契约标识：`tynel-stdlib/1` · `tynel-native-abi/1`（19 个 `@tynel/*` 模块 · 43 项编译期常量 · 379 项原生绑定 · 60 项公共类型）
 > 关联文档：[语言版本与兼容性政策](../language/versioning-policy.md)、[并发内存模型](../language/semantics/memory-model.md)、[ADR 0011](../decisions/0011-stage-24-language-and-abi-stabilization.md)
 
 ## 1. 公共 API 通用不变量
@@ -22,16 +22,18 @@
 
 **句柄资源生命周期**：所有需要显式释放的句柄类型（如 `Channel`、`Mutex`、`RWMutex`、`Semaphore`、`Cond`、`WaitGroup`、`Once`、`AtomicInt`、`AtomicBool`、`Timer`、`Ticker`、网络 Listener/Conn 等）必须成对调用对应的 `*Destroy` / `*Close`；销毁后的句柄不得再次访问。
 
-## 3. 全部 17 个 `@tynel/*` 模块契约清单
+## 3. 全部 19 个 `@tynel/*` 模块契约清单
 
 | 模块 | 常量 | 原生绑定 | 导出类型 | 契约范围与关键边界 |
 | --- | ---: | ---: | ---: | --- |
+| `@tynel/app` | 15 | 31 | 0 | 零 cgo 原生桌面应用与窗口系统（Tier 1: `darwin/arm64` AppKit/CFRunLoop/CADisplayLink，含无头确定性后端 `TYNEL_PLATFORM=fake`） |
 | `@tynel/async` | 0 | 38 | 8 | 结构化并发：`sleep`/`yieldNow`/`withTimeout`、`CancellationSource`/`CancellationToken`、`Deferred<T>`、`Task<T>`/`TaskGroup`、`Timer`/`Ticker`、`mapConcurrent`、`runtimeStats` |
-| `@tynel/bytes` | 0 | 16 | 2 | 可变二进制缓冲 `Bytes`（`64 MiB` 上限）、UTF-8 编解码、切片/拼接与十六进制转换；越界退出 `6` |
+| `@tynel/bytes` | 0 | 22 | 2 | 可变二进制缓冲 `Bytes`（`64 MiB` 上限）、UTF-8 编解码、U16/U32/F32 读写、容量预留/复用与十六进制转换；越界退出 `6` |
 | `@tynel/collections` | 0 | 38 | 3 | 动态列表 `List<T>`、插入有序 `Map<K, V>` 与 `Set<T>`（`SameValueZero` 键相等性）及纯数组辅助函数 |
 | `@tynel/crypto` | 0 | 3 | 0 | 密码学摘要与安全随机原语（SHA-256 / HMAC / CSPRNG） |
 | `@tynel/encoding` | 0 | 14 | 2 | Base64 / Hex / URL 等确定性编解码（显式结果错误返回） |
 | `@tynel/fs` | 0 | 18 | 3 | UTF-8 文本与二进制文件读写、目录遍历与元信息（`FsStatus` / `FsResult<T>` / `FsStat`，`64 MiB` 读取上限） |
+| `@tynel/gfx` | 13 | 9 | 0 | 零 cgo 原生 GPU 批处理渲染与紧凑 Display List 协议（Tier 1: `darwin/arm64` Metal + CPU 参考光栅器，支持 `TYNEL_GFX=cpu`） |
 | `@tynel/io` | 0 | 7 | 1 | 按源码顺序执行的 UTF-8 `stdout` / `stderr` 写入与受控 `stdin` 读取 |
 | `@tynel/json` | 0 | 9 | 8 | 无反射、判别联合 `JsonValue` 解析与序列化 |
 | `@tynel/math` | 8 | 22 | 0 | IEEE 754 binary64 数学常量与 22 项纯数学函数（遵守 ECMA-262 `-0` / `NaN` 边界） |
@@ -43,9 +45,14 @@
 | `@tynel/test` | 0 | 10 | 0 | 10 项类型安全测试断言原语（失败退出码 `7`） |
 | `@tynel/text` | 0 | 44 | 2 | UTF-16 定长文本纯函数与可变 `StringBuilder`（保留孤立代理项与 ECMA-262 空白集边界） |
 | `@tynel/time` | 5 | 9 | 2 | 毫秒常量、墙上/单调时钟、同步休眠与严格 UTC / RFC 3339 历法（`[0000..9999]`） |
-| **合计** | **15** | **333** | **60** | **`tynel-stdlib/1` · `tynel-native-abi/1`（自动化门禁：`compiler/stdlib/api_contract_test.go`）** |
+| **合计** | **43** | **379** | **60** | **`tynel-stdlib/1` · `tynel-native-abi/1`（自动化门禁：`compiler/stdlib/api_contract_test.go`）** |
 
 ## 4. 自动化契约门禁
 
 - `compiler/stdlib/governance_audit_test.go`：校验虚拟 `.d.ts` 与清单完整性、摘要确定性及目标平台覆盖。
-- `compiler/stdlib/api_contract_test.go`：校验全部 17 个模块均登记于本契约文档、总绑定数严格为 `333`、每个原生绑定均在 `compiler/natives` 中注册且零 Go 内部类型泄漏。
+- `compiler/stdlib/api_contract_test.go`：校验全部 19 个模块均登记于本契约文档、总绑定数严格为 `379`、每个原生绑定均在 `compiler/natives` 中注册且零 Go 内部类型泄漏。
+
+### `@tynel/font`
+
+- 零 cgo 原生文本排版与字形图集契约（`darwin/arm64` CoreText + CoreGraphics 双格式 R8/BGRA8 图集，非 darwin 或 `TYNEL_FONT=fallback` 自动切换确定性纯 Go 回退）。
+- 提供 19 项原生绑定：`fontLayoutText`、`fontLayoutDestroy`、`fontLayoutBackend`、`fontLayoutWidth`、`fontLayoutHeight`、`fontLayoutLineCount`、`fontLayoutHitTest`、`fontLayoutCaretX`、`fontLayoutCaretY`、`fontLayoutCaretHeight`、`fontLayoutSelectionCount`、`fontLayoutSelectionX`、`fontLayoutSelectionY`、`fontLayoutSelectionWidth`、`fontLayoutSelectionHeight`、`fontLayoutEmitGlyphs`、`fontAtlasR8Count`、`fontAtlasColorCount`、`fontAtlasRevision`。

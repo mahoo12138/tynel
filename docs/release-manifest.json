@@ -84,8 +84,8 @@
       "tynel-runtime-abi/4"
     ],
     "nativeAbi": "tynel-native-abi/1",
-    "nativeBindings": 333,
-    "nativeDigest": "89aa7a199ee31ac80b9ba9cf0e48afbf3b10a82be89eb4df0759e1350b042bf8",
+    "nativeBindings": 401,
+    "nativeDigest": "117a26aa32c5dcc995a1dcafa7eabd7d9aabd8ebd85265c078bb588e29004fd7",
     "exitCodeRange": "0..8",
     "byBackend": {
       "c99": "tynel-runtime-abi/4",
@@ -94,9 +94,14 @@
   },
   "standardLibrary": {
     "version": "tynel-stdlib/1",
-    "moduleCount": 17,
-    "digest": "e7d8ddda93bd3e6c0a814b35e4b27bfc8dfba38415574bc8d64346b80b5acc77",
+    "moduleCount": 20,
+    "digest": "ce35eb51c1360104462000bb65929a3e3a02b2f1505504208c40c48e412c43d5",
     "modules": [
+      {
+        "specifier": "@tynel/app",
+        "exportCount": 51,
+        "sha256": "e498aeeebf65b30a598faa9191e67927a5ba2be6996f616212a2c55bc355dc62"
+      },
       {
         "specifier": "@tynel/async",
         "exportCount": 46,
@@ -104,8 +109,8 @@
       },
       {
         "specifier": "@tynel/bytes",
-        "exportCount": 18,
-        "sha256": "cd9cdaa34289bfc3948a3d67272a9762d862fdf6ba3dd0b3bbc765b03a745404"
+        "exportCount": 24,
+        "sha256": "7ef693a856d85c324c3be5e862b3a14d66d767bc06f898f75149e375acb9f69b"
       },
       {
         "specifier": "@tynel/collections",
@@ -123,9 +128,19 @@
         "sha256": "5adb11a13c63b4c568cf96a5dc7f591ab31092cbd4a39f20f283cbf25fde96bc"
       },
       {
+        "specifier": "@tynel/font",
+        "exportCount": 19,
+        "sha256": "3d0a70776872daabfc387fe48318791b916e53ef02809014bbcba351356ad801"
+      },
+      {
         "specifier": "@tynel/fs",
         "exportCount": 21,
         "sha256": "31e4098b06a5f019e12f13a28627eb264573f84dc7957a2f68bced756c63cdff"
+      },
+      {
+        "specifier": "@tynel/gfx",
+        "exportCount": 22,
+        "sha256": "60e784558f76dde7f8399ed63863d1bbd32651b9251345c7b381e411851094db"
       },
       {
         "specifier": "@tynel/io",
@@ -191,7 +206,7 @@
     "goSourceCommit": "2aae1000ea1d4b28923b96db28acf4e3b99d6aff",
     "goLicense": "BSD-3-Clause",
     "patchSetSha256": "462004ead5decac18f3313b0ad27f8a4d2ba272dbc9956f0398cb1b7274ecfdf",
-    "runtimeSha256": "4475daf196693e8533429ff1b4f84b88244391975a283b6cf86f8f49bc2b1529",
+    "runtimeSha256": "7a4b568f4ecb7f8c269e41fe4a6d6ee3dd230357e14f3a16cc33db9cc6eae83a",
     "hostTarget": "darwin/arm64",
     "tier1Targets": [
       "darwin/arm64"
@@ -506,8 +521,8 @@
       "docs/validation/stage-6-tooling.md"
     ],
     "totalValidationReports": 131,
-    "latestAdr": "docs/decisions/0011-stage-24-language-and-abi-stabilization.md",
-    "totalAdrs": 11,
+    "latestAdr": "docs/decisions/0012-darwin-native-ui-platform-abi.md",
+    "totalAdrs": 12,
     "gates": [
       "go run ./tools/release-manifest --check",
       "go run ./tools/grammar-inventory --check",
