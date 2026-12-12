@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "name": "ui-gallery",
+  "entry": "src/main.ts"
+}
