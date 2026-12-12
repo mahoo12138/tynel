@@ -33,6 +33,14 @@ func (b *Buffer) Data() []byte {
 	return b.data
 }
 
+// AppendSlice 向缓冲末尾批量追加原始字节（供 runtime/font 等内部运行时零拷贝写入）。
+func (b *Buffer) AppendSlice(p []byte) {
+	if b == nil || len(p) == 0 {
+		return
+	}
+	b.data = append(b.data, p...)
+}
+
 func checkNonNegInt(label string, v float64, max int) int {
 	if math.IsNaN(v) || math.IsInf(v, 0) || v != math.Trunc(v) || v < 0 || v > float64(max) {
 		tynelrt.DataError(label + " " + tynelrt.FormatNumber(v) + " 必须是非负整数且不超过上限")
@@ -230,6 +238,23 @@ func BytesReadU32BE(b *Buffer, offset float64) float64 {
 	return float64(binary.BigEndian.Uint32(data[off : off+4]))
 }
 
+func checkU16(label string, val float64) uint16 {
+	if math.IsNaN(val) || math.IsInf(val, 0) || val != math.Trunc(val) || val < 0 || val > float64(math.MaxUint16) {
+		tynelrt.DataError(label + " 整数值 " + tynelrt.FormatNumber(val) + " 必须是 [0, 65535] 范围内的整数")
+	}
+	return uint16(val)
+}
+
+func checkU16Offset(label string, offset float64, length int) int {
+	if length < 2 {
+		tynelrt.DataError(label + " 缓冲区长度不足 2 字节")
+	}
+	if math.IsNaN(offset) || math.IsInf(offset, 0) || offset != math.Trunc(offset) || offset < 0 || offset > float64(length-2) {
+		tynelrt.DataError(label + " 偏移 " + tynelrt.FormatNumber(offset) + " 越界")
+	}
+	return int(offset)
+}
+
 // BytesWriteU32BE 向指定字节偏移按大端序写入无符号 32 位整数。
 func BytesWriteU32BE(b *Buffer, offset, value float64) {
 	if b == nil {
@@ -237,4 +262,65 @@ func BytesWriteU32BE(b *Buffer, offset, value float64) {
 	}
 	off := checkU32Offset("bytesWriteU32BE", offset, len(b.data))
 	binary.BigEndian.PutUint32(b.data[off:off+4], checkU32("bytesWriteU32BE", value))
+}
+
+// BytesReadU16LE 从指定字节偏移按小端序读取无符号 16 位整数。
+func BytesReadU16LE(b *Buffer, offset float64) float64 {
+	data := b.Data()
+	off := checkU16Offset("bytesReadU16LE", offset, len(data))
+	return float64(binary.LittleEndian.Uint16(data[off : off+2]))
+}
+
+// BytesWriteU16LE 向指定字节偏移按小端序写入无符号 16 位整数。
+func BytesWriteU16LE(b *Buffer, offset, value float64) {
+	if b == nil {
+		tynelrt.DataError("bytesWriteU16LE 目标为空缓冲")
+	}
+	off := checkU16Offset("bytesWriteU16LE", offset, len(b.data))
+	binary.LittleEndian.PutUint16(b.data[off:off+2], checkU16("bytesWriteU16LE", value))
+}
+
+// BytesReadF32LE 从指定字节偏移按小端序读取 IEEE 754 32 位浮点数。
+func BytesReadF32LE(b *Buffer, offset float64) float64 {
+	data := b.Data()
+	off := checkU32Offset("bytesReadF32LE", offset, len(data))
+	return float64(math.Float32frombits(binary.LittleEndian.Uint32(data[off : off+4])))
+}
+
+// BytesWriteF32LE 向指定字节偏移按小端序写入 IEEE 754 32 位浮点数。
+func BytesWriteF32LE(b *Buffer, offset, value float64) {
+	if b == nil {
+		tynelrt.DataError("bytesWriteF32LE 目标为空缓冲")
+	}
+	off := checkU32Offset("bytesWriteF32LE", offset, len(b.data))
+	binary.LittleEndian.PutUint32(b.data[off:off+4], math.Float32bits(float32(value)))
+}
+
+// BytesEnsureCapacity 原地确保 Bytes 缓冲底层容量至少为 capacity，保留已有字节。
+func BytesEnsureCapacity(b *Buffer, capacity float64) {
+	if b == nil {
+		tynelrt.DataError("bytesEnsureCapacity 目标为空缓冲")
+	}
+	want := checkNonNegInt("bytesEnsureCapacity 容量", capacity, MaxBytes)
+	if cap(b.data) >= want {
+		return
+	}
+	nc := cap(b.data) * 2
+	if nc < want {
+		nc = want
+	}
+	if nc > MaxBytes {
+		nc = MaxBytes
+	}
+	grown := make([]byte, len(b.data), nc)
+	copy(grown, b.data)
+	b.data = grown
+}
+
+// BytesReset 原地将 Bytes 缓冲长度清零并保留底层容量。
+func BytesReset(b *Buffer) {
+	if b == nil {
+		tynelrt.DataError("bytesReset 目标为空缓冲")
+	}
+	b.data = b.data[:0]
 }

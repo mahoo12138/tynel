@@ -69,3 +69,55 @@ func TestBytesCoreAndCodecs(t *testing.T) {
 		t.Fatal("BytesConcat / BytesEqual 异常")
 	}
 }
+
+func TestBytesPhase0Primitives(t *testing.T) {
+	b := BytesNew(8)
+
+	// U16LE
+	BytesWriteU16LE(b, 0, 0x1234)
+	BytesWriteU16LE(b, 2, 0xABCD)
+	if got := BytesReadU16LE(b, 0); got != 0x1234 {
+		t.Fatalf("U16LE(0) = %x, want 1234", uint16(got))
+	}
+	if got := BytesReadU16LE(b, 2); got != 0xABCD {
+		t.Fatalf("U16LE(2) = %x, want abcd", uint16(got))
+	}
+
+	// F32LE（含常规小数、负零与特殊值）
+	BytesWriteF32LE(b, 0, 1.5)
+	BytesWriteF32LE(b, 4, -12.25)
+	if got := BytesReadF32LE(b, 0); got != 1.5 {
+		t.Fatalf("F32LE(0) = %v, want 1.5", got)
+	}
+	if got := BytesReadF32LE(b, 4); got != -12.25 {
+		t.Fatalf("F32LE(4) = %v, want -12.25", got)
+	}
+	if got := BytesToHex(BytesSlice(b, 0, 4)).ToUTF8(); got != "0000c03f" {
+		t.Fatalf("F32LE(1.5) hex = %q, want 0000c03f", got)
+	}
+
+	// EnsureCapacity 保留已有字节且扩容容量
+	BytesEnsureCapacity(b, 256)
+	if BytesLen(b) != 8 {
+		t.Fatalf("BytesEnsureCapacity 后长度应保持 8，实际 %v", BytesLen(b))
+	}
+	if cap(b.Data()) < 256 {
+		t.Fatalf("BytesEnsureCapacity 后容量应 >= 256，实际 %d", cap(b.Data()))
+	}
+	if got := BytesReadF32LE(b, 0); got != 1.5 {
+		t.Fatalf("BytesEnsureCapacity 扩容后原数据丢失：got %v", got)
+	}
+
+	// Reset 清零长度但保留底层容量
+	capBefore := cap(b.Data())
+	BytesReset(b)
+	if BytesLen(b) != 0 {
+		t.Fatalf("BytesReset 后长度应为 0，实际 %v", BytesLen(b))
+	}
+	if cap(b.Data()) != capBefore {
+		t.Fatalf("BytesReset 应保留容量 %d，实际 %d", capBefore, cap(b.Data()))
+	}
+	if BytesAppend(b, 0x42) != 1 || BytesGet(b, 0) != 0x42 {
+		t.Fatal("BytesReset 后重新追加异常")
+	}
+}
