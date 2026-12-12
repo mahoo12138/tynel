@@ -164,6 +164,51 @@ func LineColToLSPRange(snap *source.Snapshot, line, col int) Range {
 	return Range{Start: start, End: end}
 }
 
+// utf16PositionToByteOffsetInString 直接在字符串上将 0 起始 UTF-16 位置转换为 UTF-8 字节偏移，
+// 避免在 ApplyContentChanges 的每次增量编辑中重建完整 source.Snapshot。
+func utf16PositionToByteOffsetInString(s string, pos Position) int {
+	if pos.Line < 0 {
+		return 0
+	}
+	lineStart := 0
+	for line := 0; line < pos.Line; line++ {
+		nl := strings.IndexByte(s[lineStart:], '\n')
+		if nl < 0 {
+			return len(s)
+		}
+		lineStart += nl + 1
+	}
+	if pos.Character <= 0 {
+		return lineStart
+	}
+	lineEnd := len(s)
+	if nl := strings.IndexByte(s[lineStart:], '\n'); nl >= 0 {
+		lineEnd = lineStart + nl
+	}
+	if lineEnd > lineStart && s[lineEnd-1] == '\r' {
+		lineEnd--
+	}
+
+	lineText := s[lineStart:lineEnd]
+	utf16Consumed := 0
+	byteInLine := 0
+	for byteInLine < len(lineText) && utf16Consumed < pos.Character {
+		if lineText[byteInLine] < utf8.RuneSelf {
+			utf16Consumed++
+			byteInLine++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(lineText[byteInLine:])
+		uLen := utf16.RuneLen(r)
+		if uLen < 0 {
+			uLen = 1
+		}
+		utf16Consumed += uLen
+		byteInLine += size
+	}
+	return lineStart + byteInLine
+}
+
 // ApplyContentChanges 按顺序对内存文本应用全量或 UTF-16 增量编辑。
 func ApplyContentChanges(text string, changes []TextDocumentContentChangeEvent) (string, error) {
 	current := text
@@ -172,12 +217,8 @@ func ApplyContentChanges(text string, changes []TextDocumentContentChangeEvent) 
 			current = ch.Text
 			continue
 		}
-		snap, err := source.New("<buffer>", []byte(current), source.DefaultLimits())
-		if err != nil {
-			return "", err
-		}
-		start := UTF16PositionToByteOffset(snap, ch.Range.Start)
-		end := UTF16PositionToByteOffset(snap, ch.Range.End)
+		start := utf16PositionToByteOffsetInString(current, ch.Range.Start)
+		end := utf16PositionToByteOffsetInString(current, ch.Range.End)
 		if start > end {
 			start, end = end, start
 		}
