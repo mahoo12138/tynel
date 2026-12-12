@@ -227,15 +227,35 @@ function layoutNode(
         p1ForceCross = true;
       }
       const p1AvailMain = availMain >= 0 ? (availMain - marginMain > 0 ? availMain - marginMain : 0) : AUTO_SIZE;
-      if (isRow) {
-        layoutNode(c, p1AvailMain, p1TargetCross, false, p1ForceCross);
-        rawMeasuredMain = c.layout.width;
+      const p1AvailW = isRow ? p1AvailMain : p1TargetCross;
+      const p1AvailH = isRow ? p1TargetCross : p1AvailMain;
+      const p1DefW = isRow ? false : p1ForceCross;
+      const p1DefH = isRow ? p1ForceCross : false;
+      const mc = c.meas;
+      if (
+        !c.layoutDirty &&
+        mc.valid &&
+        mc.availW === p1AvailW &&
+        mc.availH === p1AvailH &&
+        mc.hasDefW === p1DefW &&
+        mc.hasDefH === p1DefH
+      ) {
+        rawMeasuredMain = isRow ? mc.width : mc.height;
+        baseMain = rawMeasuredMain;
+        didMeasure = false;
       } else {
-        layoutNode(c, p1TargetCross, p1AvailMain, p1ForceCross, false);
-        rawMeasuredMain = c.layout.height;
+        layoutNode(c, p1AvailW, p1AvailH, p1DefW, p1DefH);
+        mc.valid = true;
+        mc.availW = p1AvailW;
+        mc.availH = p1AvailH;
+        mc.hasDefW = p1DefW;
+        mc.hasDefH = p1DefH;
+        mc.width = c.layout.width;
+        mc.height = c.layout.height;
+        rawMeasuredMain = isRow ? c.layout.width : c.layout.height;
+        baseMain = rawMeasuredMain;
+        didMeasure = true;
       }
-      baseMain = rawMeasuredMain;
-      didMeasure = true;
     }
 
     const minMain = isRow ? cs.minWidth : cs.minHeight;

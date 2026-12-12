@@ -299,6 +299,26 @@ export function allocNodeId(): number {
   return id;
 }
 
+export class MeasureCache {
+  valid: boolean;
+  availW: number;
+  availH: number;
+  hasDefW: boolean;
+  hasDefH: boolean;
+  width: number;
+  height: number;
+
+  constructor() {
+    this.valid = false;
+    this.availW = -999999;
+    this.availH = -999999;
+    this.hasDefW = false;
+    this.hasDefH = false;
+    this.width = 0;
+    this.height = 0;
+  }
+}
+
 export class UINode {
   id: number;
   kind: number;
@@ -317,13 +337,14 @@ export class UINode {
   parent: UINode | undefined;
   children: List<UINode>;
 
-  // 脏子树标记与缓存约束
+  // 脏子树标记与双槽布局缓存约束（Slot 0: 最终布局；Slot 1: Pass 1 测量缓存）
   layoutDirty: boolean;
   paintDirty: boolean;
   lastAvailW: number;
   lastAvailH: number;
   lastHasDefW: boolean;
   lastHasDefH: boolean;
+  meas: MeasureCache;
 
   // 滚动偏移
   scrollX: number;
@@ -364,6 +385,7 @@ export class UINode {
     this.lastAvailH = -999999;
     this.lastHasDefW = false;
     this.lastHasDefH = false;
+    this.meas = new MeasureCache();
 
     this.scrollX = 0;
     this.scrollY = 0;
@@ -426,8 +448,12 @@ export class UINode {
   markLayoutDirty(): void {
     let cur: UINode | undefined = this;
     while (cur !== undefined) {
+      if (cur.layoutDirty && cur.paintDirty && !cur.meas.valid) {
+        break;
+      }
       cur.layoutDirty = true;
       cur.paintDirty = true;
+      cur.meas.valid = false;
       cur = cur.parent;
     }
   }
@@ -435,6 +461,9 @@ export class UINode {
   markPaintDirty(): void {
     let cur: UINode | undefined = this;
     while (cur !== undefined) {
+      if (cur.paintDirty) {
+        break;
+      }
       cur.paintDirty = true;
       cur = cur.parent;
     }

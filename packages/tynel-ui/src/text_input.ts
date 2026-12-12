@@ -104,34 +104,7 @@ export function isCaretBlinkVisible(): boolean {
   return caretBlinkVisible.peek();
 }
 
-// 借助 @tynel/font CoreText 排版引擎精确测量任意混排文本（中英文/符号）的光标像素 X 偏移
-function measureCaretX(content: string, offset: number, fontSize: number): number {
-  if (content.length === 0 || offset <= 0) {
-    return 0;
-  }
-  const safeOffset = clampPos(offset, content.length);
-  const handle = fontLayoutText(content, "", fontSize, 0, 1, false);
-  if (handle <= 0) {
-    return safeOffset * fontSize * 0.55;
-  }
-  const x = fontLayoutCaretX(handle, safeOffset);
-  fontLayoutDestroy(handle);
-  return x > 0 ? x : 0;
-}
-
-// 借助 @tynel/font CoreText 命中测试将点击局部 X 坐标转换为精确字符偏移
-function hitTestTextOffset(content: string, localX: number, fontSize: number): number {
-  if (content.length === 0 || localX <= 0) {
-    return 0;
-  }
-  const handle = fontLayoutText(content, "", fontSize, 0, 1, false);
-  if (handle <= 0) {
-    return content.length;
-  }
-  const offset = fontLayoutHitTest(handle, localX, fontSize * 0.5);
-  fontLayoutDestroy(handle);
-  return clampPos(offset, content.length);
-}
+// TextInput 测量句柄现缓存于 TextInputController 实例内，避免每次按键/拖拽重复创建与销毁 CoreText 排版对象
 
 class HistorySnapshot {
   text: string;
@@ -158,6 +131,8 @@ export class TextInputController {
   _undoStack: List<HistorySnapshot>;
   _redoStack: List<HistorySnapshot>;
   _hostNode: UINode | undefined;
+  _measureText: string;
+  _measureHandle: number;
 
   constructor(valueSignal: Signal<string>, multiline: boolean) {
     const rawInit = valueSignal.peek();
@@ -179,6 +154,57 @@ export class TextInputController {
     this._undoStack = listNew<HistorySnapshot>();
     this._redoStack = listNew<HistorySnapshot>();
     this._hostNode = undefined;
+    this._measureText = "";
+    this._measureHandle = 0;
+  }
+
+  _ensureMeasureHandle(content: string): number {
+    if (this._measureHandle > 0 && this._measureText === content) {
+      return this._measureHandle;
+    }
+    if (this._measureHandle > 0) {
+      fontLayoutDestroy(this._measureHandle);
+      this._measureHandle = 0;
+    }
+    this._measureText = content;
+    if (content.length === 0) {
+      return 0;
+    }
+    this._measureHandle = fontLayoutText(content, "", INPUT_FONT_SIZE, 0, 1, false);
+    return this._measureHandle;
+  }
+
+  measureCaretX(content: string, offset: number): number {
+    if (content.length === 0 || offset <= 0) {
+      return 0;
+    }
+    const safeOffset = clampPos(offset, content.length);
+    const handle = this._ensureMeasureHandle(content);
+    if (handle <= 0) {
+      return safeOffset * INPUT_FONT_SIZE * 0.55;
+    }
+    const x = fontLayoutCaretX(handle, safeOffset);
+    return x > 0 ? x : 0;
+  }
+
+  hitTestOffset(content: string, localX: number): number {
+    if (content.length === 0 || localX <= 0) {
+      return 0;
+    }
+    const handle = this._ensureMeasureHandle(content);
+    if (handle <= 0) {
+      return content.length;
+    }
+    const offset = fontLayoutHitTest(handle, localX, INPUT_FONT_SIZE * 0.5);
+    return clampPos(offset, content.length);
+  }
+
+  _releaseMeasureCache(): void {
+    if (this._measureHandle > 0) {
+      fontLayoutDestroy(this._measureHandle);
+      this._measureHandle = 0;
+    }
+    this._measureText = "";
   }
 
   attachWindow(windowId: number): void {
@@ -264,11 +290,11 @@ export class TextInputController {
     const baseCursor = clampPos(this.cursor.peek(), baseLen);
     const comp = this.preedit.peek();
     const visualOffset = comp.length > 0 ? baseCursor + this.preeditEnd.peek() : baseCursor;
-    const caretPx = measureCaretX(display, visualOffset, INPUT_FONT_SIZE);
+    const caretPx = this.measureCaretX(display, visualOffset);
 
     let scrollX = this.scrollOffsetX.peek();
     const viewW = this._viewportWidth > 20 ? this._viewportWidth : 200;
-    const totalPx = measureCaretX(display, display.length, INPUT_FONT_SIZE);
+    const totalPx = this.measureCaretX(display, display.length);
     const maxScroll = totalPx > viewW - 6 ? totalPx - (viewW - 6) : 0;
 
     if (caretPx - scrollX > viewW - 6) {
@@ -290,7 +316,7 @@ export class TextInputController {
     const n = this._hostNode;
     const ax = getAbsoluteX(n);
     const ay = getAbsoluteY(n);
-    const imeAnchorPx = measureCaretX(this.value.peek(), baseCursor, INPUT_FONT_SIZE) - scrollX;
+    const imeAnchorPx = this.measureCaretX(display, baseCursor) - scrollX;
     const clampedAnchor = imeAnchorPx < 0 ? 0 : (imeAnchorPx > viewW ? viewW : imeAnchorPx);
     appWindowSetImeRect(this.windowId, ax + INPUT_PAD_X + clampedAnchor, ay + 6, 2, 22);
   }
@@ -781,8 +807,8 @@ function buildTextInputView(
       const a = clampPos(ctrl.anchor.get(), base.length);
       const start = c < a ? c : a;
       const end = c > a ? c : a;
-      const sx = measureCaretX(base, start, INPUT_FONT_SIZE);
-      const ex = measureCaretX(base, end, INPUT_FONT_SIZE);
+      const sx = ctrl.measureCaretX(base, start);
+      const ex = ctrl.measureCaretX(base, end);
       const w = ex - sx;
       s.left = round(sx);
       s.width = w > 2 ? round(w) : 0;
@@ -800,8 +826,8 @@ function buildTextInputView(
       const comp = ctrl.preedit.get();
       const display = ctrl.getDisplayText();
       const pos = clampPos(ctrl.cursor.get(), ctrl.value.get().length);
-      const sx = measureCaretX(display, pos, INPUT_FONT_SIZE);
-      const ex = measureCaretX(display, pos + comp.length, INPUT_FONT_SIZE);
+      const sx = ctrl.measureCaretX(display, pos);
+      const ex = ctrl.measureCaretX(display, pos + comp.length);
       const w = ex - sx;
       s.left = round(sx);
       s.width = w > 2 ? round(w) : 0;
@@ -818,8 +844,8 @@ function buildTextInputView(
       const comp = ctrl.preedit.get();
       const display = ctrl.getDisplayText();
       const pos = clampPos(ctrl.cursor.get(), ctrl.value.get().length);
-      const sx = measureCaretX(display, pos, INPUT_FONT_SIZE);
-      const ex = measureCaretX(display, pos + comp.length, INPUT_FONT_SIZE);
+      const sx = ctrl.measureCaretX(display, pos);
+      const ex = ctrl.measureCaretX(display, pos + comp.length);
       const w = ex - sx;
       s.left = round(sx);
       s.width = w > 2 ? round(w) : 0;
@@ -860,7 +886,7 @@ function buildTextInputView(
       const baseCursor = clampPos(ctrl.cursor.get(), baseLen);
       const comp = ctrl.preedit.get();
       const visualOffset = comp.length > 0 ? baseCursor + ctrl.preeditEnd.get() : baseCursor;
-      const x = measureCaretX(display, visualOffset, INPUT_FONT_SIZE);
+      const x = ctrl.measureCaretX(display, visualOffset);
       s.left = round(x);
     });
 
@@ -910,7 +936,7 @@ function buildTextInputView(
       closeTextInputContextMenu();
       const base = ctrl.value.peek();
       const contentX = ev.localX - INPUT_PAD_X + ctrl.scrollOffsetX.peek();
-      const offset = hitTestTextOffset(base, contentX, INPUT_FONT_SIZE);
+      const offset = ctrl.hitTestOffset(base, contentX);
       selectingDrag = true;
       ctrl.setSelection(offset, offset);
     })
@@ -920,7 +946,7 @@ function buildTextInputView(
       }
       const base = ctrl.value.peek();
       const contentX = ev.localX - INPUT_PAD_X + ctrl.scrollOffsetX.peek();
-      const offset = hitTestTextOffset(base, contentX, INPUT_FONT_SIZE);
+      const offset = ctrl.hitTestOffset(base, contentX);
       ctrl.setSelection(ctrl.anchor.peek(), offset);
     })
     .onMouseUp((_ev) => {
@@ -966,6 +992,7 @@ function buildTextInputView(
     if (ctrl.focused.peek() && caretBlinkState.focusedCount > 0) {
       caretBlinkState.focusedCount = caretBlinkState.focusedCount - 1;
     }
+    ctrl._releaseMeasureCache();
   });
 
   ctrl._hostNode = box.node;

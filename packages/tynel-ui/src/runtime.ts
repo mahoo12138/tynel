@@ -234,14 +234,24 @@ function bubbleEvent(
   getHandler: (n: UINode) => EventHandler
 ): void {
   ev.target = target;
-  let cur = target;
+  if (target === undefined) {
+    return;
+  }
+  let curAbsX = getAbsoluteX(target);
+  let curAbsY = getAbsoluteY(target);
+  let cur: UINode | undefined = target;
   while (cur !== undefined && !ev.propagationStopped) {
     const handler = getHandler(cur);
     ev.currentTarget = cur;
-    ev.localX = ev.x - getAbsoluteX(cur);
-    ev.localY = ev.y - getAbsoluteY(cur);
+    ev.localX = ev.x - curAbsX;
+    ev.localY = ev.y - curAbsY;
     handler(ev);
-    cur = cur.parent;
+    const parent: UINode | undefined = cur.parent;
+    if (parent !== undefined) {
+      curAbsX = curAbsX - cur.layout.x - cur.style.paint.translateX + parent.scrollX;
+      curAbsY = curAbsY - cur.layout.y - cur.style.paint.translateY + parent.scrollY;
+    }
+    cur = parent;
   }
 }
 
