@@ -576,7 +576,7 @@ func SelectWait(caseIDs []float64) *tynelrt.Promise {
 		switch sc.kind {
 		case selectKindRecv:
 			c := caseChans[i]
-			c.recvq = append(c.recvq, &chanWaiter{
+			c.recvq.push(&chanWaiter{
 				isSend:  false,
 				claimed: claimed,
 				caseIdx: i,
@@ -584,7 +584,7 @@ func SelectWait(caseIDs []float64) *tynelrt.Promise {
 			})
 		case selectKindSend:
 			c := caseChans[i]
-			c.sendq = append(c.sendq, &chanWaiter{
+			c.sendq.push(&chanWaiter{
 				isSend:  true,
 				val:     sc.sendVal,
 				claimed: claimed,
@@ -596,10 +596,11 @@ func SelectWait(caseIDs []float64) *tynelrt.Promise {
 	unlockSelectChannels(locked)
 
 	cleanup := func() {
+		keep := func(w *chanWaiter) bool { return w.claimed != claimed }
 		for _, c := range locked {
 			c.mu.Lock()
-			c.recvq = pruneWaiters(c.recvq, claimed)
-			c.sendq = pruneWaiters(c.sendq, claimed)
+			c.recvq.filter(keep)
+			c.sendq.filter(keep)
 			c.mu.Unlock()
 		}
 	}

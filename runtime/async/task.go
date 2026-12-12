@@ -368,6 +368,80 @@ func (w *chanWaiter) claim() bool {
 	return w.claimed == nil || w.claimed.CompareAndSwap(false, true)
 }
 
+// waitQueue 是支持 O(1) 均摊入队/出队并及时回收底层切片的 FIFO 等待队列，
+// 避免 q = q[1:] 长期前进导致底层数组只增不减。
+type waitQueue[T any] struct {
+	items []T
+	head  int
+}
+
+func (q *waitQueue[T]) len() int {
+	return len(q.items) - q.head
+}
+
+func (q *waitQueue[T]) push(v T) {
+	q.items = append(q.items, v)
+}
+
+func (q *waitQueue[T]) peek() T {
+	return q.items[q.head]
+}
+
+func (q *waitQueue[T]) pop() T {
+	v := q.items[q.head]
+	var zero T
+	q.items[q.head] = zero
+	q.head++
+	if q.head == len(q.items) {
+		if cap(q.items) > 64 {
+			q.items = nil
+		} else {
+			q.items = q.items[:0]
+		}
+		q.head = 0
+	} else if q.head >= 32 && q.head*2 >= len(q.items) {
+		n := copy(q.items, q.items[q.head:])
+		clear(q.items[n:])
+		q.items = q.items[:n]
+		q.head = 0
+	}
+	return v
+}
+
+func (q *waitQueue[T]) drain() []T {
+	if q.len() == 0 {
+		q.items = nil
+		q.head = 0
+		return nil
+	}
+	out := append([]T(nil), q.items[q.head:]...)
+	clear(q.items[q.head:])
+	q.items = nil
+	q.head = 0
+	return out
+}
+
+func (q *waitQueue[T]) filter(keep func(T) bool) {
+	if q.len() == 0 {
+		return
+	}
+	n := 0
+	for i := q.head; i < len(q.items); i++ {
+		v := q.items[i]
+		if keep(v) {
+			q.items[n] = v
+			n++
+		}
+	}
+	clear(q.items[n:])
+	if n == 0 && cap(q.items) > 64 {
+		q.items = nil
+	} else {
+		q.items = q.items[:n]
+	}
+	q.head = 0
+}
+
 type channel struct {
 	mu     sync.Mutex
 	id     uint64
@@ -376,8 +450,8 @@ type channel struct {
 	head   int
 	count  int
 	closed bool
-	sendq  []*chanWaiter
-	recvq  []*chanWaiter
+	sendq  waitQueue[*chanWaiter]
+	recvq  waitQueue[*chanWaiter]
 }
 
 var (
@@ -405,10 +479,8 @@ func lookupChannel(id float64) *channel {
 }
 
 func (c *channel) popRecvWaiterLocked() *chanWaiter {
-	for len(c.recvq) > 0 {
-		w := c.recvq[0]
-		c.recvq[0] = nil
-		c.recvq = c.recvq[1:]
+	for c.recvq.len() > 0 {
+		w := c.recvq.pop()
 		if w.claim() {
 			return w
 		}
@@ -417,10 +489,8 @@ func (c *channel) popRecvWaiterLocked() *chanWaiter {
 }
 
 func (c *channel) popSendWaiterLocked() *chanWaiter {
-	for len(c.sendq) > 0 {
-		w := c.sendq[0]
-		c.sendq[0] = nil
-		c.sendq = c.sendq[1:]
+	for c.sendq.len() > 0 {
+		w := c.sendq.pop()
 		if w.claim() {
 			return w
 		}
@@ -467,19 +537,7 @@ func (c *channel) tryRecvLocked() (val any, ok bool, closed bool) {
 	return nil, false, false
 }
 
-func pruneWaiters(q []*chanWaiter, claimed *atomic.Bool) []*chanWaiter {
-	n := 0
-	for _, w := range q {
-		if w.claimed != claimed {
-			q[n] = w
-			n++
-		}
-	}
-	for i := n; i < len(q); i++ {
-		q[i] = nil
-	}
-	return q[:n]
-}
+
 
 // ChannelNew 创建一个新的有界（capacity > 0）或无缓冲（capacity == 0）通道并返回句柄 ID。
 func ChannelNew(capacity float64) float64 {
@@ -523,7 +581,7 @@ func ChannelSend(id float64, val any) *tynelrt.Promise {
 		val:    val,
 		done:   make(chan chanWakeup, 1),
 	}
-	c.sendq = append(c.sendq, w)
+	c.sendq.push(w)
 	c.mu.Unlock()
 
 	out := tynelrt.PromiseNew()
@@ -569,7 +627,7 @@ func ChannelRecvRaw(id float64) *tynelrt.Promise {
 		isSend: false,
 		done:   make(chan chanWakeup, 1),
 	}
-	c.recvq = append(c.recvq, w)
+	c.recvq.push(w)
 	c.mu.Unlock()
 
 	out := tynelrt.PromiseNew()
@@ -604,18 +662,16 @@ func ChannelClose(id float64) {
 		return
 	}
 	c.closed = true
-	for _, rw := range c.recvq {
+	for _, rw := range c.recvq.drain() {
 		if rw.claim() {
 			rw.done <- chanWakeup{caseIdx: rw.caseIdx, ok: false, closed: true}
 		}
 	}
-	for _, sw := range c.sendq {
+	for _, sw := range c.sendq.drain() {
 		if sw.claim() {
 			sw.done <- chanWakeup{caseIdx: sw.caseIdx, sendClosed: true}
 		}
 	}
-	c.recvq = nil
-	c.sendq = nil
 	c.mu.Unlock()
 }
 
@@ -670,18 +726,16 @@ func ChannelDestroy(id float64) {
 	c.buf = nil
 	c.head = 0
 	c.count = 0
-	for _, rw := range c.recvq {
+	for _, rw := range c.recvq.drain() {
 		if rw.claim() {
 			rw.done <- chanWakeup{caseIdx: rw.caseIdx, ok: false, closed: true}
 		}
 	}
-	for _, sw := range c.sendq {
+	for _, sw := range c.sendq.drain() {
 		if sw.claim() {
 			sw.done <- chanWakeup{caseIdx: sw.caseIdx, sendClosed: true}
 		}
 	}
-	c.recvq = nil
-	c.sendq = nil
 	c.mu.Unlock()
 }
 
@@ -722,16 +776,13 @@ type mutexState struct {
 	mu        sync.Mutex
 	locked    bool
 	destroyed bool
-	waiters   []*tynelrt.Promise
+	waiters   waitQueue[*tynelrt.Promise]
 	conds     []*condState
 }
 
 func (m *mutexState) unlockLocked() *tynelrt.Promise {
-	if len(m.waiters) > 0 {
-		next := m.waiters[0]
-		m.waiters[0] = nil
-		m.waiters = m.waiters[1:]
-		return next
+	if m.waiters.len() > 0 {
+		return m.waiters.pop()
 	}
 	m.locked = false
 	return nil
@@ -765,7 +816,7 @@ func MutexLock(id float64) *tynelrt.Promise {
 		return tynelrt.PromiseResolved(nil)
 	}
 	p := tynelrt.PromiseNew()
-	m.waiters = append(m.waiters, p)
+	m.waiters.push(p)
 	m.mu.Unlock()
 	return p
 }
@@ -826,7 +877,7 @@ type rwMutexState struct {
 	writer    bool
 	destroyed bool
 	rwaiters  []*tynelrt.Promise
-	wwaiters  []*tynelrt.Promise
+	wwaiters  waitQueue[*tynelrt.Promise]
 }
 
 // RWMutexNew 创建一个新的读写锁并返回句柄 ID。
@@ -851,7 +902,7 @@ func RWMutexRLock(id float64) *tynelrt.Promise {
 		rw.mu.Unlock()
 		return tynelrt.PromiseRejected(invalidSyncHandleErr("rwMutexRLock", "RWMutex"))
 	}
-	if !rw.writer && len(rw.wwaiters) == 0 {
+	if !rw.writer && rw.wwaiters.len() == 0 {
 		rw.readers++
 		rw.mu.Unlock()
 		return tynelrt.PromiseResolved(nil)
@@ -877,7 +928,7 @@ func RWMutexTryRLock(id float64) bool {
 		rw.mu.Unlock()
 		tynelrt.ErrorThrow(invalidSyncHandleErr("rwMutexTryRLock", "RWMutex"))
 	}
-	if !rw.writer && len(rw.wwaiters) == 0 {
+	if !rw.writer && rw.wwaiters.len() == 0 {
 		rw.readers++
 		rw.mu.Unlock()
 		return true
@@ -907,10 +958,8 @@ func RWMutexRUnlock(id float64) {
 	}
 	rw.readers--
 	var wakeWriter *tynelrt.Promise
-	if rw.readers == 0 && len(rw.wwaiters) > 0 {
-		wakeWriter = rw.wwaiters[0]
-		rw.wwaiters[0] = nil
-		rw.wwaiters = rw.wwaiters[1:]
+	if rw.readers == 0 && rw.wwaiters.len() > 0 {
+		wakeWriter = rw.wwaiters.pop()
 		rw.writer = true
 	}
 	rw.mu.Unlock()
@@ -940,7 +989,7 @@ func RWMutexLock(id float64) *tynelrt.Promise {
 		return tynelrt.PromiseResolved(nil)
 	}
 	p := tynelrt.PromiseNew()
-	rw.wwaiters = append(rw.wwaiters, p)
+	rw.wwaiters.push(p)
 	rw.mu.Unlock()
 	return p
 }
@@ -995,10 +1044,8 @@ func RWMutexUnlock(id float64) {
 		wakeReaders = rw.rwaiters
 		rw.rwaiters = nil
 		rw.readers = len(wakeReaders)
-	} else if len(rw.wwaiters) > 0 {
-		wakeWriter = rw.wwaiters[0]
-		rw.wwaiters[0] = nil
-		rw.wwaiters = rw.wwaiters[1:]
+	} else if rw.wwaiters.len() > 0 {
+		wakeWriter = rw.wwaiters.pop()
 		rw.writer = true
 	}
 	rw.mu.Unlock()
@@ -1150,7 +1197,7 @@ type semaphoreState struct {
 	max       int64
 	avail     int64
 	destroyed bool
-	waiters   []semWaiter
+	waiters   waitQueue[semWaiter]
 }
 
 func validatePositivePermits(n float64, op string) (int64, *tynelrt.Error) {
@@ -1203,13 +1250,13 @@ func SemaphoreAcquire(id, n float64) *tynelrt.Promise {
 			tynelrt.StringFromUTF8("semaphoreAcquire: requested permits exceed capacity"),
 		))
 	}
-	if len(s.waiters) == 0 && s.avail >= want {
+	if s.waiters.len() == 0 && s.avail >= want {
 		s.avail -= want
 		s.mu.Unlock()
 		return tynelrt.PromiseResolved(nil)
 	}
 	p := tynelrt.PromiseNew()
-	s.waiters = append(s.waiters, semWaiter{n: want, p: p})
+	s.waiters.push(semWaiter{n: want, p: p})
 	s.mu.Unlock()
 	return p
 }
@@ -1233,7 +1280,7 @@ func SemaphoreTryAcquire(id, n float64) bool {
 		s.mu.Unlock()
 		tynelrt.ErrorThrow(invalidSyncHandleErr("semaphoreTryAcquire", "Semaphore"))
 	}
-	if len(s.waiters) == 0 && s.avail >= want {
+	if s.waiters.len() == 0 && s.avail >= want {
 		s.avail -= want
 		s.mu.Unlock()
 		return true
@@ -1270,10 +1317,8 @@ func SemaphoreRelease(id, n float64) {
 	}
 	s.avail += rel
 	var wake []*tynelrt.Promise
-	for len(s.waiters) > 0 && s.avail >= s.waiters[0].n {
-		w := s.waiters[0]
-		s.waiters[0] = semWaiter{}
-		s.waiters = s.waiters[1:]
+	for s.waiters.len() > 0 && s.avail >= s.waiters.peek().n {
+		w := s.waiters.pop()
 		s.avail -= w.n
 		wake = append(wake, w.p)
 	}
@@ -1304,7 +1349,7 @@ func SemaphoreAvailable(id float64) float64 {
 type condState struct {
 	m         *mutexState // Cond 复用关联 Mutex 的对象锁，确保 CondWait 与 Mutex 解锁原子且无嵌套死锁
 	destroyed bool
-	waiters   []*tynelrt.Promise
+	waiters   waitQueue[*tynelrt.Promise]
 }
 
 // CondNew 创建绑定到指定 Mutex 的条件变量并返回句柄 ID。
@@ -1351,7 +1396,7 @@ func CondWait(id float64) *tynelrt.Promise {
 		return tynelrt.PromiseRejected(tynelrt.ErrorNew(tynelrt.StringFromUTF8("condWait: associated mutex is not locked")))
 	}
 	p := tynelrt.PromiseNew()
-	c.waiters = append(c.waiters, p)
+	c.waiters.push(p)
 	nextLockOwner := m.unlockLocked()
 	m.mu.Unlock()
 	if nextLockOwner != nil {
@@ -1376,13 +1421,11 @@ func CondSignal(id float64) {
 		m.mu.Unlock()
 		tynelrt.ErrorThrow(invalidSyncHandleErr("condSignal", "Cond"))
 	}
-	if len(c.waiters) == 0 {
+	if c.waiters.len() == 0 {
 		m.mu.Unlock()
 		return
 	}
-	w := c.waiters[0]
-	c.waiters[0] = nil
-	c.waiters = c.waiters[1:]
+	w := c.waiters.pop()
 	var immediate *tynelrt.Promise
 	var rejected *tynelrt.Promise
 	if m.destroyed {
@@ -1391,7 +1434,7 @@ func CondSignal(id float64) {
 		m.locked = true
 		immediate = w
 	} else {
-		m.waiters = append(m.waiters, w)
+		m.waiters.push(w)
 	}
 	m.mu.Unlock()
 	if immediate != nil {
@@ -1417,12 +1460,11 @@ func CondBroadcast(id float64) {
 		m.mu.Unlock()
 		tynelrt.ErrorThrow(invalidSyncHandleErr("condBroadcast", "Cond"))
 	}
-	if len(c.waiters) == 0 {
+	if c.waiters.len() == 0 {
 		m.mu.Unlock()
 		return
 	}
-	all := c.waiters
-	c.waiters = nil
+	all := c.waiters.drain()
 	var immediate *tynelrt.Promise
 	var rejected []*tynelrt.Promise
 	for _, w := range all {
@@ -1432,7 +1474,7 @@ func CondBroadcast(id float64) {
 			m.locked = true
 			immediate = w
 		} else {
-			m.waiters = append(m.waiters, w)
+			m.waiters.push(w)
 		}
 	}
 	m.mu.Unlock()
@@ -1588,15 +1630,13 @@ func MutexDestroy(id float64) {
 		return
 	}
 	m.mu.Lock()
-	waiters := m.waiters
-	m.waiters = nil
+	waiters := m.waiters.drain()
 	m.locked = false
 	m.destroyed = true
 	var condWaiters []*tynelrt.Promise
 	for _, c := range m.conds {
-		if len(c.waiters) > 0 {
-			condWaiters = append(condWaiters, c.waiters...)
-			c.waiters = nil
+		if c.waiters.len() > 0 {
+			condWaiters = append(condWaiters, c.waiters.drain()...)
 		}
 	}
 	m.conds = nil
@@ -1622,9 +1662,8 @@ func RWMutexDestroy(id float64) {
 	}
 	rw.mu.Lock()
 	rwaiters := rw.rwaiters
-	wwaiters := rw.wwaiters
+	wwaiters := rw.wwaiters.drain()
 	rw.rwaiters = nil
-	rw.wwaiters = nil
 	rw.readers = 0
 	rw.writer = false
 	rw.destroyed = true
@@ -1676,8 +1715,7 @@ func SemaphoreDestroy(id float64) {
 		return
 	}
 	s.mu.Lock()
-	waiters := s.waiters
-	s.waiters = nil
+	waiters := s.waiters.drain()
 	s.destroyed = true
 	s.mu.Unlock()
 	if len(waiters) > 0 {
@@ -1700,8 +1738,7 @@ func CondDestroy(id float64) {
 	}
 	m := c.m
 	m.mu.Lock()
-	waiters := c.waiters
-	c.waiters = nil
+	waiters := c.waiters.drain()
 	c.destroyed = true
 	for i, registered := range m.conds {
 		if registered == c {

@@ -19,12 +19,29 @@ func indexUnits(haystack, needle []uint16, from int) int {
 		return from
 	}
 	limit := len(haystack) - n
+	if from > limit {
+		return -1
+	}
+	if n == 1 {
+		target := needle[0]
+		for i := from; i <= limit; i++ {
+			if haystack[i] == target {
+				return i
+			}
+		}
+		return -1
+	}
+	if n > 4 && limit-from+1 > 64 {
+		return indexUnitsKMP(haystack, needle, from)
+	}
+	first := needle[0]
+	last := needle[n-1]
 	for i := from; i <= limit; i++ {
-		if haystack[i] != needle[0] {
+		if haystack[i] != first || haystack[i+n-1] != last {
 			continue
 		}
 		matched := true
-		for j := 1; j < n; j++ {
+		for j := 1; j < n-1; j++ {
 			if haystack[i+j] != needle[j] {
 				matched = false
 				break
@@ -32,6 +49,36 @@ func indexUnits(haystack, needle []uint16, from int) int {
 		}
 		if matched {
 			return i
+		}
+	}
+	return -1
+}
+
+func indexUnitsKMP(haystack, needle []uint16, from int) int {
+	n := len(needle)
+	lps := make([]int, n)
+	for i, length := 1, 0; i < n; {
+		if needle[i] == needle[length] {
+			length++
+			lps[i] = length
+			i++
+		} else if length > 0 {
+			length = lps[length-1]
+		} else {
+			i++
+		}
+	}
+	for i, j := from, 0; i < len(haystack); {
+		if haystack[i] == needle[j] {
+			i++
+			j++
+			if j == n {
+				return i - n
+			}
+		} else if j > 0 {
+			j = lps[j-1]
+		} else {
+			i++
 		}
 	}
 	return -1
@@ -63,12 +110,26 @@ func lastIndexUnits(haystack, needle []uint16, pos float64, hasPos bool) int {
 	if n == 0 {
 		return start
 	}
+	if n == 1 {
+		target := needle[0]
+		for i := start; i >= 0; i-- {
+			if haystack[i] == target {
+				return i
+			}
+		}
+		return -1
+	}
+	if n > 4 && start+1 > 64 {
+		return lastIndexUnitsKMP(haystack, needle, start)
+	}
+	first := needle[0]
+	last := needle[n-1]
 	for i := start; i >= 0; i-- {
-		if haystack[i] != needle[0] {
+		if haystack[i] != first || haystack[i+n-1] != last {
 			continue
 		}
 		matched := true
-		for j := 1; j < n; j++ {
+		for j := 1; j < n-1; j++ {
 			if haystack[i+j] != needle[j] {
 				matched = false
 				break
@@ -76,6 +137,36 @@ func lastIndexUnits(haystack, needle []uint16, pos float64, hasPos bool) int {
 		}
 		if matched {
 			return i
+		}
+	}
+	return -1
+}
+
+func lastIndexUnitsKMP(haystack, needle []uint16, start int) int {
+	n := len(needle)
+	lps := make([]int, n)
+	for i, length := 1, 0; i < n; {
+		if needle[n-1-i] == needle[n-1-length] {
+			length++
+			lps[i] = length
+			i++
+		} else if length > 0 {
+			length = lps[length-1]
+		} else {
+			i++
+		}
+	}
+	for i, j := start+n-1, 0; i >= 0; {
+		if haystack[i] == needle[n-1-j] {
+			i--
+			j++
+			if j == n {
+				return i + 1
+			}
+		} else if j > 0 {
+			j = lps[j-1]
+		} else {
+			i--
 		}
 	}
 	return -1

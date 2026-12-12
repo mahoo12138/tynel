@@ -442,3 +442,35 @@ func TestTimerTickerAndRuntimeStats(t *testing.T) {
 		t.Fatalf("RuntimeStatsRaw 数值异常：tasks=%v cpus=%v gc=%v bytes=%v objs=%v", tasks, cpus, gcCount, heapBytes, heapObjs)
 	}
 }
+
+func TestWaitQueueFIFOCompactionAndFilter(t *testing.T) {
+	var q waitQueue[int]
+	for i := 0; i < 200; i++ {
+		q.push(i)
+	}
+	for i := 0; i < 150; i++ {
+		if got := q.pop(); got != i {
+			t.Fatalf("pop #%d = %d，期望 %d", i, got, i)
+		}
+	}
+	if q.len() != 50 {
+		t.Fatalf("len = %d，期望 50", q.len())
+	}
+	if q.head >= 32 && q.head*2 >= len(q.items) {
+		t.Fatalf("队列未按预期压缩：head=%d len(items)=%d", q.head, len(q.items))
+	}
+	q.filter(func(v int) bool { return v%2 == 0 })
+	if q.len() != 25 {
+		t.Fatalf("filter 后 len = %d，期望 25", q.len())
+	}
+	drained := q.drain()
+	if len(drained) != 25 || q.len() != 0 {
+		t.Fatalf("drain 结果异常：drained=%d rem=%d", len(drained), q.len())
+	}
+	for i, v := range drained {
+		want := 150 + i*2
+		if v != want {
+			t.Fatalf("drained[%d] = %d，期望 %d", i, v, want)
+		}
+	}
+}

@@ -241,3 +241,39 @@ func TestTextStringBuilderAndUTF8Bridge(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexAndLastIndexKMPEdgeCases(t *testing.T) {
+	// 构造触发 KMP 分支（len(needle) > 4 && len(haystack) > 64）的高重复病态输入。
+	hay := make([]uint16, 4000)
+	for i := range hay {
+		hay[i] = 'a'
+	}
+	hay[1500] = 'b'
+	hay[3999] = 'b'
+
+	needle := make([]uint16, 200)
+	for i := range needle {
+		needle[i] = 'a'
+	}
+	needle[len(needle)-1] = 'b'
+
+	if got := indexUnits(hay, needle, 0); got != 1301 {
+		t.Fatalf("indexUnits(0) = %d，期望 1301", got)
+	}
+	if got := indexUnits(hay, needle, 1302); got != 3800 {
+		t.Fatalf("indexUnits(1302) = %d，期望 3800", got)
+	}
+	if got := indexUnits(hay, needle, 3801); got != -1 {
+		t.Fatalf("indexUnits(3801) = %d，期望 -1", got)
+	}
+
+	if got := lastIndexUnits(hay, needle, 0, false); got != 3800 {
+		t.Fatalf("lastIndexUnits(end) = %d，期望 3800", got)
+	}
+	if got := lastIndexUnits(hay, needle, 3799, true); got != 1301 {
+		t.Fatalf("lastIndexUnits(3799) = %d，期望 1301", got)
+	}
+	if got := lastIndexUnits(hay, needle, 1300, true); got != -1 {
+		t.Fatalf("lastIndexUnits(1300) = %d，期望 -1", got)
+	}
+}
