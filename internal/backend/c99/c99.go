@@ -2180,6 +2180,9 @@ func buildC99StdlibMap() map[string]string {
 		"bytes_get", "bytes_set", "bytes_slice", "bytes_append",
 		"bytes_concat", "bytes_equal", "bytes_read_u32_le", "bytes_write_u32_le",
 		"bytes_read_u32_be", "bytes_write_u32_be",
+		"bytes_read_u16_le", "bytes_write_u16_le",
+		"bytes_read_f32_le", "bytes_write_f32_le",
+		"bytes_ensure_capacity", "bytes_reset",
 	)
 	register("crypto", "sha256_bytes", "sha256_hex", "sha256_string_hex")
 	register("path",

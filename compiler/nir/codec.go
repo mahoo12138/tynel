@@ -29,10 +29,10 @@ type Limits struct {
 // DefaultLimits 返回当前使用的预算。数值随格式一起演进，改动要同步文档。
 func DefaultLimits() Limits {
 	return Limits{
-		MaxBytes:     4 << 20,
+		MaxBytes:     16 << 20,
 		MaxDepth:     128,
-		MaxNodes:     50000,
-		MaxFunctions: 256,
+		MaxNodes:     250000,
+		MaxFunctions: 4096,
 	}
 }
 

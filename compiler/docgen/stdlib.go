@@ -453,7 +453,10 @@ func stdlibTypeSummary(spec, name string) string {
 }
 
 var stdlibModuleSummaries = map[string]string{
+	"@tynel/app":         "零 cgo 原生桌面应用与窗口系统底座（Tier 1: darwin/arm64 AppKit/CFRunLoop/CADisplayLink，含无头确定性后端）。",
 	"@tynel/async":       "不暴露 goroutine 或 Go channel 的受控异步调度、超时、取消令牌、Deferred<T> 与受限并发原语。",
+	"@tynel/gfx":         "零 cgo 原生 GPU 批处理渲染与紧凑 Display List 协议（Tier 1: darwin/arm64 Metal + CPU 参考光栅器）。",
+	"@tynel/font":        "零 cgo 原生文本排版、CoreText 系统字体回退、UTF-16 光标/选区计算与双格式字形图集（Tier 1: darwin/arm64）。",
 	"@tynel/bytes":       "GC 可见可变字节缓冲 Bytes 及 UTF-8/Hex/U32 二进制编解码原语。",
 	"@tynel/collections": "动态可变引用列表 List<T> 与不可变同质数组辅助操作集合。",
 	"@tynel/crypto":      "纯 Go 实现的 SHA-256 摘要计算原语（零 CGO，全目标可用）。",

@@ -362,8 +362,8 @@ func verifyModuleMatchesNativeAndDeclaration(t *testing.T, specifier string, wan
 }
 
 func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
-	if got := len(Modules()); got != 17 {
-		t.Fatalf("内置标准库模块总数应为 17，实际 %d", got)
+	if got := len(Modules()); got != 20 {
+		t.Fatalf("内置标准库模块总数应为 20，实际 %d", got)
 	}
 	if VersionString() != "tynel-stdlib/1" {
 		t.Fatalf("标准库版本标识应为 tynel-stdlib/1，实际 %q", VersionString())
@@ -377,7 +377,7 @@ func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/fs", 21)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/time", 16)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/test", 10)
-	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/bytes", 18)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/bytes", 24)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/crypto", 3)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/json", 17)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/async", 46)
@@ -385,6 +385,9 @@ func TestStdlibModulesMatchNativeAndDeclaration(t *testing.T) {
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/regex", 13)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/net", 25)
 	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/sync", 72)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/app", 51)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/gfx", 22)
+	verifyModuleMatchesNativeAndDeclaration(t, "@tynel/font", 19)
 }
 
 func TestSnapshotMatchesFixture(t *testing.T) {

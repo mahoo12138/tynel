@@ -9,6 +9,9 @@
 package main
 
 import (
+	rtfont "github.com/Mahoo12138/tynel/runtime/font"
+	rtgfx "github.com/Mahoo12138/tynel/runtime/gfx"
+	rtapp "github.com/Mahoo12138/tynel/runtime/app"
 	rtasync "github.com/Mahoo12138/tynel/runtime/async"
 	rtbytes "github.com/Mahoo12138/tynel/runtime/bytes"
 	rtcollections "github.com/Mahoo12138/tynel/runtime/collections"
@@ -575,6 +578,24 @@ func tynelBytesReadU32BE(b *tynelBytes, offset float64) float64 {
 func tynelBytesWriteU32BE(b *tynelBytes, offset, value float64) {
 	rtbytes.BytesWriteU32BE(b, offset, value)
 }
+func tynelBytesReadU16LE(b *tynelBytes, offset float64) float64 {
+	return rtbytes.BytesReadU16LE(b, offset)
+}
+func tynelBytesWriteU16LE(b *tynelBytes, offset, value float64) {
+	rtbytes.BytesWriteU16LE(b, offset, value)
+}
+func tynelBytesReadF32LE(b *tynelBytes, offset float64) float64 {
+	return rtbytes.BytesReadF32LE(b, offset)
+}
+func tynelBytesWriteF32LE(b *tynelBytes, offset, value float64) {
+	rtbytes.BytesWriteF32LE(b, offset, value)
+}
+func tynelBytesEnsureCapacity(b *tynelBytes, capacity float64) {
+	rtbytes.BytesEnsureCapacity(b, capacity)
+}
+func tynelBytesReset(b *tynelBytes) {
+	rtbytes.BytesReset(b)
+}
 
 // Native ABI v1: @tynel/crypto（runtime/crypto）。
 func tynelCryptoSha256Hex(data *tynelBytes) tynelString    { return rtcrypto.Sha256Hex(data) }
@@ -884,3 +905,149 @@ func tynelNetHttpServerClose(serverID float64) (bool, tynelString) {
 	ok, errMsg := rtnet.HttpServerClose(serverID)
 	return ok, tynelrt.StringFromUTF8(errMsg)
 }
+
+// Native ABI v1: @tynel/app（runtime/app）。
+func tynelAppBackendName() tynelString { return tynelrt.StringFromUTF8(rtapp.AppBackendName()) }
+func tynelAppIsMainThread() bool       { return rtapp.AppIsMainThread() }
+func tynelAppQuit()                    { rtapp.AppQuit() }
+func tynelAppCreateWindow(title tynelString, width, height float64, resizable, highDPI bool) float64 {
+	return float64(rtapp.AppCreateWindow(title.ToUTF8(), width, height, resizable, highDPI))
+}
+func tynelAppWindowSetTitle(windowID float64, title tynelString) {
+	rtapp.AppWindowSetTitle(int64(windowID), title.ToUTF8())
+}
+func tynelAppWindowResize(windowID, width, height float64) {
+	rtapp.AppWindowResize(int64(windowID), width, height)
+}
+func tynelAppWindowShow(windowID float64)  { rtapp.AppWindowShow(int64(windowID)) }
+func tynelAppWindowHide(windowID float64)  { rtapp.AppWindowHide(int64(windowID)) }
+func tynelAppWindowClose(windowID float64) { rtapp.AppWindowClose(int64(windowID)) }
+func tynelAppWindowWidth(windowID float64) float64 {
+	return rtapp.AppWindowWidth(int64(windowID))
+}
+func tynelAppWindowHeight(windowID float64) float64 {
+	return rtapp.AppWindowHeight(int64(windowID))
+}
+func tynelAppWindowScale(windowID float64) float64 {
+	return rtapp.AppWindowScale(int64(windowID))
+}
+func tynelAppWindowRequestFrame(windowID float64) {
+	rtapp.AppWindowRequestFrame(int64(windowID))
+}
+func tynelAppWindowIsFrameLoopActive(windowID float64) bool {
+	return rtapp.AppWindowIsFrameLoopActive(int64(windowID))
+}
+func tynelAppWindowNativeLayer(windowID float64) float64 {
+	return float64(rtapp.AppWindowNativeLayer(int64(windowID)))
+}
+func tynelAppWindowSetImeRect(windowID, x, y, width, height float64) {
+	rtapp.AppWindowSetIMERect(int64(windowID), x, y, width, height)
+}
+func tynelAppPollEventCount() float64 { return float64(rtapp.AppPollEventCount()) }
+func tynelAppPollEventKind(index float64) float64 {
+	return float64(rtapp.AppPollEventKind(int64(index)))
+}
+func tynelAppPollEventWindowID(index float64) float64 {
+	return float64(rtapp.AppPollEventWindowID(int64(index)))
+}
+func tynelAppPollEventX(index float64) float64      { return rtapp.AppPollEventX(int64(index)) }
+func tynelAppPollEventY(index float64) float64      { return rtapp.AppPollEventY(int64(index)) }
+func tynelAppPollEventDeltaX(index float64) float64 { return rtapp.AppPollEventDeltaX(int64(index)) }
+func tynelAppPollEventDeltaY(index float64) float64 { return rtapp.AppPollEventDeltaY(int64(index)) }
+func tynelAppPollEventWidth(index float64) float64  { return rtapp.AppPollEventWidth(int64(index)) }
+func tynelAppPollEventHeight(index float64) float64 { return rtapp.AppPollEventHeight(int64(index)) }
+func tynelAppPollEventScale(index float64) float64  { return rtapp.AppPollEventScale(int64(index)) }
+func tynelAppPollEventButton(index float64) float64 {
+	return float64(rtapp.AppPollEventButton(int64(index)))
+}
+func tynelAppPollEventKeyCode(index float64) float64 {
+	return float64(rtapp.AppPollEventKeyCode(int64(index)))
+}
+func tynelAppPollEventModifiers(index float64) float64 {
+	return float64(rtapp.AppPollEventModifiers(int64(index)))
+}
+func tynelAppPollEventText(index float64) tynelString {
+	return tynelrt.StringFromUTF8(rtapp.AppPollEventText(int64(index)))
+}
+func tynelAppPollEventPreeditStart(index float64) float64 {
+	return float64(rtapp.AppPollEventPreeditStart(int64(index)))
+}
+func tynelAppPollEventPreeditEnd(index float64) float64 {
+	return float64(rtapp.AppPollEventPreeditEnd(int64(index)))
+}
+func tynelAppClipboardReadText() tynelString {
+	return tynelrt.StringFromUTF8(rtapp.AppClipboardReadText())
+}
+func tynelAppClipboardWriteText(text tynelString) {
+	rtapp.AppClipboardWriteText(text.ToUTF8())
+}
+
+// Native ABI v1: @tynel/gfx（runtime/gfx）。
+func tynelGfxCreateRenderer() float64          { return float64(rtgfx.GfxCreateRenderer()) }
+func tynelGfxDestroyRenderer(id float64)       { rtgfx.GfxDestroyRenderer(int64(id)) }
+func tynelGfxRendererBackend(id float64) tynelString {
+	return tynelrt.StringFromUTF8(rtgfx.GfxRendererBackend(int64(id)))
+}
+func tynelGfxPresentLayer(id, layerPtr float64, dl *tynelBytes, physW, physH, scale float64, syncTx bool) bool {
+	return rtgfx.GfxPresentLayer(int64(id), int64(layerPtr), dl, physW, physH, scale, syncTx)
+}
+func tynelGfxRenderOffscreen(id float64, dl *tynelBytes, physW, physH, scale float64) *tynelBytes {
+	return rtgfx.GfxRenderOffscreen(int64(id), dl, physW, physH, scale)
+}
+func tynelGfxLastDrawCallCount(id float64) float64 {
+	return float64(rtgfx.GfxLastDrawCallCount(int64(id)))
+}
+func tynelGfxLastInstanceCount(id float64) float64 {
+	return float64(rtgfx.GfxLastInstanceCount(int64(id)))
+}
+func tynelGfxLastFrameTimeUs(id float64) float64 {
+	return float64(rtgfx.GfxLastFrameTimeUs(int64(id)))
+}
+func tynelGfxPackRgba(r, g, b, a float64) float64 {
+	return float64(rtgfx.GfxPackRgba(r, g, b, a))
+}
+
+// Native ABI v1: @tynel/font（runtime/font）。
+func tynelFontLayoutText(text, fontName tynelString, fontSize, maxWidth, maxLines float64, ellipsis bool) float64 {
+	return float64(rtfont.FontLayoutText(text.ToUTF8(), fontName.ToUTF8(), fontSize, maxWidth, int64(maxLines), ellipsis))
+}
+func tynelFontLayoutDestroy(handle float64) { rtfont.FontLayoutDestroy(int64(handle)) }
+func tynelFontLayoutBackend(handle float64) tynelString {
+	return tynelrt.StringFromUTF8(rtfont.FontLayoutBackend(int64(handle)))
+}
+func tynelFontLayoutWidth(handle float64) float64     { return rtfont.FontLayoutWidth(int64(handle)) }
+func tynelFontLayoutHeight(handle float64) float64    { return rtfont.FontLayoutHeight(int64(handle)) }
+func tynelFontLayoutLineCount(handle float64) float64 { return float64(rtfont.FontLayoutLineCount(int64(handle))) }
+func tynelFontLayoutHitTest(handle, x, y float64) float64 {
+	return float64(rtfont.FontLayoutHitTest(int64(handle), x, y))
+}
+func tynelFontLayoutCaretX(handle, utf16Offset float64) float64 {
+	return rtfont.FontLayoutCaretX(int64(handle), int64(utf16Offset))
+}
+func tynelFontLayoutCaretY(handle, utf16Offset float64) float64 {
+	return rtfont.FontLayoutCaretY(int64(handle), int64(utf16Offset))
+}
+func tynelFontLayoutCaretHeight(handle, utf16Offset float64) float64 {
+	return rtfont.FontLayoutCaretHeight(int64(handle), int64(utf16Offset))
+}
+func tynelFontLayoutSelectionCount(handle, startUTF16, endUTF16 float64) float64 {
+	return float64(rtfont.FontLayoutSelectionCount(int64(handle), int64(startUTF16), int64(endUTF16)))
+}
+func tynelFontLayoutSelectionX(handle, startUTF16, endUTF16, index float64) float64 {
+	return rtfont.FontLayoutSelectionX(int64(handle), int64(startUTF16), int64(endUTF16), int64(index))
+}
+func tynelFontLayoutSelectionY(handle, startUTF16, endUTF16, index float64) float64 {
+	return rtfont.FontLayoutSelectionY(int64(handle), int64(startUTF16), int64(endUTF16), int64(index))
+}
+func tynelFontLayoutSelectionWidth(handle, startUTF16, endUTF16, index float64) float64 {
+	return rtfont.FontLayoutSelectionWidth(int64(handle), int64(startUTF16), int64(endUTF16), int64(index))
+}
+func tynelFontLayoutSelectionHeight(handle, startUTF16, endUTF16, index float64) float64 {
+	return rtfont.FontLayoutSelectionHeight(int64(handle), int64(startUTF16), int64(endUTF16), int64(index))
+}
+func tynelFontLayoutEmitGlyphs(handle float64, dl *tynelBytes, originX, originY, colorRgba, scale float64) float64 {
+	return float64(rtfont.FontLayoutEmitGlyphs(int64(handle), dl, originX, originY, int64(colorRgba), scale))
+}
+func tynelFontAtlasR8Count() float64    { return float64(rtfont.FontAtlasR8Count()) }
+func tynelFontAtlasColorCount() float64 { return float64(rtfont.FontAtlasColorCount()) }
+func tynelFontAtlasRevision() float64   { return float64(rtfont.FontAtlasRevision()) }

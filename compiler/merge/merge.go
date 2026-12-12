@@ -394,27 +394,28 @@ func Build(units []Unit, order []string) (*Merged, error) {
 				refTargets[ref.Start] = remapID(ref.Target, ids[path])
 			}
 		}
-		identCallStarts := map[int]bool{}
-		collectIdentCalls(unit.Facts.Module, identCallStarts)
+		identCallSpans := map[nodeSpan]bool{}
+		collectIdentCalls(unit.Facts.Module, identCallSpans)
 		for _, decl := range unit.Facts.Declarations {
-			collectIdentCalls(decl.Body, identCallStarts)
+			collectIdentCalls(decl.Body, identCallSpans)
 		}
-		callTargets := map[int]int{}
+		callTargets := map[nodeSpan]int{}
 		for _, call := range unit.Facts.Calls {
+			span := nodeSpan{start: call.Start, length: call.Length}
 			if call.CalleeModule != "" && call.CalleeModule != path {
 				if id, ok := resolveMember(call.CalleeModule, call.CalleeName); ok {
-					callTargets[call.Start] = id
-				} else if identCallStarts[call.Start] {
+					callTargets[span] = id
+				} else if identCallSpans[span] {
 					if id, ok := namedImportRefs[call.Start]; ok && id != 0 {
-						callTargets[call.Start] = id
+						callTargets[span] = id
 					}
 				} else if len(unitStdlib[stdlibKey{module: call.CalleeModule, name: call.CalleeName}]) > 0 {
 					if id, ok := ensureStdlib(call.CalleeModule, call.CalleeName); ok {
-						callTargets[call.Start] = id
+						callTargets[span] = id
 					}
 				}
 			} else {
-				callTargets[call.Start] = remapID(call.Callee, ids[path])
+				callTargets[span] = remapID(call.Callee, ids[path])
 			}
 		}
 		m.Bodies[path] = remapNode(unit.Facts.Module, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, resolveNamespaceTarget, typeTableOffset)
@@ -459,7 +460,8 @@ func Build(units []Unit, order []string) (*Merged, error) {
 				}
 			}
 			if call.CalleeModule != "" && call.CalleeModule != path {
-				if id, ok := callTargets[call.Start]; ok {
+				span := nodeSpan{start: call.Start, length: call.Length}
+				if id, ok := callTargets[span]; ok {
 					copy.Callee = id
 				} else if id, ok := resolveMember(call.CalleeModule, call.CalleeName); ok {
 					copy.Callee = id
@@ -580,6 +582,11 @@ type nsRef struct {
 	name   string
 }
 
+type nodeSpan struct {
+	start  int
+	length int
+}
+
 func propertyAccessChain(n *frontend.Node) (root string, parts []string, ok bool) {
 	cur := n
 	for cur != nil && cur.Kind == "PropertyAccessExpression" && cur.Op != "?." && len(cur.Children) == 1 && cur.Name != "" {
@@ -595,7 +602,7 @@ func propertyAccessChain(n *frontend.Node) (root string, parts []string, ok bool
 	return cur.Name, parts, true
 }
 
-func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[int]int, nsImports map[string]string, namedNsImports map[string]nsRef, resolveMember func(string, string) (int, bool), resolveNamespaceTarget func(string, string, map[string]bool) (string, nsRef, bool), typeOffset int) *frontend.Node {
+func remapNode(n *frontend.Node, ids map[int]int, callTargets map[nodeSpan]int, refTargets map[int]int, nsImports map[string]string, namedNsImports map[string]nsRef, resolveMember func(string, string) (int, bool), resolveNamespaceTarget func(string, string, map[string]bool) (string, nsRef, bool), typeOffset int) *frontend.Node {
 	if n == nil {
 		return nil
 	}
@@ -656,19 +663,19 @@ func remapNode(n *frontend.Node, ids map[int]int, callTargets, refTargets map[in
 		}
 	}
 	if (n.Kind == "CallExpression" || n.Kind == "TaggedTemplateExpression") && len(out.Children) > 0 && out.Children[0].Kind == "Identifier" {
-		if target, ok := callTargets[n.Start]; ok && target != 0 {
+		if target, ok := callTargets[nodeSpan{start: n.Start, length: n.Length}]; ok && target != 0 {
 			out.Children[0].Target = target
 		}
 	}
 	return &out
 }
 
-func collectIdentCalls(n *frontend.Node, out map[int]bool) {
+func collectIdentCalls(n *frontend.Node, out map[nodeSpan]bool) {
 	if n == nil {
 		return
 	}
 	if (n.Kind == "CallExpression" || n.Kind == "TaggedTemplateExpression") && len(n.Children) > 0 && n.Children[0].Kind == "Identifier" {
-		out[n.Start] = true
+		out[nodeSpan{start: n.Start, length: n.Length}] = true
 	}
 	for i := range n.Children {
 		collectIdentCalls(&n.Children[i], out)

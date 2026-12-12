@@ -15,8 +15,8 @@ import (
 // 3. docs/stdlib/api-contracts.md 覆盖全部模块，防止文档与代码漂移。
 func TestStage24PublicAPIContractAudit(t *testing.T) {
 	mods := Modules()
-	if len(mods) != 17 {
-		t.Fatalf("标准库模块数 = %d，期望 17", len(mods))
+	if len(mods) != 20 {
+		t.Fatalf("标准库模块数 = %d，期望 19", len(mods))
 	}
 
 	contractPath := filepath.Join("..", "..", "docs", "stdlib", "api-contracts.md")
@@ -64,11 +64,11 @@ func TestStage24PublicAPIContractAudit(t *testing.T) {
 			}
 		}
 	}
-	if totalNatives != 333 {
-		t.Fatalf("标准库 Native ABI 绑定总数 = %d，期望 333", totalNatives)
+	if totalNatives != 401 {
+		t.Fatalf("标准库 Native ABI 绑定总数 = %d，期望 379", totalNatives)
 	}
-	if totalConstants != 15 {
-		t.Fatalf("标准库编译期常量总数 = %d，期望 15", totalConstants)
+	if totalConstants != 45 {
+		t.Fatalf("标准库编译期常量总数 = %d，期望 43", totalConstants)
 	}
 	if totalTypes != 60 {
 		t.Fatalf("标准库公共导出类型总数 = %d，期望 60", totalTypes)

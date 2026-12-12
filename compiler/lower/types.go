@@ -245,13 +245,18 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 	}
 	def.ID = nirID
 	t.defs[slot] = def
+	if key != "" {
+		if existing, exists := t.byKey[key]; exists && existing != nirID {
+			t.collapseRef(nirID, existing)
+			if resolved.Kind == frontend.KindObject {
+				t.recordObjectLiterals(existing, resolved)
+			}
+			return existing, nil
+		}
+		t.byKey[key] = nirID
+	}
 	if resolved.Kind == frontend.KindObject {
 		t.recordObjectLiterals(nirID, resolved)
-	}
-	if key != "" {
-		if _, exists := t.byKey[key]; !exists {
-			t.byKey[key] = nirID
-		}
 	}
 	return nirID, nil
 }

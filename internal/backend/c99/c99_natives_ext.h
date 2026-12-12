@@ -240,6 +240,75 @@ static void tynel_bytes_bytes_write_u32_be(TynelBytes* b, double off, double v) 
   b->data[o + 3] = (uint8_t)(u & 0xFFu);
 }
 
+static int32_t tynel_check_u16_offset(double off, int32_t len) {
+  if (!isfinite(off) || trunc(off) != off || off < 0.0 || off + 2.0 > (double)len) {
+    tynel_data_error();
+  }
+  return (int32_t)off;
+}
+
+static uint16_t tynel_check_u16_val(double v) {
+  if (!isfinite(v) || trunc(v) != v || v < 0.0 || v > 65535.0) tynel_data_error();
+  return (uint16_t)v;
+}
+
+static double tynel_bytes_bytes_read_u16_le(TynelBytes* b, double off) {
+  if (!b) tynel_data_error();
+  int32_t o = tynel_check_u16_offset(off, b->length);
+  uint16_t u = (uint16_t)((uint16_t)b->data[o] | ((uint16_t)b->data[o + 1] << 8));
+  return (double)u;
+}
+
+static void tynel_bytes_bytes_write_u16_le(TynelBytes* b, double off, double v) {
+  if (!b) tynel_data_error();
+  int32_t o = tynel_check_u16_offset(off, b->length);
+  uint16_t u = tynel_check_u16_val(v);
+  b->data[o] = (uint8_t)(u & 0xFFu);
+  b->data[o + 1] = (uint8_t)((u >> 8) & 0xFFu);
+}
+
+static double tynel_bytes_bytes_read_f32_le(TynelBytes* b, double off) {
+  if (!b) tynel_data_error();
+  int32_t o = tynel_check_u32_offset(off, b->length);
+  uint32_t u = (uint32_t)b->data[o] | ((uint32_t)b->data[o + 1] << 8) | ((uint32_t)b->data[o + 2] << 16) | ((uint32_t)b->data[o + 3] << 24);
+  float f = 0.0f;
+  memcpy(&f, &u, sizeof(f));
+  return (double)f;
+}
+
+static void tynel_bytes_bytes_write_f32_le(TynelBytes* b, double off, double v) {
+  if (!b) tynel_data_error();
+  int32_t o = tynel_check_u32_offset(off, b->length);
+  float f = (float)v;
+  uint32_t u = 0;
+  memcpy(&u, &f, sizeof(u));
+  b->data[o] = (uint8_t)(u & 0xFFu);
+  b->data[o + 1] = (uint8_t)((u >> 8) & 0xFFu);
+  b->data[o + 2] = (uint8_t)((u >> 16) & 0xFFu);
+  b->data[o + 3] = (uint8_t)((u >> 24) & 0xFFu);
+}
+
+static void tynel_bytes_bytes_ensure_capacity(TynelBytes* b, double cap) {
+  if (!b) tynel_data_error();
+  if (!isfinite(cap) || trunc(cap) != cap || cap < 0.0 || cap > (double)TYNEL_MAX_BYTES) {
+    tynel_data_error();
+  }
+  int32_t want = (int32_t)cap;
+  if (b->capacity >= want) return;
+  int32_t nc = b->capacity > 0 ? b->capacity * 2 : 16;
+  if (nc < want) nc = want;
+  if (nc > TYNEL_MAX_BYTES) nc = TYNEL_MAX_BYTES;
+  uint8_t* nd = (uint8_t*)tynel_arena_alloc(&tynel_global_arena, (size_t)nc);
+  if (b->length > 0 && b->data) memcpy(nd, b->data, (size_t)b->length);
+  b->data = nd;
+  b->capacity = nc;
+}
+
+static void tynel_bytes_bytes_reset(TynelBytes* b) {
+  if (!b) tynel_data_error();
+  b->length = 0;
+}
+
 /* @tynel/crypto (FIPS 180-4 SHA-256) */
 static uint32_t tynel_rotr32(uint32_t x, unsigned int n) {
   return (x >> n) | (x << (32u - n));

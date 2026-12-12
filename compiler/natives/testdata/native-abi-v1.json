@@ -47,6 +47,517 @@
   ],
   "bindings": [
     {
+      "id": "tynel.app.backend_name",
+      "params": [],
+      "result": 4,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回当前活动平台后端名称（如 darwin/arm64 或 fake）"
+    },
+    {
+      "id": "tynel.app.clipboard_read_text",
+      "params": [],
+      "result": 4,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "从系统剪贴板读取纯文本"
+    },
+    {
+      "id": "tynel.app.clipboard_write_text",
+      "params": [
+        4
+      ],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "向系统剪贴板写入纯文本"
+    },
+    {
+      "id": "tynel.app.create_window",
+      "params": [
+        4,
+        1,
+        1,
+        2,
+        2
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建原生桌面窗口并返回稳定窗口 ID（失败返回 0）"
+    },
+    {
+      "id": "tynel.app.is_main_thread",
+      "params": [],
+      "result": 2,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回当前调用是否位于 OS 主线程"
+    },
+    {
+      "id": "tynel.app.poll_event_button",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标的鼠标按键编号"
+    },
+    {
+      "id": "tynel.app.poll_event_count",
+      "params": [],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "拉取并缓存本批次输入与窗口事件，返回事件条数"
+    },
+    {
+      "id": "tynel.app.poll_event_delta_x",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标的滚动水平增量"
+    },
+    {
+      "id": "tynel.app.poll_event_delta_y",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标的滚动垂直增量"
+    },
+    {
+      "id": "tynel.app.poll_event_height",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标的窗口新高度"
+    },
+    {
+      "id": "tynel.app.poll_event_key_code",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标的按键扫描码"
+    },
+    {
+      "id": "tynel.app.poll_event_kind",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标的事件类型码"
+    },
+    {
+      "id": "tynel.app.poll_event_modifiers",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标的修饰键位掩码"
+    },
+    {
+      "id": "tynel.app.poll_event_preedit_end",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取 IME 预编辑事件中选区结束 UTF-16 下标"
+    },
+    {
+      "id": "tynel.app.poll_event_preedit_start",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取 IME 预编辑事件中选区起始 UTF-16 下标"
+    },
+    {
+      "id": "tynel.app.poll_event_scale",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标的 DPI 缩放因子"
+    },
+    {
+      "id": "tynel.app.poll_event_text",
+      "params": [
+        1
+      ],
+      "result": 4,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标的文本输入内容"
+    },
+    {
+      "id": "tynel.app.poll_event_width",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标的窗口新宽度"
+    },
+    {
+      "id": "tynel.app.poll_event_window_id",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标关联的窗口 ID"
+    },
+    {
+      "id": "tynel.app.poll_event_x",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标的指针 X 坐标"
+    },
+    {
+      "id": "tynel.app.poll_event_y",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回已拉取事件批次中指定下标的指针 Y 坐标"
+    },
+    {
+      "id": "tynel.app.quit",
+      "params": [],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "请求退出桌面应用主事件循环"
+    },
+    {
+      "id": "tynel.app.window_close",
+      "params": [
+        1
+      ],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "关闭指定窗口并释放其句柄"
+    },
+    {
+      "id": "tynel.app.window_height",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回指定窗口当前内容区逻辑高度"
+    },
+    {
+      "id": "tynel.app.window_hide",
+      "params": [
+        1
+      ],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "隐藏指定窗口"
+    },
+    {
+      "id": "tynel.app.window_is_frame_loop_active",
+      "params": [
+        1
+      ],
+      "result": 2,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "查询指定窗口的帧循环当前是否处于活跃状态"
+    },
+    {
+      "id": "tynel.app.window_native_layer",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回指定窗口底层原生合成层句柄（macOS 为 CAMetalLayer 指针）"
+    },
+    {
+      "id": "tynel.app.window_request_frame",
+      "params": [
+        1
+      ],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按需请求下一帧渲染，唤醒暂停中的帧循环"
+    },
+    {
+      "id": "tynel.app.window_resize",
+      "params": [
+        1,
+        1,
+        1
+      ],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "调整指定窗口内容区逻辑尺寸（宽、高，单位点）"
+    },
+    {
+      "id": "tynel.app.window_scale",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回指定窗口当前 DPI 缩放因子"
+    },
+    {
+      "id": "tynel.app.window_set_ime_rect",
+      "params": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "更新指定窗口的原生 IME 候选框光标矩形（窗口逻辑坐标）"
+    },
+    {
+      "id": "tynel.app.window_set_title",
+      "params": [
+        1,
+        4
+      ],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "更新指定窗口的标题文本"
+    },
+    {
+      "id": "tynel.app.window_show",
+      "params": [
+        1
+      ],
+      "result": 3,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "显示指定窗口并置于前景"
+    },
+    {
+      "id": "tynel.app.window_width",
+      "params": [
+        1
+      ],
+      "result": 1,
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回指定窗口当前内容区逻辑宽度"
+    },
+    {
       "id": "tynel.async.cancel_source_cancel",
       "paramSpecs": [
         "object{_cancelSourceBrand:string,_signal:promise<void>}",
@@ -689,6 +1200,22 @@
       "doc": "拼接两段 Bytes 缓冲为独立新分配的 Bytes"
     },
     {
+      "id": "tynel.bytes.bytes_ensure_capacity",
+      "paramSpecs": [
+        "bytes",
+        "number"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "原地确保 Bytes 缓冲底层容量至少为 capacity（保留已有字节，非法或越限退出 6）"
+    },
+    {
       "id": "tynel.bytes.bytes_equal",
       "paramSpecs": [
         "bytes",
@@ -781,6 +1308,38 @@
       "doc": "分配指定长度的零填充 Bytes 缓冲（负数、非整数或超过 64 MiB 退出 6）"
     },
     {
+      "id": "tynel.bytes.bytes_read_f32_le",
+      "paramSpecs": [
+        "bytes",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "从指定字节偏移按小端序读取 IEEE 754 32 位浮点数（越界或非整数退出 6）"
+    },
+    {
+      "id": "tynel.bytes.bytes_read_u16_le",
+      "paramSpecs": [
+        "bytes",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "从指定字节偏移按小端序读取无符号 16 位整数（越界或非整数退出 6）"
+    },
+    {
       "id": "tynel.bytes.bytes_read_u32_be",
       "paramSpecs": [
         "bytes",
@@ -811,6 +1370,21 @@
         "windows/amd64"
       ],
       "doc": "从指定字节偏移按小端序读取无符号 32 位整数（越界或非整数退出 6）"
+    },
+    {
+      "id": "tynel.bytes.bytes_reset",
+      "paramSpecs": [
+        "bytes"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "原地将 Bytes 缓冲长度清零并保留底层容量以支持零分配复用"
     },
     {
       "id": "tynel.bytes.bytes_set",
@@ -875,6 +1449,40 @@
         "windows/amd64"
       ],
       "doc": "严格校验 UTF-8 并将 Bytes 解码为字符串，非法 UTF-8 返回 ok=false"
+    },
+    {
+      "id": "tynel.bytes.bytes_write_f32_le",
+      "paramSpecs": [
+        "bytes",
+        "number",
+        "number"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "向指定字节偏移按小端序写入 IEEE 754 32 位浮点数（越界或非整数偏移退出 6）"
+    },
+    {
+      "id": "tynel.bytes.bytes_write_u16_le",
+      "paramSpecs": [
+        "bytes",
+        "number",
+        "number"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "向指定字节偏移按小端序写入无符号 16 位整数（越界或非法值退出 6）"
     },
     {
       "id": "tynel.bytes.bytes_write_u32_be",
@@ -1874,6 +2482,314 @@
       "doc": "将 UTF-16 字符串编码为 UTF-8 字节缓冲 Bytes"
     },
     {
+      "id": "tynel.font.atlas_color_count",
+      "paramSpecs": [],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回共享 BGRA8 彩色 Emoji 图集中当前缓存的字形条目数"
+    },
+    {
+      "id": "tynel.font.atlas_r8_count",
+      "paramSpecs": [],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回共享 R8 灰度字形图集中当前缓存的字形条目数"
+    },
+    {
+      "id": "tynel.font.atlas_revision",
+      "paramSpecs": [],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回共享字形图集的累计内容版本号"
+    },
+    {
+      "id": "tynel.font.layout_backend",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "string",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回文本布局后端名称（\"coretext\" 或 \"fallback\"）"
+    },
+    {
+      "id": "tynel.font.layout_caret_height",
+      "paramSpecs": [
+        "number",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回指定 UTF-16 偏移处光标的逻辑高度"
+    },
+    {
+      "id": "tynel.font.layout_caret_x",
+      "paramSpecs": [
+        "number",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回指定 UTF-16 偏移处光标的逻辑 X 坐标"
+    },
+    {
+      "id": "tynel.font.layout_caret_y",
+      "paramSpecs": [
+        "number",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回指定 UTF-16 偏移处光标的逻辑 Y 坐标"
+    },
+    {
+      "id": "tynel.font.layout_destroy",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "销毁文本布局句柄并释放底层 CoreText 字体引用"
+    },
+    {
+      "id": "tynel.font.layout_emit_glyphs",
+      "paramSpecs": [
+        "number",
+        "bytes",
+        "number",
+        "number",
+        "number",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "按需光栅化字形进共享图集并将 OpGlyphRun 命令追加写入 Display List Bytes 缓冲"
+    },
+    {
+      "id": "tynel.font.layout_height",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回排版结果逻辑高度（pt）"
+    },
+    {
+      "id": "tynel.font.layout_hit_test",
+      "paramSpecs": [
+        "number",
+        "number",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将局部逻辑坐标 (x, y) 映射到最近的合法 UTF-16 码元偏移"
+    },
+    {
+      "id": "tynel.font.layout_line_count",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回排版后的总行数"
+    },
+    {
+      "id": "tynel.font.layout_selection_count",
+      "paramSpecs": [
+        "number",
+        "number",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "计算 UTF-16 选区覆盖的逐行高亮矩形总数"
+    },
+    {
+      "id": "tynel.font.layout_selection_height",
+      "paramSpecs": [
+        "number",
+        "number",
+        "number",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回选区第 index 个高亮矩形的逻辑高度"
+    },
+    {
+      "id": "tynel.font.layout_selection_width",
+      "paramSpecs": [
+        "number",
+        "number",
+        "number",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回选区第 index 个高亮矩形的逻辑宽度"
+    },
+    {
+      "id": "tynel.font.layout_selection_x",
+      "paramSpecs": [
+        "number",
+        "number",
+        "number",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回选区第 index 个高亮矩形的逻辑 X 坐标"
+    },
+    {
+      "id": "tynel.font.layout_selection_y",
+      "paramSpecs": [
+        "number",
+        "number",
+        "number",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回选区第 index 个高亮矩形的逻辑 Y 坐标"
+    },
+    {
+      "id": "tynel.font.layout_text",
+      "paramSpecs": [
+        "string",
+        "string",
+        "number",
+        "number",
+        "number",
+        "bool"
+      ],
+      "resultSpec": "number",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "执行原生多行文本排版（CoreText + 系统 CJK/Emoji 回退）并返回不透明布局句柄"
+    },
+    {
+      "id": "tynel.font.layout_width",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回排版结果逻辑宽度（pt）"
+    },
+    {
       "id": "tynel.fs.append_text_file",
       "paramSpecs": [
         "string",
@@ -2146,6 +3062,152 @@
         "windows/amd64"
       ],
       "doc": "以 UTF-8 覆写文本文件（按需创建），返回显式 FsStatus"
+    },
+    {
+      "id": "tynel.gfx.create_renderer",
+      "paramSpecs": [],
+      "resultSpec": "number",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "创建原生图形渲染器句柄（darwin/arm64 优先 Metal，无 GPU 时自动回退 CPU 参考光栅器）"
+    },
+    {
+      "id": "tynel.gfx.destroy_renderer",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "void",
+      "effect": "mutate",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "销毁图形渲染器句柄并释放底层 GPU 管线与共享缓冲"
+    },
+    {
+      "id": "tynel.gfx.last_draw_call_count",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回最近一帧批处理合并后的 DrawCall 次数"
+    },
+    {
+      "id": "tynel.gfx.last_frame_time_us",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回最近一帧渲染耗时（微秒）"
+    },
+    {
+      "id": "tynel.gfx.last_instance_count",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回最近一帧提交的图元实例总数"
+    },
+    {
+      "id": "tynel.gfx.pack_rgba",
+      "paramSpecs": [
+        "number",
+        "number",
+        "number",
+        "number"
+      ],
+      "resultSpec": "number",
+      "effect": "pure",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "将 4 个 [0, 255] RGBA 通道值打包为 0xRRGGBBAA 颜色整数"
+    },
+    {
+      "id": "tynel.gfx.present_layer",
+      "paramSpecs": [
+        "number",
+        "number",
+        "bytes",
+        "number",
+        "number",
+        "number",
+        "bool"
+      ],
+      "resultSpec": "bool",
+      "effect": "io",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "解码紧凑 Display List 并向原生 CAMetalLayer 呈递一帧（支持 live resize 事务同步）"
+    },
+    {
+      "id": "tynel.gfx.render_offscreen",
+      "paramSpecs": [
+        "number",
+        "bytes",
+        "number",
+        "number",
+        "number"
+      ],
+      "resultSpec": "bytes",
+      "effect": "alloc",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "解码 Display List 并离屏渲染为 BGRA8Unorm 像素字节缓冲"
+    },
+    {
+      "id": "tynel.gfx.renderer_backend",
+      "paramSpecs": [
+        "number"
+      ],
+      "resultSpec": "string",
+      "effect": "read",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "doc": "返回指定渲染器当前使用的后端名称（\"metal\" 或 \"cpu\"）"
     },
     {
       "id": "tynel.io.read_stdin_all",

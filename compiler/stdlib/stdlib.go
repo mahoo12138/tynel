@@ -88,6 +88,15 @@ var netDeclaration []byte
 //go:embed declarations/sync.d.ts
 var syncDeclaration []byte
 
+//go:embed declarations/app.d.ts
+var appDeclaration []byte
+
+//go:embed declarations/gfx.d.ts
+var gfxDeclaration []byte
+
+//go:embed declarations/font.d.ts
+var fontDeclaration []byte
+
 // ExportKind 区分标准库导出的绑定形式。
 type ExportKind string
 
@@ -473,6 +482,12 @@ func buildCatalog() map[string]*Module {
 		{"bytesWriteU32LE", "tynel.bytes.bytes_write_u32_le"},
 		{"bytesReadU32BE", "tynel.bytes.bytes_read_u32_be"},
 		{"bytesWriteU32BE", "tynel.bytes.bytes_write_u32_be"},
+		{"bytesReadU16LE", "tynel.bytes.bytes_read_u16_le"},
+		{"bytesWriteU16LE", "tynel.bytes.bytes_write_u16_le"},
+		{"bytesReadF32LE", "tynel.bytes.bytes_read_f32_le"},
+		{"bytesWriteF32LE", "tynel.bytes.bytes_write_f32_le"},
+		{"bytesEnsureCapacity", "tynel.bytes.bytes_ensure_capacity"},
+		{"bytesReset", "tynel.bytes.bytes_reset"},
 	})
 	for _, typeName := range []string{"BytesResult", "Bytes"} {
 		bytesMod.Exports[typeName] = Export{
@@ -725,6 +740,142 @@ func buildCatalog() map[string]*Module {
 	}
 	syncMod.SHA256 = hashModule(syncMod)
 
+	appMod := buildNativeModule("@tynel/app", "/__tynel__/stdlib/app.d.ts", appDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"appBackendName", "tynel.app.backend_name"},
+		{"appIsMainThread", "tynel.app.is_main_thread"},
+		{"appQuit", "tynel.app.quit"},
+		{"appCreateWindow", "tynel.app.create_window"},
+		{"appWindowSetTitle", "tynel.app.window_set_title"},
+		{"appWindowResize", "tynel.app.window_resize"},
+		{"appWindowShow", "tynel.app.window_show"},
+		{"appWindowHide", "tynel.app.window_hide"},
+		{"appWindowClose", "tynel.app.window_close"},
+		{"appWindowWidth", "tynel.app.window_width"},
+		{"appWindowHeight", "tynel.app.window_height"},
+		{"appWindowScale", "tynel.app.window_scale"},
+		{"appWindowRequestFrame", "tynel.app.window_request_frame"},
+		{"appWindowIsFrameLoopActive", "tynel.app.window_is_frame_loop_active"},
+		{"appWindowNativeLayer", "tynel.app.window_native_layer"},
+		{"appWindowSetImeRect", "tynel.app.window_set_ime_rect"},
+		{"appPollEventCount", "tynel.app.poll_event_count"},
+		{"appPollEventKind", "tynel.app.poll_event_kind"},
+		{"appPollEventWindowId", "tynel.app.poll_event_window_id"},
+		{"appPollEventX", "tynel.app.poll_event_x"},
+		{"appPollEventY", "tynel.app.poll_event_y"},
+		{"appPollEventDeltaX", "tynel.app.poll_event_delta_x"},
+		{"appPollEventDeltaY", "tynel.app.poll_event_delta_y"},
+		{"appPollEventWidth", "tynel.app.poll_event_width"},
+		{"appPollEventHeight", "tynel.app.poll_event_height"},
+		{"appPollEventScale", "tynel.app.poll_event_scale"},
+		{"appPollEventButton", "tynel.app.poll_event_button"},
+		{"appPollEventKeyCode", "tynel.app.poll_event_key_code"},
+		{"appPollEventModifiers", "tynel.app.poll_event_modifiers"},
+		{"appPollEventText", "tynel.app.poll_event_text"},
+		{"appPollEventPreeditStart", "tynel.app.poll_event_preedit_start"},
+		{"appPollEventPreeditEnd", "tynel.app.poll_event_preedit_end"},
+		{"appClipboardReadText", "tynel.app.clipboard_read_text"},
+		{"appClipboardWriteText", "tynel.app.clipboard_write_text"},
+	})
+	for _, c := range []struct {
+		name  string
+		value float64
+	}{
+		{"EVENT_NONE", 0},
+		{"EVENT_WINDOW_RESIZE", 1},
+		{"EVENT_WINDOW_CLOSE", 2},
+		{"EVENT_WINDOW_FOCUS", 3},
+		{"EVENT_WINDOW_BLUR", 4},
+		{"EVENT_WINDOW_SCALE_CHANGED", 5},
+		{"EVENT_MOUSE_DOWN", 10},
+		{"EVENT_MOUSE_UP", 11},
+		{"EVENT_MOUSE_MOVE", 12},
+		{"EVENT_SCROLL", 13},
+		{"EVENT_KEY_DOWN", 20},
+		{"EVENT_KEY_UP", 21},
+		{"EVENT_TEXT_INPUT", 22},
+		{"EVENT_IME_PREEDIT", 23},
+		{"EVENT_IME_COMMIT", 24},
+		{"EVENT_FRAME_TICK", 30},
+		{"EVENT_APP_QUIT", 40},
+	} {
+		appMod.Exports[c.name] = Export{
+			Name:     c.name,
+			Kind:     ExportConstant,
+			TypeKind: frontend.KindNumber,
+			Bits:     fmt.Sprintf("0x%016x", math.Float64bits(c.value)),
+		}
+	}
+	appMod.SHA256 = hashModule(appMod)
+
+	gfxMod := buildNativeModule("@tynel/gfx", "/__tynel__/stdlib/gfx.d.ts", gfxDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"gfxCreateRenderer", "tynel.gfx.create_renderer"},
+		{"gfxDestroyRenderer", "tynel.gfx.destroy_renderer"},
+		{"gfxRendererBackend", "tynel.gfx.renderer_backend"},
+		{"gfxPresentLayer", "tynel.gfx.present_layer"},
+		{"gfxRenderOffscreen", "tynel.gfx.render_offscreen"},
+		{"gfxLastDrawCallCount", "tynel.gfx.last_draw_call_count"},
+		{"gfxLastInstanceCount", "tynel.gfx.last_instance_count"},
+		{"gfxLastFrameTimeUs", "tynel.gfx.last_frame_time_us"},
+		{"gfxPackRgba", "tynel.gfx.pack_rgba"},
+	})
+	for _, c := range []struct {
+		name  string
+		value float64
+	}{
+		{"DL_MAGIC", 0x4C445954},
+		{"DL_VERSION", 1},
+		{"DL_HEADER_SIZE", 16},
+		{"OP_PUSH_CLIP", 1},
+		{"OP_POP_CLIP", 2},
+		{"OP_QUAD", 3},
+		{"OP_SHADOW", 4},
+		{"OP_GRADIENT", 5},
+		{"OP_GLYPH_RUN", 6},
+		{"OP_IMAGE", 7},
+		{"CORNER_CIRCULAR", 0},
+		{"CORNER_SQUIRCLE", 1},
+		{"GRADIENT_LINEAR", 0},
+	} {
+		gfxMod.Exports[c.name] = Export{
+			Name:     c.name,
+			Kind:     ExportConstant,
+			TypeKind: frontend.KindNumber,
+			Bits:     fmt.Sprintf("0x%016x", math.Float64bits(c.value)),
+		}
+	}
+	gfxMod.SHA256 = hashModule(gfxMod)
+
+	fontMod := buildNativeModule("@tynel/font", "/__tynel__/stdlib/font.d.ts", fontDeclaration, []struct {
+		name     string
+		nativeID string
+	}{
+		{"fontLayoutText", "tynel.font.layout_text"},
+		{"fontLayoutDestroy", "tynel.font.layout_destroy"},
+		{"fontLayoutBackend", "tynel.font.layout_backend"},
+		{"fontLayoutWidth", "tynel.font.layout_width"},
+		{"fontLayoutHeight", "tynel.font.layout_height"},
+		{"fontLayoutLineCount", "tynel.font.layout_line_count"},
+		{"fontLayoutHitTest", "tynel.font.layout_hit_test"},
+		{"fontLayoutCaretX", "tynel.font.layout_caret_x"},
+		{"fontLayoutCaretY", "tynel.font.layout_caret_y"},
+		{"fontLayoutCaretHeight", "tynel.font.layout_caret_height"},
+		{"fontLayoutSelectionCount", "tynel.font.layout_selection_count"},
+		{"fontLayoutSelectionX", "tynel.font.layout_selection_x"},
+		{"fontLayoutSelectionY", "tynel.font.layout_selection_y"},
+		{"fontLayoutSelectionWidth", "tynel.font.layout_selection_width"},
+		{"fontLayoutSelectionHeight", "tynel.font.layout_selection_height"},
+		{"fontLayoutEmitGlyphs", "tynel.font.layout_emit_glyphs"},
+		{"fontAtlasR8Count", "tynel.font.atlas_r8_count"},
+		{"fontAtlasColorCount", "tynel.font.atlas_color_count"},
+		{"fontAtlasRevision", "tynel.font.atlas_revision"},
+	})
+
 	return map[string]*Module{
 		mathMod.Specifier:        mathMod,
 		textMod.Specifier:        textMod,
@@ -743,6 +894,9 @@ func buildCatalog() map[string]*Module {
 		regexMod.Specifier:       regexMod,
 		netMod.Specifier:         netMod,
 		syncMod.Specifier:        syncMod,
+		appMod.Specifier:         appMod,
+		gfxMod.Specifier:         gfxMod,
+		fontMod.Specifier:        fontMod,
 	}
 }
 

@@ -5,9 +5,311 @@
   "target": "darwin/arm64",
   "runtimeABI": "tynel-runtime-abi/1",
   "nativeABI": "tynel-native-abi/1",
-  "nativeDigest": "89aa7a199ee31ac80b9ba9cf0e48afbf3b10a82be89eb4df0759e1350b042bf8",
-  "digest": "e7d8ddda93bd3e6c0a814b35e4b27bfc8dfba38415574bc8d64346b80b5acc77",
+  "nativeDigest": "117a26aa32c5dcc995a1dcafa7eabd7d9aabd8ebd85265c078bb588e29004fd7",
+  "digest": "ce35eb51c1360104462000bb65929a3e3a02b2f1505504208c40c48e412c43d5",
   "modules": [
+    {
+      "specifier": "@tynel/app",
+      "virtualPath": "/__tynel__/stdlib/app.d.ts",
+      "sha256": "e498aeeebf65b30a598faa9191e67927a5ba2be6996f616212a2c55bc355dc62",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "exports": [
+        {
+          "name": "EVENT_APP_QUIT",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_FRAME_TICK",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_IME_COMMIT",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_IME_PREEDIT",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_KEY_DOWN",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_KEY_UP",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_MOUSE_DOWN",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_MOUSE_MOVE",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_MOUSE_UP",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_NONE",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_SCROLL",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_TEXT_INPUT",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_WINDOW_BLUR",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_WINDOW_CLOSE",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_WINDOW_FOCUS",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_WINDOW_RESIZE",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "EVENT_WINDOW_SCALE_CHANGED",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "appBackendName",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.backend_name"
+        },
+        {
+          "name": "appClipboardReadText",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.clipboard_read_text"
+        },
+        {
+          "name": "appClipboardWriteText",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.clipboard_write_text"
+        },
+        {
+          "name": "appCreateWindow",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.create_window"
+        },
+        {
+          "name": "appIsMainThread",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.is_main_thread"
+        },
+        {
+          "name": "appPollEventButton",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_button"
+        },
+        {
+          "name": "appPollEventCount",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_count"
+        },
+        {
+          "name": "appPollEventDeltaX",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_delta_x"
+        },
+        {
+          "name": "appPollEventDeltaY",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_delta_y"
+        },
+        {
+          "name": "appPollEventHeight",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_height"
+        },
+        {
+          "name": "appPollEventKeyCode",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_key_code"
+        },
+        {
+          "name": "appPollEventKind",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_kind"
+        },
+        {
+          "name": "appPollEventModifiers",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_modifiers"
+        },
+        {
+          "name": "appPollEventPreeditEnd",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_preedit_end"
+        },
+        {
+          "name": "appPollEventPreeditStart",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_preedit_start"
+        },
+        {
+          "name": "appPollEventScale",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_scale"
+        },
+        {
+          "name": "appPollEventText",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_text"
+        },
+        {
+          "name": "appPollEventWidth",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_width"
+        },
+        {
+          "name": "appPollEventWindowId",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_window_id"
+        },
+        {
+          "name": "appPollEventX",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_x"
+        },
+        {
+          "name": "appPollEventY",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.poll_event_y"
+        },
+        {
+          "name": "appQuit",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.quit"
+        },
+        {
+          "name": "appWindowClose",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.window_close"
+        },
+        {
+          "name": "appWindowHeight",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.window_height"
+        },
+        {
+          "name": "appWindowHide",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.window_hide"
+        },
+        {
+          "name": "appWindowIsFrameLoopActive",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.window_is_frame_loop_active"
+        },
+        {
+          "name": "appWindowNativeLayer",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.window_native_layer"
+        },
+        {
+          "name": "appWindowRequestFrame",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.window_request_frame"
+        },
+        {
+          "name": "appWindowResize",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.window_resize"
+        },
+        {
+          "name": "appWindowScale",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.window_scale"
+        },
+        {
+          "name": "appWindowSetImeRect",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.window_set_ime_rect"
+        },
+        {
+          "name": "appWindowSetTitle",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.window_set_title"
+        },
+        {
+          "name": "appWindowShow",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.window_show"
+        },
+        {
+          "name": "appWindowWidth",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.app.window_width"
+        }
+      ]
+    },
     {
       "specifier": "@tynel/async",
       "virtualPath": "/__tynel__/stdlib/async.d.ts",
@@ -292,7 +594,7 @@
     {
       "specifier": "@tynel/bytes",
       "virtualPath": "/__tynel__/stdlib/bytes.d.ts",
-      "sha256": "cd9cdaa34289bfc3948a3d67272a9762d862fdf6ba3dd0b3bbc765b03a745404",
+      "sha256": "7ef693a856d85c324c3be5e862b3a14d66d767bc06f898f75149e375acb9f69b",
       "targets": [
         "darwin/arm64",
         "linux/arm64",
@@ -321,6 +623,12 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.bytes.bytes_concat"
+        },
+        {
+          "name": "bytesEnsureCapacity",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_ensure_capacity"
         },
         {
           "name": "bytesEqual",
@@ -359,6 +667,18 @@
           "nativeId": "tynel.bytes.bytes_new"
         },
         {
+          "name": "bytesReadF32LE",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_read_f32_le"
+        },
+        {
+          "name": "bytesReadU16LE",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_read_u16_le"
+        },
+        {
           "name": "bytesReadU32BE",
           "kind": "native",
           "typeKind": "function",
@@ -369,6 +689,12 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.bytes.bytes_read_u32_le"
+        },
+        {
+          "name": "bytesReset",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_reset"
         },
         {
           "name": "bytesSet",
@@ -393,6 +719,18 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.bytes.bytes_to_utf8"
+        },
+        {
+          "name": "bytesWriteF32LE",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_write_f32_le"
+        },
+        {
+          "name": "bytesWriteU16LE",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.bytes.bytes_write_u16_le"
         },
         {
           "name": "bytesWriteU32BE",
@@ -803,6 +1141,133 @@
       ]
     },
     {
+      "specifier": "@tynel/font",
+      "virtualPath": "/__tynel__/stdlib/font.d.ts",
+      "sha256": "3d0a70776872daabfc387fe48318791b916e53ef02809014bbcba351356ad801",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "exports": [
+        {
+          "name": "fontAtlasColorCount",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.atlas_color_count"
+        },
+        {
+          "name": "fontAtlasR8Count",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.atlas_r8_count"
+        },
+        {
+          "name": "fontAtlasRevision",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.atlas_revision"
+        },
+        {
+          "name": "fontLayoutBackend",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_backend"
+        },
+        {
+          "name": "fontLayoutCaretHeight",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_caret_height"
+        },
+        {
+          "name": "fontLayoutCaretX",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_caret_x"
+        },
+        {
+          "name": "fontLayoutCaretY",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_caret_y"
+        },
+        {
+          "name": "fontLayoutDestroy",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_destroy"
+        },
+        {
+          "name": "fontLayoutEmitGlyphs",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_emit_glyphs"
+        },
+        {
+          "name": "fontLayoutHeight",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_height"
+        },
+        {
+          "name": "fontLayoutHitTest",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_hit_test"
+        },
+        {
+          "name": "fontLayoutLineCount",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_line_count"
+        },
+        {
+          "name": "fontLayoutSelectionCount",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_selection_count"
+        },
+        {
+          "name": "fontLayoutSelectionHeight",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_selection_height"
+        },
+        {
+          "name": "fontLayoutSelectionWidth",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_selection_width"
+        },
+        {
+          "name": "fontLayoutSelectionX",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_selection_x"
+        },
+        {
+          "name": "fontLayoutSelectionY",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_selection_y"
+        },
+        {
+          "name": "fontLayoutText",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_text"
+        },
+        {
+          "name": "fontLayoutWidth",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.font.layout_width"
+        }
+      ]
+    },
+    {
       "specifier": "@tynel/fs",
       "virtualPath": "/__tynel__/stdlib/fs.d.ts",
       "sha256": "31e4098b06a5f019e12f13a28627eb264573f84dc7957a2f68bced756c63cdff",
@@ -935,6 +1400,138 @@
           "kind": "native",
           "typeKind": "function",
           "nativeId": "tynel.fs.write_text_file"
+        }
+      ]
+    },
+    {
+      "specifier": "@tynel/gfx",
+      "virtualPath": "/__tynel__/stdlib/gfx.d.ts",
+      "sha256": "60e784558f76dde7f8399ed63863d1bbd32651b9251345c7b381e411851094db",
+      "targets": [
+        "darwin/arm64",
+        "linux/arm64",
+        "linux/amd64",
+        "windows/amd64"
+      ],
+      "exports": [
+        {
+          "name": "CORNER_CIRCULAR",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "CORNER_SQUIRCLE",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "DL_HEADER_SIZE",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "DL_MAGIC",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "DL_VERSION",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "GRADIENT_LINEAR",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "OP_GLYPH_RUN",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "OP_GRADIENT",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "OP_IMAGE",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "OP_POP_CLIP",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "OP_PUSH_CLIP",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "OP_QUAD",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "OP_SHADOW",
+          "kind": "constant",
+          "typeKind": "number"
+        },
+        {
+          "name": "gfxCreateRenderer",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.gfx.create_renderer"
+        },
+        {
+          "name": "gfxDestroyRenderer",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.gfx.destroy_renderer"
+        },
+        {
+          "name": "gfxLastDrawCallCount",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.gfx.last_draw_call_count"
+        },
+        {
+          "name": "gfxLastFrameTimeUs",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.gfx.last_frame_time_us"
+        },
+        {
+          "name": "gfxLastInstanceCount",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.gfx.last_instance_count"
+        },
+        {
+          "name": "gfxPackRgba",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.gfx.pack_rgba"
+        },
+        {
+          "name": "gfxPresentLayer",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.gfx.present_layer"
+        },
+        {
+          "name": "gfxRenderOffscreen",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.gfx.render_offscreen"
+        },
+        {
+          "name": "gfxRendererBackend",
+          "kind": "native",
+          "typeKind": "function",
+          "nativeId": "tynel.gfx.renderer_backend"
         }
       ]
     },

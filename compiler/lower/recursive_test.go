@@ -109,3 +109,38 @@ func TestTypeTableLowersRecursiveAndGenericRecursiveTypes(t *testing.T) {
 		t.Fatalf("nir.Verify rejected cyclic type table: %v", err)
 	}
 }
+
+func TestTypeTableDeduplicatesInlineAndRefObject(t *testing.T) {
+	inlineObj := frontend.Type{
+		Kind: frontend.KindObject,
+		Name: "Signal",
+		Properties: []frontend.Property{
+			{Name: "id", Type: frontend.Type{Kind: frontend.KindNumber}},
+			{Name: "value", Type: frontend.Type{Kind: frontend.KindNumber}},
+		},
+	}
+	facts := &frontend.Facts{
+		SchemaVersion: 1,
+		Session:       "s2",
+		File:          "test.ts",
+		TypeTable: []frontend.TypeEntry{
+			{ID: 1, Type: inlineObj},
+		},
+	}
+
+	tt := newTypeTable(facts)
+	inlineID, err := tt.id(&inlineObj)
+	if err != nil {
+		t.Fatalf("id(inlineObj) failed: %v", err)
+	}
+	refID, err := tt.id(&frontend.Type{Kind: frontend.KindRef, Ref: 1, Name: "Signal"})
+	if err != nil {
+		t.Fatalf("id(ref 1) failed: %v", err)
+	}
+	if inlineID != refID {
+		t.Fatalf("expected inline object and TypeTable ref with identical layout to share NIR ID, got %d vs %d", inlineID, refID)
+	}
+	if len(tt.defs) != 1 {
+		t.Fatalf("expected collapsed duplicate TypeDef to be removed, got %d defs", len(tt.defs))
+	}
+}
