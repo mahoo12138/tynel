@@ -4,7 +4,7 @@ import {
   listNew, listLen, listGet, listPush
 } from "@tynel/collections";
 import {
-  fontLayoutText, fontLayoutDestroy, fontLayoutWidth, fontLayoutHeight
+  fontLayoutText, fontLayoutDestroy, fontLayoutWidth, fontLayoutHeight, fontLayoutLineCount
 } from "@tynel/font";
 import {
   UINode,
@@ -42,8 +42,18 @@ function clampDim(val: number, minVal: number, maxVal: number): number {
 
 function ensureTextLayout(node: UINode, wrapMaxW: number): void {
   const effectiveMaxW = wrapMaxW > 0 ? wrapMaxW : 0;
-  if (!node.textLayoutDirty && node.textLayoutHandle > 0 && node.textLayoutMaxW === effectiveMaxW) {
-    return;
+  if (!node.textLayoutDirty && node.textLayoutHandle > 0) {
+    if (node.textLayoutMaxW === effectiveMaxW) {
+      return;
+    }
+    if (fontLayoutLineCount(node.textLayoutHandle) <= 1) {
+      const curW = fontLayoutWidth(node.textLayoutHandle);
+      const oldFits = node.textLayoutMaxW <= 0 || curW <= node.textLayoutMaxW + 0.5;
+      const newFits = effectiveMaxW <= 0 || curW <= effectiveMaxW + 0.5;
+      if (oldFits && newFits) {
+        return;
+      }
+    }
   }
   if (node.textLayoutHandle > 0) {
     fontLayoutDestroy(node.textLayoutHandle);
@@ -172,12 +182,19 @@ function layoutNode(
   }
 
   const flowCount = listLen(flowChildren);
+  const availMain = isRow ? innerAvailW : innerAvailH;
+  const knownMain = isRow ? knownW : knownH;
+  const knownCross = isRow ? knownH : knownW;
+  const availCross = isRow ? innerAvailH : innerAvailW;
+
   const baseMains = listNew<number>();
+  const measuredInPass1 = listNew<boolean>();
+  const pass1RawMains = listNew<number>();
   let totalBaseMain = 0;
   let totalGrow = 0;
   let totalShrinkWeighted = 0;
 
-  // Pass 1：测量流式子节点的主轴基准尺寸
+  // Pass 1：测量流式子节点的主轴基准尺寸（同步传入最终交叉轴约束，避免 Pass 2 重复递归导致 O(2^D) 爆炸）
   for (let i = 0; i < flowCount; i = i + 1) {
     const c = listGet(flowChildren, i);
     const cs = c.style;
@@ -193,12 +210,32 @@ function layoutNode(
       baseMain = cs.height;
     }
 
+    let didMeasure = false;
+    let rawMeasuredMain = AUTO_SIZE;
     if (baseMain < 0) {
-      // 需要先按可用空间测量自然尺寸
-      const cAvailW = innerAvailW >= 0 ? (innerAvailW - (isRow ? marginMain : marginCross) > 0 ? innerAvailW - (isRow ? marginMain : marginCross) : 0) : AUTO_SIZE;
-      const cAvailH = innerAvailH >= 0 ? (innerAvailH - (isRow ? marginCross : marginMain) > 0 ? innerAvailH - (isRow ? marginCross : marginMain) : 0) : AUTO_SIZE;
-      layoutNode(c, cAvailW, cAvailH, false, false);
-      baseMain = isRow ? c.layout.width : c.layout.height;
+      // 计算与 Pass 2 一致的交叉轴约束，使无需 flexGrow/flexShrink 的子树仅布局一次
+      const childExplicitCross = isRow ? cs.height : cs.width;
+      let p1ForceCross = false;
+      let p1TargetCross = availCross >= 0 ? (availCross - marginCross > 0 ? availCross - marginCross : 0) : AUTO_SIZE;
+      if (childExplicitCross >= 0) {
+        p1TargetCross = childExplicitCross;
+        p1ForceCross = true;
+      } else if (st.alignItems === ALIGN_STRETCH && knownCross && availCross >= 0) {
+        const minCross = isRow ? cs.minHeight : cs.minWidth;
+        const maxCrossC = isRow ? cs.maxHeight : cs.maxWidth;
+        p1TargetCross = clampDim(availCross - marginCross, minCross, maxCrossC);
+        p1ForceCross = true;
+      }
+      const p1AvailMain = availMain >= 0 ? (availMain - marginMain > 0 ? availMain - marginMain : 0) : AUTO_SIZE;
+      if (isRow) {
+        layoutNode(c, p1AvailMain, p1TargetCross, false, p1ForceCross);
+        rawMeasuredMain = c.layout.width;
+      } else {
+        layoutNode(c, p1TargetCross, p1AvailMain, p1ForceCross, false);
+        rawMeasuredMain = c.layout.height;
+      }
+      baseMain = rawMeasuredMain;
+      didMeasure = true;
     }
 
     const minMain = isRow ? cs.minWidth : cs.minHeight;
@@ -206,6 +243,8 @@ function layoutNode(
     baseMain = clampDim(baseMain, minMain, maxMain);
 
     listPush(baseMains, baseMain);
+    listPush(measuredInPass1, didMeasure);
+    listPush(pass1RawMains, rawMeasuredMain);
     totalBaseMain = totalBaseMain + baseMain + marginMain;
     if (cs.flexGrow > 0) {
       totalGrow = totalGrow + cs.flexGrow;
@@ -216,14 +255,9 @@ function layoutNode(
   }
 
   const totalGap = flowCount > 1 ? st.gap * (flowCount - 1) : 0;
-  const availMain = isRow ? innerAvailW : innerAvailH;
-  const knownMain = isRow ? knownW : knownH;
-  const knownCross = isRow ? knownH : knownW;
-  const availCross = isRow ? innerAvailH : innerAvailW;
-
   const freeMain = knownMain ? (availMain - totalBaseMain - totalGap) : 0;
 
-  // Pass 2：按 flexGrow / flexShrink 分配主轴空间并执行子节点最终布局
+  // Pass 2：按 flexGrow / flexShrink 分配主轴空间；若 Pass 1 已用最终约束完成测量则直接复用零重算
   let usedMain = 0;
   let maxCross = 0;
 
@@ -251,28 +285,35 @@ function layoutNode(
     const maxMain = isRow ? cs.maxWidth : cs.maxHeight;
     targetMain = clampDim(targetMain, minMain, maxMain);
 
-    const childExplicitCross = isRow ? cs.height : cs.width;
-    let forceCross = false;
-    let targetCross = availCross >= 0 ? (availCross - marginCross > 0 ? availCross - marginCross : 0) : AUTO_SIZE;
-    if (childExplicitCross >= 0) {
-      targetCross = childExplicitCross;
-      forceCross = true;
-    } else if (st.alignItems === ALIGN_STRETCH && knownCross && availCross >= 0) {
-      const minCross = isRow ? cs.minHeight : cs.minWidth;
-      const maxCrossC = isRow ? cs.maxHeight : cs.maxWidth;
-      targetCross = clampDim(availCross - marginCross, minCross, maxCrossC);
-      forceCross = true;
+    const skipPass2 = listGet(measuredInPass1, i) && !forceMain && targetMain === listGet(pass1RawMains, i);
+    if (!skipPass2) {
+      const childExplicitCross = isRow ? cs.height : cs.width;
+      let forceCross = false;
+      let targetCross = availCross >= 0 ? (availCross - marginCross > 0 ? availCross - marginCross : 0) : AUTO_SIZE;
+      if (childExplicitCross >= 0) {
+        targetCross = childExplicitCross;
+        forceCross = true;
+      } else if (st.alignItems === ALIGN_STRETCH && knownCross && availCross >= 0) {
+        const minCross = isRow ? cs.minHeight : cs.minWidth;
+        const maxCrossC = isRow ? cs.maxHeight : cs.maxWidth;
+        targetCross = clampDim(availCross - marginCross, minCross, maxCrossC);
+        forceCross = true;
+      }
+
+      if (isRow) {
+        layoutNode(c, targetMain, targetCross, forceMain, forceCross);
+      } else {
+        layoutNode(c, targetCross, targetMain, forceCross, forceMain);
+      }
     }
 
     if (isRow) {
-      layoutNode(c, targetMain, targetCross, forceMain, forceCross);
       usedMain = usedMain + c.layout.width + marginMain;
       const cCross = c.layout.height + marginCross;
       if (cCross > maxCross) {
         maxCross = cCross;
       }
     } else {
-      layoutNode(c, targetCross, targetMain, forceCross, forceMain);
       usedMain = usedMain + c.layout.height + marginMain;
       const cCross = c.layout.width + marginCross;
       if (cCross > maxCross) {

@@ -14,6 +14,8 @@ export class Computation {
   fn: () => void;
   disposed: boolean;
   sources: List<DepSet>;
+  trackIdx: number;
+  depsChanged: boolean;
   ownerChildren: List<Computation>;
   cleanups: List<DisposeFn>;
 
@@ -22,6 +24,8 @@ export class Computation {
     this.fn = fn;
     this.disposed = false;
     this.sources = listNew<DepSet>();
+    this.trackIdx = 0;
+    this.depsChanged = false;
     this.ownerChildren = listNew<Computation>();
     this.cleanups = listNew<DisposeFn>();
   }
@@ -29,21 +33,50 @@ export class Computation {
 
 export class DepSet {
   subs: Map<number, Computation>;
+  snapshot: Computation[];
+  snapshotDirty: boolean;
 
   constructor() {
     this.subs = mapNew<number, Computation>();
+    this.snapshot = [];
+    this.snapshotDirty = false;
+  }
+
+  addSub(comp: Computation): void {
+    mapSet(this.subs, comp.id, comp);
+    this.snapshotDirty = true;
+  }
+
+  removeSub(compId: number): void {
+    mapDelete(this.subs, compId);
+    this.snapshotDirty = true;
   }
 
   track(): void {
     const active = _rt.currentObserver;
-    if (active !== undefined && !active.disposed) {
-      mapSet(this.subs, active.id, active);
-      listPush(active.sources, this);
+    if (active === undefined || active.disposed) {
+      return;
     }
+    if (!active.depsChanged) {
+      const idx = active.trackIdx;
+      if (idx < listLen(active.sources) && listGet(active.sources, idx) === this) {
+        active.trackIdx = idx + 1;
+        return;
+      }
+      active.depsChanged = true;
+      trimComputationSources(active, idx);
+    }
+    this.addSub(active);
+    listPush(active.sources, this);
+    active.trackIdx = listLen(active.sources);
   }
 
   notify(): void {
-    const snapshot = mapValues(this.subs);
+    if (this.snapshotDirty) {
+      this.snapshot = mapValues(this.subs);
+      this.snapshotDirty = false;
+    }
+    const snapshot = this.snapshot;
     const n = snapshot.length;
     for (let i = 0; i < n; i = i + 1) {
       const comp = snapshot[i];
@@ -62,6 +95,7 @@ class ReactiveRuntime {
   flushing: boolean;
   pending: List<Computation>;
   pendingIds: Set<number>;
+  waveBuf: List<Computation>;
 
   constructor() {
     this.nextId = 1;
@@ -71,31 +105,72 @@ class ReactiveRuntime {
     this.flushing = false;
     this.pending = listNew<Computation>();
     this.pendingIds = setNew<number>();
+    this.waveBuf = listNew<Computation>();
   }
 }
 
 const _rt = new ReactiveRuntime();
 
-function cleanupComputation(comp: Computation): void {
-  const srcLen = listLen(comp.sources);
-  for (let i = 0; i < srcLen; i = i + 1) {
-    const dep = listGet(comp.sources, i);
-    mapDelete(dep.subs, comp.id);
+function hasSourceBefore(sources: List<DepSet>, limit: number, target: DepSet): boolean {
+  for (let i = 0; i < limit; i = i + 1) {
+    if (listGet(sources, i) === target) {
+      return true;
+    }
   }
-  listClear(comp.sources);
+  return false;
+}
 
-  const childLen = listLen(comp.ownerChildren);
-  for (let i = 0; i < childLen; i = i + 1) {
-    disposeComputation(listGet(comp.ownerChildren, i));
+function trimComputationSources(comp: Computation, keepLen: number): void {
+  const srcLen = listLen(comp.sources);
+  if (keepLen >= srcLen) {
+    return;
   }
-  listClear(comp.ownerChildren);
+  for (let i = keepLen; i < srcLen; i = i + 1) {
+    const dep = listGet(comp.sources, i);
+    if (!hasSourceBefore(comp.sources, keepLen, dep)) {
+      dep.removeSub(comp.id);
+    }
+  }
+  if (keepLen === 0) {
+    listClear(comp.sources);
+    return;
+  }
+  const kept = listNew<DepSet>();
+  for (let i = 0; i < keepLen; i = i + 1) {
+    listPush(kept, listGet(comp.sources, i));
+  }
+  comp.sources = kept;
+}
+
+function cleanupChildrenAndHooks(comp: Computation): void {
+  const childLen = listLen(comp.ownerChildren);
+  if (childLen > 0) {
+    for (let i = 0; i < childLen; i = i + 1) {
+      disposeComputation(listGet(comp.ownerChildren, i));
+    }
+    listClear(comp.ownerChildren);
+  }
 
   const clLen = listLen(comp.cleanups);
-  for (let i = 0; i < clLen; i = i + 1) {
-    const cb = listGet(comp.cleanups, i);
-    cb();
+  if (clLen > 0) {
+    for (let i = 0; i < clLen; i = i + 1) {
+      const cb = listGet(comp.cleanups, i);
+      cb();
+    }
+    listClear(comp.cleanups);
   }
-  listClear(comp.cleanups);
+}
+
+function cleanupComputation(comp: Computation): void {
+  const srcLen = listLen(comp.sources);
+  if (srcLen > 0) {
+    for (let i = 0; i < srcLen; i = i + 1) {
+      const dep = listGet(comp.sources, i);
+      dep.removeSub(comp.id);
+    }
+    listClear(comp.sources);
+  }
+  cleanupChildrenAndHooks(comp);
 }
 
 function disposeComputation(comp: Computation): void {
@@ -110,7 +185,9 @@ function runComputation(comp: Computation): void {
   if (comp.disposed) {
     return;
   }
-  cleanupComputation(comp);
+  cleanupChildrenAndHooks(comp);
+  comp.trackIdx = 0;
+  comp.depsChanged = false;
   const prevObserver = _rt.currentObserver;
   const prevOwner = _rt.currentOwner;
   _rt.currentObserver = comp;
@@ -121,10 +198,15 @@ function runComputation(comp: Computation): void {
   } finally {
     _rt.currentObserver = prevObserver;
     _rt.currentOwner = prevOwner;
+    if (!comp.disposed && comp.trackIdx < listLen(comp.sources)) {
+      trimComputationSources(comp, comp.trackIdx);
+    }
   }
 }
 
 function initTrackedValue<T>(comp: Computation, compute: () => T): T {
+  comp.trackIdx = 0;
+  comp.depsChanged = false;
   const prevObserver = _rt.currentObserver;
   const prevOwner = _rt.currentOwner;
   _rt.currentObserver = comp;
@@ -156,20 +238,20 @@ function flushPending(): void {
   _rt.flushing = true;
   try {
     while (listLen(_rt.pending) > 0) {
-      const count = listLen(_rt.pending);
-      const wave = listNew<Computation>();
-      for (let i = 0; i < count; i = i + 1) {
-        listPush(wave, listGet(_rt.pending, i));
-      }
+      const wave = _rt.pending;
+      _rt.pending = _rt.waveBuf;
+      _rt.waveBuf = wave;
       listClear(_rt.pending);
       setClear(_rt.pendingIds);
 
+      const count = listLen(wave);
       for (let i = 0; i < count; i = i + 1) {
         const comp = listGet(wave, i);
         if (!comp.disposed) {
           runComputation(comp);
         }
       }
+      listClear(wave);
     }
   } finally {
     _rt.flushing = false;

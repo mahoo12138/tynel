@@ -1,6 +1,8 @@
 // 原生窗口运行器（runWindowApp）：连接 @tynel/app + @tynel/gfx + @tynel/ui 响应式组件树（零 any、零 as）
 // 支持 macOS 窗口实时拖拽缩放期间的同步响应式重排（无须等松开鼠标才刷新）
 import { round } from "@tynel/math";
+import { formatNumber } from "@tynel/text";
+import { getEnv } from "@tynel/process";
 import { sleepMs, monotonicMs } from "@tynel/time";
 import { sleep, taskSpawn, taskCancel } from "@tynel/async";
 import {
@@ -14,6 +16,7 @@ import {
   EVENT_IME_PREEDIT, EVENT_IME_COMMIT, EVENT_FRAME_TICK, EVENT_APP_QUIT,
   appBackendName, appCreateWindow, appWindowShow, appWindowClose,
   appWindowWidth, appWindowHeight, appWindowScale, appWindowNativeLayer,
+  appWindowRequestFrame,
   appPollEventCount, appPollEventKind,
   appPollEventX, appPollEventY, appPollEventDeltaX, appPollEventDeltaY,
   appPollEventWidth, appPollEventHeight, appPollEventScale,
@@ -34,7 +37,7 @@ import { paintTree, EventDispatcher } from "./runtime.ts";
 import { textInputContextMenuHost, tickCaretBlink } from "./text_input.ts";
 import { updateViewportSize } from "./responsive.ts";
 import { peekTheme } from "./theme.ts";
-import { tickAnimationsNow } from "./animation.ts";
+import { tickAnimationsNow, hasActiveAnimations } from "./animation.ts";
 
 // =====================================================================
 // 响应式帧率与渲染遥测（零 Go/ABI 修改，按 250ms 窗口采样且空闲自动回落 0 FPS）
@@ -272,6 +275,10 @@ export function runWindowApp(
   gfxPresentLayer(rendererId, layerPtr, firstDL, firstPhysW, firstPhysH, state.scale, false);
   state.frames = 1;
   _frameTelemetry.recordFrame(rendererId);
+  // 若首帧即存在活跃动画（如循环动画/弹簧），立即启动 CADisplayLink 硬件 VSync 泵
+  if (hasActiveAnimations() || root.layoutDirty || root.paintDirty) {
+    appWindowRequestFrame(winId);
+  }
 
   // 实时拖拽缩放协作引擎：
   // macOS AppKit 在拖拽窗口边缘期间会进入同步模态追踪循环，导致 appPollEventCount() 在松手前不返回。
@@ -334,14 +341,29 @@ export function runWindowApp(
   let needsRender = false;
   let syncPresent = false;
 
+  const perfTrace = getEnv("TYNEL_PERF_TRACE") === "1";
+  let ptWinStart = monotonicMs();
+  let ptFrames = 0;
+  let ptPollMs = 0;
+  let ptLockMs = 0;
+  let ptEvMs = 0;
+  let ptTickMs = 0;
+  let ptLayoutMs = 0;
+  let ptLayoutRuns = 0;
+  let ptPaintMs = 0;
+  let ptTailMs = 0;
+
   while (running) {
+    const t0 = perfTrace ? monotonicMs() : 0;
     // 释放 uiMutex，允许拖拽窗口期间后台实时重排协程接管 UI 树
     mutexUnlock(uiMutex);
     const count = appPollEventCount();
+    const t1 = perfTrace ? monotonicMs() : 0;
     // 重新获取 uiMutex，保证主线程与后台协程绝不并发访问 UI 树
     while (!mutexTryLock(uiMutex)) {
       sleepMs(1);
     }
+    const t2 = perfTrace ? monotonicMs() : 0;
 
     for (let i = 0; i < count; i = i + 1) {
       const kind = appPollEventKind(i);
@@ -406,6 +428,7 @@ export function runWindowApp(
         needsRender = true;
       }
     }
+    const t3 = perfTrace ? monotonicMs() : 0;
 
     if (tickCaretBlink()) {
       needsRender = true;
@@ -414,6 +437,7 @@ export function runWindowApp(
     if (tickAnimationsNow()) {
       needsRender = true;
     }
+    const t4 = perfTrace ? monotonicMs() : 0;
 
     if (root.layoutDirty || root.paintDirty) {
       needsRender = true;
@@ -425,18 +449,72 @@ export function runWindowApp(
       idleSettled = true;
     }
 
+    let t5 = t4;
+    let t6 = t4;
+    let t7 = t4;
     if (running && needsRender) {
-      computeLayout(root, state.width, state.height);
+      // 仅当布局树真正变脏时才执行 Flexbox 重排，纯绘制动画帧（如 2D Perf Lab / 弹簧）零重排开销
+      if (root.layoutDirty) {
+        computeLayout(root, state.width, state.height);
+        if (perfTrace) {
+          ptLayoutRuns = ptLayoutRuns + 1;
+        }
+      }
+      t5 = perfTrace ? monotonicMs() : 0;
       const dl = paintTree(root, encoder, state.scale, resolveClearColor());
+      t6 = perfTrace ? monotonicMs() : 0;
       const physW = toPhysicalDim(state.width, state.scale);
       const physH = toPhysicalDim(state.height, state.scale);
       gfxPresentLayer(rendererId, layerPtr, dl, physW, physH, state.scale, syncPresent);
+      t7 = perfTrace ? monotonicMs() : 0;
       state.frames = state.frames + 1;
       if (!idleSettled) {
         _frameTelemetry.recordFrame(rendererId);
       }
       needsRender = false;
       syncPresent = false;
+    }
+
+    // 只要存在活跃动画或待渲染脏标记，就保持 CADisplayLink VSync 唤醒（60/120Hz）；静止后自动暂停休眠
+    if (running && (hasActiveAnimations() || root.layoutDirty || root.paintDirty)) {
+      appWindowRequestFrame(winId);
+    }
+
+    if (perfTrace) {
+      const t8 = monotonicMs();
+      ptFrames = ptFrames + 1;
+      ptPollMs = ptPollMs + (t1 - t0);
+      ptLockMs = ptLockMs + (t2 - t1);
+      ptEvMs = ptEvMs + (t3 - t2);
+      ptTickMs = ptTickMs + (t4 - t3);
+      ptLayoutMs = ptLayoutMs + (t5 - t4);
+      ptPaintMs = ptPaintMs + (t6 - t5);
+      ptTailMs = ptTailMs + (t8 - t7);
+      const el = t8 - ptWinStart;
+      if (el >= 1000) {
+        const n = ptFrames > 0 ? ptFrames : 1;
+        const f2 = (v: number): string => formatNumber(round(v * 100) / 100);
+        console.log(
+          "[perf:ui] iters=" + formatNumber(ptFrames) +
+          " poll=" + f2(ptPollMs / n) + "ms" +
+          " lock=" + f2(ptLockMs / n) + "ms" +
+          " ev=" + f2(ptEvMs / n) + "ms" +
+          " tick=" + f2(ptTickMs / n) + "ms" +
+          " layout=" + f2(ptLayoutMs / n) + "ms(" + formatNumber(ptLayoutRuns) + ")" +
+          " paint=" + f2(ptPaintMs / n) + "ms" +
+          " tail=" + f2(ptTailMs / n) + "ms"
+        );
+        ptWinStart = t8;
+        ptFrames = 0;
+        ptPollMs = 0;
+        ptLockMs = 0;
+        ptEvMs = 0;
+        ptTickMs = 0;
+        ptLayoutMs = 0;
+        ptLayoutRuns = 0;
+        ptPaintMs = 0;
+        ptTailMs = 0;
+      }
     }
   }
 

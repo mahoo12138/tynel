@@ -184,12 +184,18 @@ class AnimDriverEntry {
 class AnimationClock {
   nextId: number;
   drivers: Map<number, AnimDriverEntry>;
+  cachedKeys: number[];
+  keysDirty: boolean;
+  driverCount: number;
   lastTickMs: number;
   hasTicked: boolean;
 
   constructor() {
     this.nextId = 1;
     this.drivers = mapNew<number, AnimDriverEntry>();
+    this.cachedKeys = [];
+    this.keysDirty = false;
+    this.driverCount = 0;
     this.lastTickMs = 0;
     this.hasTicked = false;
   }
@@ -198,21 +204,34 @@ class AnimationClock {
     const id = this.nextId;
     this.nextId = this.nextId + 1;
     mapSet(this.drivers, id, new AnimDriverEntry(stepFn));
+    this.driverCount = this.driverCount + 1;
+    this.keysDirty = true;
     return id;
   }
 
   unregister(id: number): void {
-    if (id > 0) {
+    if (id > 0 && mapGet(this.drivers, id) !== undefined) {
       mapDelete(this.drivers, id);
+      if (this.driverCount > 0) {
+        this.driverCount = this.driverCount - 1;
+      }
+      this.keysDirty = true;
     }
   }
 
   activeCount(): number {
-    return mapKeys(this.drivers).length;
+    return this.driverCount;
   }
 
   step(deltaMs: number): boolean {
-    const keys = mapKeys(this.drivers);
+    if (this.driverCount === 0) {
+      return false;
+    }
+    if (this.keysDirty) {
+      this.cachedKeys = mapKeys(this.drivers);
+      this.keysDirty = false;
+    }
+    const keys = this.cachedKeys;
     const n = keys.length;
     if (n === 0) {
       return false;
@@ -229,6 +248,10 @@ class AnimationClock {
           anyChanged = true;
           if (!stillActive) {
             mapDelete(this.drivers, id);
+            if (this.driverCount > 0) {
+              this.driverCount = this.driverCount - 1;
+            }
+            this.keysDirty = true;
           }
         }
       }
@@ -241,12 +264,12 @@ class AnimationClock {
     if (!this.hasTicked) {
       this.hasTicked = true;
       this.lastTickMs = now;
-      return this.activeCount() > 0;
+      return this.driverCount > 0;
     }
-    let dt = now - this.lastTickMs;
+    const dt = now - this.lastTickMs;
     this.lastTickMs = now;
     if (dt <= 0) {
-      dt = 16;
+      return this.driverCount > 0;
     }
     return this.step(dt);
   }
@@ -256,6 +279,9 @@ class AnimationClock {
     for (let i = 0; i < keys.length; i = i + 1) {
       mapDelete(this.drivers, keys[i]);
     }
+    this.cachedKeys = [];
+    this.keysDirty = false;
+    this.driverCount = 0;
     this.hasTicked = false;
     this.lastTickMs = 0;
   }
