@@ -32,11 +32,30 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 	if err := facts.Validate(); err != nil {
 		return nil, err
 	}
+	localValueImports := make(map[string]bool, len(facts.Imports))
+	for _, imp := range facts.Imports {
+		if !imp.TypeOnly && !imp.Namespace {
+			localValueImports[imp.Local] = true
+		}
+	}
+	refsByStart := make(map[int][]*frontend.Reference, len(facts.References))
+	for i := range facts.References {
+		ref := &facts.References[i]
+		refsByStart[ref.Start] = append(refsByStart[ref.Start], ref)
+	}
+	callsByStart := make(map[int][]*frontend.Call, len(facts.Calls))
+	for i := range facts.Calls {
+		call := &facts.Calls[i]
+		callsByStart[call.Start] = append(callsByStart[call.Start], call)
+	}
 	c := &checker{
 		snapshot:          snapshot,
 		facts:             facts,
 		isDeclarationFile: strings.HasSuffix(facts.File, ".d.ts"),
 		imports:           valueImports(facts),
+		localValueImports: localValueImports,
+		refsByStart:       refsByStart,
+		callsByStart:      callsByStart,
 		namespaces:        namespaceImports(facts),
 		typeParams:        make(map[string]bool),
 		genericParams:     make(map[int]bool),
@@ -355,9 +374,12 @@ type checker struct {
 	classesByID    map[int]*frontend.Declaration
 	classByName    map[string][]*frontend.Declaration
 	classMembers   map[int][]*frontend.Declaration
-	currentClass   int
-	inStaticMethod bool
-	inConstructor  bool
+	localValueImports map[string]bool
+	refsByStart       map[int][]*frontend.Reference
+	callsByStart      map[int][]*frontend.Call
+	currentClass      int
+	inStaticMethod    bool
+	inConstructor     bool
 }
 
 // importKey 是一条值导入绑定的完整身份：目标模块的解析后路径、那个模块
@@ -1842,16 +1864,14 @@ func (c *checker) identifier(n *frontend.Node) {
 func (c *checker) crossModuleUse(n *frontend.Node, local string) bool {
 	switch n.Kind {
 	case "Identifier":
-		for _, ref := range c.facts.References {
-			if ref.Start == n.Start && ref.Name == local {
+		for _, ref := range c.refsByStart[n.Start] {
+			if ref.Name == local {
 				return c.resolvesImport(ref.TargetModule, ref.TargetName, local)
 			}
 		}
 	case "CallExpression", "TaggedTemplateExpression":
-		for _, call := range c.facts.Calls {
-			if call.Start == n.Start {
-				return c.resolvesImport(call.CalleeModule, call.CalleeName, local)
-			}
+		for _, call := range c.callsByStart[n.Start] {
+			return c.resolvesImport(call.CalleeModule, call.CalleeName, local)
 		}
 	}
 	return false
@@ -1868,26 +1888,21 @@ func (c *checker) resolvesImport(module, exported, local string) bool {
 	if c.imports[importKey{module: module, exported: exported, local: local}] {
 		return true
 	}
-	for _, imp := range c.facts.Imports {
-		if !imp.TypeOnly && !imp.Namespace && imp.Local == local {
-			return true
-		}
-	}
-	return false
+	return c.localValueImports[local]
 }
 
 // stdlibUse 判断一次引用或调用是否指向通过本文件值导入引入的内置标准库成员。
 func (c *checker) stdlibUse(n *frontend.Node, local string) (*stdlib.Module, stdlib.Export, bool) {
 	switch n.Kind {
 	case "Identifier":
-		for _, ref := range c.facts.References {
-			if ref.Start == n.Start && ref.Name == local && c.resolvesImport(ref.TargetModule, ref.TargetName, local) {
+		for _, ref := range c.refsByStart[n.Start] {
+			if ref.Name == local && c.resolvesImport(ref.TargetModule, ref.TargetName, local) {
 				return stdlib.LookupExport(ref.TargetModule, ref.TargetName)
 			}
 		}
 	case "CallExpression", "TaggedTemplateExpression":
-		for _, call := range c.facts.Calls {
-			if call.Start == n.Start && c.resolvesImport(call.CalleeModule, call.CalleeName, local) {
+		for _, call := range c.callsByStart[n.Start] {
+			if c.resolvesImport(call.CalleeModule, call.CalleeName, local) {
 				return stdlib.LookupExport(call.CalleeModule, call.CalleeName)
 			}
 		}
@@ -2307,8 +2322,8 @@ func (c *checker) builtinConsole(base *frontend.Node) bool {
 	if base.Target != 0 {
 		return false
 	}
-	for _, ref := range c.facts.References {
-		if ref.Start == base.Start && ref.Name == base.Name {
+	for _, ref := range c.refsByStart[base.Start] {
+		if ref.Name == base.Name {
 			return strings.HasPrefix(ref.TargetModule, "bundled:")
 		}
 	}

@@ -85,7 +85,36 @@ type checker struct {
 	globals        map[string]*Global
 	writtenGlobals map[string]bool
 	types          map[int]*TypeDef
+	objProps       map[int]map[string]TypeProperty
 	loops          []int
+}
+
+func (c *checker) objectProperty(typeID int, name string) (TypeProperty, bool) {
+	def, ok := c.types[typeID]
+	if !ok || def.Kind != TypeKindObject {
+		return TypeProperty{}, false
+	}
+	if len(def.Properties) <= 8 {
+		for _, prop := range def.Properties {
+			if prop.Name == name {
+				return prop, true
+			}
+		}
+		return TypeProperty{}, false
+	}
+	if c.objProps == nil {
+		c.objProps = make(map[int]map[string]TypeProperty)
+	}
+	props, exists := c.objProps[typeID]
+	if !exists {
+		props = make(map[string]TypeProperty, len(def.Properties))
+		for _, prop := range def.Properties {
+			props[prop.Name] = prop
+		}
+		c.objProps[typeID] = props
+	}
+	prop, found := props[name]
+	return prop, found
 }
 
 // function 检查一个函数体。返回值类型与参数表在这一层确定，表达式只做类型
@@ -208,7 +237,7 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 			seenField := make(map[string]bool, len(s.Fields))
 			for i := range s.Fields {
 				field := &s.Fields[i]
-				prop, ok := objectProperty(c.types, s.Type, field.Name)
+				prop, ok := c.objectProperty(s.Type, field.Name)
 				if !ok {
 					return failAt("nir.unknown-field", s.Pos, "类型 %s 没有属性 %q", typeName(s.Type), field.Name)
 				}
@@ -496,7 +525,7 @@ func (c *checker) stmts(stmts []Stmt, sc *scope, f *Function) error {
 			if cdef, ok := c.types[base]; ok && cdef.Kind == TypeKindConstructor && cdef.Statics != 0 {
 				fieldOwner = cdef.Statics
 			}
-			prop, ok := objectProperty(c.types, fieldOwner, s.Name)
+			prop, ok := c.objectProperty(fieldOwner, s.Name)
 			if !ok {
 				return failAt("nir.unknown-field", s.Pos, "类型 %s 没有属性 %q", typeName(base), s.Name)
 			}
@@ -1266,7 +1295,7 @@ func (c *checker) exprType(e *Expr, sc *scope) (int, error) {
 		if cdef, ok := c.types[base]; ok && cdef.Kind == TypeKindConstructor && cdef.Statics != 0 {
 			fieldOwner = cdef.Statics
 		}
-		prop, ok := objectProperty(c.types, fieldOwner, e.Name)
+		prop, ok := c.objectProperty(fieldOwner, e.Name)
 		if !ok {
 			return 0, failAt("nir.unknown-field", e.Pos, "类型 %s 没有属性 %q", typeName(base), e.Name)
 		}

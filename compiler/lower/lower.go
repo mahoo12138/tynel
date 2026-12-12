@@ -53,6 +53,7 @@ func Lower(snapshot *source.Snapshot, facts *frontend.Facts) (*nir.Module, error
 		genericInstances:   make(map[string]*genericInstance),
 	}
 	l.reserveNames(facts)
+	l.indexRefsAndCalls()
 	l.indexClasses()
 	l.scanFirstClassUsage()
 	if err := l.registerHierarchyTypes(); err != nil {
@@ -142,6 +143,7 @@ func LowerMerged(facts *frontend.Facts, snapshots map[string]*source.Snapshot, b
 		genericInstances:   make(map[string]*genericInstance),
 	}
 	l.reserveNames(facts)
+	l.indexRefsAndCalls()
 	l.indexClasses()
 	l.scanFirstClassUsage()
 	if err := l.registerHierarchyTypes(); err != nil {
@@ -244,6 +246,8 @@ type lowerer struct {
 	snapshot           *source.Snapshot
 	snapshots          map[string]*source.Snapshot
 	facts              *frontend.Facts
+	refsByStart        map[int][]*frontend.Reference
+	callsByStart       map[int][]*frontend.Call
 	currentModule      string
 	inInit             bool
 	names              map[int]string  // 函数声明 ID → NIR 函数名
@@ -331,13 +335,14 @@ type genericInstance struct {
 // 两个声明，按名字查会把它们混成一个。params 只在函数根作用域出现；locals
 // 按语句块分层，子块可以遮蔽父块，退出子块后声明不可见。
 type scope struct {
-	parent  *scope
-	id      int
-	path    string
-	params  map[int]string
-	locals  map[int]string
-	mutable map[int]bool
-	boxed   map[int]boxedBinding
+	parent      *scope
+	id          int
+	path        string
+	params      map[int]string
+	locals      map[int]string
+	mutable     map[int]bool
+	boxed       map[int]boxedBinding
+	childCounts map[string]int
 }
 
 func (s *scope) lookup(id int) (string, bool) {
@@ -464,13 +469,11 @@ func (l *lowerer) debugPath(parent *scope, kind string) string {
 	if parent == nil {
 		return "function"
 	}
-	ordinal := 0
-	for _, s := range l.debugFn.Scopes {
-		if s.Parent == parent.id && s.Kind == kind {
-			ordinal++
-		}
+	if parent.childCounts == nil {
+		parent.childCounts = make(map[string]int, 2)
 	}
-	return fmt.Sprintf("%s/%s#%d", parent.path, kind, ordinal+1)
+	parent.childCounts[kind]++
+	return fmt.Sprintf("%s/%s#%d", parent.path, kind, parent.childCounts[kind])
 }
 
 func (l *lowerer) addDebugLocal(sc *scope, name, sourceName, kind string, typ int, pos *nir.Pos, mutable bool) {
@@ -2520,8 +2523,8 @@ func (l *lowerer) builtinConsole(base *frontend.Node) bool {
 	if base.Target != 0 {
 		return false
 	}
-	for _, ref := range l.facts.References {
-		if ref.Start == base.Start && ref.Name == base.Name {
+	for _, ref := range l.refsByStart[base.Start] {
+		if ref.Name == base.Name {
 			return strings.HasPrefix(ref.TargetModule, "bundled:")
 		}
 	}
@@ -3950,9 +3953,22 @@ func (l *lowerer) hasStdlibImport(module, exported, local string) bool {
 	return false
 }
 
+func (l *lowerer) indexRefsAndCalls() {
+	l.refsByStart = make(map[int][]*frontend.Reference, len(l.facts.References))
+	for i := range l.facts.References {
+		ref := &l.facts.References[i]
+		l.refsByStart[ref.Start] = append(l.refsByStart[ref.Start], ref)
+	}
+	l.callsByStart = make(map[int][]*frontend.Call, len(l.facts.Calls))
+	for i := range l.facts.Calls {
+		call := &l.facts.Calls[i]
+		l.callsByStart[call.Start] = append(l.callsByStart[call.Start], call)
+	}
+}
+
 func (l *lowerer) stdlibIdentifier(n *frontend.Node) (stdlib.Export, bool) {
-	for _, ref := range l.facts.References {
-		if ref.Start == n.Start && ref.Name == n.Name && l.hasStdlibImport(ref.TargetModule, ref.TargetName, n.Name) {
+	for _, ref := range l.refsByStart[n.Start] {
+		if ref.Name == n.Name && l.hasStdlibImport(ref.TargetModule, ref.TargetName, n.Name) {
 			_, exp, ok := stdlib.LookupExport(ref.TargetModule, ref.TargetName)
 			return exp, ok
 		}
@@ -3961,8 +3977,8 @@ func (l *lowerer) stdlibIdentifier(n *frontend.Node) (stdlib.Export, bool) {
 }
 
 func (l *lowerer) stdlibCall(n *frontend.Node, local string) (stdlib.Export, bool) {
-	for _, call := range l.facts.Calls {
-		if call.Start == n.Start && l.hasStdlibImport(call.CalleeModule, call.CalleeName, local) {
+	for _, call := range l.callsByStart[n.Start] {
+		if l.hasStdlibImport(call.CalleeModule, call.CalleeName, local) {
 			_, exp, ok := stdlib.LookupExport(call.CalleeModule, call.CalleeName)
 			return exp, ok
 		}

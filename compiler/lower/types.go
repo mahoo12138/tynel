@@ -20,10 +20,12 @@ import (
 type typeTable struct {
 	facts           *frontend.Facts
 	defs            []nir.TypeDef
+	defByID         map[int]int               // NIR 类型 ID → defs 下标
 	byKey           map[string]int
 	classTypeByName map[string]int            // 继承树类名 → 统一 NIR object 类型 ID
 	objLiterals     map[int]map[string]string // NIR object ID → 字段字面量约束（判别标签）
 	refCache        []refEntry
+	refByID         map[int][]int // frontend Ref ID → refCache 下标列表
 	next            int
 	subst           map[string]frontend.Type // 单态化实例的类型实参
 }
@@ -37,9 +39,11 @@ type refEntry struct {
 func newTypeTable(facts *frontend.Facts) *typeTable {
 	return &typeTable{
 		facts:           facts,
+		defByID:         make(map[int]int),
 		byKey:           make(map[string]int),
 		classTypeByName: make(map[string]int),
 		objLiterals:     make(map[int]map[string]string),
+		refByID:         make(map[int][]int),
 		next:            nir.FirstComposite,
 	}
 }
@@ -141,11 +145,17 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 	if ref <= 0 {
 		return 0, fmt.Errorf("无效的类型表引用 #%d", ref)
 	}
+	for _, idx := range t.refByID[ref] {
+		entry := &t.refCache[idx]
+		if sameSubstMap(t.facts, entry.subst, t.subst) {
+			return entry.nirID, nil
+		}
+	}
 	curType := &frontend.Type{Kind: frontend.KindRef, Ref: ref}
 	for i := range t.refCache {
 		entry := &t.refCache[i]
-		if entry.ref == ref && sameSubstMap(t.facts, entry.subst, t.subst) {
-			return entry.nirID, nil
+		if entry.ref == ref {
+			continue
 		}
 		entryType := &frontend.Type{Kind: frontend.KindRef, Ref: entry.ref}
 		if t.facts.SameTypeSubst(curType, t.subst, entryType, entry.subst) {
@@ -177,11 +187,14 @@ func (t *typeTable) idRef(ref int, depth int) (int, error) {
 	t.next++
 	slot := len(t.defs)
 	t.defs = append(t.defs, nir.TypeDef{ID: nirID})
+	t.defByID[nirID] = slot
+	refIdx := len(t.refCache)
 	t.refCache = append(t.refCache, refEntry{
 		ref:   ref,
 		subst: cloneSubstMap(t.subst),
 		nirID: nirID,
 	})
+	t.refByID[ref] = append(t.refByID[ref], refIdx)
 
 	var (
 		def nir.TypeDef
@@ -499,6 +512,7 @@ func (t *typeTable) findOrCreateJsonValueID() int {
 	t.next++
 	slot := len(t.defs)
 	t.defs = append(t.defs, nir.TypeDef{ID: unionID, Kind: nir.TypeKindUnion})
+	t.defByID[unionID] = slot
 
 	nullID := t.intern(nir.TypeDef{
 		Kind:       nir.TypeKindObject,
@@ -679,6 +693,10 @@ func (t *typeTable) collapseRef(oldID, newID int) {
 		filtered = append(filtered, d)
 	}
 	t.defs = filtered
+	clear(t.defByID)
+	for i := range t.defs {
+		t.defByID[t.defs[i].ID] = i
+	}
 	for i := range t.refCache {
 		if t.refCache[i].nirID == oldID {
 			t.refCache[i].nirID = newID
@@ -719,10 +737,11 @@ func (t *typeTable) hasUndefinedMember(typ *frontend.Type) bool {
 }
 
 func (t *typeTable) defOf(id int, kind string) *nir.TypeDef {
-	for i := range t.defs {
-		if t.defs[i].ID == id && t.defs[i].Kind == kind {
-			return &t.defs[i]
+	if idx, ok := t.defByID[id]; ok && idx >= 0 && idx < len(t.defs) {
+		if t.defs[idx].ID == id && t.defs[idx].Kind == kind {
+			return &t.defs[idx]
 		}
+		return nil
 	}
 	return nil
 }
@@ -734,7 +753,9 @@ func (t *typeTable) intern(def nir.TypeDef, key string) int {
 	def.ID = t.next
 	t.next++
 	t.byKey[key] = def.ID
+	slot := len(t.defs)
 	t.defs = append(t.defs, def)
+	t.defByID[def.ID] = slot
 	return def.ID
 }
 
