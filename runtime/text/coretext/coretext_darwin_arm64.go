@@ -142,6 +142,39 @@ func cfRetain(ref uintptr) uintptr {
 	return 0
 }
 
+type ctFontCacheKey struct {
+	name     string
+	sizeBits uint64
+}
+
+var (
+	ctFontCacheMu sync.RWMutex
+	ctFontCache   = map[ctFontCacheKey]uintptr{}
+)
+
+func getCachedCTFont(fontName string, size float64) uintptr {
+	key := ctFontCacheKey{name: fontName, sizeBits: math.Float64bits(size)}
+	ctFontCacheMu.RLock()
+	cached := ctFontCache[key]
+	ctFontCacheMu.RUnlock()
+	if cached != 0 {
+		return cached
+	}
+	font := createCTFont(fontName, size)
+	if font == 0 {
+		return 0
+	}
+	ctFontCacheMu.Lock()
+	if existing := ctFontCache[key]; existing != 0 {
+		ctFontCacheMu.Unlock()
+		cfRelease(font)
+		return existing
+	}
+	ctFontCache[key] = font
+	ctFontCacheMu.Unlock()
+	return font
+}
+
 func createCTFont(fontName string, size float64) uintptr {
 	var f ffi.CallFrame
 	if fontName == "" {
@@ -193,11 +226,10 @@ func layoutPlatform(text string, opts Options) *Layout {
 
 	var result *Layout
 	objc.WithAutoreleasePool(func() {
-		baseFont := createCTFont(opts.FontName, opts.FontSize)
+		baseFont := getCachedCTFont(opts.FontName, opts.FontSize)
 		if baseFont == 0 {
 			return
 		}
-		defer cfRelease(baseFont)
 
 		defaultAsc := float32(ctFontMetric(fnCTFontGetAscent, baseFont))
 		defaultDesc := float32(ctFontMetric(fnCTFontGetDescent, baseFont))
