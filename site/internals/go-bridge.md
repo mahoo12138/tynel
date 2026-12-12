@@ -1,55 +1,18 @@
-# Go 桥接与运行时
+# Go Fork 与 Runtime ABI v4
 
-后端不生成业务 Go 源码，也不内嵌 JavaScript 引擎。本页说明 bridge 怎样把 NIR 交给 Go 编译器，产物里的运行时承担什么，以及并发能力的当前位置。
+Tynel 生产后端依托修改版 Go 工具链（`tynel-toolchain/1`，上游 `go1.27.3`），将 NIR 直接注入 Go 编译器后端 IR，由 Go 原生完成指令选择、寄存器分配、优化与链接，同时保持 **零 `src/runtime` 上游补丁**。
 
-## 在内存中构造节点
+## 最小侵入的 Go Fork 边界
 
-bridge 在合法的编译器包树内工作，直接创建 Go 编译器的高层 IR 节点。构建通过 `-toolexec` 替换 `compile`，用 `TYNEL_NIR` 指定输入快照：
+- **极小上游补丁**：`toolchain/go/patches/0001-gc-tynel-inject.patch` 仅在 Go 编译器 `gc/main.go` 中增加 1 行 import 与 1 行 `tynel.Inject(typecheck.Target)` 调用，所有补丁由 `toolchain/go/patches/manifest.json` 与 `tools/toolchain/go.lock.json` 哈希锁定。
+- **模块化内部包**：全部 NIR 消费与 Go IR 构造逻辑集中在 `toolchain/go/overlay/cmd/compile/internal/tynel/`（`goir_adapter.go`、`inject.go`、`nir.go`、`types.go`、`pos.go`、`natives.go`、`collections.go`、`lower.go`），并通过 `internal/archtest` 静态守卫确保所有 Go 内部 API 访问隔离在 `goir_adapter.go` 内。
+- **精准源码位置映射**：`pos.go` 将 NIR `Pos` 映射为 Go `src.XPos` 并自动剥离宿主绝对路径前缀，使 `go tool objdump`、`tynel debug` 与 `tynel profile` 直接回溯到真实的 `.ts` 相对路径与行列号。
+- **双构筑模式**：支持基于锁定 SDK 的快速 `overlay` 构筑模式，以及经 `src/make.bash` 从全源码自举的 `source-bootstrap` 模式（可随时一键回滚），均通过编译型工具包装器 `cmd/tynel-toolexec` 严格执行工具白名单。
 
-- 用户函数从 NIR 构造成节点，加入固定的包；
-- 指令选择、寄存器分配、目标代码与链接由匹配的 Go 工具链完成，不自行实现第二套机器码后端；
-- Go 内部对象只在 bridge 包树内访问，NIR 与验证器不依赖它们。
+## Runtime ABI v4 与零 `src/runtime` 补丁
 
-```zsh
-# 开发接口：直接驱动 bridge 编译一份手写 NIR，预期输出 42。
-./bridge/go/run examples/ir/add.nir.json
+Tynel Runtime 适配层拆分在 `runtime/` 下（全部为可直接 `go test` 的独立 Go 包，经极薄入口 `bridge/go/support/support.go` 链接）：
 
-# 正式入口多了快照、事务发布与构建记录。
-./bin/tynel build-ir examples/ir/add.nir.json -o out/add
-```
-
-## 固定宿主支持
-
-NIR 无法表达、也不该由用户书写的最小宿主能力，由手写 Go 文件提供：入口调度、按位构造 number、数值与布尔输出。这个文件对所有输入都相同，不随 NIR 变化：
-
-```go
-// tynelPrintFloat64 是 NIR 里 print 语句的目标。
-// 每次调用写一行；受限输出，不是 Node 的 console。
-func tynelPrintFloat64(v float64) {
-	fmt.Fprintln(os.Stdout, tynelFormatNumber(v))
-}
-```
-
-数值输出保留 binary64 的真实结果：`0.1 + 0.2` 打印 `0.30000000000000004`；特殊值用固定拼写。`go/constant` 表示不了 NaN、无穷与负零，bridge 对这三类值改用按位构造，避免位模式在编译期被改写。
-
-这就是自举边界的明确划分：编译器代码与固定宿主支持可以用 Go 手写；用户代码的编译路径永远不经过生成的 `.go` 文件。
-
-## 产物里的运行时
-
-生成的可执行文件内置 Go 运行时：
-
-- **GC**：内存管理随产物分发，不需要外部运行时安装；
-- **调度器**：goroutine 调度器在运行时内，为后续并发能力提供基座；
-- **系统依赖**：产物仍需要 macOS 的 `libSystem` 与 `libresolv`，此外不依赖 Node、Go 工具链或编译器目录。
-
-验收时只复制 exe 到空目录、`env -i` 清空环境运行成功；Mach-O 检查确认了动态库依赖。这个结果只覆盖 `darwin/arm64`。
-
-## 并发的当前位置
-
-当前已验收子集**不提供用户态并发**：没有 async/await，没有 goroutine 绑定，也没有通道。这不是遗漏，而是范围契约——首版专注数值与布尔计算的语义正确性（求值顺序、binary64、引用身份）。
-
-Go 运行时的调度器与 GC 已经随二进制分发，构成后续并发能力的基座；是否开放、以什么形式开放（例如受控的结构化并发），属于路线图上的后续决策，不作为已实现能力宣传。
-
-## 身份与锁定
-
-Go、tsgo、接入补丁、声明库与支持库的身份都重新核验并锁定在 `tools/toolchain/go.lock.json`。修改版编译器带戳记，源码变化而未重编时构建拒绝产出。发行目录携带明确列出的 Go 工具，不要求把整个工具链压成单个文件。
+- **`runtime/tynelrt`**：UTF-16 `String`、binary64 格式化、退出码 `6` 无 panic 栈的 `DataError`、一等类元数据（`TynelClassMeta` / `TynelConstructor`）与 GC 可见指针布局。
+- **域支持包**：覆盖 `math`、`text`、`io`、`process`、`collections`、`path`、`fs`（Win32/POSIX 双实现）、`time`、`net`、`regex`、`json`、`bytes`、`encoding`、`crypto`、`async`、`sync`、`test` 等全部 17 个标准库模块。
+- **确定性布局快照**：`tynel dump abi` 与 `tynel dump natives` 输出完整的 ABI 与 333 项 Native ABI 黄金契约，并写入 `*.build.json` 与发行清单 `release.json` 参与防篡改校验。

@@ -4,17 +4,19 @@ export default defineConfig({
   lang: 'zh-CN',
   title: 'Tynel',
   description:
-    '把 TypeScript 编译为原生二进制的学习导向编译器。类型检查来自 TypeScript，机器码来自 Go。',
+    '以 TypeScript 语法为入口、拥有独立语义层与 NIR 中间表示、基于 Go Runtime 底座编译为原生二进制的编程语言与工具链。',
   outDir: '../out/site',
+  cleanUrls: true,
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
     ['meta', { name: 'theme-color', content: '#3178c6' }],
-    ['meta', { property: 'og:title', content: 'Tynel — TypeScript，编译为原生二进制' }],
+    ['meta', { property: 'og:title', content: 'Tynel — TypeScript 语法，原生二进制执行' }],
     [
       'meta',
       {
         property: 'og:description',
-        content: '类型检查来自 TypeScript，机器码来自 Go。MVP 已验收，目标 darwin/arm64。',
+        content:
+          '独立 SEMA 语义层、NIR Schema 7、Runtime ABI v4、17 个内置标准库、Go Fork / C99 双后端与本地 Web Playground。',
       },
     ],
   ],
@@ -27,46 +29,53 @@ export default defineConfig({
     siteTitle: 'Tynel',
     nav: [
       { text: '指南', link: '/guide/', activeMatch: '/guide/' },
-      { text: '语言参考', link: '/language/features', activeMatch: '/language/' },
-      { text: 'API 参考', link: '/reference/cli', activeMatch: '/reference/' },
-      { text: '内幕', link: '/internals/pipeline', activeMatch: '/internals/' },
+      { text: '语言', link: '/language/features', activeMatch: '/language/' },
+      { text: '标准库', link: '/stdlib/', activeMatch: '/stdlib/' },
+      { text: '参考', link: '/reference/cli', activeMatch: '/reference/' },
+      { text: '架构', link: '/internals/pipeline', activeMatch: '/internals/' },
+      { text: 'Playground', link: '/guide/playground' },
       { text: '路线图', link: '/project/roadmap', activeMatch: '/project/' },
     ],
     sidebar: [
       {
-        text: '入门',
+        text: '快速上手',
         items: [
-          { text: '简介', link: '/guide/' },
-          { text: '快速开始', link: '/guide/getting-started' },
-          { text: 'CLI 使用', link: '/guide/cli' },
+          { text: '项目简介', link: '/guide/' },
+          { text: '安装与快速开始', link: '/guide/getting-started' },
+          { text: 'CLI 与工具链', link: '/guide/cli' },
+          { text: 'Web Playground', link: '/guide/playground' },
         ],
       },
       {
-        text: '语言参考',
+        text: '语言指南',
         items: [
           { text: '语言特性总览', link: '/language/features' },
-          { text: '值与表达式', link: '/language/values' },
-          { text: '语句与控制流', link: '/language/statements' },
-          { text: '函数与模块', link: '/language/modules' },
+          { text: '类型系统与值模型', link: '/language/values' },
+          { text: '控制流、异常与并发', link: '/language/statements' },
+          { text: '模块与包管理', link: '/language/modules' },
         ],
       },
       {
-        text: 'API 参考',
+        text: '内置标准库',
+        items: [{ text: '@tynel/* 模块总览', link: '/stdlib/' }],
+      },
+      {
+        text: '工具与规范参考',
         items: [
           { text: '命令行 API', link: '/reference/cli' },
-          { text: '诊断与错误码', link: '/reference/diagnostics' },
+          { text: '诊断协议与退出码', link: '/reference/diagnostics' },
         ],
       },
       {
-        text: '编译器内幕',
+        text: '编译器架构',
         items: [
-          { text: '编译流水线', link: '/internals/pipeline' },
-          { text: 'Go 桥接与运行时', link: '/internals/go-bridge' },
+          { text: '编译流水线与双后端', link: '/internals/pipeline' },
+          { text: 'Go Fork 与 Runtime ABI v4', link: '/internals/go-bridge' },
         ],
       },
       {
-        text: '项目',
-        items: [{ text: '路线图与边界', link: '/project/roadmap' }],
+        text: '项目进展',
+        items: [{ text: '路线图与质量体系', link: '/project/roadmap' }],
       },
     ],
     outline: { level: [2, 3], label: '本页目录' },
@@ -92,7 +101,8 @@ export default defineConfig({
     },
     socialLinks: [{ icon: 'github', link: 'https://github.com/Mahoo12138/tynel' }],
     footer: {
-      message: '学习导向的 TypeScript 原生编译器，MVP 已验收。',
+      message: 'Tynel · Stage 26 · tynel-lang/1.0 · NIR Schema 7 · Runtime ABI v4',
+      copyright: 'TypeScript Syntax Superset compiled to Native Binaries',
     },
   },
 })

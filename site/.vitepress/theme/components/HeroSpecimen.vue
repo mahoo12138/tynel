@@ -1,33 +1,92 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+
+interface TabItem {
+  id: string
+  label: string
+  file: string
+  cmd: string
+  target: string
+  output: string
+}
+
+const tabs: TabItem[] = [
+  {
+    id: 'basic',
+    label: '原生构建',
+    file: 'add.ts',
+    cmd: 'tynel build add.ts -o out/add',
+    target: 'darwin/arm64',
+    output: '$ ./out/add\n42',
+  },
+  {
+    id: 'io',
+    label: '标准库 I/O',
+    file: 'greet.ts',
+    cmd: 'tynel run greet.ts',
+    target: '@tynel/io',
+    output: '请输入你的名字: Tynel\n你好, Tynel!',
+  },
+  {
+    id: 'multi',
+    label: '多文件模块',
+    file: 'main.ts',
+    cmd: 'tynel build --root . main.ts -o out/app',
+    target: 'NIR Schema 7',
+    output: '$ ./out/app\nsum(1..100) = 5050',
+  },
+]
+
+const active = ref<string>('basic')
+const current = () => tabs.find((t) => t.id === active.value) ?? tabs[0]
 </script>
 
 <template>
-  <div class="specimen" role="img" aria-label="编译示例：add.ts 经 tynel build 生成原生程序 out/add，运行输出 42">
-    <div class="specimen-source">
-      <div class="specimen-bar">
-        <span class="specimen-file">add.ts</span>
-        <span class="lang-tag lang-ts">TypeScript</span>
+  <div class="specimen" role="region" aria-label="Tynel 编译示例">
+    <div class="specimen-tabs">
+      <div class="specimen-tab-group">
+        <button
+          v-for="tab in tabs"
+          :key="tab.id"
+          type="button"
+          class="specimen-tab"
+          :class="{ active: active === tab.id }"
+          @click="active = tab.id"
+        >
+          {{ tab.label }}
+        </button>
       </div>
-      <pre class="specimen-code"><code><span class="kw">function</span> add(a: number, b: number): number {
+      <span class="specimen-badge">{{ current().file }}</span>
+    </div>
+
+    <pre v-if="active === 'basic'" class="specimen-code"><code><span class="kw">function</span> <span class="fn">add</span>(a: <span class="ty">number</span>, b: <span class="ty">number</span>): <span class="ty">number</span> {
   <span class="kw">return</span> a + b;
 }
 
-console.log(add(<span class="num">40</span>, <span class="num">2</span>));</code></pre>
+console.<span class="fn">log</span>(<span class="fn">add</span>(<span class="nm">40</span>, <span class="nm">2</span>));</code></pre>
+
+    <pre v-else-if="active === 'io'" class="specimen-code"><code><span class="kw">import</span> { readStdinLine, writeStdout, writeStdoutLine } <span class="kw">from</span> <span class="st">"@tynel/io"</span>;
+
+<span class="kw">function</span> <span class="fn">run</span>(): <span class="ty">void</span> {
+  <span class="fn">writeStdout</span>(<span class="st">"请输入你的名字: "</span>);
+  <span class="kw">const</span> r = <span class="fn">readStdinLine</span>();
+  <span class="kw">if</span> (r.ok &amp;&amp; !r.eof) <span class="fn">writeStdoutLine</span>(<span class="st">"你好, "</span> + r.value + <span class="st">"!"</span>);
+}
+<span class="fn">run</span>();</code></pre>
+
+    <pre v-else class="specimen-code"><code><span class="kw">import</span> { formatSummary, sumRange } <span class="kw">from</span> <span class="st">"./math.ts"</span>;
+
+<span class="kw">function</span> <span class="fn">run</span>(): <span class="ty">void</span> {
+  <span class="kw">const</span> total = <span class="fn">sumRange</span>(<span class="nm">1</span>, <span class="nm">100</span>);
+  console.<span class="fn">log</span>(<span class="fn">formatSummary</span>(<span class="nm">1</span>, <span class="nm">100</span>, total));
+}
+<span class="fn">run</span>();</code></pre>
+
+    <div class="specimen-cmdbar">
+      <code class="specimen-cmd"><span class="specimen-prompt">$</span>{{ current().cmd }}</code>
+      <span class="specimen-target">{{ current().target }}</span>
     </div>
-    <div class="specimen-step">
-      <code class="specimen-cmd"><span class="specimen-prompt">$</span>tynel build add.ts -o out/add</code>
-      <span class="specimen-target">darwin/arm64</span>
-    </div>
-    <div class="specimen-run">
-      <div class="specimen-bar">
-        <span class="specimen-file">out/add</span>
-        <span class="lang-tag lang-go">原生程序</span>
-      </div>
-      <div class="specimen-output">
-        <span class="specimen-prompt">$</span>./out/add<br>
-        <span class="specimen-result">42</span>
-      </div>
-    </div>
-    <p class="specimen-note">产物内置 Go 运行时，不需要 Node、源码或编译器目录。</p>
+
+    <div class="specimen-output">{{ current().output }}</div>
   </div>
 </template>

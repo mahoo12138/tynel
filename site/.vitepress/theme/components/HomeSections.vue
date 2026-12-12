@@ -1,72 +1,71 @@
 <script setup lang="ts">
-const entries = [
-  {
-    title: '快速开始',
-    desc: '准备隔离工具链，把第一个 TypeScript 文件编译成原生程序。',
-    link: '/guide/getting-started',
-  },
-  {
-    title: '语言特性总览',
-    desc: '逐项查看当前支持、明确拒绝和仍在计划中的写法。',
-    link: '/language/features',
-  },
-  {
-    title: '命令行 API',
-    desc: '命令契约、选项、路径规则与退出状态。',
-    link: '/reference/cli',
-  },
+const metrics = [
+  { val: 'Stage 26', label: '语言可靠性与跨平台认证' },
+  { val: 'NIR v7', label: '前后端解耦中间表示（兼容 v1..7）' },
+  { val: 'ABI v4', label: 'Go Fork 与 C99 双后端对齐' },
+  { val: '17 模块', label: '@tynel/* 内置标准库（333 项绑定）' },
+  { val: '351 节点', label: 'TS 7.0.2 AST 机器审计（0 planned）' },
+]
+
+const stdlibModules = [
+  { name: '@tynel/io', desc: 'UTF-8 标准流读写与原始字节输入' },
+  { name: '@tynel/fs', desc: '无异常扁平结果模型文件系统操作' },
+  { name: '@tynel/path', desc: 'POSIX / 跨平台路径解析与拼接' },
+  { name: '@tynel/process', desc: '命令行参数、环境变量与子进程' },
+  { name: '@tynel/async', desc: 'Task、TaskGroup 与异步调度原语' },
+  { name: '@tynel/sync', desc: 'Channel、Select、Mutex 与原子操作' },
+  { name: '@tynel/net', desc: 'TCP / HTTP 原生网络通信能力' },
+  { name: '@tynel/time', desc: '单调时钟、UTC 历法与 Timer / Ticker' },
+  { name: '@tynel/json', desc: '严格静态类型 JSON 解析与序列化' },
+  { name: '@tynel/regex', desc: 'RE2 线性时间正则表达式引擎' },
+  { name: '@tynel/text', desc: 'ECMA-262 UTF-16 纯文本处理' },
+  { name: '@tynel/bytes', desc: '可变二进制缓冲区与字节切片' },
+  { name: '@tynel/collections', desc: '泛型 List<T> 与数组值语义操作' },
+  { name: '@tynel/encoding', desc: 'UTF-8 / Base64 / Hex 编解码' },
+  { name: '@tynel/crypto', desc: '哈希摘要与安全随机数原语' },
+  { name: '@tynel/math', desc: 'ECMA-262 binary64 数学函数与常量' },
+  { name: '@tynel/test', desc: '原生测试套件断言原语' },
 ]
 </script>
 
 <template>
-  <section class="tynel-section" aria-labelledby="dual-title">
-    <h2 class="tynel-section-title" id="dual-title">一个程序，两种语言各司其职</h2>
-    <p class="tynel-section-lede">
-      你写 TypeScript；Go 负责把守机器码这一侧。两侧的代码在编译期汇合，产物里不再有前端。
-    </p>
-    <div class="dual">
-      <div class="dual-pane">
-        <div class="dual-head">
-          <span class="lang-tag lang-ts">TypeScript</span>
-          <span>你写的程序</span>
-        </div>
-        <pre><code><span class="kw">export function</span> <span class="fn">discount</span>(price: number, pct: number): number {
-  <span class="kw">return</span> price * (<span class="num">1</span> - pct / <span class="num">100</span>);
-}</code></pre>
+  <div class="tynel-container">
+    <section class="home-block">
+      <div class="home-block-head">
+        <h2 class="home-block-title">当前工程基线</h2>
+        <a class="home-block-link" href="/project/roadmap">查看完整路线图 →</a>
       </div>
-      <div class="dual-pane">
-        <div class="dual-head">
-          <span class="lang-tag lang-go">Go</span>
-          <span>编译器手写的固定宿主支持</span>
+      <div class="metrics-grid">
+        <div v-for="m in metrics" :key="m.val" class="metric-card">
+          <div class="metric-val">{{ m.val }}</div>
+          <div class="metric-label">{{ m.label }}</div>
         </div>
-        <pre><code><span class="kw">func</span> <span class="fn">tynelPrintFloat64</span>(v float64) {
-    fmt.Fprintln(os.Stdout, tynelFormatNumber(v))
-}</code></pre>
       </div>
-    </div>
-    <p class="dual-note">
-      右侧的支持代码对所有输入都相同，只提供数值输出等最小宿主能力。用户函数由
-      bridge 在内存中构造成 Go 编译器节点，不会生成业务 .go 源码，也不内嵌
-      JavaScript 引擎。<a href="/internals/go-bridge">了解桥接边界</a>
-    </p>
-    <div class="facts" role="list">
-      <span class="fact" role="listitem"><strong>MVP 已验收</strong>，2026-11-09</span>
-      <span class="fact" role="listitem">目标 <strong>darwin/arm64</strong></span>
-      <span class="fact" role="listitem"><strong>48/48</strong> 子节点通过验证</span>
-      <span class="fact" role="listitem">独立产物约 <strong>2.4 MB</strong></span>
-    </div>
-  </section>
+    </section>
 
-  <section class="tynel-section" aria-labelledby="docs-title">
-    <h2 class="tynel-section-title" id="docs-title">从文档开始</h2>
-    <p class="tynel-section-lede">
-      文档按入门、语言参考、API 与内幕组织。能力边界与验证记录以仓库规格为准。
-    </p>
-    <div class="doc-entry">
-      <a v-for="entry in entries" :key="entry.link" class="doc-card" :href="entry.link">
-        <h3>{{ entry.title }}</h3>
-        <p>{{ entry.desc }}</p>
-      </a>
-    </div>
-  </section>
+    <section class="home-block">
+      <div class="home-block-head">
+        <h2 class="home-block-title">17 个内置 @tynel/* 标准库</h2>
+        <a class="home-block-link" href="/stdlib/">浏览标准库总览 →</a>
+      </div>
+      <div class="stdlib-grid">
+        <a v-for="mod in stdlibModules" :key="mod.name" class="stdlib-card" href="/stdlib/">
+          <span class="stdlib-name">{{ mod.name }}</span>
+          <span class="stdlib-desc">{{ mod.desc }}</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="home-block">
+      <div class="playground-banner">
+        <div>
+          <h3>在浏览器中直接编写并运行 Tynel</h3>
+          <p>
+            内置单文件自包含 Web Playground（<code>./bin/tynel-playground</code>），支持 TypeScript 语法高亮、多文件标签页、实时编译诊断以及支持 <code>stdin</code> / <code>EOF</code> 的交互式控制台。
+          </p>
+        </div>
+        <a class="playground-cta" href="/guide/playground">了解 Playground →</a>
+      </div>
+    </section>
+  </div>
 </template>
