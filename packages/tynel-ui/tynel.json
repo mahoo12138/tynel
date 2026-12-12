@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "name": "tynel-ui",
+  "version": "0.1.0",
+  "entry": "src/index.ts"
+}
