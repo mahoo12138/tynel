@@ -352,12 +352,8 @@ func (f *Facts) resolveType(t *Type, depth int, seenRef map[int]bool) *Type {
 	if t.Kind != KindNamed || t.Name == "" || f == nil {
 		return t
 	}
-	for i := range f.Aliases {
-		alias := &f.Aliases[i]
-		if alias.Name != t.Name || alias.Type == nil {
-			continue
-		}
-		return f.resolveType(alias.Type, depth+1, seenRef)
+	if aliasType, ok := f.AliasType(t.Name); ok {
+		return f.resolveType(aliasType, depth+1, seenRef)
 	}
 	return t
 }
@@ -521,9 +517,22 @@ func (f *Facts) sameTypeSubst(a *Type, substA map[string]Type, b *Type, substB m
 		if len(ua.Properties) != len(ub.Properties) {
 			return false
 		}
+		var ubProps map[string]*Property
+		if len(ub.Properties) > 8 {
+			ubProps = make(map[string]*Property, len(ub.Properties))
+			for i := range ub.Properties {
+				ubProps[ub.Properties[i].Name] = &ub.Properties[i]
+			}
+		}
 		for i := range ua.Properties {
 			prop := &ua.Properties[i]
-			other, ok := propertyOf(ub, prop.Name)
+			var other *Property
+			var ok bool
+			if ubProps != nil {
+				other, ok = ubProps[prop.Name]
+			} else {
+				other, ok = propertyOf(ub, prop.Name)
+			}
 			if !ok || prop.Optional != other.Optional || !f.sameTypeSubst(&prop.Type, sa, &other.Type, sb, seen, depth+1) {
 				return false
 			}

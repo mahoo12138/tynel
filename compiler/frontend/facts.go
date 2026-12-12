@@ -226,6 +226,12 @@ type Facts struct {
 	Expressions   []Expression  `json:"expressions"`
 	Aliases       []Alias       `json:"aliases,omitempty"`
 	TypeTable     []TypeEntry   `json:"typeTable,omitempty"`
+
+	declIndex         map[int]int
+	declIndexLen      int
+	aliasIndex        map[string]int
+	genericAliasIndex map[string]int
+	aliasIndexLen     int
 }
 
 // DecodeUnvalidated 仅执行严格 JSON 解码（拒绝未知字段与尾随内容），不触发 Validate。
@@ -258,12 +264,83 @@ func Decode(data []byte) (*Facts, error) {
 	return f, nil
 }
 
-// Declaration 按 ID 取声明。
-func (f *Facts) Declaration(id int) (*Declaration, bool) {
+func (f *Facts) ensureDeclIndex() {
+	if f.declIndex != nil && f.declIndexLen == len(f.Declarations) {
+		return
+	}
+	idx := make(map[int]int, len(f.Declarations))
 	for i := range f.Declarations {
-		if f.Declarations[i].ID == id {
-			return &f.Declarations[i], true
+		if _, exists := idx[f.Declarations[i].ID]; !exists {
+			idx[f.Declarations[i].ID] = i
 		}
+	}
+	f.declIndex = idx
+	f.declIndexLen = len(f.Declarations)
+}
+
+func (f *Facts) ensureAliasIndex() {
+	if f.aliasIndex != nil && f.aliasIndexLen == len(f.Aliases) {
+		return
+	}
+	idx := make(map[string]int, len(f.Aliases))
+	genIdx := make(map[string]int)
+	for i := range f.Aliases {
+		a := &f.Aliases[i]
+		if a.Type == nil {
+			continue
+		}
+		if _, exists := idx[a.Name]; !exists {
+			idx[a.Name] = i
+		}
+		if len(a.TypeParams) > 0 {
+			if _, exists := genIdx[a.Name]; !exists {
+				genIdx[a.Name] = i
+			}
+		}
+	}
+	f.aliasIndex = idx
+	f.genericAliasIndex = genIdx
+	f.aliasIndexLen = len(f.Aliases)
+}
+
+// Declaration 按 ID 取声明（懒加载 O(1) 哈希索引，切片变更时自动失效重建）。
+func (f *Facts) Declaration(id int) (*Declaration, bool) {
+	if f == nil || len(f.Declarations) == 0 {
+		return nil, false
+	}
+	f.ensureDeclIndex()
+	if i, ok := f.declIndex[id]; ok && i < len(f.Declarations) && f.Declarations[i].ID == id {
+		return &f.Declarations[i], true
+	}
+	// 兜底：若调用方原地修改了已有声明 ID，刷新一次索引再查。
+	f.declIndex = nil
+	f.ensureDeclIndex()
+	if i, ok := f.declIndex[id]; ok && i < len(f.Declarations) && f.Declarations[i].ID == id {
+		return &f.Declarations[i], true
+	}
+	return nil, false
+}
+
+// AliasType 按名查带结构化定义的别名/接口类型（O(1) 懒加载索引）。
+func (f *Facts) AliasType(name string) (*Type, bool) {
+	if f == nil || name == "" || len(f.Aliases) == 0 {
+		return nil, false
+	}
+	f.ensureAliasIndex()
+	if i, ok := f.aliasIndex[name]; ok && i < len(f.Aliases) && f.Aliases[i].Name == name && f.Aliases[i].Type != nil {
+		return f.Aliases[i].Type, true
+	}
+	return nil, false
+}
+
+// GenericAlias 按名查带类型参数和结构化定义的泛型别名（O(1) 懒加载索引）。
+func (f *Facts) GenericAlias(name string) (*Alias, bool) {
+	if f == nil || name == "" || len(f.Aliases) == 0 {
+		return nil, false
+	}
+	f.ensureAliasIndex()
+	if i, ok := f.genericAliasIndex[name]; ok && i < len(f.Aliases) && f.Aliases[i].Name == name && len(f.Aliases[i].TypeParams) > 0 && f.Aliases[i].Type != nil {
+		return &f.Aliases[i], true
 	}
 	return nil, false
 }

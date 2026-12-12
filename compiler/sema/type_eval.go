@@ -61,14 +61,8 @@ func (e *Evaluator) evalGenericAlias(name string, args []frontend.Type, depth in
 	if e.facts == nil || name == "" {
 		return nil, false, nil
 	}
-	var target *frontend.Alias
-	for i := range e.facts.Aliases {
-		if e.facts.Aliases[i].Name == name && len(e.facts.Aliases[i].TypeParams) > 0 && e.facts.Aliases[i].Type != nil {
-			target = &e.facts.Aliases[i]
-			break
-		}
-	}
-	if target == nil {
+	target, ok := e.facts.GenericAlias(name)
+	if !ok {
 		return nil, false, nil
 	}
 	if depth > maxEvalDepth {

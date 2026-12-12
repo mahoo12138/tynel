@@ -387,7 +387,7 @@ func (f *Facts) Validate() error {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-node", "模块体的种类是 %q，应为 Block", f.Module.Kind)
 		}
 		nodes := 0
-		if err := f.validateNode(f.Module, 1, &nodes, typeTableIDs); err != nil {
+		if err := f.validateNode(f.Module, 1, &nodes, typeTableIDs, byID); err != nil {
 			return err
 		}
 	}
@@ -396,7 +396,7 @@ func (f *Facts) Validate() error {
 		d := &f.Declarations[i]
 		if d.Pattern != nil {
 			nodes := 0
-			if err := f.validateNode(d.Pattern, 1, &nodes, typeTableIDs); err != nil {
+			if err := f.validateNode(d.Pattern, 1, &nodes, typeTableIDs, byID); err != nil {
 				return err
 			}
 		}
@@ -407,7 +407,7 @@ func (f *Facts) Validate() error {
 			return diagnostic.New(diagnostic.Internal, "facts.bad-body", "参数 %q 不应带语法骨架", d.Name)
 		}
 		nodes := 0
-		if err := f.validateNode(d.Body, 1, &nodes, typeTableIDs); err != nil {
+		if err := f.validateNode(d.Body, 1, &nodes, typeTableIDs, byID); err != nil {
 			return err
 		}
 	}
@@ -508,7 +508,7 @@ func (f *Facts) memberOfUnion(got *Type, want *Type) bool {
 
 // validateNode 检查语法骨架的形状：种类非空、位置合法、引用的声明存在，
 // 并且深度与节点数在预算内。
-func (f *Facts) validateNode(n *Node, depth int, nodes *int, typeTableIDs map[int]bool) error {
+func (f *Facts) validateNode(n *Node, depth int, nodes *int, typeTableIDs map[int]bool, byID map[int]*Declaration) error {
 	if depth > maxBodyDepth {
 		return diagnostic.New(diagnostic.Internal, "facts.body-too-deep", "语法骨架超过 %d 层", maxBodyDepth)
 	}
@@ -535,12 +535,12 @@ func (f *Facts) validateNode(n *Node, depth int, nodes *int, typeTableIDs map[in
 		}
 	}
 	if n.Target != 0 {
-		if _, ok := f.Declaration(n.Target); !ok {
+		if _, ok := byID[n.Target]; !ok {
 			return diagnostic.New(diagnostic.Internal, "facts.unknown-target", "%s 指向不存在的声明 ID %d", n.Kind, n.Target)
 		}
 	}
 	if n.Decl != 0 {
-		decl, ok := f.Declaration(n.Decl)
+		decl, ok := byID[n.Decl]
 		if !ok {
 			return diagnostic.New(diagnostic.Internal, "facts.unknown-target", "%s 引用了不存在的声明 ID %d", n.Kind, n.Decl)
 		}
@@ -560,7 +560,7 @@ func (f *Facts) validateNode(n *Node, depth int, nodes *int, typeTableIDs map[in
 		}
 	}
 	for i := range n.Children {
-		if err := f.validateNode(&n.Children[i], depth+1, nodes, typeTableIDs); err != nil {
+		if err := f.validateNode(&n.Children[i], depth+1, nodes, typeTableIDs, byID); err != nil {
 			return err
 		}
 	}
