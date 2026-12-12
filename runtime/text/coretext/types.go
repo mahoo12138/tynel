@@ -4,6 +4,7 @@
 package coretext
 
 import (
+	"sync"
 	"unicode/utf16"
 
 	"github.com/Mahoo12138/tynel/runtime/gfx/scene"
@@ -49,6 +50,14 @@ type Line struct {
 	CharOffsets []float32
 }
 
+type cachedAtlasGlyph struct {
+	relX, relY float32
+	w, h       float32
+	u0, v0     float32
+	u1, v1     float32
+	atlasKind  scene.AtlasKind
+}
+
 // Layout 表示一次多行文本排版结果。
 type Layout struct {
 	Text      string
@@ -58,6 +67,14 @@ type Layout struct {
 	Lines     []Line
 	backend   string // "coretext" or "fallback"
 	releaseFn func() // 释放持有的 CoreText 字体引用
+
+	cacheMu       sync.Mutex
+	utf16Units    []uint16
+	cachedAtlases *atlas.Set
+	cachedScaleQ  uint16
+	cachedR8Rev   uint64
+	cachedBGRARev uint64
+	cachedGlyphs  []cachedAtlasGlyph
 }
 
 // Release 释放排版结果持有的原生字体引用（可安全重复调用）。
@@ -76,22 +93,37 @@ func (l *Layout) Backend() string {
 	return l.backend
 }
 
+func (l *Layout) getUTF16Units() []uint16 {
+	l.cacheMu.Lock()
+	units := l.utf16Units
+	if units == nil && len(l.Text) > 0 {
+		units = utf16.Encode([]rune(l.Text))
+		l.utf16Units = units
+	}
+	l.cacheMu.Unlock()
+	return units
+}
+
 // HitTest 将局部逻辑坐标 (x, y) 映射到最近的 UTF-16 码元偏移（与 Tynel string 偏移一致）。
 func (l *Layout) HitTest(x, y float32) int {
 	if l == nil || len(l.Lines) == 0 {
 		return 0
 	}
-	// 1. 定位目标行
+	// 1. 二分定位目标行 O(log(lines))
 	lineIdx := len(l.Lines) - 1
 	if y < 0 {
 		lineIdx = 0
 	} else {
-		for i, ln := range l.Lines {
-			if y < ln.Y+ln.Height {
-				lineIdx = i
-				break
+		lo, hi := 0, len(l.Lines)-1
+		for lo < hi {
+			mid := int(uint(lo+hi) >> 1)
+			if y < l.Lines[mid].Y+l.Lines[mid].Height {
+				hi = mid
+			} else {
+				lo = mid + 1
 			}
 		}
+		lineIdx = lo
 	}
 	ln := l.Lines[lineIdx]
 	if len(ln.CharOffsets) == 0 {
@@ -104,22 +136,42 @@ func (l *Layout) HitTest(x, y float32) int {
 	if x >= ln.CharOffsets[last] {
 		return ln.StartUTF16 + last
 	}
-	// 2. 在行内合法 UTF-16 码点边界中找最近落点（跳过低代理项，避免吸附回代理对起点）
-	units := utf16.Encode([]rune(l.Text))
+	// 2. 二分查找行内最近合法 UTF-16 码点边界 O(log L)（跳过低代理项）
+	units := l.getUTF16Units()
+	lo, hi := 0, last
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if ln.CharOffsets[mid] < x {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	right := lo
+	for right <= last && isLowSurrogateAt(units, ln.StartUTF16+right) {
+		right++
+	}
+	left := lo - 1
+	for left >= 0 && isLowSurrogateAt(units, ln.StartUTF16+left) {
+		left--
+	}
 	bestIdx := 0
 	bestDist := float32(1e30)
-	for i, ox := range ln.CharOffsets {
-		absIdx := ln.StartUTF16 + i
-		if isLowSurrogateAt(units, absIdx) {
-			continue
+	if left >= 0 {
+		d := x - ln.CharOffsets[left]
+		if d < 0 {
+			d = -d
 		}
-		d := x - ox
+		bestIdx = left
+		bestDist = d
+	}
+	if right <= last {
+		d := x - ln.CharOffsets[right]
 		if d < 0 {
 			d = -d
 		}
 		if d < bestDist {
-			bestDist = d
-			bestIdx = i
+			bestIdx = right
 		}
 	}
 	return ln.StartUTF16 + bestIdx
@@ -203,6 +255,41 @@ func (l *Layout) EmitGlyphs(originX, originY float32, color scene.RGBA, scale fl
 		scale = 1
 	}
 	scaleQ := uint16(scale*4 + 0.5)
+	var r8Rev, bgraRev uint64
+	if atlases.R8 != nil {
+		r8Rev = atlases.R8.Revision()
+	}
+	if atlases.BGRA8 != nil {
+		bgraRev = atlases.BGRA8.Revision()
+	}
+
+	l.cacheMu.Lock()
+	if l.cachedAtlases == atlases && l.cachedScaleQ == scaleQ && l.cachedR8Rev == r8Rev && l.cachedBGRARev == bgraRev {
+		cached := l.cachedGlyphs
+		l.cacheMu.Unlock()
+		out := make([]scene.Glyph, len(cached))
+		for i, cg := range cached {
+			out[i] = scene.Glyph{
+				Bounds: scene.Rect{
+					X: originX + cg.relX,
+					Y: originY + cg.relY,
+					W: cg.w,
+					H: cg.h,
+				},
+				U0:        cg.u0,
+				V0:        cg.v0,
+				U1:        cg.u1,
+				V1:        cg.v1,
+				Color:     color,
+				AtlasKind: cg.atlasKind,
+			}
+		}
+		return out, nil
+	}
+	l.cacheMu.Unlock()
+
+	invScale := 1.0 / scale
+	cached := make([]cachedAtlasGlyph, 0, len(l.Text))
 	out := make([]scene.Glyph, 0, len(l.Text))
 
 	for _, ln := range l.Lines {
@@ -236,13 +323,27 @@ func (l *Layout) EmitGlyphs(originX, originY float32, color scene.RGBA, scale fl
 			if entry.W == 0 || entry.H == 0 {
 				continue
 			}
-			invScale := 1.0 / scale
+			relX := g.X + entry.BearingX
+			relY := ln.BaselineY - g.Y - entry.BearingY
+			w := float32(entry.W) * invScale
+			h := float32(entry.H) * invScale
+			cached = append(cached, cachedAtlasGlyph{
+				relX:      relX,
+				relY:      relY,
+				w:         w,
+				h:         h,
+				u0:        entry.U0,
+				v0:        entry.V0,
+				u1:        entry.U1,
+				v1:        entry.V1,
+				atlasKind: atlasKind,
+			})
 			out = append(out, scene.Glyph{
 				Bounds: scene.Rect{
-					X: originX + g.X + entry.BearingX,
-					Y: originY + ln.BaselineY - g.Y - entry.BearingY,
-					W: float32(entry.W) * invScale,
-					H: float32(entry.H) * invScale,
+					X: originX + relX,
+					Y: originY + relY,
+					W: w,
+					H: h,
 				},
 				U0:        entry.U0,
 				V0:        entry.V0,
@@ -253,6 +354,20 @@ func (l *Layout) EmitGlyphs(originX, originY float32, color scene.RGBA, scale fl
 			})
 		}
 	}
+
+	if atlases.R8 != nil {
+		r8Rev = atlases.R8.Revision()
+	}
+	if atlases.BGRA8 != nil {
+		bgraRev = atlases.BGRA8.Revision()
+	}
+	l.cacheMu.Lock()
+	l.cachedAtlases = atlases
+	l.cachedScaleQ = scaleQ
+	l.cachedR8Rev = r8Rev
+	l.cachedBGRARev = bgraRev
+	l.cachedGlyphs = cached
+	l.cacheMu.Unlock()
 	return out, nil
 }
 
