@@ -26,20 +26,26 @@ import {
   createAnimatedNumber, createSpringNumber, createAnimatedColor, createFrameLoop
 } from "../../../packages/tynel-ui/src/index.ts";
 
+// 4 段技术光谱常量（预打包，避免每粒子每帧重复调用 rgba()）
+const PERF_DARK_C0 = rgba(59, 130, 246, 255);
+const PERF_DARK_C1 = rgba(6, 182, 212, 255);
+const PERF_DARK_C2 = rgba(16, 185, 129, 255);
+const PERF_DARK_C3 = rgba(139, 92, 246, 255);
+const PERF_LIGHT_C0 = rgba(37, 99, 235, 255);
+const PERF_LIGHT_C1 = rgba(8, 145, 178, 255);
+const PERF_LIGHT_C2 = rgba(5, 150, 105, 255);
+const PERF_LIGHT_C3 = rgba(124, 58, 237, 255);
+
 // 4 段技术光谱插值（适配 Graphite Obsidian 暗色与 Alabaster Porcelain 亮色高对比度）
 function samplePerfPalette(norm: number, dark: boolean): number {
   const t = clamp01(norm);
-  const c0 = dark ? rgba(59, 130, 246, 255) : rgba(37, 99, 235, 255);
-  const c1 = dark ? rgba(6, 182, 212, 255) : rgba(8, 145, 178, 255);
-  const c2 = dark ? rgba(16, 185, 129, 255) : rgba(5, 150, 105, 255);
-  const c3 = dark ? rgba(139, 92, 246, 255) : rgba(124, 58, 237, 255);
   if (t < 0.333) {
-    return lerpColor(c0, c1, t * 3.0);
+    return lerpColor(dark ? PERF_DARK_C0 : PERF_LIGHT_C0, dark ? PERF_DARK_C1 : PERF_LIGHT_C1, t * 3.0);
   }
   if (t < 0.666) {
-    return lerpColor(c1, c2, (t - 0.333) * 3.0);
+    return lerpColor(dark ? PERF_DARK_C1 : PERF_LIGHT_C1, dark ? PERF_DARK_C2 : PERF_LIGHT_C2, (t - 0.333) * 3.0);
   }
-  return lerpColor(c2, c3, (t - 0.666) * 3.0);
+  return lerpColor(dark ? PERF_DARK_C2 : PERF_LIGHT_C2, dark ? PERF_DARK_C3 : PERF_LIGHT_C3, (t - 0.666) * 3.0);
 }
 
 function heroSlide(
@@ -1072,6 +1078,28 @@ function runGalleryDemo(): void {
           const arm = idx % 5;
           const ribbon = idx % 4;
           const seedPhase = idx * 0.371;
+          // 预计算每粒子静态不变量，避免在 60/120Hz bindPaint 热路径上重复求平方根与三角相位
+          const rNorm = sqrt(normIdx * 0.94 + 0.06);
+          const omega = (0.55 + (1.0 - rNorm) * 1.45) * (arm % 2 === 0 ? 1.0 : -0.82);
+          const armAngleBase = arm * (2.0 * PI / 5.0) + rNorm * 5.2;
+          const rNorm4 = rNorm * 4.0;
+          const armBreathPhase = arm * 1.25 - rNorm * 7.5;
+          const armColorPhase = arm * 1.1 - rNorm * 3.0;
+          const vortexColorBase = rNorm * 0.68;
+          const vortexOpacityPhase = seedPhase * 0.2 - rNorm * 6.0;
+          const baseYWave = canvasH * 0.5 + v * (canvasH * 0.39) - halfSprite;
+          const uvDiag = (u + v) * 4.5;
+          const fx = 2.0 + ribbon;
+          const fy = 3.0 + (ribbon % 3);
+          const lissPhaseBase = normIdx * PI * 4.0;
+          const lissSpeed = 0.75 + ribbon * 0.14;
+          const ribbonXOff = ribbon * 0.8;
+          const ribbonYOff = -ribbon * 0.6;
+          const epiNormOff = normIdx * 9.0;
+          const ribbonColorBase = normIdx + ribbon * 0.25;
+          const ryMax = canvasH * 0.42;
+          const lissRy = ryMax * 0.84;
+          const cyMinusHalf = canvasH * 0.5 - halfSprite;
 
           const particle = div()
             .absolute()
@@ -1087,63 +1115,59 @@ function runGalleryDemo(): void {
               const mode = sceneMode.get();
               const cw = canvasWFn();
               const cx = cw * 0.5;
-              const cy = canvasH * 0.5;
+              const cxMinusHalf = cx - halfSprite;
               const rxMax = cw * 0.43;
-              const ryMax = canvasH * 0.42;
               const dark = isDarkTheme();
 
               if (mode === 0) {
                 // Mode 0: Orbital Vortex（五臂对数螺旋星系 + 径向呼吸驻波 + 中心进动）
-                const rNorm = sqrt(normIdx * 0.94 + 0.06);
-                const omega = (0.55 + (1.0 - rNorm) * 1.45) * (arm % 2 === 0 ? 1.0 : -0.82);
-                const angle = arm * (2.0 * PI / 5.0) + rNorm * 5.2 + t * omega + sin(t * 1.1 + rNorm * 4.0) * 0.28;
-                const breath = 1.0 + 0.14 * sin(t * 2.4 - rNorm * 7.5 + arm * 1.25);
+                const angle = armAngleBase + t * omega + sin(t * 1.1 + rNorm4) * 0.28;
+                const breathR = rNorm * (1.0 + 0.14 * sin(t * 2.4 + armBreathPhase));
                 const driftX = cos(t * 0.65) * 14.0;
                 const driftY = sin(t * 0.85) * 10.0;
-                const px = cx + driftX + cos(angle) * rNorm * rxMax * breath - halfSprite;
-                const py = cy + driftY + sin(angle) * rNorm * ryMax * breath - halfSprite;
-                const colorPhase = rNorm * 0.68 + (sin(t * 1.2 + arm * 1.1 - rNorm * 3.0) * 0.5 + 0.5) * 0.32;
-                p.translateX = px;
-                p.translateY = py;
+                p.translateX = cxMinusHalf + driftX + cos(angle) * rxMax * breathR;
+                p.translateY = cyMinusHalf + driftY + sin(angle) * ryMax * breathR;
+                const colorPhase = vortexColorBase + (sin(t * 1.2 + armColorPhase) * 0.5 + 0.5) * 0.32;
                 p.bgColor = samplePerfPalette(colorPhase, dark);
-                p.opacity = 0.42 + 0.58 * (0.5 + 0.5 * sin(t * 2.8 - rNorm * 6.0 + seedPhase * 0.2));
+                p.opacity = 0.42 + 0.58 * (0.5 + 0.5 * sin(t * 2.8 + vortexOpacityPhase));
                 return;
               }
 
               if (mode === 1) {
                 // Mode 1: Harmonic Wave Mesh（双移动波源 + 对角剪切波二维干涉矩阵）
-                const baseX = cx + u * (cw * 0.41);
-                const baseY = cy + v * (canvasH * 0.39);
+                const baseX = cxMinusHalf + u * (cw * 0.41);
                 const e1x = cos(t * 0.95) * 0.55;
                 const e1y = sin(t * 1.15) * 0.55;
                 const e2x = -cos(t * 0.72) * 0.6;
                 const e2y = cos(t * 1.05) * 0.55;
-                const d1 = sqrt((u - e1x) * (u - e1x) + (v - e1y) * (v - e1y));
-                const d2 = sqrt((u - e2x) * (u - e2x) + (v - e2y) * (v - e2y));
+                const du1 = u - e1x;
+                const dv1 = v - e1y;
+                const du2 = u - e2x;
+                const dv2 = v - e2y;
+                const d1 = sqrt(du1 * du1 + dv1 * dv1);
+                const d2 = sqrt(du2 * du2 + dv2 * dv2);
                 const w1 = sin(d1 * 9.5 - t * 3.4);
                 const w2 = cos(d2 * 8.5 + t * 2.7);
-                const w3 = sin((u + v) * 4.5 - t * 2.1) * 0.5;
+                const w3 = sin(uvDiag - t * 2.1) * 0.5;
                 const z = (w1 + w2 + w3) * 0.4;
                 const liftX = cos(d1 * 5.0 - t * 2.0) * z * 7.5;
                 const liftY = sin(d2 * 5.0 + t * 2.0) * z * 7.5 - z * 11.0;
-                p.translateX = baseX + liftX - halfSprite;
-                p.translateY = baseY + liftY - halfSprite;
+                p.translateX = baseX + liftX;
+                p.translateY = baseYWave + liftY;
                 p.bgColor = samplePerfPalette(z * 0.5 + 0.5, dark);
                 p.opacity = 0.28 + 0.72 * clamp01(z * 0.55 + 0.52);
                 return;
               }
 
               // Mode 2: Lissajous Kinetic Swarm（4 股多频耦合李萨如丝带 + 二级周转圆）
-              const fx = 2.0 + ribbon;
-              const fy = 3.0 + (ribbon % 3);
-              const phase = normIdx * PI * 4.0 + t * (0.75 + ribbon * 0.14);
-              const lx = sin(phase * fx + ribbon * 0.8 + t * 0.55) * (rxMax * 0.86);
-              const ly = cos(phase * fy - ribbon * 0.6 + t * 0.42) * (ryMax * 0.84);
-              const epiR = 8.0 + 10.0 * sin(t * 1.8 + normIdx * 9.0);
+              const phase = lissPhaseBase + t * lissSpeed;
+              const lx = sin(phase * fx + ribbonXOff + t * 0.55) * (rxMax * 0.86);
+              const ly = cos(phase * fy + ribbonYOff + t * 0.42) * lissRy;
+              const epiR = 8.0 + 10.0 * sin(t * 1.8 + epiNormOff);
               const epiA = t * 3.6 + seedPhase;
-              p.translateX = cx + lx + cos(epiA) * epiR - halfSprite;
-              p.translateY = cy + ly + sin(epiA) * epiR - halfSprite;
-              p.bgColor = samplePerfPalette((normIdx + t * 0.18 + ribbon * 0.25) % 1.0, dark);
+              p.translateX = cxMinusHalf + lx + cos(epiA) * epiR;
+              p.translateY = cyMinusHalf + ly + sin(epiA) * epiR;
+              p.bgColor = samplePerfPalette((ribbonColorBase + t * 0.18) % 1.0, dark);
               p.opacity = 0.36 + 0.64 * (0.5 + 0.5 * cos(phase * 2.0 - t * 3.0));
             });
 
