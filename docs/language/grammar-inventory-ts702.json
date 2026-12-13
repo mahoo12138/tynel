@@ -14,22 +14,22 @@
       "token": 167
     },
     "byStatus": {
-      "deferred": 23,
+      "deferred": 22,
       "erased": 36,
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
-      "partial": 26,
+      "partial": 25,
       "rejected": 7,
-      "supported": 146
+      "supported": 148
     },
     "parseTreeByStatus": {
-      "deferred": 17,
+      "deferred": 16,
       "internal": 2,
       "not-targeted": 5,
-      "partial": 20,
+      "partial": 19,
       "rejected": 3,
-      "supported": 94
+      "supported": 96
     },
     "semanticTokenByStatus": {
       "deferred": 6,
@@ -41,13 +41,13 @@
       "totalForms": 114,
       "multiFormKinds": 46,
       "byStatus": {
-        "deferred": 5,
+        "deferred": 4,
         "not-targeted": 1,
         "rejected": 21,
-        "supported": 87
+        "supported": 88
       },
-      "supportedForms": 87,
-      "restrictedForms": 27,
+      "supportedForms": 88,
+      "restrictedForms": 26,
       "productions": {
         "totalMappings": 115,
         "formsWithProductions": 114,
@@ -55,17 +55,17 @@
         "verifiedParserFuncs": 43
       },
       "evidence": {
-        "totalBindings": 176,
-        "subtestBindings": 102,
+        "totalBindings": 177,
+        "subtestBindings": 104,
         "formsWithEvidence": 114,
-        "positiveBindings": 104,
-        "negativeBindings": 30,
-        "diffC99Bindings": 41,
-        "verifiedTestFiles": 36,
-        "verifiedTestFuncs": 56
+        "positiveBindings": 105,
+        "negativeBindings": 29,
+        "diffC99Bindings": 42,
+        "verifiedTestFiles": 37,
+        "verifiedTestFuncs": 57
       }
     },
-    "gapCount": 23,
+    "gapCount": 22,
     "plannedGaps": null,
     "deferredGaps": [
       "BigIntLiteral",
@@ -76,7 +76,6 @@
       "DeferKeyword",
       "Decorator",
       "IndexSignature",
-      "DebuggerStatement",
       "JsxElement",
       "JsxSelfClosingElement",
       "JsxOpeningElement",
@@ -2698,7 +2697,11 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "sourceLocations": {},
+      "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ]
+      },
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -7843,7 +7846,7 @@
       "name": "MetaProperty",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -7892,12 +7895,14 @@
         {
           "id": "meta-prop.import-meta-or-outside-ctor",
           "form": "import-meta-or-outside-constructor",
-          "context": "构造器外的 new.target 与 import.meta",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "context": "构造器外函数内的 new.target 与 import.meta.url/filename/dirname",
+          "status": "supported",
+          "nirAlternatives": [
+            "undefined",
+            "string"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "MetaProperty : import . meta | new . target (Outside Constructor)",
@@ -7907,13 +7912,19 @@
           ],
           "evidence": [
             {
-              "file": "compiler/sema/constructor_test.go",
-              "test": "TestDynamicNewCallInstanceofAndNewTarget",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage30_wave1_test.go",
+              "test": "TestS301Wave1MetaAndDebugger",
+              "subtest": "import-meta-and-new-target-outside-ctor",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage30_wave1_test.go",
+              "test": "TestS301Wave1MetaAndDebugger",
+              "subtest": "import-meta-and-new-target-outside-ctor",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "构造器外的 new.target 与 import.meta 仍按 cap.unsupported-syntax 拒绝"
+          "notes": "Stage 30.1 落地：构造器外函数/方法内 new.target 折叠为 undefined；import.meta.url/filename/dirname 静态折叠为模块路径常量"
         }
       ],
       "sourceLocations": {
@@ -9589,18 +9600,27 @@
       "name": "DebuggerStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "deferred",
+      "status": "supported",
       "layers": {
         "parser": "passthrough",
-        "sema": "unhandled",
-        "capability": "rejected",
-        "diagCode": "cap.unsupported-syntax",
-        "lowering": "rejected",
-        "gofork": "unsupported",
-        "c99": "unsupported"
+        "sema": "checked",
+        "capability": "allowed",
+        "lowering": "erased",
+        "gofork": "erased",
+        "c99": "erased"
       },
-      "sourceLocations": {},
-      "notes": "debugger 语句尚未对接 tynel debug 断点，当前按 cap.unsupported-syntax 拒绝"
+      "sourceLocations": {
+        "sema": [
+          "compiler/sema/check.go"
+        ],
+        "capability": [
+          "compiler/capability/capability.go"
+        ],
+        "lowering": [
+          "compiler/lower/lower.go"
+        ]
+      },
+      "notes": "Stage 30.1 落地：顶层与函数/块内 debugger 语句合法并通过空操作擦除（预留调试器断点集成）"
     },
     {
       "id": 261,

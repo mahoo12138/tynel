@@ -112,6 +112,7 @@ type checker struct {
 	arrowParams       []map[string]bool
 	currentClass      int
 	currentEnum       *frontend.Declaration
+	inFunction        bool
 	inConstructor     bool
 	findings          []Finding
 }
@@ -961,7 +962,10 @@ func (c *checker) checkDeclarations() {
 					expectedRet = r.Element
 				}
 			}
+			prevFn := c.inFunction
+			c.inFunction = true
 			c.checkNode(d.Body, expectedRet, d.Async, nil)
+			c.inFunction = prevFn
 			if expectedRet != nil && expectedRet.Kind != frontend.KindVoid && expectedRet.Kind != frontend.KindNever {
 				if !c.definitelyTerminates(d.Body) {
 					c.report(d.Start, "sema.missing-return", "函数 %q 声明返回 %s，但存在未返回路径", d.Name, expectedRet.String())
@@ -2065,10 +2069,12 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			c.checkElementAccess(n.Start, c.effectiveType(&n.Children[0], env), c.effectiveType(&n.Children[1], env))
 			return
 		}
+	case "DebuggerStatement":
+		return
 	case "MetaProperty":
 		if n.Name == "new.target" || n.Op == "new.target" {
-			if !c.inConstructor {
-				c.report(n.Start, "sema.invalid-new-target", "new.target 只能在类构造器内部使用")
+			if !c.inConstructor && !c.inFunction {
+				c.report(n.Start, "sema.invalid-new-target", "new.target 只能在类构造器或函数体内使用")
 			}
 		}
 		return
@@ -2247,9 +2253,12 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				}
 			}
 		}
+		prevFn := c.inFunction
+		c.inFunction = true
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], innerRet, innerAsync, closureState)
 		}
+		c.inFunction = prevFn
 		c.arrowParams = c.arrowParams[:len(c.arrowParams)-1]
 		return
 	}

@@ -12,6 +12,7 @@ package lower
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
@@ -790,8 +791,8 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 		case "TypeAliasDeclaration", "InterfaceDeclaration", "ModuleDeclaration":
 			// 类型声明与纯类型模块增强不产生运行时值；能力检查已经核对过类别。
 			continue
-		case "ImportDeclaration", "ExportDeclaration", "ExportAssignment", "EmptyStatement":
-			// 导入、再导出、默认导出绑定与空语句不产生运行时语句。
+		case "ImportDeclaration", "ExportDeclaration", "ExportAssignment", "EmptyStatement", "DebuggerStatement":
+			// 导入、再导出、默认导出绑定、空语句与 debugger 语句不产生运行时语句。
 			continue
 		case "EnumDeclaration":
 			eStmts, err := l.initEnumDecl(stmt, sc)
@@ -1000,7 +1001,7 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 		return l.localClassDeclaration(stmt, sc)
 	case "EnumDeclaration":
 		return l.localEnumDeclaration(stmt, sc)
-	case "EmptyStatement":
+	case "EmptyStatement", "DebuggerStatement":
 		return nil, nil
 	case "Block":
 		return l.blockStmts(stmt, l.childScope(sc, nir.DebugScopeBranch, stmt))
@@ -2882,6 +2883,32 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 	case "ElementAccessExpression":
 		return l.indexAccess(n, sc, depth)
 	case "PropertyAccessExpression":
+		if len(n.Children) == 1 && n.Children[0].Kind == "MetaProperty" &&
+			(n.Children[0].Name == "import.meta" || n.Children[0].Op == "import.meta") {
+			modPath := l.currentModule
+			if modPath == "" {
+				modPath = l.facts.ModulePath
+			}
+			var val string
+			switch n.Name {
+			case "url":
+				slash := filepath.ToSlash(modPath)
+				if strings.HasPrefix(slash, "/") {
+					val = "file://" + slash
+				} else {
+					val = "file:///" + slash
+				}
+			case "filename":
+				val = modPath
+			case "dirname":
+				val = filepath.Dir(modPath)
+			default:
+				return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "不支持的 import.meta.%s", n.Name)
+			}
+			lit := nir.String(val)
+			lit.Pos = l.pos(n.Start)
+			return &lit, nil, nil
+		}
 		if n.Op == "?." {
 			return l.optionalAccess(n, sc, depth)
 		}
@@ -3903,11 +3930,17 @@ func (l *lowerer) nullCompare(n *frontend.Node, leftNode, rightNode *frontend.No
 	}
 	if l.types.unionDef(unionID) == nil {
 		// 前端已经把变量缩窄成非联合类型；比较结果固定，但仍然要求值。
-		_, pre, err := l.expr(unionNode, sc, depth+1)
+		val, pre, err := l.expr(unionNode, sc, depth+1)
 		if err != nil {
 			return nil, nil, err
 		}
-		result := nir.Bool(n.Op == "!==")
+		member, hasMember := nullishID(nullNode)
+		sameNull := hasMember && ((member == nir.TypeUndefined && val.Op == nir.OpUndefined) || (member == nir.TypeNull && val.Op == nir.OpNull))
+		eq := sameNull
+		if n.Op == "!==" {
+			eq = !eq
+		}
+		result := nir.Bool(eq)
 		result.Pos = l.pos(n.Start)
 		return &result, pre, nil
 	}

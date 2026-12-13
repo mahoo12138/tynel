@@ -474,8 +474,8 @@ var parseTreeSpecs = map[string]NodeSpec{
 		Notes: "支持 try/catch、try/finally 与 try/catch/finally（含跨闭包/跨模块/异步栈展开）",
 	},
 	"DebuggerStatement": {
-		Status: "deferred", Parser: "passthrough", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.unsupported-syntax", Lowering: "rejected",
-		Notes: "debugger 语句尚未对接 tynel debug 断点，当前按 cap.unsupported-syntax 拒绝",
+		Status: "supported", Parser: "passthrough", SEMA: "checked", Capability: "allowed", Lowering: "erased",
+		Notes: "Stage 30.1 落地：顶层与函数/块内 debugger 语句合法并通过空操作擦除（预留调试器断点集成）",
 	},
 	"VariableDeclaration": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",

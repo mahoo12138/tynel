@@ -599,7 +599,7 @@ func (c *checker) node(n *frontend.Node) {
 		}
 		// 具名导出、具名再导出、export * from 与 export * as ns from 均由模块符号表核对。
 		return
-	case "EmptyStatement":
+	case "EmptyStatement", "DebuggerStatement":
 		return
 	case "ExportAssignment":
 		if n.Op != "default" {
@@ -983,6 +983,20 @@ func (c *checker) node(n *frontend.Node) {
 	case "CallExpression", "TaggedTemplateExpression":
 		c.call(n)
 	case "PropertyAccessExpression":
+		if len(n.Children) == 1 && n.Children[0].Kind == "MetaProperty" &&
+			(n.Children[0].Name == "import.meta" || n.Children[0].Op == "import.meta") {
+			if n.Op == "?." {
+				c.report(n.Start, "cap.unsupported-syntax", "import.meta 不支持可选链访问")
+				return
+			}
+			switch n.Name {
+			case "url", "filename", "dirname":
+				return
+			default:
+				c.report(n.Start, "cap.unsupported-syntax", "import.meta.%s 不在当前子集内；仅支持 url、filename、dirname", n.Name)
+				return
+			}
+		}
 		if n.Op == "?." {
 			c.optionalAccess(n)
 			return
@@ -1074,9 +1088,13 @@ func (c *checker) node(n *frontend.Node) {
 		c.classExpression(n)
 	case "MetaProperty":
 		if n.Name == "new.target" || n.Op == "new.target" {
-			if !c.inConstructor {
-				c.report(n.Start, "cap.unsupported-syntax", "new.target 只能在类构造器内部使用")
+			if !c.inConstructor && !c.inFunction {
+				c.report(n.Start, "cap.unsupported-syntax", "new.target 只能在类构造器或函数体内使用")
 			}
+			return
+		}
+		if n.Name == "import.meta" || n.Op == "import.meta" {
+			c.report(n.Start, "cap.unsupported-syntax", "import.meta 仅支持读取 url、filename、dirname 属性，不能作为运行时对象使用")
 			return
 		}
 		c.report(n.Start, "cap.unsupported-syntax", "元属性 %s 不在当前子集内", n.Name)

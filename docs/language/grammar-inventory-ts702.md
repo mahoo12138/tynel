@@ -14,18 +14,18 @@
 | 词法 Token / 运算符 / 关键字（`token`） | 167 | 含字面量、运算符、赋值、关键字与 Trivia |
 | JSDoc 节点（`jsdoc`） | 36 | 编译期擦除，供 `docgen` / `lsp` 消费 |
 | 上游内部合成节点（`internal`） | 7 | `SyntaxList`、错误恢复与转换器内部节点 |
-| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`87` 项 `supported`、`27` 项受限/拒绝/延期） |
+| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`88` 项 `supported`、`26` 项受限/拒绝/延期） |
 | 上游语法产生式映射数 | 115 | 覆盖 114/114 条 Form（`115` 条规范产生式，AST 核验 `43` 个 `typescript-go` 解析方法） |
-| 可执行测试证据绑定数 | 176 | 覆盖 114/114 条 Form（`104` 正向、`30` 负向、`41` C99 差分、`102` 条用例级 subtest 绑定；AST 核验 36 个测试文件 / 56 个测试函数） |
+| 可执行测试证据绑定数 | 177 | 覆盖 114/114 条 Form（`105` 正向、`29` 负向、`42` C99 差分、`104` 条用例级 subtest 绑定；AST 核验 37 个测试文件 / 57 个测试函数） |
 
 ### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）
 
 | 状态 | 数量 | 含义 |
 | --- | ---: | --- |
-| `supported` | 94 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
-| `partial` | 20 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
+| `supported` | 96 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
+| `partial` | 19 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
 | `planned` | 0 | 已识别的真实语法缺口，纳入当前路线图收敛候选 |
-| `deferred` | 17 | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型） |
+| `deferred` | 16 | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型） |
 | `rejected` | 3 | 明确永久拒绝的安全/静态性红线（`as`、`<T>x`、`x!`） |
 | `not-targeted` | 5 | 永久不纳入目标的 JS/CJS 历史语法（`with`、`delete`、`import = require`、`export as namespace`） |
 | `internal` | 2 | 上游合成或错误恢复占位节点（`SyntheticExpression`、`MissingDeclaration`） |
@@ -48,7 +48,6 @@
 | `DeferKeyword` | `Contextual keywords` | `cap.unsupported-syntax` | TS 5.9/7.0 `import defer * as ns` 延迟求值导入尚未支持 |
 | `Decorator` | `Signature elements` | `cap.unsupported-syntax` | Stage 18 S18.7 评估延期至独立 RFC；类/方法/字段/访问器/参数装饰器均由适配层显式保留并在能力层按 cap.unsupported-syntax 拒绝 |
 | `IndexSignature` | `TypeMember` | `cap.bad-type` | 动态索引签名 { [k: string]: V } 与静态对象布局冲突，推荐改用 @tynel/collections 的 Map<K, V> |
-| `DebuggerStatement` | `Element` | `cap.unsupported-syntax` | debugger 语句尚未对接 tynel debug 断点，当前按 cap.unsupported-syntax 拒绝 |
 | `JsxElement` | `JSX` | `cap.unsupported-syntax` | JSX/TSX 语法保留给独立 UI/跨端 RFC，当前全量拒绝 |
 | `JsxSelfClosingElement` | `JSX` | `cap.unsupported-syntax` | JSX/TSX 自闭合元素，延期至独立 RFC |
 | `JsxOpeningElement` | `JSX` | `cap.unsupported-syntax` | JSX/TSX 开始标签，延期至独立 RFC |
@@ -131,7 +130,7 @@
 | `OmittedExpression` | `omitted.array-destructuring-hole` | `ArrayBindingPattern : [ Elision BindingElementList? ]` (`parseArrayBindingElement`) | 数组解构空槽（const [, b] = arr） | `supported` | — | `supported` | `supported` | `TestPhase3ADestructuringRestAndAssertionsEndToEnd` (positive) |
 | `OmittedExpression` | `omitted.sparse-array-hole` | `ElementList : Elision AssignmentExpression` (`parseArgumentOrArrayLiteralElement`) | 数组字面量稀疏空槽（[1, , 2]） | `rejected` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS75NegativeRejects` (negative) |
 | `MetaProperty` | `meta-prop.new-target` | `NewTarget : new . target (In Constructor)` (`parseNewExpressionOrNewDotTarget`) | 类构造器内的 new.target 元属性 | `supported` | — | `supported` | `supported` | `TestDynamicNewCallInstanceofAndNewTarget` (positive) |
-| `MetaProperty` | `meta-prop.import-meta-or-outside-ctor` | `MetaProperty : import . meta \| new . target (Outside Constructor)` (`parseNewExpressionOrNewDotTarget`) | 构造器外的 new.target 与 import.meta | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestDynamicNewCallInstanceofAndNewTarget` (negative) |
+| `MetaProperty` | `meta-prop.import-meta-or-outside-ctor` | `MetaProperty : import . meta \| new . target (Outside Constructor)` (`parseNewExpressionOrNewDotTarget`) | 构造器外函数内的 new.target 与 import.meta.url/filename/dirname | `supported` | — | `supported` | `supported` | `TestS301Wave1MetaAndDebugger/import-meta-and-new-target-outside-ctor` (positive), `TestS301Wave1MetaAndDebugger/import-meta-and-new-target-outside-ctor` (diff-c99) |
 | `SatisfiesExpression` | `satisfies-expr.typed-and-unknown` | `SatisfiesExpression : Expression satisfies Type` (`parseBinaryExpressionRest`) | expr satisfies T（具体类型或 unknown 约束） | `supported` | — | `erased` | `erased` | `TestSatisfiesAndTypeEscapePolicy` (positive) |
 | `SatisfiesExpression` | `satisfies-expr.any` | `SatisfiesExpression : Expression satisfies any` (`parseBinaryExpressionRest`) | expr satisfies any | `rejected` | `capability` (cap.any) | `unsupported` | `unsupported` | `TestSatisfiesAndTypeEscapePolicy` (negative) |
 | `VariableStatement` | `var-stmt.module-const` | `LexicalDeclaration : const BindingList ; (Module Top-Level)` (`parseVariableStatement`) | 模块顶层 const 声明 | `supported` | — | `supported` | `supported` | `TestModuleConstReadInFunctionAndTDZ` (positive), `TestPrograms/module-const` (positive) |
@@ -257,7 +256,7 @@
 | 234 | `ExpressionWithTypeArguments` | Expression | `supported` | `extracted` | `checked` | `allowed` | `erased` | `erased` | `erased` | `erased` | 用于类 extends Base<T> 与 implements Iface<T> 继承子句 |
 | 235 | `AsExpression` | Expression | `rejected` | `passthrough` | `rejected` | `rejected (cap.type-escape)` | `rejected` | — | `unsupported` | `unsupported` | x as T 类型断言永久按 cap.type-escape 拒绝（保持零不安全类型逃逸红线） |
 | 236 | `NonNullExpression` | Expression | `rejected` | `passthrough` | `rejected` | `rejected (cap.type-escape)` | `rejected` | — | `unsupported` | `unsupported` | 非空断言 x! 永久按 cap.type-escape 拒绝，请改用控制流缩窄或 ?? |
-| 237 | `MetaProperty` | Expression | `partial` | `extracted` | `checked` | `conditional (cap.unsupported-syntax)` | `lowered` | `class`, `constructor` | `supported` | `supported` | Stage 23 落地：支持类构造器内的 new.target 元属性；构造器外 new.target 与 import.meta 仍按 cap.unsupported-syntax 拒绝 |
+| 237 | `MetaProperty` | Expression | `supported` | `extracted` | `checked` | `conditional (cap.unsupported-syntax)` | `lowered` | `class`, `constructor` | `supported` | `supported` | Stage 23 落地：支持类构造器内的 new.target 元属性；构造器外 new.target 与 import.meta 仍按 cap.unsupported-syntax 拒绝 |
 | 238 | `SyntheticExpression` | Expression | `internal` | `internal` | `n/a` | `n/a` | `n/a` | — | `n/a` | `n/a` | 上游 Checker 内部合成表达式，不出现在源码解析树中 |
 | 239 | `SatisfiesExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `erased` | `erased` | `erased` | `erased` | Stage 17 S17.1 落地：SEMA 独立约束校验，保留原精确类型，NIR 零开销擦除；satisfies any 报 cap.any |
 | 240 | `TemplateSpan` | Misc | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `concat` | `supported` | `supported` | TemplateExpression 中的 ${expr}tail 子节点 |
@@ -280,7 +279,7 @@
 | 257 | `LabeledStatement` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `while`, `break`, `continue` | `supported` | `supported` | 支持循环与 switch 标签；普通语句块与 if 标签按 cap.unsupported-syntax 拒绝 |
 | 258 | `ThrowStatement` | Element | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `throw`, `error` | `supported` | `supported` | 支持抛出 Error 及内置/用户子类，未捕获退出码 8；throw 非 Error 值按 cap.throw-non-error 拒绝 |
 | 259 | `TryStatement` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `try`, `error` | `supported` | `supported` | 支持 try/catch、try/finally 与 try/catch/finally（含跨闭包/跨模块/异步栈展开） |
-| 260 | `DebuggerStatement` | Element | `deferred` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | debugger 语句尚未对接 tynel debug 断点，当前按 cap.unsupported-syntax 拒绝 |
+| 260 | `DebuggerStatement` | Element | `supported` | `passthrough` | `checked` | `allowed` | `erased` | `erased` | `erased` | `erased` | Stage 30.1 落地：顶层与函数/块内 debugger 语句合法并通过空操作擦除（预留调试器断点集成） |
 | 261 | `VariableDeclaration` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `let`, `setGlobal` | `supported` | `supported` | 支持单变量初始化与对象/数组/元组解构；未初始化局部变量在能力层拒绝 |
 | 262 | `VariableDeclarationList` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | — | `supported` | `supported` | 区分 const、let、var、using 与 await using；普通语句一次仅支持一个声明（using 支持多声明 LIFO） |
 | 263 | `FunctionDeclaration` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `return` | `supported` | `supported` | 支持顶层具名函数、泛型函数、重载、async 与 function*/async function*；嵌套函数声明仍拒绝（请改用箭头函数/函数表达式） |

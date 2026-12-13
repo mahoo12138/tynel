@@ -1009,13 +1009,20 @@ func (l *lowerer) classUsesClassValStatics(cls *frontend.Declaration) bool {
 }
 
 // lowerMetaProperty 降低 new.target 元属性。
-// 对于存在继承层次的类，按运行时 $this.$classId 精确分发到最派生具体子类的构造器描述符。
+// 在类构造器外部（普通函数/方法内）直接折叠为 undefined；
+// 对于存在继承层次的类构造器，按运行时 $this.$classId 精确分发到最派生具体子类的构造器描述符。
 func (l *lowerer) lowerMetaProperty(n *frontend.Node, sc *scope) (*nir.Expr, []nir.Stmt, error) {
 	if n.Op != "new.target" && n.Name != "new.target" {
 		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "不支持的 MetaProperty %q", n.Name)
 	}
 	if !l.inConstructor || l.currentClass == 0 {
-		return nil, nil, l.fail(n.Start, "lower.unsupported-expr", "new.target 只能出现在类构造器内部")
+		undef := &nir.Expr{Op: nir.OpUndefined, Pos: l.pos(n.Start)}
+		if n.Type != nil {
+			if wantID, err := l.types.id(n.Type); err == nil && l.types.isUnionMember(wantID, nir.TypeUndefined) {
+				return l.wrapValue(undef, wantID, n.Start, sc, nil)
+			}
+		}
+		return undef, nil, nil
 	}
 	cls := l.classesByID[l.currentClass]
 	if cls == nil {

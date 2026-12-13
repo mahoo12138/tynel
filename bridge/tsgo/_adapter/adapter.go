@@ -179,8 +179,15 @@ func Open(opts Options) (*Session, error) {
 		return nil, fmt.Errorf("tyneladapter: 程序没有入口文件 %s", name)
 	}
 
+	globalsFile := rootPrefix + "__tynel_globals__.d.ts"
+	if _, dup := files[globalsFile]; !dup {
+		files[globalsFile] = "interface ImportMeta {\n  readonly url: string;\n  readonly filename: string;\n  readonly dirname: string;\n}\n"
+		names = append(names, globalsFile)
+	}
+
 	options := &core.CompilerOptions{
 		Target:                     core.ScriptTargetESNext,
+		Module:                     core.ModuleKindESNext,
 		Strict:                     core.TSTrue,
 		UseUnknownInCatchVariables: core.TSFalse,
 		NoEmit:                     core.TSTrue,

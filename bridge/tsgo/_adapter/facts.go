@@ -4616,6 +4616,9 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		if mp.KeywordToken == ast.KindNewKeyword && mp.Name() != nil && mp.Name().Text() == "target" {
 			out.Name = "new.target"
 			out.Op = "new.target"
+		} else if mp.KeywordToken == ast.KindImportKeyword && mp.Name() != nil && mp.Name().Text() == "meta" {
+			out.Name = "import.meta"
+			out.Op = "import.meta"
 		}
 		return out
 	case ast.IsClassExpression(node), ast.IsClassDeclaration(node):

@@ -504,7 +504,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "compiler/sema/constructor_test.go", Test: "TestDynamicNewCallInstanceofAndNewTarget", Kind: "positive"},
 	},
 	"meta-prop.import-meta-or-outside-ctor": {
-		{File: "compiler/sema/constructor_test.go", Test: "TestDynamicNewCallInstanceofAndNewTarget", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage30_wave1_test.go", Test: "TestS301Wave1MetaAndDebugger", Subtest: "import-meta-and-new-target-outside-ctor", Kind: "positive"},
+		{File: "tests/source/stage30_wave1_test.go", Test: "TestS301Wave1MetaAndDebugger", Subtest: "import-meta-and-new-target-outside-ctor", Kind: "diff-c99"},
 	},
 
 	// RegularExpressionLiteral (Stage 25.2 closure)
