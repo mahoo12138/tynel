@@ -2062,7 +2062,10 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				}
 			}
 		}
-	case "ArrowFunction", "FunctionExpression":
+	case "ArrowFunction", "FunctionExpression", "FunctionDeclaration", "MethodDeclaration", "GetAccessor", "SetAccessor":
+		if n.Kind == "FunctionDeclaration" && n.Decl > 0 {
+			state.Assigned[n.Decl] = true
+		}
 		var innerRet *frontend.Type
 		params := make(map[string]bool)
 		innerAsync := strings.Contains(n.Op, "async")

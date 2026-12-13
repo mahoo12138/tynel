@@ -19,17 +19,17 @@
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
-      "partial": 43,
+      "partial": 40,
       "rejected": 7,
-      "supported": 126
+      "supported": 129
     },
     "parseTreeByStatus": {
       "deferred": 19,
       "internal": 2,
       "not-targeted": 5,
-      "partial": 37,
+      "partial": 34,
       "rejected": 3,
-      "supported": 75
+      "supported": 78
     },
     "semanticTokenByStatus": {
       "deferred": 7,
@@ -41,13 +41,13 @@
       "totalForms": 114,
       "multiFormKinds": 46,
       "byStatus": {
-        "deferred": 24,
+        "deferred": 21,
         "not-targeted": 1,
         "rejected": 21,
-        "supported": 68
+        "supported": 71
       },
-      "supportedForms": 68,
-      "restrictedForms": 46,
+      "supportedForms": 71,
+      "restrictedForms": 43,
       "productions": {
         "totalMappings": 115,
         "formsWithProductions": 114,
@@ -55,13 +55,13 @@
         "verifiedParserFuncs": 43
       },
       "evidence": {
-        "totalBindings": 158,
-        "subtestBindings": 75,
+        "totalBindings": 161,
+        "subtestBindings": 80,
         "formsWithEvidence": 114,
-        "positiveBindings": 83,
-        "negativeBindings": 50,
-        "diffC99Bindings": 24,
-        "verifiedTestFiles": 31,
+        "positiveBindings": 86,
+        "negativeBindings": 47,
+        "diffC99Bindings": 27,
+        "verifiedTestFiles": 32,
         "verifiedTestFuncs": 52
       }
     },
@@ -2268,6 +2268,7 @@
           "compiler/lower/first_class_classes.go",
           "compiler/lower/lower.go",
           "compiler/lower/promises.go",
+          "compiler/lower/stage28_wave2.go",
           "compiler/lower/tdz.go"
         ]
       },
@@ -2964,7 +2965,8 @@
           "compiler/lower/accessors_generic_base.go",
           "compiler/lower/classes.go",
           "compiler/lower/closures.go",
-          "compiler/lower/lower.go"
+          "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "类构造器、字段初始化与方法内 this 引用；类外按 cap.unsupported-syntax 拒绝"
@@ -4852,6 +4854,17 @@
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
+        ],
+        "sema": [
+          "compiler/sema/check.go"
+        ],
+        "capability": [
+          "compiler/capability/capability.go"
+        ],
+        "lowering": [
+          "compiler/lower/closures.go",
+          "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "支持实例/静态方法、泛型方法、重载、abstract/override、async、生成器方法及 #private 私有方法；对象字面量方法仍拒绝"
@@ -5054,8 +5067,20 @@
         }
       ],
       "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ],
+        "sema": [
+          "compiler/sema/check.go"
+        ],
         "capability": [
+          "compiler/capability/capability.go",
           "compiler/capability/classes.go"
+        ],
+        "lowering": [
+          "compiler/lower/closures.go",
+          "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "支持类实例/静态 getter 及私有 get #x()；对象字面量 getter 仍按 cap.unsupported-syntax 拒绝"
@@ -5204,8 +5229,20 @@
         }
       ],
       "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ],
+        "sema": [
+          "compiler/sema/check.go"
+        ],
         "capability": [
+          "compiler/capability/capability.go",
           "compiler/capability/classes.go"
+        ],
+        "lowering": [
+          "compiler/lower/closures.go",
+          "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "支持类实例/静态 setter 及私有 set #x(v)；无 setter 的只读访问器写入报 cap.assign-immutable"
@@ -6298,7 +6335,7 @@
       "name": "ObjectLiteralExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -6355,12 +6392,16 @@
         {
           "id": "object-lit.method-or-accessor",
           "form": "object-literal-method-or-accessor",
-          "context": "对象字面量内联方法或访问器（{ m() {}, get x() {} }）",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "context": "对象字面量内联方法或访问器（{ m() {}, get x() {}, set x(v) {} }）",
+          "status": "supported",
+          "nirAlternatives": [
+            "alloc",
+            "setField",
+            "closure",
+            "invoke"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "ObjectLiteral : { MethodDefinition | get/set Accessor }",
@@ -6370,13 +6411,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage28_wave2_test.go",
+              "test": "TestS282Wave2Expressiveness",
+              "subtest": "object-literal-methods-and-accessors",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage28_wave2_test.go",
+              "test": "TestS282Wave2Expressiveness",
+              "subtest": "object-literal-methods-and-accessors",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "对象字面量内联方法与访问器按 cap.unsupported-syntax 拒绝"
+          "notes": "Stage 28 S28.2 支持对象字面量内联同步/异步方法与 get/set 访问器（含 this 绑定与闭包捕获）"
         }
       ],
       "sourceLocations": {
@@ -9610,7 +9657,7 @@
       "name": "FunctionDeclaration",
       "group": "parse-tree",
       "section": "Element",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -9659,12 +9706,18 @@
         {
           "id": "func-decl.nested",
           "form": "nested-function-decl",
-          "context": "块内嵌套 function 声明",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "context": "块内嵌套 function 声明（含词法提升、自递归/互递归与闭包捕获）",
+          "status": "supported",
+          "nirAlternatives": [
+            "func",
+            "closure"
+          ],
+          "nirTypes": [
+            "function"
+          ],
+          "nirFeature": "closures",
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "HoistableDeclaration : FunctionDeclaration (Nested Block)",
@@ -9674,21 +9727,35 @@
           ],
           "evidence": [
             {
-              "file": "compiler/capability/capability_test.go",
-              "test": "TestFunctionDeclarationSkeletonRejected",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage28_wave2_test.go",
+              "test": "TestS282Wave2Expressiveness",
+              "subtest": "nested-function-decl",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage28_wave2_test.go",
+              "test": "TestS282Wave2Expressiveness",
+              "subtest": "nested-function-decl",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "块内局部函数请使用箭头函数或函数表达式"
+          "notes": "Stage 28 S28.2 复用闭包提升与堆单元回填支持块内嵌套函数声明"
         }
       ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
+        "sema": [
+          "compiler/sema/check.go"
+        ],
         "capability": [
           "compiler/capability/capability.go"
+        ],
+        "lowering": [
+          "compiler/lower/closures.go",
+          "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "支持顶层具名函数、泛型函数、重载、async 与 function*/async function*；嵌套函数声明仍拒绝（请改用箭头函数/函数表达式）"
@@ -9699,7 +9766,7 @@
       "name": "ClassDeclaration",
       "group": "parse-tree",
       "section": "Element",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -9756,11 +9823,18 @@
           "id": "class-decl.local-block",
           "form": "local-block-class-decl",
           "context": "函数/块内局部 class 声明",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirAlternatives": [
+            "class",
+            "construct",
+            "alloc"
+          ],
+          "nirTypes": [
+            "object",
+            "constructor"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "Declaration : ClassDeclaration (Local Block)",
@@ -9770,14 +9844,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/classes_test.go",
-              "test": "TestS73ClassSourceAndCapabilityRejects",
-              "subtest": "cap-class-expression",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage28_wave2_test.go",
+              "test": "TestS282Wave2Expressiveness",
+              "subtest": "local-block-class-decl",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage28_wave2_test.go",
+              "test": "TestS282Wave2Expressiveness",
+              "subtest": "local-block-class-decl",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "局部类声明随 RFC 0009 一等类值模型统筹评估"
+          "notes": "Stage 28 S28.2 复用 Stage 23 一等类值基础设施支持块内局部 class 声明"
         }
       ],
       "sourceLocations": {
@@ -9788,6 +9867,8 @@
           "compiler/capability/capability.go"
         ],
         "lowering": [
+          "compiler/lower/closures.go",
+          "compiler/lower/first_class_classes.go",
           "compiler/lower/lower.go"
         ]
       },
@@ -11007,6 +11088,7 @@
         "lowering": [
           "compiler/lower/lower.go",
           "compiler/lower/spread_in.go",
+          "compiler/lower/stage28_wave2.go",
           "compiler/lower/switch_union.go"
         ]
       },
@@ -11045,6 +11127,7 @@
         "lowering": [
           "compiler/lower/lower.go",
           "compiler/lower/spread_in.go",
+          "compiler/lower/stage28_wave2.go",
           "compiler/lower/switch_union.go"
         ]
       },

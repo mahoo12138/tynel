@@ -24,17 +24,17 @@ func (l *lowerer) scanFirstClassUsage() {
 	l.classValTypeID = make(map[int]int)
 	l.firstClassDecls = make(map[int]bool)
 
-	var walk func(n *frontend.Node, parent *frontend.Node, childIdx int)
-	walk = func(n *frontend.Node, parent *frontend.Node, childIdx int) {
+	var walk func(n *frontend.Node, parent *frontend.Node, childIdx int, inBody bool)
+	walk = func(n *frontend.Node, parent *frontend.Node, childIdx int, inBody bool) {
 		if n == nil {
 			return
 		}
-		if n.Kind == "ClassExpression" && n.Decl != 0 {
+		if (n.Kind == "ClassExpression" || (inBody && n.Kind == "ClassDeclaration")) && n.Decl != 0 {
 			l.classExprIDs[n.Decl] = true
 			l.firstClassDecls[n.Decl] = true
 			for _, m := range l.classMembers[n.Decl] {
 				if m.Body != nil {
-					walk(m.Body, n, 0)
+					walk(m.Body, n, 0, true)
 				}
 			}
 		}
@@ -59,11 +59,11 @@ func (l *lowerer) scanFirstClassUsage() {
 			l.markFirstClassHierarchy(l.currentClass)
 		}
 		for i := range n.Children {
-			walk(&n.Children[i], n, i)
+			walk(&n.Children[i], n, i, inBody)
 		}
 	}
 
-	walk(l.facts.Module, nil, 0)
+	walk(l.facts.Module, nil, 0, false)
 	for i := range l.facts.Declarations {
 		d := &l.facts.Declarations[i]
 		if d.Kind == frontend.DeclClass {
@@ -72,14 +72,14 @@ func (l *lowerer) scanFirstClassUsage() {
 				if m.Body != nil {
 					savedCls := l.currentClass
 					l.currentClass = d.ID
-					walk(m.Body, nil, 0)
+					walk(m.Body, nil, 0, true)
 					l.currentClass = savedCls
 				}
 			}
 			continue
 		}
 		if d.Body != nil {
-			walk(d.Body, nil, 0)
+			walk(d.Body, nil, 0, true)
 		}
 	}
 }

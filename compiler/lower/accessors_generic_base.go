@@ -605,7 +605,7 @@ func (l *lowerer) tryAccessorRead(n *frontend.Node, sc *scope, depth int) (*nir.
 	resolvedBase := l.resolvedBaseTypeForNode(base)
 	recvCls, ownerCls, getter := l.findInstanceAccessor(base, resolvedBase, n.Name, "get")
 	if ownerCls == nil || getter == nil {
-		return nil, nil, false, nil
+		return l.tryObjectLiteralGetter(n, base, resolvedBase, sc, depth)
 	}
 	recvTypeID := 0
 	if base.Kind == "ThisKeyword" && l.thisType != 0 {
@@ -670,7 +670,7 @@ func (l *lowerer) tryAccessorWrite(n, target, rhs *frontend.Node, sc *scope) ([]
 	resolvedBase := l.resolvedBaseTypeForNode(base)
 	recvCls, ownerCls, setter := l.findInstanceAccessor(base, resolvedBase, target.Name, "set")
 	if ownerCls == nil || setter == nil {
-		return nil, false, nil
+		return l.tryObjectLiteralSetter(n, target, base, rhs, resolvedBase, sc)
 	}
 	recvTypeID := 0
 	if base.Kind == "ThisKeyword" && l.thisType != 0 {

@@ -378,6 +378,7 @@ type checker struct {
 	refsByStart       map[int][]*frontend.Reference
 	callsByStart      map[int][]*frontend.Call
 	currentClass      int
+	inObjectMethod    bool
 	inStaticMethod    bool
 	inConstructor     bool
 }
@@ -608,12 +609,16 @@ func (c *checker) node(n *frontend.Node) {
 		return
 	case "ClassDeclaration":
 		if n.Decl == 0 {
-			c.report(n.Start, "cap.unsupported-syntax", "局部类不在当前子集内；只支持顶层类声明")
+			c.report(n.Start, "cap.unsupported-syntax", "局部类缺少声明身份")
+			return
+		}
+		if c.inFunction {
+			c.classExpression(n)
 		}
 		return
 	case "ThisKeyword":
-		if c.currentClass == 0 {
-			c.report(n.Start, "cap.unsupported-syntax", "this 只能在类构造器、字段初始化或类方法中使用")
+		if c.currentClass == 0 && !c.inObjectMethod {
+			c.report(n.Start, "cap.unsupported-syntax", "this 只能在类成员或对象字面量方法/访问器中使用")
 		}
 		return
 	case "ReturnStatement":
@@ -1070,8 +1075,11 @@ func (c *checker) node(n *frontend.Node) {
 		}
 		c.report(n.Start, "cap.unsupported-syntax", "元属性 %s 不在当前子集内", n.Name)
 	case "FunctionDeclaration":
-		// 顶层具名函数已被前端提取成声明；骨架里的函数声明是匿名、默认导出或嵌套声明。
-		c.report(n.Start, "cap.unsupported-syntax", "函数声明不在本阶段子集内；只支持顶层具名函数声明")
+		if !c.inFunction || n.Decl == 0 || n.Name == "" {
+			c.report(n.Start, "cap.unsupported-syntax", "函数声明不在本阶段子集内；只支持顶层或块内具名函数声明")
+			return
+		}
+		c.anonymousFunction(n)
 	default:
 		c.report(n.Start, "cap.unsupported-syntax", "语法 %s 不在本阶段子集内", n.Kind)
 	}
@@ -2101,6 +2109,12 @@ func (c *checker) call(n *frontend.Node) {
 		if c.classMethodCall(n, callee, args) {
 			return
 		}
+		if callee.Type != nil && c.facts.ResolveType(callee.Type).Kind == frontend.KindFunction &&
+			len(callee.Children) == 1 && callee.Children[0].Type != nil && c.facts.ResolveType(callee.Children[0].Type).Kind == frontend.KindObject &&
+			!(callee.Children[0].Kind == "Identifier" && callee.Children[0].Name == "console" && c.builtinConsole(&callee.Children[0])) {
+			c.indirectCall(n, callee, args)
+			return
+		}
 		c.consoleCall(n, callee, args)
 	case "ArrowFunction", "CallExpression":
 		if callee.Type != nil && callee.Type.Kind == frontend.KindFunction {
@@ -2480,23 +2494,77 @@ func (c *checker) checkObjectLiteralShape(value *frontend.Node, want *frontend.T
 		return
 	}
 	seen := make(map[string]bool, len(value.Children))
+	seenData := make(map[string]bool, len(value.Children))
+	seenGet := make(map[string]bool)
+	seenSet := make(map[string]bool)
 	for i := range value.Children {
 		field := &value.Children[i]
-		if (field.Kind != "PropertyAssignment" && field.Kind != "ShorthandPropertyAssignment") || field.Name == "" || len(field.Children) != 1 {
-			c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是 name: value 或简写属性形式")
-			continue
+		switch field.Kind {
+		case "PropertyAssignment", "ShorthandPropertyAssignment":
+			if field.Name == "" || len(field.Children) != 1 {
+				c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是 name: value 或简写属性形式")
+				continue
+			}
+			if seenData[field.Name] || seenGet[field.Name] || seenSet[field.Name] {
+				c.report(field.Start, "cap.duplicate-field", "对象字段 %q 重复", field.Name)
+				continue
+			}
+			seenData[field.Name] = true
+			seen[field.Name] = true
+			prop := propertyNamed(want, field.Name)
+			if prop == nil {
+				c.report(field.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(want), field.Name)
+				continue
+			}
+			c.checkSameShape(&field.Children[0], &prop.Type, "对象字段 "+field.Name)
+		case "MethodDeclaration":
+			if field.Name == "" || len(field.Children) < 1 {
+				c.report(field.Start, "cap.unsupported-syntax", "对象方法缺少名称或函数体")
+				continue
+			}
+			if seenData[field.Name] || seenGet[field.Name] || seenSet[field.Name] {
+				c.report(field.Start, "cap.duplicate-field", "对象字段 %q 重复", field.Name)
+				continue
+			}
+			seenData[field.Name] = true
+			seen[field.Name] = true
+			prop := propertyNamed(want, field.Name)
+			if prop == nil {
+				c.report(field.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(want), field.Name)
+				continue
+			}
+			c.checkSameShape(field, &prop.Type, "对象方法 "+field.Name)
+		case "GetAccessor":
+			if field.Name == "" || len(field.Children) < 1 {
+				c.report(field.Start, "cap.unsupported-syntax", "对象 getter 缺少名称或函数体")
+				continue
+			}
+			if seenData[field.Name] || seenGet[field.Name] {
+				c.report(field.Start, "cap.duplicate-field", "对象 getter %q 重复", field.Name)
+				continue
+			}
+			seenGet[field.Name] = true
+			seen[field.Name] = true
+			if propertyNamed(want, field.Name) == nil {
+				c.report(field.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(want), field.Name)
+			}
+		case "SetAccessor":
+			if field.Name == "" || len(field.Children) < 1 {
+				c.report(field.Start, "cap.unsupported-syntax", "对象 setter 缺少名称或函数体")
+				continue
+			}
+			if seenData[field.Name] || seenSet[field.Name] {
+				c.report(field.Start, "cap.duplicate-field", "对象 setter %q 重复", field.Name)
+				continue
+			}
+			seenSet[field.Name] = true
+			seen[field.Name] = true
+			if propertyNamed(want, field.Name) == nil {
+				c.report(field.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(want), field.Name)
+			}
+		default:
+			c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是属性、方法或访问器形式")
 		}
-		if seen[field.Name] {
-			c.report(field.Start, "cap.duplicate-field", "对象字段 %q 重复", field.Name)
-			continue
-		}
-		seen[field.Name] = true
-		prop := propertyNamed(want, field.Name)
-		if prop == nil {
-			c.report(field.Start, "cap.unknown-field", "类型 %s 没有属性 %q", describeType(want), field.Name)
-			continue
-		}
-		c.checkSameShape(&field.Children[0], &prop.Type, "对象字段 "+field.Name)
 	}
 	for i := range want.Properties {
 		prop := &want.Properties[i]
@@ -2565,27 +2633,77 @@ func (c *checker) objectLiteral(n *frontend.Node) {
 		c.report(n.Start, "cap.bad-type", "对象字面量的%s", reason)
 		return
 	}
-	if len(n.Children) > len(typ.Properties) {
-		c.report(n.Start, "cap.unsupported-syntax", "对象字面量有 %d 个可读字段，类型只有 %d 个属性；方法、访问器与展开不在本阶段子集内", len(n.Children), len(typ.Properties))
-		return
-	}
 	seen := make(map[string]bool, len(n.Children))
+	seenData := make(map[string]bool, len(n.Children))
+	seenGet := make(map[string]bool)
+	seenSet := make(map[string]bool)
 	for i := range n.Children {
 		field := &n.Children[i]
-		if (field.Kind != "PropertyAssignment" && field.Kind != "ShorthandPropertyAssignment") || field.Name == "" || len(field.Children) != 1 {
-			c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是 name: value 或简写属性形式")
-			continue
+		switch field.Kind {
+		case "PropertyAssignment", "ShorthandPropertyAssignment":
+			if field.Name == "" || len(field.Children) != 1 {
+				c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是 name: value 或简写属性形式")
+				continue
+			}
+			if seenData[field.Name] || seenGet[field.Name] || seenSet[field.Name] {
+				c.report(field.Start, "cap.duplicate-field", "对象字段 %q 重复", field.Name)
+				continue
+			}
+			seenData[field.Name] = true
+			seen[field.Name] = true
+			value := &field.Children[0]
+			if prop := propertyNamed(typ, field.Name); prop != nil {
+				c.checkSameShape(value, &prop.Type, "对象字段 "+field.Name)
+			}
+			c.valueNode(value, "对象字段 "+field.Name)
+		case "MethodDeclaration":
+			if field.Name == "" || len(field.Children) < 1 {
+				c.report(field.Start, "cap.unsupported-syntax", "对象方法缺少名称或函数体")
+				continue
+			}
+			if seenData[field.Name] || seenGet[field.Name] || seenSet[field.Name] {
+				c.report(field.Start, "cap.duplicate-field", "对象字段 %q 重复", field.Name)
+				continue
+			}
+			seenData[field.Name] = true
+			seen[field.Name] = true
+			saved := c.inObjectMethod
+			c.inObjectMethod = true
+			c.anonymousFunction(field)
+			c.inObjectMethod = saved
+		case "GetAccessor":
+			if field.Name == "" || len(field.Children) < 1 {
+				c.report(field.Start, "cap.unsupported-syntax", "对象 getter 缺少名称或函数体")
+				continue
+			}
+			if seenData[field.Name] || seenGet[field.Name] {
+				c.report(field.Start, "cap.duplicate-field", "对象 getter %q 重复", field.Name)
+				continue
+			}
+			seenGet[field.Name] = true
+			seen[field.Name] = true
+			saved := c.inObjectMethod
+			c.inObjectMethod = true
+			c.anonymousFunction(field)
+			c.inObjectMethod = saved
+		case "SetAccessor":
+			if field.Name == "" || len(field.Children) < 1 {
+				c.report(field.Start, "cap.unsupported-syntax", "对象 setter 缺少名称或函数体")
+				continue
+			}
+			if seenData[field.Name] || seenSet[field.Name] {
+				c.report(field.Start, "cap.duplicate-field", "对象 setter %q 重复", field.Name)
+				continue
+			}
+			seenSet[field.Name] = true
+			seen[field.Name] = true
+			saved := c.inObjectMethod
+			c.inObjectMethod = true
+			c.anonymousFunction(field)
+			c.inObjectMethod = saved
+		default:
+			c.report(field.Start, "cap.unsupported-syntax", "对象字段必须是属性、方法或访问器形式")
 		}
-		if seen[field.Name] {
-			c.report(field.Start, "cap.duplicate-field", "对象字段 %q 重复", field.Name)
-			continue
-		}
-		seen[field.Name] = true
-		value := &field.Children[0]
-		if prop := propertyNamed(typ, field.Name); prop != nil {
-			c.checkSameShape(value, &prop.Type, "对象字段 "+field.Name)
-		}
-		c.valueNode(value, "对象字段 "+field.Name)
 	}
 	for i := range typ.Properties {
 		prop := &typ.Properties[i]

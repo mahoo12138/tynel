@@ -298,6 +298,8 @@ type lowerer struct {
 	thisName              string
 	thisIsParam           bool
 	thisType              int
+	objLitGetters         map[int]map[string]objAccessorSlot
+	objLitSetters         map[int]map[string]objAccessorSlot
 }
 
 // loopFrame 是当前函数里的一个循环。while 没有更新表达式；for 记录更新，
@@ -953,6 +955,10 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 		return l.jumpStatement(stmt, sc)
 	case "VariableStatement":
 		return l.localDeclaration(stmt, sc)
+	case "FunctionDeclaration":
+		return l.localFunctionDeclaration(stmt, sc)
+	case "ClassDeclaration":
+		return l.localClassDeclaration(stmt, sc)
 	case "EmptyStatement":
 		return nil, nil
 	case "Block":
@@ -2935,6 +2941,14 @@ func (l *lowerer) identifier(n *frontend.Node, sc *scope, depth int) (*nir.Expr,
 		}
 		return &nir.Expr{Op: nir.OpFunc, Function: decl.Name, Type: id, Pos: l.pos(n.Start)}, nil, nil
 	case frontend.DeclClass:
+		if l.classExprIDs[decl.ID] {
+			if name, ok := sc.lookup(decl.ID); ok {
+				return localExpr(name, l.pos(n.Start)), nil, nil
+			}
+			if name, ok := sc.lookupParam(decl.ID); ok {
+				return &nir.Expr{Op: nir.OpParam, Name: name, Pos: l.pos(n.Start)}, nil, nil
+			}
+		}
 		if len(decl.TypeParams) > 0 {
 			return nil, nil, l.fail(n.Start, "lower.generic-class-value", "泛型类 %q 必须先实例化后才能作为值", n.Name)
 		}
@@ -3018,6 +3032,9 @@ func (l *lowerer) objectLiteral(n *frontend.Node, sc *scope, depth int) (*nir.Ex
 func (l *lowerer) objectLiteralAs(n *frontend.Node, typeID int, def *nir.TypeDef, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	if hasSpreadNode(n.Children) {
 		return l.objectLiteralSpreadAs(n, typeID, def, sc, depth)
+	}
+	if objectLiteralHasMethodOrAccessor(n.Children) {
+		return l.objectLiteralWithMethodsOrAccessors(n, typeID, def, sc, depth)
 	}
 	props := make(map[string]*nir.TypeProperty, len(def.Properties))
 	for i := range def.Properties {
@@ -4876,8 +4893,17 @@ func (l *lowerer) callArguments(args []frontend.Node, paramIDs []int, sc *scope,
 // 有捕获时把捕获变量作为提升函数的前置形参并通过 OpClosure 打包成原生函数值。
 func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	label := "箭头函数"
-	if n.Kind == "FunctionExpression" {
+	switch n.Kind {
+	case "FunctionExpression":
 		label = "函数表达式"
+	case "FunctionDeclaration":
+		label = "嵌套函数"
+	case "MethodDeclaration":
+		label = "对象方法"
+	case "GetAccessor":
+		label = "对象 getter"
+	case "SetAccessor":
+		label = "对象 setter"
 	}
 	if n.Type == nil || n.Type.Kind != frontend.KindFunction {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "%s缺少函数类型摘要", label)
@@ -4895,8 +4921,8 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 		return nil, nil, l.fail(n.Start, "lower.unsupported-arrow", "%s缺少函数体", label)
 	}
 	bodyNode := &n.Children[0]
-	if n.Kind == "FunctionExpression" && bodyNode.Kind != "Block" {
-		return nil, nil, l.fail(n.Start, "lower.unsupported-arrow", "函数表达式必须有块体")
+	if n.Kind != "ArrowFunction" && bodyNode.Kind != "Block" {
+		return nil, nil, l.fail(n.Start, "lower.unsupported-arrow", "%s必须有块体", label)
 	}
 	extraParams := n.Children[1:]
 

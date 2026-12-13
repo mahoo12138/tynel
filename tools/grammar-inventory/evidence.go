@@ -142,7 +142,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/spread_in_test.go", Test: "TestS75ObjectSpreadNodeDiff", Kind: "positive"},
 	},
 	"object-lit.method-or-accessor": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage28_wave2_test.go", Test: "TestS282Wave2Expressiveness", Subtest: "object-literal-methods-and-accessors", Kind: "positive"},
+		{File: "tests/source/stage28_wave2_test.go", Test: "TestS282Wave2Expressiveness", Subtest: "object-literal-methods-and-accessors", Kind: "diff-c99"},
 	},
 
 	// ElementAccessExpression
@@ -297,7 +298,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "arithmetic_and_recursion", Kind: "diff-c99"},
 	},
 	"func-decl.nested": {
-		{File: "compiler/capability/capability_test.go", Test: "TestFunctionDeclarationSkeletonRejected", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage28_wave2_test.go", Test: "TestS282Wave2Expressiveness", Subtest: "nested-function-decl", Kind: "positive"},
+		{File: "tests/source/stage28_wave2_test.go", Test: "TestS282Wave2Expressiveness", Subtest: "nested-function-decl", Kind: "diff-c99"},
 	},
 
 	// ClassDeclaration
@@ -306,7 +308,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/stage22_s224_test.go", Test: "TestS224ExpressionsAndStaticBlocks", Kind: "diff-c99"},
 	},
 	"class-decl.local-block": {
-		{File: "tests/source/classes_test.go", Test: "TestS73ClassSourceAndCapabilityRejects", Subtest: "cap-class-expression", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage28_wave2_test.go", Test: "TestS282Wave2Expressiveness", Subtest: "local-block-class-decl", Kind: "positive"},
+		{File: "tests/source/stage28_wave2_test.go", Test: "TestS282Wave2Expressiveness", Subtest: "local-block-class-decl", Kind: "diff-c99"},
 	},
 
 	// EnumDeclaration

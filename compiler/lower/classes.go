@@ -1593,6 +1593,9 @@ func (l *lowerer) resolveClassRef(n *frontend.Node) (*frontend.Declaration, bool
 	}
 	if n.Kind == "Identifier" && n.Target != 0 {
 		cls, ok := l.classesByID[n.Target]
+		if ok && l.classExprIDs[cls.ID] {
+			return nil, false
+		}
 		return cls, ok
 	}
 	if n.Kind == "PropertyAccessExpression" && n.Target != 0 {

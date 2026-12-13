@@ -19,9 +19,9 @@
 
 ### Wave 2（`S28.2`）：块内局部声明与对象字面量表达力（3 项）
 
-- [ ] `func-decl.nested`：块内嵌套 `function` 声明（支持作用域内词法提升/互相调用与闭包捕获）。
-- [ ] `class-decl.local-block`：块内局部 `class` 声明（复用 Stage 23 一等类值基础设施）。
-- [ ] `object-lit.method-or-accessor`：对象字面量内联方法 `{ m() {} }` 与访问器 `{ get x() {} }` / `{ set x(v) {} }`。
+- [x] `func-decl.nested`：块内嵌套 `function` 声明（支持作用域内词法提升、自递归/相互递归、闭包捕获、`async` 与默认参数）。
+- [x] `class-decl.local-block`：块内局部 `class` 声明（复用 Stage 23 一等类值基础设施，含外层闭包捕获、访问器、静态成员与 `instanceof`）。
+- [x] `object-lit.method-or-accessor`：对象字面量内联方法 `{ m() {} }` 与访问器 `{ get x() {} }` / `{ set x(v) {} }`（含 `this` 绑定与外层闭包捕获）。
 
 ### Wave 3（`S28.3`）：泛型参数与类型系统表达力（4 项）
 

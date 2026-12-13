@@ -1587,8 +1587,20 @@ func (b *factBuilder) declareClassExpression(node *ast.Node) int {
 	if id := b.classIDByNode[node]; id != 0 {
 		return id
 	}
-	cls := node.AsClassExpression()
-	name := cls.Name()
+	var name *ast.Node
+	var heritageClauses *ast.NodeList
+	var members *ast.NodeList
+	if ast.IsClassDeclaration(node) {
+		cd := node.AsClassDeclaration()
+		name = cd.Name()
+		heritageClauses = cd.HeritageClauses
+		members = cd.Members
+	} else {
+		ce := node.AsClassExpression()
+		name = ce.Name()
+		heritageClauses = ce.HeritageClauses
+		members = ce.Members
+	}
 	var sym *ast.Symbol
 	var classID int
 	className := ""
@@ -1635,8 +1647,8 @@ func (b *factBuilder) declareClassExpression(node *ast.Node) int {
 		Type:               &instType,
 	})
 
-	if cls.HeritageClauses != nil {
-		for _, hcNode := range cls.HeritageClauses.Nodes {
+	if heritageClauses != nil {
+		for _, hcNode := range heritageClauses.Nodes {
 			hc := hcNode.AsHeritageClause()
 			if hc.Token != ast.KindExtendsKeyword || hc.Types == nil || len(hc.Types.Nodes) != 1 {
 				continue
@@ -1653,8 +1665,8 @@ func (b *factBuilder) declareClassExpression(node *ast.Node) int {
 		}
 	}
 
-	if cls.Members != nil {
-		for _, m := range cls.Members.Nodes {
+	if members != nil {
+		for _, m := range members.Nodes {
 			switch {
 			case ast.IsPropertyDeclaration(m):
 				prop := m.AsPropertyDeclaration()
@@ -1815,6 +1827,88 @@ func (b *factBuilder) declareClassExpression(node *ast.Node) int {
 				b.payload.Declarations = append(b.payload.Declarations, mDecl)
 				b.payload.Declarations = append(b.payload.Declarations, params...)
 				b.fillFunction(pending{index: methIdx, node: m, isFunc: true})
+			case ast.IsGetAccessorDeclaration(m), ast.IsSetAccessorDeclaration(m):
+				mNameNode := m.Name()
+				if mNameNode == nil || mNameNode.Kind == ast.KindComputedPropertyName {
+					continue
+				}
+				aName := ""
+				if mNameNode.Kind == ast.KindPrivateIdentifier {
+					aName = privateMemberName(classID, mNameNode.Text())
+				} else {
+					aName = propertyName(mNameNode)
+				}
+				if aName == "" {
+					continue
+				}
+				isGet := ast.IsGetAccessorDeclaration(m)
+				accKind := "set"
+				if isGet {
+					accKind = "get"
+				}
+				isStatic := ast.HasSyntacticModifier(m, ast.ModifierFlagsStatic)
+				isAbstractAcc := ast.HasSyntacticModifier(m, ast.ModifierFlagsAbstract)
+				b.nextID++
+				aID := b.nextID
+				b.declNameNodes[mNameNode] = true
+				aDecl := factDeclaration{
+					ID:       aID,
+					Module:   b.file.FileName(),
+					Owner:    classID,
+					Static:   isStatic,
+					Abstract: isAbstractAcc,
+					Accessor: accKind,
+					Kind:     "method",
+					Name:     aName,
+					Start:    b.startOf(m),
+					Length:   m.End() - b.startOf(m),
+				}
+				if isGet {
+					if sig := b.checker.GetSignatureFromDeclaration(m); sig != nil {
+						result := b.typeOf(b.checker.GetReturnTypeOfSignature(sig))
+						aDecl.Result = &result
+					} else {
+						result := b.typeOf(b.checker.GetTypeAtLocation(m))
+						aDecl.Result = &result
+					}
+				} else {
+					voidT := factType{Kind: "void"}
+					aDecl.Result = &voidT
+				}
+				var params []factDeclaration
+				for idx, param := range m.Parameters() {
+					paramName := param.Name()
+					sig := param.AsParameterDeclaration()
+					var id int
+					var pName string
+					if ast.IsBindingPattern(paramName) {
+						b.nextID++
+						id = b.nextID
+						pName = fmt.Sprintf("$p%d", idx)
+					} else {
+						id = b.declare(b.checker.GetSymbolAtLocation(paramName))
+						pName = paramName.Text()
+						b.declNameNodes[paramName] = true
+					}
+					aDecl.Parameters = append(aDecl.Parameters, id)
+					typ := b.typeOf(b.checker.GetTypeAtLocation(paramName))
+					params = append(params, factDeclaration{
+						ID:         id,
+						Module:     b.file.FileName(),
+						Kind:       "parameter",
+						Name:       pName,
+						Start:      b.startOf(param),
+						Length:     param.End() - b.startOf(param),
+						Type:       &typ,
+						Optional:   sig.QuestionToken != nil,
+						HasDefault: sig.Initializer != nil,
+						Rest:       sig.DotDotDotToken != nil,
+					})
+				}
+				accIdx := len(b.payload.Declarations)
+				b.payload.Declarations = append(b.payload.Declarations, aDecl)
+				b.payload.Declarations = append(b.payload.Declarations, params...)
+				b.fillFunction(pending{index: accIdx, node: m, isFunc: true})
 			case m.Kind == ast.KindClassStaticBlockDeclaration:
 				b.nextID++
 				sbID := b.nextID
@@ -2346,8 +2440,25 @@ func (b *factBuilder) declarePatternBindings(pattern *ast.Node, mutable bool) {
 // declareLocals 登记函数体里的局部 const/let、catch 绑定（含解构叶绑定与匿名函数参数解构）。
 // var 不登记，骨架里它的 Decl 保持 0，能力检查据此拒绝。
 func (b *factBuilder) declareLocals(node *ast.Node) {
-	if node == nil || ast.IsClassExpression(node) {
+	if node == nil || ast.IsClassExpression(node) || ast.IsClassDeclaration(node) {
 		return
+	}
+	if ast.IsFunctionDeclaration(node) && node.Body() != nil {
+		if name := node.Name(); name != nil && ast.IsIdentifier(name) {
+			typ := b.typeOf(b.checker.GetTypeAtLocation(name))
+			id := b.declare(b.checker.GetSymbolAtLocation(name))
+			b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
+				ID:      id,
+				Module:  b.file.FileName(),
+				Kind:    "local",
+				Name:    name.Text(),
+				Start:   b.startOf(node),
+				Length:  node.End() - b.startOf(node),
+				Type:    &typ,
+				Mutable: false,
+			})
+			b.declNameNodes[name] = true
+		}
 	}
 	if node.Kind == ast.KindCatchClause {
 		if vd := node.AsCatchClause().VariableDeclaration; vd != nil {
@@ -2368,7 +2479,7 @@ func (b *factBuilder) declareLocals(node *ast.Node) {
 			}
 		}
 	}
-	if ast.IsArrowFunction(node) || ast.IsFunctionExpression(node) {
+	if ast.IsArrowFunction(node) || ast.IsFunctionExpression(node) || ast.IsFunctionDeclaration(node) || ast.IsMethodDeclaration(node) || ast.IsSetAccessorDeclaration(node) {
 		for _, p := range node.Parameters() {
 			if ast.IsBindingPattern(p.Name()) {
 				b.declarePatternBindings(p.Name(), false)
@@ -3553,6 +3664,7 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 		if ownerID, raw, isPriv := b.parent.privateOwnerClassID(prop); isPriv && ownerID > 0 {
 			propName = privateMemberName(ownerID, raw)
 		}
+		isClassOrMod := t.Symbol() != nil && (t.Symbol().Flags&ast.SymbolFlagsClass != 0 || t.Symbol().Flags&ast.SymbolFlagsValueModule != 0)
 		if prop.Flags&ast.SymbolFlagsMethod != 0 {
 			if depth <= 2 && !isBundledSymbol(prop) && len(out.Methods) < maxFactTypeProperties {
 				mType := b.build(b.checker.GetTypeOfSymbol(prop), depth+1)
@@ -3564,7 +3676,9 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 					})
 				}
 			}
-			continue
+			if isClassOrMod || t.ObjectFlags()&checker.ObjectFlagsAnonymous == 0 {
+				continue
+			}
 		}
 		if isBundledErrorCause(prop) {
 			continue
@@ -4204,12 +4318,30 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 			out.Children = append(out.Children, exprNodes...)
 		}
 		return out
-	case ast.IsArrowFunction(node), ast.IsFunctionExpression(node):
+	case ast.IsArrowFunction(node), ast.IsFunctionExpression(node), ast.IsFunctionDeclaration(node), ast.IsMethodDeclaration(node):
 		if ast.HasSyntacticModifier(node, ast.ModifierFlagsAsync) {
 			out.Op = "async"
 		}
 		if ast.IsFunctionExpression(node) && node.AsFunctionExpression().AsteriskToken != nil {
 			out.Op = out.Op + "*"
+		} else if ast.IsFunctionDeclaration(node) && node.AsFunctionDeclaration().AsteriskToken != nil {
+			out.Op = out.Op + "*"
+		} else if ast.IsMethodDeclaration(node) && node.AsMethodDeclaration().AsteriskToken != nil {
+			out.Op = out.Op + "*"
+		}
+		if ast.IsFunctionDeclaration(node) {
+			if name := node.Name(); name != nil {
+				out.Name = name.Text()
+				out.Decl = b.lookup(b.checker.GetSymbolAtLocation(name))
+				fnTyp := b.typeOf(b.checker.GetTypeAtLocation(name))
+				out.Type = &fnTyp
+			}
+		} else if ast.IsMethodDeclaration(node) {
+			out.Name = propertyName(node.Name())
+			if out.Type == nil || out.Type.Kind != "function" {
+				fnTyp := b.typeOf(b.checker.GetTypeAtLocation(node))
+				out.Type = &fnTyp
+			}
 		}
 		// 函数体的 Block 被 ast.IsStatement 当成「函数体」排除，不会出现在通用
 		// 子节点遍历里；这里显式收一次。若参数带默认值或解构模式，紧随函数体
@@ -4255,6 +4387,44 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 			}
 		}
 		return out
+	case ast.IsGetAccessorDeclaration(node):
+		out.Name = propertyName(node.Name())
+		out.Op = "get"
+		var retTyp factType
+		if sig := b.checker.GetSignatureFromDeclaration(node); sig != nil {
+			retTyp = b.typeOf(b.checker.GetReturnTypeOfSignature(sig))
+		} else {
+			retTyp = b.typeOf(b.checker.GetTypeAtLocation(node))
+		}
+		fnTyp := factType{Kind: "function", Result: &retTyp}
+		out.Type = &fnTyp
+		if body := node.Body(); body != nil {
+			if child := b.bodyNode(body); child != nil {
+				out.Children = append(out.Children, *child)
+			}
+		}
+		return out
+	case ast.IsSetAccessorDeclaration(node):
+		out.Name = propertyName(node.Name())
+		out.Op = "set"
+		voidTyp := factType{Kind: "void"}
+		var params []factField
+		for idx, p := range node.Parameters() {
+			pName := fmt.Sprintf("p%d", idx)
+			if p.Name() != nil && ast.IsIdentifier(p.Name()) {
+				pName = p.Name().Text()
+			}
+			pTyp := b.typeOf(b.checker.GetTypeAtLocation(p))
+			params = append(params, factField{Name: pName, Type: pTyp})
+		}
+		fnTyp := factType{Kind: "function", Params: params, Result: &voidTyp}
+		out.Type = &fnTyp
+		if body := node.Body(); body != nil {
+			if child := b.bodyNode(body); child != nil {
+				out.Children = append(out.Children, *child)
+			}
+		}
+		return out
 	case node.Kind == ast.KindMetaProperty:
 		mp := node.AsMetaProperty()
 		if mp.KeywordToken == ast.KindNewKeyword && mp.Name() != nil && mp.Name().Text() == "target" {
@@ -4262,11 +4432,15 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 			out.Op = "new.target"
 		}
 		return out
-	case ast.IsClassExpression(node):
+	case ast.IsClassExpression(node), ast.IsClassDeclaration(node):
 		clsID := b.declareClassExpression(node)
 		out.Decl = clsID
-		if node.Name() != nil {
-			out.Name = node.Name().Text()
+		if name := node.Name(); name != nil {
+			out.Name = name.Text()
+			if ast.IsClassDeclaration(node) {
+				ctorTyp := b.typeOf(b.checker.GetTypeAtLocation(name))
+				out.Type = &ctorTyp
+			}
 		}
 		return out
 	case ast.IsIdentifier(node):
@@ -4661,6 +4835,7 @@ func isStructure(node *ast.Node) bool {
 	case ast.KindSuperKeyword,
 		ast.KindVariableDeclaration, ast.KindVariableDeclarationList,
 		ast.KindPropertyAssignment, ast.KindShorthandPropertyAssignment, ast.KindSpreadAssignment,
+		ast.KindMethodDeclaration, ast.KindGetAccessor, ast.KindSetAccessor,
 		ast.KindCaseBlock, ast.KindCaseClause, ast.KindDefaultClause,
 		ast.KindCatchClause,
 		ast.KindObjectBindingPattern, ast.KindArrayBindingPattern,

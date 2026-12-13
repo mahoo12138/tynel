@@ -14,16 +14,16 @@
 | 词法 Token / 运算符 / 关键字（`token`） | 167 | 含字面量、运算符、赋值、关键字与 Trivia |
 | JSDoc 节点（`jsdoc`） | 36 | 编译期擦除，供 `docgen` / `lsp` 消费 |
 | 上游内部合成节点（`internal`） | 7 | `SyntaxList`、错误恢复与转换器内部节点 |
-| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`68` 项 `supported`、`46` 项受限/拒绝/延期） |
+| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`71` 项 `supported`、`43` 项受限/拒绝/延期） |
 | 上游语法产生式映射数 | 115 | 覆盖 114/114 条 Form（`115` 条规范产生式，AST 核验 `43` 个 `typescript-go` 解析方法） |
-| 可执行测试证据绑定数 | 158 | 覆盖 114/114 条 Form（`83` 正向、`50` 负向、`24` C99 差分、`75` 条用例级 subtest 绑定；AST 核验 31 个测试文件 / 52 个测试函数） |
+| 可执行测试证据绑定数 | 161 | 覆盖 114/114 条 Form（`86` 正向、`47` 负向、`27` C99 差分、`80` 条用例级 subtest 绑定；AST 核验 32 个测试文件 / 52 个测试函数） |
 
 ### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）
 
 | 状态 | 数量 | 含义 |
 | --- | ---: | --- |
-| `supported` | 75 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
-| `partial` | 37 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
+| `supported` | 78 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
+| `partial` | 34 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
 | `planned` | 0 | 已识别的真实语法缺口，纳入当前路线图收敛候选 |
 | `deferred` | 19 | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型） |
 | `rejected` | 3 | 明确永久拒绝的安全/静态性红线（`as`、`<T>x`、`x!`） |
@@ -117,7 +117,7 @@
 | `ArrayLiteralExpression` | `array-lit.homogeneous-and-tuple` | `ArrayLiteral : [ ElementList ]` (`parseArrayLiteralExpression`) | 同质数组、定长元组与展开 [...xs] | `supported` | — | `supported` | `supported` | `TestS103DifferentialGoForkVsC99Backend/objects_arrays_strings_unions` (positive), `TestS103DifferentialGoForkVsC99Backend/objects_arrays_strings_unions` (diff-c99), `TestS75ArrayAndTupleSpreadNodeDiff` (positive) |
 | `ArrayLiteralExpression` | `array-lit.sparse-elision` | `ArrayLiteral : [ Elision? ElementList , Elision ]` (`parseArrayLiteralExpression`) | 稀疏数组空槽（[1, , 2]） | `rejected` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS75NegativeRejects` (negative) |
 | `ObjectLiteralExpression` | `object-lit.static-shorthand-spread` | `ObjectLiteral : { PropertyDefinitionList? } (IdentifierReference \| PropertyName : AssignmentExpression \| ... AssignmentExpression)` (`parseObjectLiteralExpression`) | 静态属性 { a: 1 }、简写属性 { a } 与展开 { ...base } | `supported` | — | `supported` | `supported` | `TestS221ShorthandPropertyAssignment` (positive), `TestS221ShorthandPropertyAssignment` (diff-c99), `TestS75ObjectSpreadNodeDiff` (positive) |
-| `ObjectLiteralExpression` | `object-lit.method-or-accessor` | `ObjectLiteral : { MethodDefinition \| get/set Accessor }` (`parseObjectLiteralExpression`) | 对象字面量内联方法或访问器（{ m() {}, get x() {} }） | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestErrors` (negative) |
+| `ObjectLiteralExpression` | `object-lit.method-or-accessor` | `ObjectLiteral : { MethodDefinition \| get/set Accessor }` (`parseObjectLiteralExpression`) | 对象字面量内联方法或访问器（{ m() {}, get x() {}, set x(v) {} }） | `supported` | — | `supported` | `supported` | `TestS282Wave2Expressiveness/object-literal-methods-and-accessors` (positive), `TestS282Wave2Expressiveness/object-literal-methods-and-accessors` (diff-c99) |
 | `ElementAccessExpression` | `elem-access.array-tuple-optional` | `MemberExpression : MemberExpression [ Expression ] \| OptionalChain : ?. [ Expression ]` (`parseElementAccessExpressionRest`) | 数组索引、元组常量索引与可选索引 ?.[] | `supported` | — | `supported` | `supported` | `TestS103DifferentialGoForkVsC99Backend/objects_arrays_strings_unions` (positive), `TestS103DifferentialGoForkVsC99Backend/objects_arrays_strings_unions` (diff-c99) |
 | `ElementAccessExpression` | `elem-access.string-index` | `MemberExpression : StringExpression [ NumericExpression ]` (`parseElementAccessExpressionRest`) | 字符串下标访问（str[i] 与 str?.[i]） | `supported` | — | `supported` | `supported` | `TestS281Wave1Expressiveness/string-index-and-optional-index` (positive), `TestS281Wave1Expressiveness/string-index-and-optional-index` (diff-c99) |
 | `FunctionExpression` | `func-expr.standard-and-async` | `FunctionExpression : async? function BindingIdentifier? ( FormalParameters ) { FunctionBody }` (`parseFunctionExpression`) | 普通与 async 函数表达式（含闭包捕获） | `supported` | — | `supported` | `supported` | `TestS103DifferentialGoForkVsC99Backend/first_class_functions_and_closures` (positive), `TestS103DifferentialGoForkVsC99Backend/first_class_functions_and_closures` (diff-c99) |
@@ -169,9 +169,9 @@
 | `VariableDeclarationList` | `var-decl-list.single-and-using` | `BindingList : LexicalBinding \| UsingDeclarationList` (`parseVariableDeclarationList`) | 单声明项 const/let 与多声明项 using/await using | `supported` | — | `supported` | `supported` | `TestS186ExplicitResourceManagement` (positive) |
 | `VariableDeclarationList` | `var-decl-list.multi-non-using` | `BindingList : BindingList , LexicalBinding (Non-Using)` (`parseVariableDeclarationList`) | 普通语句或 for 初始化中的多声明项（let a = 1, b = 2） | `supported` | — | `supported` | `supported` | `TestS281Wave1Expressiveness/for-omitted-clauses-and-multi-var` (positive), `TestS281Wave1Expressiveness/for-omitted-clauses-and-multi-var` (diff-c99) |
 | `FunctionDeclaration` | `func-decl.top-level` | `FunctionDeclaration : async? function *? BindingIdentifier TypeParameters? ( FormalParameters ) TypeAnnotation? { FunctionBody } (Module Top-Level)` (`parseFunctionDeclaration`) | 模块顶层具名函数（含泛型、重载、async、function*） | `supported` | — | `supported` | `supported` | `TestS76FunctionAndMethodOverloads` (positive), `TestS103DifferentialGoForkVsC99Backend/arithmetic_and_recursion` (diff-c99) |
-| `FunctionDeclaration` | `func-decl.nested` | `HoistableDeclaration : FunctionDeclaration (Nested Block)` (`parseFunctionDeclaration`) | 块内嵌套 function 声明 | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestFunctionDeclarationSkeletonRejected` (negative) |
+| `FunctionDeclaration` | `func-decl.nested` | `HoistableDeclaration : FunctionDeclaration (Nested Block)` (`parseFunctionDeclaration`) | 块内嵌套 function 声明（含词法提升、自递归/互递归与闭包捕获） | `supported` | — | `supported` | `supported` | `TestS282Wave2Expressiveness/nested-function-decl` (positive), `TestS282Wave2Expressiveness/nested-function-decl` (diff-c99) |
 | `ClassDeclaration` | `class-decl.top-level` | `ClassDeclaration : abstract? class BindingIdentifier TypeParameters? ClassHeritage { ClassBody } (Module Top-Level)` (`parseClassDeclaration`) | 模块顶层类声明（含泛型、继承、抽象类、访问器、#private、static 块） | `supported` | — | `supported` | `supported` | `TestS73ClassCoreAndNodeDiff` (positive), `TestS224ExpressionsAndStaticBlocks` (diff-c99) |
-| `ClassDeclaration` | `class-decl.local-block` | `Declaration : ClassDeclaration (Local Block)` (`parseClassDeclaration`) | 函数/块内局部 class 声明 | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS73ClassSourceAndCapabilityRejects/cap-class-expression` (negative) |
+| `ClassDeclaration` | `class-decl.local-block` | `Declaration : ClassDeclaration (Local Block)` (`parseClassDeclaration`) | 函数/块内局部 class 声明 | `supported` | — | `supported` | `supported` | `TestS282Wave2Expressiveness/local-block-class-decl` (positive), `TestS282Wave2Expressiveness/local-block-class-decl` (diff-c99) |
 | `EnumDeclaration` | `enum-decl.top-level-deterministic` | `EnumDeclaration : enum BindingIdentifier { EnumBody? } (Top-Level Deterministic)` (`parseEnumDeclaration`) | 顶层确定性数字/字符串 enum | `supported` | — | `supported` | `supported` | `TestS76EnumNumericAndString` (positive) |
 | `EnumDeclaration` | `enum-decl.const-or-computed` | `EnumDeclaration : const? enum BindingIdentifier { ComputedEnumMember }` (`parseEnumDeclaration`) | const enum、运行时计算成员或数字反向映射 | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS76NegativeRejects/cap-const-enum` (negative), `TestS76NegativeRejects/cap-computed-enum-member` (negative) |
 | `EnumDeclaration` | `enum-decl.local-block` | `Statement : EnumDeclaration (Local Block)` (`parseEnumDeclaration`) | 函数/块内局部 enum 声明 | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS76NegativeRejects/cap-enum-as-runtime-value` (negative) |
@@ -234,7 +234,7 @@
 | 208 | `ArrayBindingPattern` | Binding patterns | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `let`, `index`, `array`, `array` … | `supported` | `supported` | 支持数组与元组解构（含空槽跳过、默认值与 ...rest 剩余切片） |
 | 209 | `BindingElement` | Binding patterns | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `let` | `supported` | `supported` | 对象/数组解构中的单个绑定项 |
 | 210 | `ArrayLiteralExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `array`, `tuple`, `array`, `tuple` | `supported` | `supported` | 支持同质数组、定长元组及展开 [...xs]；稀疏空槽 [1,,2] 按 cap.unsupported-syntax 拒绝 |
-| 211 | `ObjectLiteralExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `object` | `supported` | `supported` | 支持静态属性 name: value、简写属性 { x }（Stage 22 S22.1a）与对象展开 {...a}；字面量方法与字面量访问器仍拒绝 |
+| 211 | `ObjectLiteralExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `object` | `supported` | `supported` | 支持静态属性 name: value、简写属性 { x }（Stage 22 S22.1a）与对象展开 {...a}；字面量方法与字面量访问器仍拒绝 |
 | 212 | `PropertyAccessExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `field`, `strlen`, `len`, `select` | `supported` | `supported` | 支持对象/类/私有字段/Error/枚举/命名空间属性、string/array.length 与可选链 ?. |
 | 213 | `ElementAccessExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `index`, `setIndex`, `select` | `supported` | `supported` | 支持数组索引读写（越界退出码 6）、元组常量索引与可选索引 ?.[]；字符串索引 s[i] 仍拒绝 |
 | 214 | `CallExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `invoke`, `native`, `print` … | `supported` | `supported` | 支持直接调用、泛型调用、闭包间接调用、方法/super/可选调用 ?.()、console.log、Promise 组合器与 @tynel/* 原生调用 |
@@ -286,8 +286,8 @@
 | 260 | `DebuggerStatement` | Element | `deferred` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | debugger 语句尚未对接 tynel debug 断点，当前按 cap.unsupported-syntax 拒绝 |
 | 261 | `VariableDeclaration` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `let`, `setGlobal` | `supported` | `supported` | 支持单变量初始化与对象/数组/元组解构；未初始化局部变量在能力层拒绝 |
 | 262 | `VariableDeclarationList` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | — | `supported` | `supported` | 区分 const、let、var、using 与 await using；普通语句一次仅支持一个声明（using 支持多声明 LIFO） |
-| 263 | `FunctionDeclaration` | Element | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `return` | `supported` | `supported` | 支持顶层具名函数、泛型函数、重载、async 与 function*/async function*；嵌套函数声明仍拒绝（请改用箭头函数/函数表达式） |
-| 264 | `ClassDeclaration` | Element | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `alloc`, `object`, `call`, `object` | `supported` | `supported` | 支持顶层类、泛型类、继承、抽象类、访问器、私有成员与 Error 子类；局部类声明按 cap.unsupported-syntax 拒绝 |
+| 263 | `FunctionDeclaration` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `return` | `supported` | `supported` | 支持顶层具名函数、泛型函数、重载、async 与 function*/async function*；嵌套函数声明仍拒绝（请改用箭头函数/函数表达式） |
+| 264 | `ClassDeclaration` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `alloc`, `object`, `call`, `object` | `supported` | `supported` | 支持顶层类、泛型类、继承、抽象类、访问器、私有成员与 Error 子类；局部类声明按 cap.unsupported-syntax 拒绝 |
 | 265 | `InterfaceDeclaration` | Element | `supported` | `extracted` | `checked` | `erased` | `erased` | `erased` | `erased` | `erased` | 支持结构接口、泛型接口、递归接口与继承合并，编译期擦除 |
 | 266 | `TypeAliasDeclaration` | Element | `supported` | `extracted` | `checked` | `erased` | `erased` | `erased` | `erased` | `erased` | 支持类型别名、泛型别名与全部高级类型级计算，编译期擦除 |
 | 267 | `EnumDeclaration` | Element | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `number`, `string` | `supported` | `supported` | 支持顶层确定性数字/字符串 enum；const enum、计算成员、反向映射与局部 enum 拒绝 |

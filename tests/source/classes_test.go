@@ -339,11 +339,6 @@ func TestS73ClassSourceAndCapabilityRejects(t *testing.T) {
 			`function dec(target: unknown): void {} @dec class A { x: number = 1; } function run(): void { const a = new A(); console.log(a.x); } run();`,
 			"cap.unsupported-syntax",
 		},
-		{
-			"class-expression",
-			`const A = class { x: number = 1; }; function run(): void { const a = new A(); console.log(a.x); } run();`,
-			"cap.unsupported-syntax",
-		},
 	}
 	for _, tc := range capCases {
 		t.Run("cap-"+tc.name, func(t *testing.T) {

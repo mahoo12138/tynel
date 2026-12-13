@@ -9,8 +9,14 @@ import (
 // 将同块内的后续语句包进确定性 `OpTry { HasFinally: true }`，从而在正常退出、
 // return、break、continue 与异常展开路径上均保证严格 LIFO 资源释放（零 NIR Schema 变更）。
 func (l *lowerer) lowerStmtSlice(stmts []frontend.Node, sc *scope) ([]nir.Stmt, error) {
-	var body []nir.Stmt
+	body, hoisted, err := l.prebindNestedFunctions(stmts, sc)
+	if err != nil {
+		return nil, err
+	}
 	for i := range stmts {
+		if hoisted[i] {
+			continue
+		}
 		st := &stmts[i]
 		if st.Kind == "VariableStatement" {
 			if list := variableList(st); list != nil && (list.Op == "using" || list.Op == "await-using") {

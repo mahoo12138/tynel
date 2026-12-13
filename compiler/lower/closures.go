@@ -67,7 +67,7 @@ func (l *lowerer) collectBoxedDecls(root *frontend.Node) {
 			return
 		}
 		pushed := false
-		if n.Kind == "ArrowFunction" || n.Kind == "FunctionExpression" || n.Kind == "ClassExpression" {
+		if n.Kind == "ArrowFunction" || n.Kind == "FunctionExpression" || n.Kind == "FunctionDeclaration" || n.Kind == "MethodDeclaration" || n.Kind == "GetAccessor" || n.Kind == "SetAccessor" || n.Kind == "ClassExpression" || (n.Kind == "ClassDeclaration" && n.Decl != 0 && l.classExprIDs[n.Decl]) {
 			stack = append(stack, span{start: n.Start, end: n.Start + n.Length})
 			pushed = true
 		}
@@ -79,7 +79,7 @@ func (l *lowerer) collectBoxedDecls(root *frontend.Node) {
 				}
 			}
 		}
-		if n.Kind == "ClassExpression" && n.Decl != 0 {
+		if (n.Kind == "ClassExpression" || (n.Kind == "ClassDeclaration" && l.classExprIDs[n.Decl])) && n.Decl != 0 {
 			for _, m := range l.classMembers[n.Decl] {
 				if m.Body != nil {
 					walk(m.Body)
@@ -121,8 +121,8 @@ func (l *lowerer) analyzeCaptures(n *frontend.Node, ownParams map[string]bool, s
 		if x == nil {
 			return nil
 		}
-		// 进入更内层匿名函数时，把它自己的参数名压入遮蔽栈。
-		if x != n && (x.Kind == "ArrowFunction" || x.Kind == "FunctionExpression") {
+		// 进入更内层匿名函数、嵌套函数或对象方法/访问器时，把它自己的参数名压入遮蔽栈。
+		if x != n && (x.Kind == "ArrowFunction" || x.Kind == "FunctionExpression" || x.Kind == "FunctionDeclaration" || x.Kind == "MethodDeclaration" || x.Kind == "GetAccessor" || x.Kind == "SetAccessor") {
 			shadow := make(map[string]bool)
 			if x.Type != nil {
 				resolved := l.facts.ResolveType(x.Type)
@@ -155,8 +155,8 @@ func (l *lowerer) analyzeCaptures(n *frontend.Node, ownParams map[string]bool, s
 		if x.Kind == "Identifier" {
 			if x.Target != 0 {
 				if decl, ok := l.facts.Declaration(x.Target); ok {
-					if decl.Kind == frontend.DeclLocal || decl.Kind == frontend.DeclLet || decl.Kind == frontend.DeclParameter {
-						if (decl.Start < spanStart || decl.Start >= spanEnd) && !seenDecl[decl.ID] {
+					if decl.Kind == frontend.DeclLocal || decl.Kind == frontend.DeclLet || decl.Kind == frontend.DeclParameter || (decl.Kind == frontend.DeclClass && l.classExprIDs[decl.ID]) {
+						if (decl.Start < spanStart || decl.Start >= spanEnd || (n.Kind == "FunctionDeclaration" && decl.ID == n.Decl)) && !seenDecl[decl.ID] {
 							seenDecl[decl.ID] = true
 							item, err := l.captureDecl(decl, allocCapName(decl.Name), sc, x.Start)
 							if err != nil {
@@ -223,7 +223,13 @@ func (l *lowerer) captureDecl(decl *frontend.Declaration, capName string, sc *sc
 			pos:        pos,
 		}, nil
 	}
-	typeID, err := l.valueTypeID(decl.Type)
+	var typeID int
+	var err error
+	if decl.Kind == frontend.DeclClass && l.classExprIDs[decl.ID] {
+		typeID, err = l.classCtorTypeID(decl)
+	} else {
+		typeID, err = l.valueTypeID(decl.Type)
+	}
 	if err != nil {
 		return captureItem{}, l.fail(offset, "lower.bad-type", "捕获变量 %q：%v", decl.Name, err)
 	}

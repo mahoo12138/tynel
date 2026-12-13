@@ -175,9 +175,9 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Status: "supported", NIRRequires: []string{nir.OpObject}, NIRTypes: []string{nir.TypeKindObject},
 		},
 		{
-			ID: "object-lit.method-or-accessor", Form: "object-literal-method-or-accessor", Context: "对象字面量内联方法或访问器（{ m() {}, get x() {} }）",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "对象字面量内联方法与访问器按 cap.unsupported-syntax 拒绝",
+			ID: "object-lit.method-or-accessor", Form: "object-literal-method-or-accessor", Context: "对象字面量内联方法或访问器（{ m() {}, get x() {}, set x(v) {} }）",
+			Status: "supported", NIRAlternatives: []string{nir.OpAlloc, nir.OpSetField, nir.OpClosure, nir.OpInvoke},
+			Notes: "Stage 28 S28.2 支持对象字面量内联同步/异步方法与 get/set 访问器（含 this 绑定与闭包捕获）",
 		},
 	},
 	"ElementAccessExpression": {
@@ -363,9 +363,9 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Status: "supported", NIRRequires: []string{nir.OpCall, nir.OpReturn},
 		},
 		{
-			ID: "func-decl.nested", Form: "nested-function-decl", Context: "块内嵌套 function 声明",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "块内局部函数请使用箭头函数或函数表达式",
+			ID: "func-decl.nested", Form: "nested-function-decl", Context: "块内嵌套 function 声明（含词法提升、自递归/互递归与闭包捕获）",
+			Status: "supported", NIRAlternatives: []string{nir.OpFunc, nir.OpClosure}, NIRTypes: []string{nir.TypeKindFunction}, NIRFeature: "closures",
+			Notes: "Stage 28 S28.2 复用闭包提升与堆单元回填支持块内嵌套函数声明",
 		},
 	},
 	"ClassDeclaration": {
@@ -375,8 +375,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "class-decl.local-block", Form: "local-block-class-decl", Context: "函数/块内局部 class 声明",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "局部类声明随 RFC 0009 一等类值模型统筹评估",
+			Status: "supported", NIRAlternatives: []string{nir.OpClass, nir.OpConstruct, nir.OpAlloc}, NIRTypes: []string{nir.TypeKindObject, nir.TypeKindConstructor},
+			Notes: "Stage 28 S28.2 复用 Stage 23 一等类值基础设施支持块内局部 class 声明",
 		},
 	},
 	"EnumDeclaration": {
