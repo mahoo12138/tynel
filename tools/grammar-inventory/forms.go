@@ -390,12 +390,12 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Status: "supported", NIRAlternatives: []string{nir.OpNumber, nir.OpString},
 		},
 		{
-			ID: "enum-decl.const-or-computed", Form: "const-enum-or-computed-member", Context: "const enum、运行时计算成员或数字反向映射",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			ID: "enum-decl.const-or-computed", Form: "const-enum-or-computed-member", Context: "const enum、编译期常量折叠或运行时计算成员",
+			Status: "supported", NIRAlternatives: []string{nir.OpNumber, nir.OpString, nir.OpGlobal, nir.OpLet},
 		},
 		{
-			ID: "enum-decl.local-block", Form: "local-block-enum", Context: "函数/块内局部 enum 声明",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			ID: "enum-decl.local-block", Form: "local-block-enum", Context: "函数/块内局部 enum 与 const enum 声明",
+			Status: "supported", NIRAlternatives: []string{nir.OpNumber, nir.OpString, nir.OpLet},
 		},
 	},
 	"ExportAssignment": {
@@ -569,9 +569,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Status: "supported", NIRAlternatives: []string{nir.OpNumber, nir.OpString},
 		},
 		{
-			ID: "enum-member.computed", Form: "computed-enum-member", Context: "运行时计算表达式初始化的枚举成员",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "非常量计算枚举成员按 cap.unsupported-syntax 拒绝",
+			ID: "enum-member.computed", Form: "computed-enum-member", Context: "编译期常量折叠或运行时计算表达式初始化的枚举成员",
+			Status: "supported", NIRAlternatives: []string{nir.OpNumber, nir.OpString, nir.OpGlobal, nir.OpLet},
 		},
 	},
 	"ObjectKeyword": {

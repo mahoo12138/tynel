@@ -4,26 +4,31 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 )
 
-// checkEnumDecl 校验顶层 enum 声明：拒绝 const enum 与非常量计算成员。
+// checkEnumDecl 校验 enum 声明：允许 const enum 与常量/运行时计算成员，拒绝计算成员名。
 func (c *checker) checkEnumDecl(d *frontend.Declaration) {
-	if d.Body == nil {
-		return
-	}
-	for i := range d.Body.Children {
-		ch := &d.Body.Children[i]
-		switch ch.Kind {
-		case "ConstEnum":
-			c.report(ch.Start, "cap.unsupported-syntax", "const enum %q 不在本阶段子集内，请使用普通 enum", d.Name)
-		case "ComputedEnumMember":
-			if ch.Name != "" {
-				c.report(ch.Start, "cap.unsupported-syntax", "枚举 %s 的成员 %q 必须使用常量数字或字符串字面量初始化", d.Name, ch.Name)
-			} else {
-				c.report(ch.Start, "cap.unsupported-syntax", "枚举 %s 不支持计算成员名或非常量初始化器", d.Name)
+	if d.Body != nil {
+		for i := range d.Body.Children {
+			ch := &d.Body.Children[i]
+			switch ch.Kind {
+			case "ComputedEnumMember":
+				if ch.Name != "" {
+					c.report(ch.Start, "cap.unsupported-syntax", "枚举 %s 的成员 %q 缺少合法初始化器", d.Name, ch.Name)
+				} else {
+					c.report(ch.Start, "cap.unsupported-syntax", "枚举 %s 不支持计算成员名", d.Name)
+				}
+			default:
+				c.report(ch.Start, "cap.unsupported-syntax", "枚举 %s 包含不受支持的声明结构 %s", d.Name, ch.Kind)
 			}
-		default:
-			c.report(ch.Start, "cap.unsupported-syntax", "枚举 %s 包含不受支持的声明结构 %s", d.Name, ch.Kind)
 		}
 	}
+	prevEnum := c.currentEnum
+	c.currentEnum = d
+	for i := range d.EnumMembers {
+		if d.EnumMembers[i].Init != nil {
+			c.node(d.EnumMembers[i].Init)
+		}
+	}
+	c.currentEnum = prevEnum
 }
 
 // resolveEnumRef 解析指向 DeclEnum 的标识符或命名空间成员访问。

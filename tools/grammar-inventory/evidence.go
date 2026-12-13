@@ -328,11 +328,12 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76EnumNumericAndString", Kind: "positive"},
 	},
 	"enum-decl.const-or-computed": {
-		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76NegativeRejects", Subtest: "cap-const-enum", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
-		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76NegativeRejects", Subtest: "cap-computed-enum-member", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage29_wave3_test.go", Test: "TestS293Wave3Expressiveness", Subtest: "const-enum-and-constant-folding", Kind: "positive"},
+		{File: "tests/source/stage29_wave3_test.go", Test: "TestS293Wave3Expressiveness", Subtest: "computed-enum-members-top-level", Kind: "diff-c99"},
 	},
 	"enum-decl.local-block": {
-		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76NegativeRejects", Subtest: "cap-enum-as-runtime-value", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage29_wave3_test.go", Test: "TestS293Wave3Expressiveness", Subtest: "local-block-scoped-enums", Kind: "positive"},
+		{File: "tests/source/stage29_wave3_test.go", Test: "TestS293Wave3Expressiveness", Subtest: "local-block-scoped-enums", Kind: "diff-c99"},
 	},
 
 	// ExportAssignment
@@ -470,7 +471,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76EnumNumericAndString", Kind: "positive"},
 	},
 	"enum-member.computed": {
-		{File: "tests/source/enum_overload_modules_test.go", Test: "TestS76NegativeRejects", Subtest: "cap-computed-enum-member", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage29_wave3_test.go", Test: "TestS293Wave3Expressiveness", Subtest: "computed-enum-members-top-level", Kind: "positive"},
+		{File: "tests/source/stage29_wave3_test.go", Test: "TestS293Wave3Expressiveness", Subtest: "computed-enum-members-top-level", Kind: "diff-c99"},
 	},
 
 	// ObjectKeyword (Grammar Inventory 2.1 closure)

@@ -19,17 +19,17 @@
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
-      "partial": 28,
+      "partial": 26,
       "rejected": 7,
-      "supported": 144
+      "supported": 146
     },
     "parseTreeByStatus": {
       "deferred": 17,
       "internal": 2,
       "not-targeted": 5,
-      "partial": 22,
+      "partial": 20,
       "rejected": 3,
-      "supported": 92
+      "supported": 94
     },
     "semanticTokenByStatus": {
       "deferred": 6,
@@ -41,13 +41,13 @@
       "totalForms": 114,
       "multiFormKinds": 46,
       "byStatus": {
-        "deferred": 8,
+        "deferred": 5,
         "not-targeted": 1,
         "rejected": 21,
-        "supported": 84
+        "supported": 87
       },
-      "supportedForms": 84,
-      "restrictedForms": 30,
+      "supportedForms": 87,
+      "restrictedForms": 27,
       "productions": {
         "totalMappings": 115,
         "formsWithProductions": 114,
@@ -55,14 +55,14 @@
         "verifiedParserFuncs": 43
       },
       "evidence": {
-        "totalBindings": 174,
-        "subtestBindings": 100,
+        "totalBindings": 176,
+        "subtestBindings": 102,
         "formsWithEvidence": 114,
-        "positiveBindings": 101,
-        "negativeBindings": 34,
-        "diffC99Bindings": 38,
-        "verifiedTestFiles": 35,
-        "verifiedTestFuncs": 55
+        "positiveBindings": 104,
+        "negativeBindings": 30,
+        "diffC99Bindings": 41,
+        "verifiedTestFiles": 36,
+        "verifiedTestFuncs": 56
       }
     },
     "gapCount": 23,
@@ -10088,7 +10088,7 @@
       "name": "EnumDeclaration",
       "group": "parse-tree",
       "section": "Element",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -10131,12 +10131,16 @@
         {
           "id": "enum-decl.const-or-computed",
           "form": "const-enum-or-computed-member",
-          "context": "const enum、运行时计算成员或数字反向映射",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "context": "const enum、编译期常量折叠或运行时计算成员",
+          "status": "supported",
+          "nirAlternatives": [
+            "number",
+            "string",
+            "global",
+            "let"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "EnumDeclaration : const? enum BindingIdentifier { ComputedEnumMember }",
@@ -10146,30 +10150,31 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/enum_overload_modules_test.go",
-              "test": "TestS76NegativeRejects",
-              "subtest": "cap-const-enum",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage29_wave3_test.go",
+              "test": "TestS293Wave3Expressiveness",
+              "subtest": "const-enum-and-constant-folding",
+              "kind": "positive"
             },
             {
-              "file": "tests/source/enum_overload_modules_test.go",
-              "test": "TestS76NegativeRejects",
-              "subtest": "cap-computed-enum-member",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage29_wave3_test.go",
+              "test": "TestS293Wave3Expressiveness",
+              "subtest": "computed-enum-members-top-level",
+              "kind": "diff-c99"
             }
           ]
         },
         {
           "id": "enum-decl.local-block",
           "form": "local-block-enum",
-          "context": "函数/块内局部 enum 声明",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "context": "函数/块内局部 enum 与 const enum 声明",
+          "status": "supported",
+          "nirAlternatives": [
+            "number",
+            "string",
+            "let"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "Statement : EnumDeclaration (Local Block)",
@@ -10179,11 +10184,16 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/enum_overload_modules_test.go",
-              "test": "TestS76NegativeRejects",
-              "subtest": "cap-enum-as-runtime-value",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage29_wave3_test.go",
+              "test": "TestS293Wave3Expressiveness",
+              "subtest": "local-block-scoped-enums",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage29_wave3_test.go",
+              "test": "TestS293Wave3Expressiveness",
+              "subtest": "local-block-scoped-enums",
+              "kind": "diff-c99"
             }
           ]
         }
@@ -10191,6 +10201,9 @@
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
+        ],
+        "sema": [
+          "compiler/sema/check.go"
         ],
         "capability": [
           "compiler/capability/capability.go"
@@ -11328,7 +11341,7 @@
       "name": "EnumMember",
       "group": "parse-tree",
       "section": "Enum",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -11371,12 +11384,16 @@
         {
           "id": "enum-member.computed",
           "form": "computed-enum-member",
-          "context": "运行时计算表达式初始化的枚举成员",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "context": "编译期常量折叠或运行时计算表达式初始化的枚举成员",
+          "status": "supported",
+          "nirAlternatives": [
+            "number",
+            "string",
+            "global",
+            "let"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "EnumMember : PropertyName = ComputedExpression",
@@ -11386,14 +11403,18 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/enum_overload_modules_test.go",
-              "test": "TestS76NegativeRejects",
-              "subtest": "cap-computed-enum-member",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage29_wave3_test.go",
+              "test": "TestS293Wave3Expressiveness",
+              "subtest": "computed-enum-members-top-level",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage29_wave3_test.go",
+              "test": "TestS293Wave3Expressiveness",
+              "subtest": "computed-enum-members-top-level",
+              "kind": "diff-c99"
             }
-          ],
-          "notes": "非常量计算枚举成员按 cap.unsupported-syntax 拒绝"
+          ]
         }
       ],
       "sourceLocations": {

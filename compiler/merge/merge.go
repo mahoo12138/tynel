@@ -443,6 +443,14 @@ func Build(units []Unit, order []string) (*Merged, error) {
 			copy.Parameters = remapIDs(decl.Parameters, ids[path])
 			copy.Body = remapNode(decl.Body, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, resolveNamespaceTarget, typeTableOffset)
 			copy.Pattern = remapNode(decl.Pattern, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, resolveNamespaceTarget, typeTableOffset)
+			if len(decl.EnumMembers) > 0 {
+				members := make([]frontend.EnumMember, len(decl.EnumMembers))
+				for mi, em := range decl.EnumMembers {
+					members[mi] = em
+					members[mi].Init = remapNode(em.Init, ids[path], callTargets, refTargets, nsImports, namedNsImports, resolveMember, resolveNamespaceTarget, typeTableOffset)
+				}
+				copy.EnumMembers = members
+			}
 			merged.Declarations = append(merged.Declarations, copy)
 		}
 		for _, ref := range unit.Facts.References {

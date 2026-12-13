@@ -71,6 +71,11 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 		if d.Body != nil {
 			c.indexCallNodes(d.Body)
 		}
+		for mi := range d.EnumMembers {
+			if d.EnumMembers[mi].Init != nil {
+				c.indexCallNodes(d.EnumMembers[mi].Init)
+			}
+		}
 	}
 	for i := range facts.Calls {
 		call := &facts.Calls[i]
@@ -106,6 +111,7 @@ type checker struct {
 	callCalleeByStart map[int]int
 	arrowParams       []map[string]bool
 	currentClass      int
+	currentEnum       *frontend.Declaration
 	inConstructor     bool
 	findings          []Finding
 }
@@ -113,6 +119,18 @@ type checker struct {
 func (c *checker) inArrowParams(name string) bool {
 	for i := len(c.arrowParams) - 1; i >= 0; i-- {
 		if c.arrowParams[i][name] {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *checker) inCurrentEnum(name string) bool {
+	if c.currentEnum == nil {
+		return false
+	}
+	for i := range c.currentEnum.EnumMembers {
+		if c.currentEnum.EnumMembers[i].Name == name {
 			return true
 		}
 	}
@@ -1546,7 +1564,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		state.Reachable = false
 		return
 	case "Identifier":
-		if n.Target == 0 && n.Name != "" && !isKnownGlobalIdentifier(n.Name) && !c.isImportedLocal(n.Name) && !c.inArrowParams(n.Name) {
+		if n.Target == 0 && n.Name != "" && !isKnownGlobalIdentifier(n.Name) && !c.isImportedLocal(n.Name) && !c.inArrowParams(n.Name) && !c.inCurrentEnum(n.Name) {
 			c.report(n.Start, "sema.unresolved-identifier", "未解析的标识符 %q", n.Name)
 		} else if n.Target > 0 {
 			if assigned, tracked := state.Assigned[n.Target]; tracked && !assigned {
@@ -1741,6 +1759,18 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			state.CopyFrom(afterTryCatch)
 			return
 		}
+	case "EnumDeclaration":
+		if d, ok := c.decls[n.Decl]; ok && d.Kind == frontend.DeclEnum {
+			prevEnum := c.currentEnum
+			c.currentEnum = d
+			for i := range d.EnumMembers {
+				if d.EnumMembers[i].Init != nil {
+					c.checkNode(d.EnumMembers[i].Init, nil, false, state)
+				}
+			}
+			c.currentEnum = prevEnum
+		}
+		return
 	case "SwitchStatement":
 		if len(n.Children) >= 2 {
 			disc := &n.Children[0]

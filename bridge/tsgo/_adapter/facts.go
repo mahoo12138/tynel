@@ -112,12 +112,13 @@ type factExport struct {
 }
 
 type factEnumMember struct {
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	Bits        string `json:"bits,omitempty"`
-	StringValue string `json:"stringValue,omitempty"`
-	Start       int    `json:"start"`
-	Length      int    `json:"length"`
+	Name        string    `json:"name"`
+	Kind        string    `json:"kind"`
+	Bits        string    `json:"bits,omitempty"`
+	StringValue string    `json:"stringValue,omitempty"`
+	Init        *factNode `json:"init,omitempty"`
+	Start       int       `json:"start"`
+	Length      int       `json:"length"`
 }
 
 type factTypePredicate struct {
@@ -918,8 +919,7 @@ func (b *factBuilder) collectModuleDeclaration(stmt *ast.Node, prefix []string, 
 	return hasValue
 }
 
-// declareEnum 登记顶层 enum 及其编译期常量成员；const enum 与非常量成员初始化器
-// 作为标记子节点挂在 DeclEnum.Body 上，交由能力检查按源码位置拒绝。
+// declareEnum 登记 enum / const enum 及其编译期常量与运行时计算成员。
 func (b *factBuilder) declareEnum(node *ast.Node, exported bool) int {
 	ed := node.AsEnumDeclaration()
 	name := ed.Name()
@@ -932,16 +932,7 @@ func (b *factBuilder) declareEnum(node *ast.Node, exported bool) int {
 		Start:  b.startOf(node),
 		Length: node.End() - b.startOf(node),
 	}
-	if ast.HasSyntacticModifier(node, ast.ModifierFlagsConst) {
-		enumBody.Children = append(enumBody.Children, factNode{
-			Kind:   "ConstEnum",
-			Start:  b.startOf(node),
-			Length: node.End() - b.startOf(node),
-		})
-	}
 	var members []factEnumMember
-	hasNextNum := true
-	nextNum := 0.0
 	if ed.Members != nil {
 		for _, mNode := range ed.Members.Nodes {
 			m := mNode.AsEnumMember()
@@ -952,7 +943,6 @@ func (b *factBuilder) declareEnum(node *ast.Node, exported bool) int {
 					Start:  b.startOf(mNode),
 					Length: mNode.End() - b.startOf(mNode),
 				})
-				hasNextNum = false
 				continue
 			}
 			if m.Name() != nil {
@@ -960,88 +950,45 @@ func (b *factBuilder) declareEnum(node *ast.Node, exported bool) int {
 			}
 			start := b.startOf(mNode)
 			length := mNode.End() - start
-			if m.Initializer == nil {
-				if !hasNextNum {
+			constVal := b.checker.GetConstantValue(mNode)
+			switch v := constVal.(type) {
+			case jsnum.Number:
+				members = append(members, factEnumMember{
+					Name:   mName,
+					Kind:   "number",
+					Bits:   fmt.Sprintf("0x%016x", math.Float64bits(float64(v))),
+					Start:  start,
+					Length: length,
+				})
+			case string:
+				members = append(members, factEnumMember{
+					Name:        mName,
+					Kind:        "string",
+					StringValue: v,
+					Start:       start,
+					Length:      length,
+				})
+			default:
+				if m.Initializer != nil {
+					mType := b.typeOf(b.checker.GetTypeAtLocation(mNode))
+					b.declareLocals(m.Initializer)
+					initNode := b.bodyNode(m.Initializer)
+					b.walk(m.Initializer)
+					members = append(members, factEnumMember{
+						Name:   mName,
+						Kind:   mType.Kind,
+						Init:   initNode,
+						Start:  start,
+						Length: length,
+					})
+				} else {
 					enumBody.Children = append(enumBody.Children, factNode{
 						Kind:   "ComputedEnumMember",
 						Name:   mName,
 						Start:  start,
 						Length: length,
 					})
-					continue
 				}
-				val := nextNum
-				nextNum = val + 1
-				members = append(members, factEnumMember{
-					Name:   mName,
-					Kind:   "number",
-					Bits:   fmt.Sprintf("0x%016x", math.Float64bits(val)),
-					Start:  start,
-					Length: length,
-				})
-				continue
-			}
-			init := m.Initializer
-			for ast.IsParenthesizedExpression(init) {
-				init = init.AsParenthesizedExpression().Expression
-			}
-			switch {
-			case ast.IsNumericLiteral(init):
-				bits, err := numericBits(init.Text())
-				if err != nil {
-					b.err = fmt.Errorf("枚举成员 %q 的数字字面量 %q 无法解析：%w", mName, init.Text(), err)
-					return enumID
-				}
-				v := math.Float64frombits(bits)
-				hasNextNum = true
-				nextNum = v + 1
-				members = append(members, factEnumMember{
-					Name:   mName,
-					Kind:   "number",
-					Bits:   fmt.Sprintf("0x%016x", bits),
-					Start:  start,
-					Length: length,
-				})
-			case ast.IsPrefixUnaryExpression(init) &&
-				(init.AsPrefixUnaryExpression().Operator == ast.KindMinusToken || init.AsPrefixUnaryExpression().Operator == ast.KindPlusToken) &&
-				ast.IsNumericLiteral(init.AsPrefixUnaryExpression().Operand):
-				op := init.AsPrefixUnaryExpression().Operator
-				operand := init.AsPrefixUnaryExpression().Operand
-				bits, err := numericBits(operand.Text())
-				if err != nil {
-					b.err = fmt.Errorf("枚举成员 %q 的数字字面量 %q 无法解析：%w", mName, operand.Text(), err)
-					return enumID
-				}
-				if op == ast.KindMinusToken {
-					bits ^= 1 << 63
-				}
-				v := math.Float64frombits(bits)
-				hasNextNum = true
-				nextNum = v + 1
-				members = append(members, factEnumMember{
-					Name:   mName,
-					Kind:   "number",
-					Bits:   fmt.Sprintf("0x%016x", bits),
-					Start:  start,
-					Length: length,
-				})
-			case ast.IsStringLiteralLike(init):
-				hasNextNum = false
-				members = append(members, factEnumMember{
-					Name:        mName,
-					Kind:        "string",
-					StringValue: init.Text(),
-					Start:       start,
-					Length:      length,
-				})
-			default:
-				hasNextNum = false
-				enumBody.Children = append(enumBody.Children, factNode{
-					Kind:   "ComputedEnumMember",
-					Name:   mName,
-					Start:  b.startOf(init),
-					Length: init.End() - b.startOf(init),
-				})
 			}
 		}
 	}
@@ -4680,6 +4627,13 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 				ctorTyp := b.typeOf(b.checker.GetTypeAtLocation(name))
 				out.Type = &ctorTyp
 			}
+		}
+		return out
+	case ast.IsEnumDeclaration(node):
+		enumID := b.declareEnum(node, false)
+		out.Decl = enumID
+		if name := node.Name(); name != nil {
+			out.Name = name.Text()
 		}
 		return out
 	case ast.IsIdentifier(node):

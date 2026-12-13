@@ -105,12 +105,13 @@ type Export struct {
 	Length     int    `json:"length"`
 }
 
-// EnumMember 是确定性 enum 的一个编译期常量成员。
+// EnumMember 是确定性 enum 的一个常量或运行时计算成员。
 type EnumMember struct {
 	Name        string `json:"name"`
 	Kind        Kind   `json:"kind"`
 	Bits        string `json:"bits,omitempty"`
 	StringValue string `json:"stringValue,omitempty"`
+	Init        *Node  `json:"init,omitempty"`
 	Start       int    `json:"start"`
 	Length      int    `json:"length"`
 }

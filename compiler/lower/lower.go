@@ -47,6 +47,8 @@ func Lower(snapshot *source.Snapshot, facts *frontend.Facts) (*nir.Module, error
 		facts:              facts,
 		names:              make(map[int]string, len(facts.Declarations)),
 		globals:            make(map[int]string),
+		enumGlobals:        make(map[int]map[string]string),
+		enumLocals:         make(map[int]map[string]string),
 		initializedGlobals: make(map[int]bool),
 		types:              newTypeTable(facts),
 		debug:              &nir.DebugInfo{},
@@ -137,6 +139,8 @@ func LowerMerged(facts *frontend.Facts, snapshots map[string]*source.Snapshot, b
 		facts:              facts,
 		names:              make(map[int]string, len(facts.Declarations)),
 		globals:            make(map[int]string),
+		enumGlobals:        make(map[int]map[string]string),
+		enumLocals:         make(map[int]map[string]string),
 		initializedGlobals: make(map[int]bool),
 		types:              newTypeTable(facts),
 		debug:              &nir.DebugInfo{},
@@ -250,9 +254,11 @@ type lowerer struct {
 	callsByStart       map[int][]*frontend.Call
 	currentModule      string
 	inInit             bool
-	names              map[int]string  // 函数声明 ID → NIR 函数名
-	globals            map[int]string  // 模块级 const 声明 ID → NIR 全局槽位名
-	initializedGlobals map[int]bool    // 初始化体中已完成写入的 const 声明 ID
+	names              map[int]string            // 函数声明 ID → NIR 函数名
+	globals            map[int]string            // 模块级 const 声明 ID → NIR 全局槽位名
+	enumGlobals        map[int]map[string]string // 顶层 enum 声明 ID + 成员名 → NIR 全局槽位名
+	enumLocals         map[int]map[string]string // 局部 enum 声明 ID + 成员名 → NIR 局部槽位名
+	initializedGlobals map[int]bool              // 初始化体中已完成写入的 const 声明 ID
 	types              *typeTable      // 事实类型 → NIR 类型 ID
 	result             int             // 当前正在降低的函数的返回类型 ID
 	inAsync            bool            // 当前函数/方法/箭头函数是否为 async
@@ -293,6 +299,7 @@ type lowerer struct {
 	firstClassDecls       map[int]bool
 	pendingClassVals      []pendingClassVal
 	currentClass          int
+	currentEnum           *frontend.Declaration
 	inStaticMethod        bool
 	inConstructor         bool
 	thisName              string
@@ -712,6 +719,30 @@ func (l *lowerer) registerGlobals(body *frontend.Node, module, prefix string) ([
 			}
 			continue
 		}
+		if stmt.Kind == "EnumDeclaration" && stmt.Decl != 0 {
+			decl, ok := l.facts.Declaration(stmt.Decl)
+			if !ok || decl.Kind != frontend.DeclEnum {
+				return nil, l.fail(stmt.Start, "lower.unknown-enum", "枚举声明 ID %d 不存在", stmt.Decl)
+			}
+			for mi := range decl.EnumMembers {
+				m := &decl.EnumMembers[mi]
+				if m.Init == nil {
+					continue
+				}
+				wantID := nir.TypeNumber
+				if m.Kind == frontend.KindString {
+					wantID = nir.TypeString
+				}
+				gName := fmt.Sprintf("$enum$%d$%s", decl.ID, m.Name)
+				l.reserved[gName] = true
+				if l.enumGlobals[decl.ID] == nil {
+					l.enumGlobals[decl.ID] = make(map[string]string)
+				}
+				l.enumGlobals[decl.ID][m.Name] = gName
+				out = append(out, nir.Global{Name: gName, Type: wantID, Pos: l.pos(m.Start)})
+			}
+			continue
+		}
 		if stmt.Kind != "Const" {
 			continue
 		}
@@ -759,9 +790,15 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 		case "TypeAliasDeclaration", "InterfaceDeclaration", "ModuleDeclaration":
 			// 类型声明与纯类型模块增强不产生运行时值；能力检查已经核对过类别。
 			continue
-		case "ImportDeclaration", "ExportDeclaration", "EnumDeclaration", "ExportAssignment", "EmptyStatement":
-			// 导入、再导出、编译期枚举、默认导出绑定与空语句不产生运行时语句。
+		case "ImportDeclaration", "ExportDeclaration", "ExportAssignment", "EmptyStatement":
+			// 导入、再导出、默认导出绑定与空语句不产生运行时语句。
 			continue
+		case "EnumDeclaration":
+			eStmts, err := l.initEnumDecl(stmt, sc)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, eStmts...)
 		case "ClassDeclaration":
 			cls, ok := l.classesByID[stmt.Decl]
 			if !ok {
@@ -961,6 +998,8 @@ func (l *lowerer) statement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) 
 		return l.localFunctionDeclaration(stmt, sc)
 	case "ClassDeclaration":
 		return l.localClassDeclaration(stmt, sc)
+	case "EnumDeclaration":
+		return l.localEnumDeclaration(stmt, sc)
 	case "EmptyStatement":
 		return nil, nil
 	case "Block":
@@ -2885,6 +2924,11 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 
 func (l *lowerer) identifier(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	if n.Target == 0 {
+		if l.currentEnum != nil {
+			if expr, found, err := l.enumMemberValueExpr(l.currentEnum, n.Name, n.Start); found || err != nil {
+				return expr, nil, err
+			}
+		}
 		if len(l.arrowParamBindings) > 0 {
 			if b, ok := l.arrowParamBindings[len(l.arrowParamBindings)-1][n.Name]; ok {
 				return b.expr(l.pos(n.Start)), nil, nil

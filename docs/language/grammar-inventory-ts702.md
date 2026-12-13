@@ -14,16 +14,16 @@
 | 词法 Token / 运算符 / 关键字（`token`） | 167 | 含字面量、运算符、赋值、关键字与 Trivia |
 | JSDoc 节点（`jsdoc`） | 36 | 编译期擦除，供 `docgen` / `lsp` 消费 |
 | 上游内部合成节点（`internal`） | 7 | `SyntaxList`、错误恢复与转换器内部节点 |
-| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`84` 项 `supported`、`30` 项受限/拒绝/延期） |
+| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`87` 项 `supported`、`27` 项受限/拒绝/延期） |
 | 上游语法产生式映射数 | 115 | 覆盖 114/114 条 Form（`115` 条规范产生式，AST 核验 `43` 个 `typescript-go` 解析方法） |
-| 可执行测试证据绑定数 | 174 | 覆盖 114/114 条 Form（`101` 正向、`34` 负向、`38` C99 差分、`100` 条用例级 subtest 绑定；AST 核验 35 个测试文件 / 55 个测试函数） |
+| 可执行测试证据绑定数 | 176 | 覆盖 114/114 条 Form（`104` 正向、`30` 负向、`41` C99 差分、`102` 条用例级 subtest 绑定；AST 核验 36 个测试文件 / 56 个测试函数） |
 
 ### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）
 
 | 状态 | 数量 | 含义 |
 | --- | ---: | --- |
-| `supported` | 92 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
-| `partial` | 22 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
+| `supported` | 94 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
+| `partial` | 20 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
 | `planned` | 0 | 已识别的真实语法缺口，纳入当前路线图收敛候选 |
 | `deferred` | 17 | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型） |
 | `rejected` | 3 | 明确永久拒绝的安全/静态性红线（`as`、`<T>x`、`x!`） |
@@ -170,8 +170,8 @@
 | `ClassDeclaration` | `class-decl.top-level` | `ClassDeclaration : abstract? class BindingIdentifier TypeParameters? ClassHeritage { ClassBody } (Module Top-Level)` (`parseClassDeclaration`) | 模块顶层类声明（含泛型、继承、抽象类、访问器、#private、static 块） | `supported` | — | `supported` | `supported` | `TestS73ClassCoreAndNodeDiff` (positive), `TestS224ExpressionsAndStaticBlocks` (diff-c99) |
 | `ClassDeclaration` | `class-decl.local-block` | `Declaration : ClassDeclaration (Local Block)` (`parseClassDeclaration`) | 函数/块内局部 class 声明 | `supported` | — | `supported` | `supported` | `TestS282Wave2Expressiveness/local-block-class-decl` (positive), `TestS282Wave2Expressiveness/local-block-class-decl` (diff-c99) |
 | `EnumDeclaration` | `enum-decl.top-level-deterministic` | `EnumDeclaration : enum BindingIdentifier { EnumBody? } (Top-Level Deterministic)` (`parseEnumDeclaration`) | 顶层确定性数字/字符串 enum | `supported` | — | `supported` | `supported` | `TestS76EnumNumericAndString` (positive) |
-| `EnumDeclaration` | `enum-decl.const-or-computed` | `EnumDeclaration : const? enum BindingIdentifier { ComputedEnumMember }` (`parseEnumDeclaration`) | const enum、运行时计算成员或数字反向映射 | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS76NegativeRejects/cap-const-enum` (negative), `TestS76NegativeRejects/cap-computed-enum-member` (negative) |
-| `EnumDeclaration` | `enum-decl.local-block` | `Statement : EnumDeclaration (Local Block)` (`parseEnumDeclaration`) | 函数/块内局部 enum 声明 | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS76NegativeRejects/cap-enum-as-runtime-value` (negative) |
+| `EnumDeclaration` | `enum-decl.const-or-computed` | `EnumDeclaration : const? enum BindingIdentifier { ComputedEnumMember }` (`parseEnumDeclaration`) | const enum、编译期常量折叠或运行时计算成员 | `supported` | — | `supported` | `supported` | `TestS293Wave3Expressiveness/const-enum-and-constant-folding` (positive), `TestS293Wave3Expressiveness/computed-enum-members-top-level` (diff-c99) |
+| `EnumDeclaration` | `enum-decl.local-block` | `Statement : EnumDeclaration (Local Block)` (`parseEnumDeclaration`) | 函数/块内局部 enum 与 const enum 声明 | `supported` | — | `supported` | `supported` | `TestS293Wave3Expressiveness/local-block-scoped-enums` (positive), `TestS293Wave3Expressiveness/local-block-scoped-enums` (diff-c99) |
 | `ModuleDeclaration` | `module-decl.namespace-and-ambient-types` | `NamespaceDeclaration : namespace IdentifierPath { NamespaceBody } \| AmbientTypeModuleDeclaration` (`parseModuleDeclaration`) | namespace 与纯类型 declare module/global/namespace | `supported` | — | `supported` | `supported` | `TestS183SingleFileNamespace` (positive) |
 | `ModuleDeclaration` | `module-decl.ambient-value` | `AmbientModuleDeclaration : declare (namespace \| module) ... (Non-.d.ts Value)` (`parseModuleDeclaration`) | 非 .d.ts 文件中的 declare namespace/module 环境值声明 | `rejected` | `capability` (cap.unsupported-declaration) | `unsupported` | `unsupported` | `TestS183NamespaceNegativeRejects/ambient-namespace-value` (negative) |
 | `ImportDeclaration` | `import-decl.esm-and-type` | `ImportDeclaration : import type? ImportClause FromClause ; \| import ModuleSpecifier ;` (`parseImportDeclarationOrImportEqualsDeclaration`) | 相对 .ts/.d.ts、@tynel/* 与本地包的命名/默认/命名空间/类型/副作用导入 | `supported` | — | `supported` | `supported` | `TestS76DefaultExportAndExportStar` (positive) |
@@ -181,7 +181,7 @@
 | `ExportAssignment` | `export-assign.esm-default` | `ExportDeclaration : export default AssignmentExpression ;` (`parseExportAssignment`) | ESM 默认导出（export default expr） | `supported` | — | `supported` | `supported` | `TestS76DefaultExportAndExportStar` (positive) |
 | `ExportAssignment` | `export-assign.cjs-equals` | `ExportAssignment : export = Expression ;` (`parseExportAssignment`) | CommonJS 导出赋值（export = expr） | `not-targeted` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS76NegativeRejects` (negative) |
 | `EnumMember` | `enum-member.deterministic` | `EnumMember : PropertyName ( = ConstantLiteralExpression )?` (`parseEnumMember`) | 确定性数字/字符串字面量枚举成员 | `supported` | — | `supported` | `supported` | `TestS76EnumNumericAndString` (positive) |
-| `EnumMember` | `enum-member.computed` | `EnumMember : PropertyName = ComputedExpression` (`parseEnumMember`) | 运行时计算表达式初始化的枚举成员 | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS76NegativeRejects/cap-computed-enum-member` (negative) |
+| `EnumMember` | `enum-member.computed` | `EnumMember : PropertyName = ComputedExpression` (`parseEnumMember`) | 编译期常量折叠或运行时计算表达式初始化的枚举成员 | `supported` | — | `supported` | `supported` | `TestS293Wave3Expressiveness/computed-enum-members-top-level` (positive), `TestS293Wave3Expressiveness/computed-enum-members-top-level` (diff-c99) |
 
 ## 4. 完整语法树 AST 节点六层覆盖矩阵（141 项）
 
@@ -287,7 +287,7 @@
 | 264 | `ClassDeclaration` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `alloc`, `object`, `call`, `object` | `supported` | `supported` | 支持顶层类、泛型类、继承、抽象类、访问器、私有成员与 Error 子类；局部类声明按 cap.unsupported-syntax 拒绝 |
 | 265 | `InterfaceDeclaration` | Element | `supported` | `extracted` | `checked` | `erased` | `erased` | `erased` | `erased` | `erased` | 支持结构接口、泛型接口、递归接口与继承合并，编译期擦除 |
 | 266 | `TypeAliasDeclaration` | Element | `supported` | `extracted` | `checked` | `erased` | `erased` | `erased` | `erased` | `erased` | 支持类型别名、泛型别名与全部高级类型级计算，编译期擦除 |
-| 267 | `EnumDeclaration` | Element | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `number`, `string` | `supported` | `supported` | 支持顶层确定性数字/字符串 enum；const enum、计算成员、反向映射与局部 enum 拒绝 |
+| 267 | `EnumDeclaration` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `number`, `string` | `supported` | `supported` | 支持顶层确定性数字/字符串 enum；const enum、计算成员、反向映射与局部 enum 拒绝 |
 | 268 | `ModuleDeclaration` | Element | `partial` | `extracted` | `checked` | `allowed` | `lowered` | — | `supported` | `supported` | Stage 18 S18.3 落地：支持 namespace（含嵌套与同名合并，$ns$ 确定性降级）及纯类型 declare module/global/namespace；非 .d.ts 环境值声明拒绝 |
 | 269 | `ModuleBlock` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | — | `supported` | `supported` | namespace 与 declare module 的主体容器 |
 | 270 | `CaseBlock` | Element | `supported` | `extracted` | `checked` | `allowed` | `lowered` | — | `supported` | `supported` | SwitchStatement 的分支列表容器 |
@@ -326,7 +326,7 @@
 | 303 | `PropertyAssignment` | Property assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `object` | `supported` | `supported` | 对象字面量 name: value 字段初始化 |
 | 304 | `ShorthandPropertyAssignment` | Property assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `object` | `supported` | `supported` | Stage 22 S22.1a 落地：对象字面量简写属性 `{ x, y }`（含跨模块符号绑定、对象展开与判别联合上下文） |
 | 305 | `SpreadAssignment` | Property assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `field`, `object` | `supported` | `supported` | 对象字面量属性展开 {...a, ...b} |
-| 306 | `EnumMember` | Enum | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `number`, `string` | `supported` | `supported` | 确定性数字/字符串枚举成员；运行时计算成员按 cap.unsupported-syntax 拒绝 |
+| 306 | `EnumMember` | Enum | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `number`, `string` | `supported` | `supported` | 确定性数字/字符串枚举成员；运行时计算成员按 cap.unsupported-syntax 拒绝 |
 | 307 | `SourceFile` | Top-level nodes | `supported` | `extracted` | `checked` | `allowed` | `lowered` | — | `supported` | `supported` | 顶层 .ts / .d.ts 编译单元根，由适配层转换为 frontend.Facts 与模块依赖图 |
 
 ## 5. 具独立语义的 Token / 运算符 / 关键字覆盖矩阵

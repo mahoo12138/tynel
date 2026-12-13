@@ -212,7 +212,7 @@ func TestGrammarFormsIntegrity(t *testing.T) {
 		"ThrowStatement", "LiteralType", "YieldExpression",
 		"SatisfiesExpression",
 		"ModuleDeclaration", "ImportDeclaration", "NamespaceImport",
-		"EnumMember", "ObjectKeyword", "PlusPlusToken", "MinusMinusToken",
+		"ObjectKeyword", "PlusPlusToken", "MinusMinusToken",
 	} {
 		n, ok := byName[partialKind]
 		if !ok {
@@ -227,7 +227,7 @@ func TestGrammarFormsIntegrity(t *testing.T) {
 	}
 	for _, fullKind := range []string{
 		"ElementAccessExpression", "VariableDeclaration", "VariableDeclarationList", "Parameter", "TypePredicate",
-		"MethodDeclaration", "GetAccessor", "SetAccessor",
+		"MethodDeclaration", "GetAccessor", "SetAccessor", "EnumMember",
 		"IfStatement", "ForStatement", "DoStatement", "WhileStatement", "LabeledStatement",
 	} {
 		n, ok := byName[fullKind]

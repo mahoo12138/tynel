@@ -90,7 +90,7 @@ func (f *Facts) Validate() error {
 				if m.Kind != KindNumber && m.Kind != KindString {
 					return diagnostic.New(diagnostic.Internal, "facts.bad-decl", "枚举 %q 的成员 %q 类型 %q 不合法", d.Name, m.Name, m.Kind)
 				}
-				if m.Kind == KindNumber && (len(m.Bits) != 18 || !strings.HasPrefix(m.Bits, "0x")) {
+				if m.Kind == KindNumber && m.Init == nil && (len(m.Bits) != 18 || !strings.HasPrefix(m.Bits, "0x")) {
 					return diagnostic.New(diagnostic.Internal, "facts.bad-bits", "枚举 %q 的成员 %q 缺少合法位模式", d.Name, m.Name)
 				}
 			}

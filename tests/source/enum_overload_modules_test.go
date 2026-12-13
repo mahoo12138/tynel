@@ -382,9 +382,8 @@ run();
 	}
 }
 
-// TestS76NegativeRejects 验证 S7.6 负向拒绝边界：
-// const enum、非常量计算枚举成员、反向映射 Color[0]、裸枚举作值、export =、ambient 声明，
-// 以及跨模块 export * 冲突导出。
+// TestS76NegativeRejects 验证 enum 负向拒绝边界：
+// 反向映射 Color[0]、裸枚举作值、export =、ambient 声明，以及跨模块 export * 冲突导出。
 func TestS76NegativeRejects(t *testing.T) {
 	root := repoRoot(t)
 	h := ensureHost(t, root)
@@ -394,16 +393,6 @@ func TestS76NegativeRejects(t *testing.T) {
 		src  string
 		want string
 	}{
-		{
-			"const-enum",
-			`const enum Flag { A = 1, B = 2 } console.log(Flag.A);`,
-			"cap.unsupported-syntax",
-		},
-		{
-			"computed-enum-member",
-			`function getVal(): number { return 7; } enum E { A = getVal() } console.log(E.A);`,
-			"cap.unsupported-syntax",
-		},
 		{
 			"enum-reverse-mapping",
 			`enum Color { Red, Green } console.log(Color[0]);`,

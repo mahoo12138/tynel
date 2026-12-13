@@ -401,6 +401,7 @@ type checker struct {
 	refsByStart       map[int][]*frontend.Reference
 	callsByStart      map[int][]*frontend.Call
 	currentClass      int
+	currentEnum       *frontend.Declaration
 	inObjectMethod    bool
 	inStaticMethod    bool
 	inConstructor     bool
@@ -607,7 +608,7 @@ func (c *checker) node(n *frontend.Node) {
 		return
 	case "EnumDeclaration":
 		if n.Decl == 0 {
-			c.report(n.Start, "cap.unsupported-syntax", "局部 enum 不在本阶段子集内；只支持顶层 enum 声明")
+			c.report(n.Start, "cap.unsupported-syntax", "局部 enum 缺少声明身份")
 		}
 		return
 	case "Block":
@@ -1844,6 +1845,13 @@ func (c *checker) identifier(n *frontend.Node) {
 		}
 	}
 	if !ok || n.Target == 0 {
+		if n.Target == 0 && c.currentEnum != nil {
+			for i := range c.currentEnum.EnumMembers {
+				if c.currentEnum.EnumMembers[i].Name == n.Name {
+					return
+				}
+			}
+		}
 		c.report(n.Start, "cap.unknown-name", "名称 %q 不是本文件里的参数或常量", n.Name)
 		return
 	}
