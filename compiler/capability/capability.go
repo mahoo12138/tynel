@@ -584,8 +584,10 @@ func (c *checker) node(n *frontend.Node) {
 	case "ImportDeclaration":
 		for i := range n.Children {
 			if n.Children[i].Kind == "ImportAttributes" {
-				c.report(n.Children[i].Start, "cap.unsupported-syntax", "导入属性 (with / assert { ... }) 不在当前子集内")
-				return
+				if !isSupportedJsonImportAttributes(&n.Children[i]) || !strings.HasSuffix(strings.ToLower(n.Name), ".json") {
+					c.report(n.Children[i].Start, "cap.unsupported-syntax", "导入属性仅支持 .json 模块的 ES2025 with { type: \"json\" }")
+					return
+				}
 			}
 		}
 		// 命名导入、默认导入、混合导入、命名空间导入与副作用导入均由模块符号表核对。
@@ -593,8 +595,10 @@ func (c *checker) node(n *frontend.Node) {
 	case "ExportDeclaration":
 		for i := range n.Children {
 			if n.Children[i].Kind == "ImportAttributes" {
-				c.report(n.Children[i].Start, "cap.unsupported-syntax", "导出属性 (with / assert { ... }) 不在当前子集内")
-				return
+				if !isSupportedJsonImportAttributes(&n.Children[i]) || !strings.HasSuffix(strings.ToLower(n.Name), ".json") {
+					c.report(n.Children[i].Start, "cap.unsupported-syntax", "导出属性仅支持 .json 模块的 ES2025 with { type: \"json\" }")
+					return
+				}
 			}
 		}
 		// 具名导出、具名再导出、export * from 与 export * as ns from 均由模块符号表核对。

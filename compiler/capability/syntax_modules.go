@@ -463,3 +463,17 @@ func (c *checker) directFunctionCall(n *frontend.Node, decl *frontend.Declaratio
 		}
 	}
 }
+
+// isSupportedJsonImportAttributes 判断导入/导出属性是否为合法的 ES2025 `with { type: "json" }`。
+func isSupportedJsonImportAttributes(n *frontend.Node) bool {
+	if n == nil || n.Kind != "ImportAttributes" || n.Op != "with" || len(n.Children) == 0 {
+		return false
+	}
+	for i := range n.Children {
+		attr := &n.Children[i]
+		if attr.Kind != "ImportAttribute" || attr.Name != "type" || attr.Op != "json" {
+			return false
+		}
+	}
+	return true
+}

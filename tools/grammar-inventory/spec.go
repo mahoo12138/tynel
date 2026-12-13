@@ -652,12 +652,12 @@ var parseTreeSpecs = map[string]NodeSpec{
 
 	// --- Import attributes (2) ---
 	"ImportAttributes": {
-		Status: "deferred", Parser: "extracted", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.unsupported-syntax", Lowering: "rejected",
-		Notes: "Stage 22 S22.0 显式拒绝：适配层保留 ES2025 `with { ... }` / `assert { ... }` 导入属性并在能力层按 cap.unsupported-syntax 报错",
+		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "erased",
+		Notes: "Stage 30.3 落地：支持 ES2025 `with { type: \"json\" }` 静态 JSON 模块导入（编译期解析为强类型只读默认导出）",
 	},
 	"ImportAttribute": {
-		Status: "deferred", Parser: "extracted", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.unsupported-syntax", Lowering: "rejected",
-		Notes: "ImportAttributes 的单个键值项，随 ImportAttributes 按 cap.unsupported-syntax 显式拒绝",
+		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "erased",
+		Notes: "Stage 30.3 落地：提取 ImportAttributes 键值项并核对 `type: \"json\"`",
 	},
 
 	// --- Property assignments (3) ---

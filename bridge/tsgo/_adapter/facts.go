@@ -496,6 +496,42 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 	var queue []pending
 	var deferred []deferredNode
 	module := &factNode{Kind: "Block", Start: 0, Length: len(file.Text())}
+	if strings.HasSuffix(strings.ToLower(file.FileName()), ".json") {
+		if file.Statements != nil && len(file.Statements.Nodes) == 1 && ast.IsExpressionStatement(file.Statements.Nodes[0]) {
+			rootExpr := file.Statements.Nodes[0].AsExpressionStatement().Expression
+			rootType := b.typeOf(b.checker.GetTypeAtLocation(rootExpr))
+			b.nextID++
+			defaultID := b.nextID
+			bodyExpr := b.bodyNode(rootExpr)
+			start := b.startOf(rootExpr)
+			length := rootExpr.End() - start
+			b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
+				ID:       defaultID,
+				Module:   file.FileName(),
+				Exported: true,
+				Kind:     "const",
+				Name:     "default",
+				Type:     &rootType,
+				Body:     bodyExpr,
+				Start:    start,
+				Length:   length,
+			})
+			b.payload.Exports = append(b.payload.Exports, factExport{
+				Name:   "default",
+				ID:     defaultID,
+				Start:  start,
+				Length: length,
+			})
+			module.Children = append(module.Children, factNode{
+				Kind:   "Const",
+				Start:  start,
+				Length: length,
+				Decl:   defaultID,
+			})
+		}
+		b.payload.Module = module
+		return
+	}
 	for _, stmt := range file.Statements.Nodes {
 		switch {
 		case ast.IsFunctionDeclaration(stmt):
@@ -586,19 +622,20 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 			} else if ed.ExportClause.Kind == ast.KindNamespaceExport {
 				op = "namespace"
 			}
+			expSpec := ""
+			if ed.ModuleSpecifier != nil && ast.IsStringLiteralLike(ed.ModuleSpecifier) {
+				expSpec = ed.ModuleSpecifier.Text()
+			}
 			expNode := factNode{
 				Kind:     "ExportDeclaration",
+				Name:     expSpec,
 				Start:    b.startOf(stmt),
 				Length:   stmt.End() - b.startOf(stmt),
 				Op:       op,
 				TypeOnly: exportIsTypeOnly(ed),
 			}
 			if ed.Attributes != nil {
-				expNode.Children = append(expNode.Children, factNode{
-					Kind:   "ImportAttributes",
-					Start:  b.startOf(ed.Attributes),
-					Length: ed.Attributes.End() - b.startOf(ed.Attributes),
-				})
+				expNode.Children = append(expNode.Children, b.buildImportAttributesNode(ed.Attributes))
 			}
 			module.Children = append(module.Children, expNode)
 			deferred = append(deferred, deferredNode{index: index, node: stmt})
@@ -2166,6 +2203,41 @@ func (b *factBuilder) declareImport(node *ast.Node) {
 	}
 }
 
+func (b *factBuilder) buildImportAttributesNode(attrsNode *ast.Node) factNode {
+	attrs := attrsNode.AsImportAttributes()
+	tok := "assert"
+	if attrs.Token == ast.KindWithKeyword {
+		tok = "with"
+	}
+	out := factNode{
+		Kind:   "ImportAttributes",
+		Op:     tok,
+		Start:  b.startOf(attrsNode),
+		Length: attrsNode.End() - b.startOf(attrsNode),
+	}
+	if attrs.Attributes != nil {
+		for _, elemNode := range attrs.Attributes.Nodes {
+			elem := elemNode.AsImportAttribute()
+			key := ""
+			if elem.Name() != nil {
+				key = elem.Name().Text()
+			}
+			val := ""
+			if elem.Value != nil && ast.IsStringLiteralLike(elem.Value) {
+				val = elem.Value.Text()
+			}
+			out.Children = append(out.Children, factNode{
+				Kind:   "ImportAttribute",
+				Name:   key,
+				Op:     val,
+				Start:  b.startOf(elemNode),
+				Length: elemNode.End() - b.startOf(elemNode),
+			})
+		}
+	}
+	return out
+}
+
 // declareAlias 记录类型别名或接口。别名只活在类型空间，不分配运行时值。
 // Type 附带结构化摘要：对象属性、数组元素、联合成员和函数签名都能被后续阶段
 // 读取，而不是统一压成 other。
@@ -2631,6 +2703,9 @@ func (b *factBuilder) target(sym *ast.Symbol) (module, name string) {
 		file := ast.GetSourceFileOfNode(decl)
 		if file == nil {
 			continue
+		}
+		if strings.HasSuffix(strings.ToLower(file.FileName()), ".json") {
+			return b.normalizeModule(file.FileName()), "default"
 		}
 		if ast.IsExportAssignment(decl) || ast.HasSyntacticModifier(decl, ast.ModifierFlagsDefault) {
 			return b.normalizeModule(file.FileName()), "default"
@@ -4361,14 +4436,13 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 	}
 	if ast.IsImportDeclaration(node) {
 		impDecl := node.AsImportDeclaration()
+		if impDecl.ModuleSpecifier != nil && ast.IsStringLiteralLike(impDecl.ModuleSpecifier) {
+			out.Name = impDecl.ModuleSpecifier.Text()
+		}
 		out.TypeOnly = importIsTypeOnly(impDecl.ImportClause)
 		out.ImportKind = importKind(impDecl)
 		if impDecl.Attributes != nil {
-			out.Children = append(out.Children, factNode{
-				Kind:   "ImportAttributes",
-				Start:  b.startOf(impDecl.Attributes),
-				Length: impDecl.Attributes.End() - b.startOf(impDecl.Attributes),
-			})
+			out.Children = append(out.Children, b.buildImportAttributesNode(impDecl.Attributes))
 		}
 	}
 	if ast.IsExpression(node) {

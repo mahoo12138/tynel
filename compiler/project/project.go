@@ -143,7 +143,7 @@ func (r *Root) resolve(rel, what string) (File, error) {
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
 		return File{}, diagnostic.New(diagnostic.Source, "project.outside-root", "%s %q 越出项目根 %s", what, rel, r.path)
 	}
-	if !strings.HasSuffix(clean, ".ts") {
+	if !strings.HasSuffix(clean, ".ts") && !(what == "导入" && strings.HasSuffix(clean, ".json")) {
 		return File{}, diagnostic.New(diagnostic.Source, "project.non-ts", "%s %q 不是 .ts 文件", what, rel)
 	}
 

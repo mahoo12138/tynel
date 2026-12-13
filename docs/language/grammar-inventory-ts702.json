@@ -14,22 +14,22 @@
       "token": 167
     },
     "byStatus": {
-      "deferred": 22,
+      "deferred": 20,
       "erased": 36,
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
       "partial": 24,
       "rejected": 7,
-      "supported": 149
+      "supported": 151
     },
     "parseTreeByStatus": {
-      "deferred": 16,
+      "deferred": 14,
       "internal": 2,
       "not-targeted": 5,
       "partial": 18,
       "rejected": 3,
-      "supported": 97
+      "supported": 99
     },
     "semanticTokenByStatus": {
       "deferred": 6,
@@ -65,7 +65,7 @@
         "verifiedTestFuncs": 58
       }
     },
-    "gapCount": 22,
+    "gapCount": 20,
     "plannedGaps": null,
     "deferredGaps": [
       "BigIntLiteral",
@@ -87,9 +87,7 @@
       "JsxAttributes",
       "JsxSpreadAttribute",
       "JsxExpression",
-      "JsxNamespacedName",
-      "ImportAttributes",
-      "ImportAttribute"
+      "JsxNamespacedName"
     ],
     "rejectedNodes": [
       "EqualsEqualsToken",
@@ -3138,7 +3136,11 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "sourceLocations": {},
+      "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ]
+      },
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -11209,25 +11211,25 @@
       "name": "ImportAttributes",
       "group": "parse-tree",
       "section": "Import attributes",
-      "status": "deferred",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
-        "sema": "unhandled",
-        "capability": "rejected",
-        "diagCode": "cap.unsupported-syntax",
-        "lowering": "rejected",
-        "gofork": "unsupported",
-        "c99": "unsupported"
+        "sema": "checked",
+        "capability": "allowed",
+        "lowering": "erased",
+        "gofork": "erased",
+        "c99": "erased"
       },
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
         "capability": [
-          "compiler/capability/capability.go"
+          "compiler/capability/capability.go",
+          "compiler/capability/syntax_modules.go"
         ]
       },
-      "notes": "Stage 22 S22.0 显式拒绝：适配层保留 ES2025 `with { ... }` / `assert { ... }` 导入属性并在能力层按 cap.unsupported-syntax 报错"
+      "notes": "Stage 30.3 落地：支持 ES2025 `with { type: \"json\" }` 静态 JSON 模块导入（编译期解析为强类型只读默认导出）"
     },
     {
       "id": 302,
@@ -11235,18 +11237,24 @@
       "name": "ImportAttribute",
       "group": "parse-tree",
       "section": "Import attributes",
-      "status": "deferred",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
-        "sema": "unhandled",
-        "capability": "rejected",
-        "diagCode": "cap.unsupported-syntax",
-        "lowering": "rejected",
-        "gofork": "unsupported",
-        "c99": "unsupported"
+        "sema": "checked",
+        "capability": "allowed",
+        "lowering": "erased",
+        "gofork": "erased",
+        "c99": "erased"
       },
-      "sourceLocations": {},
-      "notes": "ImportAttributes 的单个键值项，随 ImportAttributes 按 cap.unsupported-syntax 显式拒绝"
+      "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ],
+        "capability": [
+          "compiler/capability/syntax_modules.go"
+        ]
+      },
+      "notes": "Stage 30.3 落地：提取 ImportAttributes 键值项并核对 `type: \"json\"`"
     },
     {
       "id": 303,

@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/diagnostic"
 	"github.com/Mahoo12138/tynel/compiler/project"
@@ -97,6 +98,9 @@ func Load(resolver project.Resolver, entry project.File, scan Scanner) (*Graph, 
 		}
 		seen[file.Path] = true
 		g.Files = append(g.Files, file)
+		if strings.HasSuffix(strings.ToLower(file.Path), ".json") {
+			return nil
+		}
 
 		imports, err := scan.Imports(file)
 		if err != nil {

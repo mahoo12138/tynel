@@ -192,6 +192,7 @@ func Open(opts Options) (*Session, error) {
 		UseUnknownInCatchVariables: core.TSFalse,
 		NoEmit:                     core.TSTrue,
 		AllowImportingTsExtensions: core.TSTrue,
+		ResolveJsonModule:          core.TSTrue,
 	}
 	stdlibByFile := make(map[string]string, len(opts.Stdlib))
 	normPaths := make(map[string]string, len(opts.Paths))

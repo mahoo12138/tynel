@@ -22,10 +22,10 @@
 
 | 状态 | 数量 | 含义 |
 | --- | ---: | --- |
-| `supported` | 97 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
+| `supported` | 99 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
 | `partial` | 18 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
 | `planned` | 0 | 已识别的真实语法缺口，纳入当前路线图收敛候选 |
-| `deferred` | 16 | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型） |
+| `deferred` | 14 | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型） |
 | `rejected` | 3 | 明确永久拒绝的安全/静态性红线（`as`、`<T>x`、`x!`） |
 | `not-targeted` | 5 | 永久不纳入目标的 JS/CJS 历史语法（`with`、`delete`、`import = require`、`export as namespace`） |
 | `internal` | 2 | 上游合成或错误恢复占位节点（`SyntheticExpression`、`MissingDeclaration`） |
@@ -60,8 +60,6 @@
 | `JsxSpreadAttribute` | `JSX` | `cap.unsupported-syntax` | JSX/TSX 展开属性 {...props}，延期至独立 RFC |
 | `JsxExpression` | `JSX` | `cap.unsupported-syntax` | JSX/TSX 内嵌表达式 {expr}，延期至独立 RFC |
 | `JsxNamespacedName` | `JSX` | `cap.unsupported-syntax` | JSX/TSX 命名空间标签 ns:tag，延期至独立 RFC |
-| `ImportAttributes` | `Import attributes` | `cap.unsupported-syntax` | Stage 22 S22.0 显式拒绝：适配层保留 ES2025 `with { ... }` / `assert { ... }` 导入属性并在能力层按 cap.unsupported-syntax 报错 |
-| `ImportAttribute` | `Import attributes` | `cap.unsupported-syntax` | ImportAttributes 的单个键值项，随 ImportAttributes 按 cap.unsupported-syntax 显式拒绝 |
 
 ## 3. 多上下文 AST Kind 的 Grammar Form 细粒度矩阵（46 个 Kind / 114 条 Form）
 
@@ -320,8 +318,8 @@
 | 298 | `DefaultClause` | Clauses | `supported` | `extracted` | `checked` | `allowed` | `lowered` | — | `supported` | `supported` | switch default 分支子句 |
 | 299 | `HeritageClause` | Clauses | `supported` | `extracted` | `checked` | `allowed` | `lowered` | — | `supported` | `supported` | 类 extends 单继承与 implements 接口约束子句 |
 | 300 | `CatchClause` | Clauses | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `try`, `error` | `supported` | `supported` | try/catch 的 catch 子句（含可选绑定变量） |
-| 301 | `ImportAttributes` | Import attributes | `deferred` | `extracted` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | Stage 22 S22.0 显式拒绝：适配层保留 ES2025 `with { ... }` / `assert { ... }` 导入属性并在能力层按 cap.unsupported-syntax 报错 |
-| 302 | `ImportAttribute` | Import attributes | `deferred` | `extracted` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | ImportAttributes 的单个键值项，随 ImportAttributes 按 cap.unsupported-syntax 显式拒绝 |
+| 301 | `ImportAttributes` | Import attributes | `supported` | `extracted` | `checked` | `allowed` | `erased` | `erased` | `erased` | `erased` | Stage 30.3 落地：支持 ES2025 `with { type: "json" }` 静态 JSON 模块导入（编译期解析为强类型只读默认导出） |
+| 302 | `ImportAttribute` | Import attributes | `supported` | `extracted` | `checked` | `allowed` | `erased` | `erased` | `erased` | `erased` | Stage 30.3 落地：提取 ImportAttributes 键值项并核对 `type: "json"` |
 | 303 | `PropertyAssignment` | Property assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `object` | `supported` | `supported` | 对象字面量 name: value 字段初始化 |
 | 304 | `ShorthandPropertyAssignment` | Property assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `object` | `supported` | `supported` | Stage 22 S22.1a 落地：对象字面量简写属性 `{ x, y }`（含跨模块符号绑定、对象展开与判别联合上下文） |
 | 305 | `SpreadAssignment` | Property assignments | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `field`, `object` | `supported` | `supported` | 对象字面量属性展开 {...a, ...b} |
