@@ -235,9 +235,9 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Notes: "Stage 28 Wave 3 扩展支持泛型函数与泛型类方法调用点 ...args 展开与类型推断",
 		},
 		{
-			ID: "spread.generic-or-stdlib-call", Form: "generic-or-stdlib-call-spread", Context: "标准库原生调用点展开（泛型调用已支持）",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "泛型函数调用展开已于 Stage 28 Wave 3 落地；标准库原生 ABI 绑定因定长签名暂不支持调用点展开",
+			ID: "spread.generic-or-stdlib-call", Form: "generic-or-stdlib-call-spread", Context: "泛型函数与标准库原生调用点定长元组展开",
+			Status: "supported", NIRAlternatives: []string{nir.OpCall, nir.OpNative},
+			Notes: "Stage 28.3 落地泛型调用点展开；Stage 30.2 补齐 @tynel/* 普通与泛型标准库原生调用点定长元组展开（GoFork + C99 全支持）",
 		},
 	},
 	"OmittedExpression": {

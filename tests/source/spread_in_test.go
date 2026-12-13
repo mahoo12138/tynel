@@ -686,11 +686,6 @@ func TestS75NegativeRejects(t *testing.T) {
 			`const xs: [number] = [1]; console.log(...xs);`,
 			"cap.unsupported-syntax",
 		},
-		{
-			"spread-in-stdlib-call",
-			`import { abs } from "@tynel/math"; const xs: [number] = [-3]; console.log(abs(...xs));`,
-			"cap.unsupported-syntax",
-		},
 	}
 	for _, tc := range capCases {
 		t.Run("cap-"+tc.name, func(t *testing.T) {

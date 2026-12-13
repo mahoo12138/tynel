@@ -82,13 +82,40 @@ func (c *checker) checkStdlibCall(call *frontend.Call) {
 	if !ok {
 		return
 	}
+	callArgs := call.Arguments
 	if call.HasSpread {
-		c.report(call.Start, "sema.unsupported-spread", "标准库调用 %q 暂不支持展开实参（...）", call.CalleeName)
-		return
+		callNode := c.callNodes[call.Start]
+		if callNode == nil || len(callNode.Children) < 2 {
+			c.report(call.Start, "sema.unsupported-spread", "标准库调用 %q 无法解析展开实参", call.CalleeName)
+			return
+		}
+		flat := make([]frontend.Type, 0, len(callNode.Children)-1)
+		for i := 1; i < len(callNode.Children); i++ {
+			argNode := &callNode.Children[i]
+			if argNode.Kind != "SpreadElement" {
+				if argNode.Type != nil {
+					flat = append(flat, *argNode.Type)
+				} else {
+					flat = append(flat, frontend.Type{Kind: frontend.KindAny})
+				}
+				continue
+			}
+			if len(argNode.Children) != 1 || argNode.Children[0].Type == nil {
+				c.report(argNode.Start, "sema.unsupported-spread", "标准库调用 %q 的展开实参缺少类型摘要", call.CalleeName)
+				return
+			}
+			resolved := c.eval.Resolve(argNode.Children[0].Type)
+			if resolved == nil || resolved.Kind != frontend.KindTuple {
+				c.report(argNode.Start, "sema.unsupported-spread", "标准库调用 %q 的固定参数位置只支持展开定长元组", call.CalleeName)
+				return
+			}
+			flat = append(flat, resolved.Elements...)
+		}
+		callArgs = flat
 	}
 	wantCount := binding.ParamCount()
-	if len(call.Arguments) != wantCount {
-		c.report(call.Start, "sema.arg-count", "标准库调用 %q 期望 %d 个实参，实际传入 %d 个", call.CalleeName, wantCount, len(call.Arguments))
+	if len(callArgs) != wantCount {
+		c.report(call.Start, "sema.arg-count", "标准库调用 %q 期望 %d 个实参，实际传入 %d 个", call.CalleeName, wantCount, len(callArgs))
 		return
 	}
 	if binding.ResultSpec == "" && len(binding.ParamSpecs) == 0 && len(binding.TypeParams) == 0 {
@@ -97,7 +124,7 @@ func (c *checker) checkStdlibCall(call *frontend.Call) {
 			if expected == nil {
 				continue
 			}
-			got := &call.Arguments[idx]
+			got := &callArgs[idx]
 			if !c.eval.AssignableTo(got, expected) {
 				c.report(call.Start, "sema.type-mismatch", "标准库调用 %q 第 %d 个实参类型 %s 不能赋值给形参类型 %s",
 					call.CalleeName, idx+1, got.String(), expected.String())
@@ -117,9 +144,9 @@ func (c *checker) checkStdlibCall(call *frontend.Call) {
 
 	var subst map[string]frontend.Type
 	if len(binding.TypeParams) > 0 {
-		argPtrs := make([]*frontend.Type, len(call.Arguments))
-		for i := range call.Arguments {
-			argPtrs[i] = &call.Arguments[i]
+		argPtrs := make([]*frontend.Type, len(callArgs))
+		for i := range callArgs {
+			argPtrs[i] = &callArgs[i]
 		}
 		var callRes *frontend.Type
 		if call.Result.Kind != "" && call.Result.Kind != frontend.KindAny {
@@ -134,7 +161,7 @@ func (c *checker) checkStdlibCall(call *frontend.Call) {
 	}
 
 	for idx, pat := range paramPats {
-		got := &call.Arguments[idx]
+		got := &callArgs[idx]
 		if !c.argMatchesNativePattern(got, pat, subst) {
 			c.report(call.Start, "sema.type-mismatch", "标准库调用 %q 第 %d 个实参类型 %s 与期望参数类型不匹配",
 				call.CalleeName, idx+1, got.String())

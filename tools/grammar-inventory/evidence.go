@@ -198,7 +198,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/stage28_wave3_test.go", Test: "TestS283Wave3Expressiveness", Subtest: "generic-spread-call", Kind: "positive"},
 	},
 	"spread.generic-or-stdlib-call": {
-		{File: "tests/source/spread_in_test.go", Test: "TestS75NegativeRejects", Subtest: "cap-spread-in-stdlib-call", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage30_wave2_test.go", Test: "TestS302Wave2StdlibSpread", Subtest: "stdlib-native-tuple-spread", Kind: "positive"},
+		{File: "tests/source/stage30_wave2_test.go", Test: "TestS302Wave2StdlibSpread", Subtest: "stdlib-generic-tuple-spread", Kind: "diff-c99"},
 	},
 
 	// OmittedExpression

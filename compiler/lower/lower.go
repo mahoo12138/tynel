@@ -4321,22 +4321,60 @@ func (l *lowerer) nativeCall(n *frontend.Node, nativeID string, sc *scope, depth
 		return nil, nil, l.fail(n.Start, "lower.unknown-callee", "原生绑定 %q 返回模式无效：%v", nativeID, err)
 	}
 	args := n.Children[1:]
-	if len(args) != len(paramPats) {
+	hasSpread := hasSpreadNode(args)
+	var flatArgTypes []*frontend.Type
+	if hasSpread {
+		flatArgTypes = make([]*frontend.Type, 0, len(paramPats))
+		for i := range args {
+			arg := &args[i]
+			if arg.Kind != "SpreadElement" {
+				if arg.Type == nil {
+					return nil, nil, l.fail(arg.Start, "lower.bad-type", "原生调用 %q 实参缺少类型摘要", nativeID)
+				}
+				resolved, err := l.substituteCurrent(l.facts.ResolveType(arg.Type))
+				if err != nil {
+					return nil, nil, l.fail(arg.Start, "lower.bad-type", "原生调用 %q 实参：%v", nativeID, err)
+				}
+				flatArgTypes = append(flatArgTypes, resolved)
+				continue
+			}
+			if len(arg.Children) != 1 || arg.Children[0].Type == nil {
+				return nil, nil, l.fail(arg.Start, "lower.bad-type", "原生调用 %q 展开实参缺少类型摘要", nativeID)
+			}
+			resolved, err := l.substituteCurrent(l.facts.ResolveType(arg.Children[0].Type))
+			if err != nil {
+				return nil, nil, l.fail(arg.Start, "lower.bad-type", "原生调用 %q 展开实参：%v", nativeID, err)
+			}
+			if resolved.Kind != frontend.KindTuple {
+				return nil, nil, l.fail(arg.Start, "lower.bad-type", "原生调用 %q 固定参数只支持展开定长元组", nativeID)
+			}
+			for mi := range resolved.Elements {
+				m := resolved.Elements[mi]
+				flatArgTypes = append(flatArgTypes, &m)
+			}
+		}
+		if len(flatArgTypes) != len(paramPats) {
+			return nil, nil, l.fail(n.Start, "lower.bad-arity", "原生调用 %q 展开后给了 %d 个实参，声明需要 %d 个", nativeID, len(flatArgTypes), len(paramPats))
+		}
+	} else if len(args) != len(paramPats) {
 		return nil, nil, l.fail(n.Start, "lower.bad-arity", "原生调用 %q 给了 %d 个实参，声明需要 %d 个", nativeID, len(args), len(paramPats))
 	}
 	var subst map[string]frontend.Type
 	var typeArgs []int
 	if len(binding.TypeParams) > 0 {
-		argTypes := make([]*frontend.Type, len(args))
-		for i := range args {
-			if args[i].Type == nil {
-				return nil, nil, l.fail(args[i].Start, "lower.bad-type", "原生调用 %q 实参缺少类型摘要", nativeID)
+		argTypes := flatArgTypes
+		if !hasSpread {
+			argTypes = make([]*frontend.Type, len(args))
+			for i := range args {
+				if args[i].Type == nil {
+					return nil, nil, l.fail(args[i].Start, "lower.bad-type", "原生调用 %q 实参缺少类型摘要", nativeID)
+				}
+				resolved, err := l.substituteCurrent(l.facts.ResolveType(args[i].Type))
+				if err != nil {
+					return nil, nil, l.fail(args[i].Start, "lower.bad-type", "原生调用 %q 实参：%v", nativeID, err)
+				}
+				argTypes[i] = resolved
 			}
-			resolved, err := l.substituteCurrent(l.facts.ResolveType(args[i].Type))
-			if err != nil {
-				return nil, nil, l.fail(args[i].Start, "lower.bad-type", "原生调用 %q 实参：%v", nativeID, err)
-			}
-			argTypes[i] = resolved
 		}
 		var callResult *frontend.Type
 		if n.Type != nil {
@@ -4377,7 +4415,11 @@ func (l *lowerer) nativeCall(n *frontend.Node, nativeID string, sc *scope, depth
 	paramIDs := make([]int, len(paramPats))
 	for i, pat := range paramPats {
 		if patternHasJsonValue(pat) {
-			if args[i].Type != nil {
+			if hasSpread {
+				if flatArgTypes[i] != nil {
+					_, _ = l.types.id(flatArgTypes[i])
+				}
+			} else if args[i].Type != nil {
 				_, _ = l.types.id(args[i].Type)
 			}
 			jvID := l.types.findOrCreateJsonValueID()
@@ -4413,7 +4455,13 @@ func (l *lowerer) nativeCall(n *frontend.Node, nativeID string, sc *scope, depth
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "原生调用 %q 返回类型：%v", nativeID, err)
 		}
 	}
-	exprs, pre, err := l.callArguments(args, paramIDs, sc, depth)
+	var exprs []nir.Expr
+	var pre []nir.Stmt
+	if hasSpread {
+		exprs, pre, err = l.lowerCallArgsWithSpread(args, paramIDs, nil, nil, -1, sc, depth, n.Start)
+	} else {
+		exprs, pre, err = l.callArguments(args, paramIDs, sc, depth)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

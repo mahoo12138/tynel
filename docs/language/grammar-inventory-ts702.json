@@ -19,17 +19,17 @@
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
-      "partial": 25,
+      "partial": 24,
       "rejected": 7,
-      "supported": 148
+      "supported": 149
     },
     "parseTreeByStatus": {
       "deferred": 16,
       "internal": 2,
       "not-targeted": 5,
-      "partial": 19,
+      "partial": 18,
       "rejected": 3,
-      "supported": 96
+      "supported": 97
     },
     "semanticTokenByStatus": {
       "deferred": 6,
@@ -41,13 +41,13 @@
       "totalForms": 114,
       "multiFormKinds": 46,
       "byStatus": {
-        "deferred": 4,
+        "deferred": 3,
         "not-targeted": 1,
         "rejected": 21,
-        "supported": 88
+        "supported": 89
       },
-      "supportedForms": 88,
-      "restrictedForms": 26,
+      "supportedForms": 89,
+      "restrictedForms": 25,
       "productions": {
         "totalMappings": 115,
         "formsWithProductions": 114,
@@ -55,14 +55,14 @@
         "verifiedParserFuncs": 43
       },
       "evidence": {
-        "totalBindings": 177,
-        "subtestBindings": 104,
+        "totalBindings": 178,
+        "subtestBindings": 105,
         "formsWithEvidence": 114,
-        "positiveBindings": 105,
-        "negativeBindings": 29,
-        "diffC99Bindings": 42,
-        "verifiedTestFiles": 37,
-        "verifiedTestFuncs": 57
+        "positiveBindings": 106,
+        "negativeBindings": 28,
+        "diffC99Bindings": 43,
+        "verifiedTestFiles": 38,
+        "verifiedTestFuncs": 58
       }
     },
     "gapCount": 22,
@@ -7546,7 +7546,7 @@
       "name": "SpreadElement",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -7603,12 +7603,14 @@
         {
           "id": "spread.generic-or-stdlib-call",
           "form": "generic-or-stdlib-call-spread",
-          "context": "标准库原生调用点展开（泛型调用已支持）",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "context": "泛型函数与标准库原生调用点定长元组展开",
+          "status": "supported",
+          "nirAlternatives": [
+            "call",
+            "native"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "Arguments : ( ... AssignmentExpression ) (Generic / Native Callee)",
@@ -7618,14 +7620,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/spread_in_test.go",
-              "test": "TestS75NegativeRejects",
-              "subtest": "cap-spread-in-stdlib-call",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage30_wave2_test.go",
+              "test": "TestS302Wave2StdlibSpread",
+              "subtest": "stdlib-native-tuple-spread",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage30_wave2_test.go",
+              "test": "TestS302Wave2StdlibSpread",
+              "subtest": "stdlib-generic-tuple-spread",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "泛型函数调用展开已于 Stage 28 Wave 3 落地；标准库原生 ABI 绑定因定长签名暂不支持调用点展开"
+          "notes": "Stage 28.3 落地泛型调用点展开；Stage 30.2 补齐 @tynel/* 普通与泛型标准库原生调用点定长元组展开（GoFork + C99 全支持）"
         }
       ],
       "sourceLocations": {
@@ -7633,7 +7640,8 @@
           "bridge/tsgo/_adapter/facts.go"
         ],
         "sema": [
-          "compiler/sema/check.go"
+          "compiler/sema/check.go",
+          "compiler/sema/stdlib_check.go"
         ],
         "capability": [
           "compiler/capability/capability.go",

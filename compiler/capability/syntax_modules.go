@@ -324,9 +324,6 @@ func (c *checker) namespaceCall(n, callee *frontend.Node, args []frontend.Node) 
 			return true
 		}
 		if decl.Kind == frontend.DeclStdlib {
-			if !c.checkNoSpreadArgs(args) {
-				return true
-			}
 			if mod, exp, ok := stdlib.LookupExport(decl.Module, decl.Name); ok {
 				c.stdlibCall(n, mod, exp, args)
 				return true
@@ -337,9 +334,6 @@ func (c *checker) namespaceCall(n, callee *frontend.Node, args []frontend.Node) 
 	if len(callee.Children) == 1 && callee.Children[0].Kind == "Identifier" && callee.Children[0].Target == 0 {
 		if modPath, ok := c.namespaces[callee.Children[0].Name]; ok {
 			if mod, ok := stdlib.Lookup(modPath); ok {
-				if !c.checkNoSpreadArgs(args) {
-					return true
-				}
 				exp, found := mod.Export(callee.Name)
 				if !found {
 					c.report(n.Start, "cap.unknown-callee", "标准库模块 %s 没有导出 %q", mod.Specifier, callee.Name)
@@ -354,9 +348,6 @@ func (c *checker) namespaceCall(n, callee *frontend.Node, args []frontend.Node) 
 	}
 	if ref, ok := c.crossModuleNamespaceRef(callee); ok {
 		if mod, exp, isStd := stdlib.LookupExport(ref.TargetModule, ref.TargetName); isStd {
-			if !c.checkNoSpreadArgs(args) {
-				return true
-			}
 			c.stdlibCall(n, mod, exp, args)
 			return true
 		}

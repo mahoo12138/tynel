@@ -14,16 +14,16 @@
 | 词法 Token / 运算符 / 关键字（`token`） | 167 | 含字面量、运算符、赋值、关键字与 Trivia |
 | JSDoc 节点（`jsdoc`） | 36 | 编译期擦除，供 `docgen` / `lsp` 消费 |
 | 上游内部合成节点（`internal`） | 7 | `SyntaxList`、错误恢复与转换器内部节点 |
-| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`88` 项 `supported`、`26` 项受限/拒绝/延期） |
+| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`89` 项 `supported`、`25` 项受限/拒绝/延期） |
 | 上游语法产生式映射数 | 115 | 覆盖 114/114 条 Form（`115` 条规范产生式，AST 核验 `43` 个 `typescript-go` 解析方法） |
-| 可执行测试证据绑定数 | 177 | 覆盖 114/114 条 Form（`105` 正向、`29` 负向、`42` C99 差分、`104` 条用例级 subtest 绑定；AST 核验 37 个测试文件 / 57 个测试函数） |
+| 可执行测试证据绑定数 | 178 | 覆盖 114/114 条 Form（`106` 正向、`28` 负向、`43` C99 差分、`105` 条用例级 subtest 绑定；AST 核验 38 个测试文件 / 58 个测试函数） |
 
 ### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）
 
 | 状态 | 数量 | 含义 |
 | --- | ---: | --- |
-| `supported` | 96 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
-| `partial` | 19 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
+| `supported` | 97 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
+| `partial` | 18 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
 | `planned` | 0 | 已识别的真实语法缺口，纳入当前路线图收敛候选 |
 | `deferred` | 16 | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型） |
 | `rejected` | 3 | 明确永久拒绝的安全/静态性红线（`as`、`<T>x`、`x!`） |
@@ -126,7 +126,7 @@
 | `YieldExpression` | `yield-expr.value-and-delegate` | `YieldExpression : yield *? AssignmentExpression?` (`parseYieldExpression`) | 同步/异步生成器内的 yield 与 yield* 委托 | `supported` | — | `supported` | `supported` | `TestPhase3CIteratorsAndGeneratorsEndToEnd` (positive) |
 | `YieldExpression` | `yield-expr.next-arg` | `YieldExpression : Generator.next(value) Bidirectional Resume` (`parseYieldExpression`) | Generator.next(arg) 双向传参恢复 yield 值 | `deferred` | `capability` (cap.arg-count) | `unsupported` | `unsupported` | `TestS185AsyncIteratorRejections` (negative) |
 | `SpreadElement` | `spread.array-tuple-and-call` | `SpreadElement : ... AssignmentExpression (ArrayLiteral / Arguments)` (`parseSpreadElement`) | 数组/元组字面量、普通函数与泛型函数调用点展开 | `supported` | — | `supported` | `supported` | `TestS75ArrayAndTupleSpreadNodeDiff` (positive), `TestS75CallSpreadNodeDiff` (positive), `TestS283Wave3Expressiveness/generic-spread-call` (positive) |
-| `SpreadElement` | `spread.generic-or-stdlib-call` | `Arguments : ( ... AssignmentExpression ) (Generic / Native Callee)` (`parseSpreadElement`) | 标准库原生调用点展开（泛型调用已支持） | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS75NegativeRejects/cap-spread-in-stdlib-call` (negative) |
+| `SpreadElement` | `spread.generic-or-stdlib-call` | `Arguments : ( ... AssignmentExpression ) (Generic / Native Callee)` (`parseSpreadElement`) | 泛型函数与标准库原生调用点定长元组展开 | `supported` | — | `supported` | `supported` | `TestS302Wave2StdlibSpread/stdlib-native-tuple-spread` (positive), `TestS302Wave2StdlibSpread/stdlib-generic-tuple-spread` (diff-c99) |
 | `OmittedExpression` | `omitted.array-destructuring-hole` | `ArrayBindingPattern : [ Elision BindingElementList? ]` (`parseArrayBindingElement`) | 数组解构空槽（const [, b] = arr） | `supported` | — | `supported` | `supported` | `TestPhase3ADestructuringRestAndAssertionsEndToEnd` (positive) |
 | `OmittedExpression` | `omitted.sparse-array-hole` | `ElementList : Elision AssignmentExpression` (`parseArgumentOrArrayLiteralElement`) | 数组字面量稀疏空槽（[1, , 2]） | `rejected` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS75NegativeRejects` (negative) |
 | `MetaProperty` | `meta-prop.new-target` | `NewTarget : new . target (In Constructor)` (`parseNewExpressionOrNewDotTarget`) | 类构造器内的 new.target 元属性 | `supported` | — | `supported` | `supported` | `TestDynamicNewCallInstanceofAndNewTarget` (positive) |
@@ -250,7 +250,7 @@
 | 228 | `ConditionalExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `select` | `supported` | `supported` | 三元条件表达式 cond ? a : b，未选中分支不求值 |
 | 229 | `TemplateExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `concat`, `string`, `toString` | `supported` | `supported` | 模板字符串插值（含字符串与数值/布尔 OpToString 转换），GoFork 与 C99 双后端全支持 |
 | 230 | `YieldExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `object`, `setField`, `while` | `supported` | `supported` | 支持同步/异步生成器内的 yield 与 yield* 委托；Generator.next(arg) 双向传参仍按 cap.arg-count 拒绝 |
-| 231 | `SpreadElement` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `array`, `tuple`, `call` | `supported` | `supported` | 支持数组字面量、元组字面量与普通函数调用点展开；泛型函数/标准库原生调用点展开仍拒绝 |
+| 231 | `SpreadElement` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `array`, `tuple`, `call` | `supported` | `supported` | 支持数组字面量、元组字面量与普通函数调用点展开；泛型函数/标准库原生调用点展开仍拒绝 |
 | 232 | `ClassExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `class`, `construct`, `constructor` | `supported` | `supported` | Stage 23 落地：支持表达式位置类定义、闭包捕获（含可变 let 堆装箱）、静态初始化块及循环求值动态唯一类 ID（ADR 0010） |
 | 233 | `OmittedExpression` | Expression | `partial` | `extracted` | `passthrough` | `conditional (cap.unsupported-syntax)` | `lowered` | — | `supported` | `supported` | 数组解构空槽 [, b] 已支持；数组字面量稀疏空槽 [1, , 2] 按 cap.unsupported-syntax 拒绝 |
 | 234 | `ExpressionWithTypeArguments` | Expression | `supported` | `extracted` | `checked` | `allowed` | `erased` | `erased` | `erased` | `erased` | 用于类 extends Base<T> 与 implements Iface<T> 继承子句 |

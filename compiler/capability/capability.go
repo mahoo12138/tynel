@@ -1982,15 +1982,46 @@ func (c *checker) stdlibCall(n *frontend.Node, mod *stdlib.Module, exp stdlib.Ex
 		c.report(n.Start, "cap.unknown-callee", "原生绑定 %q 返回模式无效：%v", binding.ID, err)
 		return
 	}
-	if len(args) != len(paramPats) {
+	hasSpread := hasSpreadArg(args)
+	var flatArgTypes []*frontend.Type
+	if hasSpread {
+		flatArgTypes = make([]*frontend.Type, 0, len(paramPats))
+		for i := range args {
+			arg := &args[i]
+			if arg.Kind != "SpreadElement" {
+				flatArgTypes = append(flatArgTypes, arg.Type)
+				continue
+			}
+			if len(arg.Children) != 1 || arg.Children[0].Type == nil {
+				c.report(arg.Start, "cap.bad-type", "调用 %q 的展开实参缺少表达式或类型摘要", exp.Name)
+				return
+			}
+			resolved := c.facts.ResolveType(arg.Children[0].Type)
+			if resolved.Kind != frontend.KindTuple {
+				c.report(arg.Start, "cap.unsupported-syntax", "标准库调用 %q 的固定参数位置只支持展开定长元组，实际为 %s", exp.Name, describeType(resolved))
+				return
+			}
+			for mi := range resolved.Elements {
+				m := resolved.Elements[mi]
+				flatArgTypes = append(flatArgTypes, &m)
+			}
+		}
+		if len(flatArgTypes) != len(paramPats) {
+			c.report(n.Start, "cap.arg-count", "调用 %q 展开后给了 %d 个实参，标准库签名需要 %d 个", exp.Name, len(flatArgTypes), len(paramPats))
+			return
+		}
+	} else if len(args) != len(paramPats) {
 		c.report(n.Start, "cap.arg-count", "调用 %q 给了 %d 个实参，标准库签名需要 %d 个", exp.Name, len(args), len(paramPats))
 		return
 	}
 	var subst map[string]frontend.Type
 	if len(binding.TypeParams) > 0 {
-		argTypes := make([]*frontend.Type, len(args))
-		for i := range args {
-			argTypes[i] = args[i].Type
+		argTypes := flatArgTypes
+		if !hasSpread {
+			argTypes = make([]*frontend.Type, len(args))
+			for i := range args {
+				argTypes[i] = args[i].Type
+			}
 		}
 		var ok bool
 		subst, ok = frontend.InferNativeTypeParams(c.facts, binding.TypeParams, paramPats, resultPat, argTypes, n.Type)
@@ -2009,23 +2040,40 @@ func (c *checker) stdlibCall(n *frontend.Node, mod *stdlib.Module, exp stdlib.Ex
 			}
 		}
 	}
-	for i := range args {
-		if patternHasJsonValue(paramPats[i]) {
-			c.valueNode(&args[i], "调用 "+exp.Name+" 的实参")
-			if args[i].Type != nil {
-				if reason := c.valueProblem(args[i].Type, 0); reason != "" {
-					c.report(args[i].Start, "cap.bad-type", "调用 %q 的实参类型%s", exp.Name, reason)
-				}
+	if hasSpread {
+		paramTypes := make([]*frontend.Type, len(paramPats))
+		for i := range paramPats {
+			if patternHasJsonValue(paramPats[i]) {
+				paramTypes[i] = flatArgTypes[i]
+				continue
 			}
-			continue
+			want, err := frontend.InstantiateNativePattern(paramPats[i], subst)
+			if err != nil {
+				c.report(n.Start, "cap.bad-type", "调用 %q 的第 %d 个实参类型：%v", exp.Name, i+1, err)
+				return
+			}
+			paramTypes[i] = want
 		}
-		want, err := frontend.InstantiateNativePattern(paramPats[i], subst)
-		if err != nil {
-			c.report(args[i].Start, "cap.bad-type", "调用 %q 的第 %d 个实参类型：%v", exp.Name, i+1, err)
-			return
+		c.checkCallArgsWithSpread(n, paramTypes, nil, nil, -1, nil, exp.Name, args)
+	} else {
+		for i := range args {
+			if patternHasJsonValue(paramPats[i]) {
+				c.valueNode(&args[i], "调用 "+exp.Name+" 的实参")
+				if args[i].Type != nil {
+					if reason := c.valueProblem(args[i].Type, 0); reason != "" {
+						c.report(args[i].Start, "cap.bad-type", "调用 %q 的实参类型%s", exp.Name, reason)
+					}
+				}
+				continue
+			}
+			want, err := frontend.InstantiateNativePattern(paramPats[i], subst)
+			if err != nil {
+				c.report(args[i].Start, "cap.bad-type", "调用 %q 的第 %d 个实参类型：%v", exp.Name, i+1, err)
+				return
+			}
+			c.typedValue(&args[i], want, "调用 "+exp.Name+" 的实参")
+			c.checkSameShape(&args[i], want, "调用 "+exp.Name+" 的实参")
 		}
-		c.typedValue(&args[i], want, "调用 "+exp.Name+" 的实参")
-		c.checkSameShape(&args[i], want, "调用 "+exp.Name+" 的实参")
 	}
 	if patternHasJsonValue(resultPat) {
 		if n.Type != nil {
@@ -2097,9 +2145,7 @@ func (c *checker) call(n *frontend.Node) {
 		}
 		if !ok || callee.Target == 0 {
 			if mod, exp, ok := c.stdlibUse(n, callee.Name); ok {
-				if c.checkNoSpreadArgs(args) {
-					c.stdlibCall(n, mod, exp, args)
-				}
+				c.stdlibCall(n, mod, exp, args)
 				return
 			}
 			if c.crossModuleUse(n, callee.Name) {
