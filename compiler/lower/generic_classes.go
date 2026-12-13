@@ -100,27 +100,46 @@ func (l *lowerer) resolveGenericMethodSubst(cls, meth *frontend.Declaration, bas
 		for _, tp := range meth.TypeParams {
 			delete(paramSubst, tp)
 		}
-		if len(args) == len(meth.Parameters) {
-			params := make([]frontend.Type, 0, len(meth.Parameters))
-			actuals := make([]frontend.Type, 0, len(args))
-			for i, pid := range meth.Parameters {
-				p, ok := l.facts.Declaration(pid)
-				if !ok || p.Type == nil || args[i].Type == nil {
+		params := make([]frontend.Type, 0, len(meth.Parameters))
+		okParams := true
+		for _, pid := range meth.Parameters {
+			p, ok := l.facts.Declaration(pid)
+			if !ok || p.Type == nil {
+				okParams = false
+				break
+			}
+			pt := substitutePartialLower(p.Type, paramSubst)
+			params = append(params, *pt)
+		}
+		actuals := make([]frontend.Type, 0, len(args))
+		okArgs := okParams
+		if okArgs {
+			for i := range args {
+				atRaw := args[i].Type
+				if args[i].Kind == "SpreadElement" && len(args[i].Children) == 1 {
+					atRaw = args[i].Children[0].Type
+				}
+				if atRaw == nil {
+					okArgs = false
 					break
 				}
-				pt := substitutePartialLower(p.Type, paramSubst)
-				at, err := l.substituteCurrent(args[i].Type)
+				at, err := l.substituteCurrent(atRaw)
 				if err != nil {
 					return nil, nil, l.fail(args[i].Start, "lower.bad-type", "泛型方法 %s.%s 实参：%v", cls.Name, meth.Name, err)
 				}
-				params = append(params, *pt)
 				actuals = append(actuals, *at)
 			}
-			if len(params) == len(meth.Parameters) {
-				if inferred, ok := l.facts.InferTypeParams(params, actuals); ok {
-					for k, v := range inferred {
-						subst[k] = v
-					}
+		}
+		if okArgs {
+			var resActual *frontend.Type
+			if callRes != nil {
+				if r, err := l.substituteCurrent(callRes); err == nil {
+					resActual = r
+				}
+			}
+			if inferred, ok := l.facts.InferGenericCallTypeParams(meth, params, args, actuals, resActual); ok {
+				for k, v := range inferred {
+					subst[k] = v
 				}
 			}
 		}

@@ -514,7 +514,8 @@ func (c *checker) checkCalls() {
 		typeParams := c.facts.TypeParametersOf(decl)
 		if call.HasSpread {
 			if len(typeParams) > 0 {
-				c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 含展开实参（...），独立语义检查暂不支持", decl.Name)
+				preSubst := c.methodReceiverSubst(call, decl)
+				c.checkGenericSpreadCall(call, decl, typeParams, preSubst)
 			}
 			continue
 		}
@@ -526,6 +527,16 @@ func (c *checker) checkCalls() {
 		}
 		preSubst := c.methodReceiverSubst(call, decl)
 		if len(typeParams) > 0 {
+			if callNode := c.callNodes[call.Start]; callNode != nil && len(callNode.TypeArgs) > 0 {
+				if preSubst == nil {
+					preSubst = make(map[string]frontend.Type)
+				}
+				for i := 0; i < len(callNode.TypeArgs) && i < len(typeParams); i++ {
+					if _, exists := preSubst[typeParams[i]]; !exists {
+						preSubst[typeParams[i]] = callNode.TypeArgs[i]
+					}
+				}
+			}
 			c.checkGenericCallWithPreSubst(call, decl, typeParams, preSubst)
 			continue
 		}
@@ -617,6 +628,63 @@ func substitutePartialType(t *frontend.Type, subst map[string]frontend.Type) *fr
 		out.Result = substitutePartialType(t.Result, subst)
 	}
 	return &out
+}
+
+func (c *checker) checkGenericSpreadCall(call *frontend.Call, decl *frontend.Declaration, typeParams []string, preSubst map[string]frontend.Type) {
+	node := c.callNodes[call.Start]
+	if node == nil || len(node.Children) < 2 {
+		c.report(call.Start, "sema.unsupported-generic", "泛型调用 %q 含展开实参但缺少调用语法树节点，无法独立验证", decl.Name)
+		return
+	}
+	args := node.Children[1:]
+	params := make([]frontend.Type, 0, len(decl.Parameters))
+	for _, pid := range decl.Parameters {
+		pd, ok := c.decls[pid]
+		if !ok || pd.Type == nil {
+			return
+		}
+		pt := substitutePartialType(pd.Type, preSubst)
+		params = append(params, *pt)
+	}
+	actuals := make([]frontend.Type, 0, len(args))
+	for i := range args {
+		at := args[i].Type
+		if args[i].Kind == "SpreadElement" && len(args[i].Children) == 1 {
+			at = args[i].Children[0].Type
+		}
+		if at == nil {
+			return
+		}
+		actuals = append(actuals, *at)
+	}
+	subst, ok := c.facts.InferGenericCallTypeParams(decl, params, args, actuals, &call.Result, node.TypeArgs...)
+	if !ok {
+		c.report(call.Start, "sema.type-mismatch", "泛型展开调用 %q 的实参类型无法与形参签名统一", decl.Name)
+		return
+	}
+	for k, v := range preSubst {
+		if _, exists := subst[k]; !exists {
+			subst[k] = v
+		}
+	}
+	constraints := c.collectTypeParamConstraints(decl)
+	for _, tp := range typeParams {
+		bound, ok := subst[tp]
+		if !ok {
+			c.report(call.Start, "sema.unsupported-generic", "泛型展开调用 %q 无法推断类型参数 %q", decl.Name, tp)
+			return
+		}
+		if constraint, has := constraints[tp]; has && constraint != nil {
+			if instC, err := frontend.SubstituteType(constraint, subst); err == nil {
+				if ev, err := c.eval.Evaluate(instC); err == nil && ev != nil {
+					instC = ev
+				}
+				if !c.eval.AssignableToWithSubst(&bound, instC, subst) {
+					c.report(call.Start, "sema.generic-constraint", "类型实参 %s 不满足 %q 中类型参数 %q 的约束 %s", bound.String(), decl.Name, tp, instC.String())
+				}
+			}
+		}
+	}
 }
 
 func (c *checker) checkGenericCallWithPreSubst(call *frontend.Call, decl *frontend.Declaration, typeParams []string, preSubst map[string]frontend.Type) {
@@ -919,6 +987,17 @@ func (c *checker) checkTypePredicate(d *frontend.Declaration) {
 				}
 			}
 		}
+	case "this":
+		if d.Result != nil && c.eval.Resolve(d.Result).Kind != frontend.KindBoolean {
+			c.report(d.Start, "sema.type-mismatch", "接收者类型守卫 %q 的返回类型应为 boolean", d.Name)
+		}
+	case "asserts-this":
+		if d.Result != nil {
+			rk := c.eval.Resolve(d.Result).Kind
+			if rk != frontend.KindVoid && rk != frontend.KindNever {
+				c.report(d.Start, "sema.type-mismatch", "接收者断言方法 %q 的返回类型应为 void", d.Name)
+			}
+		}
 	}
 }
 
@@ -1168,30 +1247,47 @@ func (c *checker) extractNarrowings(cond *frontend.Node, env map[int]*frontend.T
 			}
 		}
 	case "CallExpression", "TaggedTemplateExpression":
-		if len(cond.Children) >= 2 {
+		if len(cond.Children) >= 1 {
 			var callee *frontend.Declaration
 			calleeNode := &cond.Children[0]
 			if calleeNode.Target > 0 {
 				callee = c.decls[calleeNode.Target]
 			} else if calleeNode.Kind == "PropertyAccessExpression" && calleeNode.Name != "" {
-				for i := range c.facts.Declarations {
-					d := &c.facts.Declarations[i]
-					if d.Kind == frontend.DeclMethod && d.Name == calleeNode.Name && d.TypePredicate != nil {
-						callee = d
-						break
+				if id := c.resolveCallDeclID(cond, env); id > 0 {
+					callee = c.decls[id]
+				}
+				if callee == nil || callee.TypePredicate == nil {
+					for i := range c.facts.Declarations {
+						d := &c.facts.Declarations[i]
+						if d.Kind == frontend.DeclMethod && d.Name == calleeNode.Name && d.TypePredicate != nil {
+							callee = d
+							break
+						}
 					}
 				}
 			}
 			if callee != nil && callee.TypePredicate != nil {
 				tp := callee.TypePredicate
-				if tp.Kind == "identifier" && tp.Type != nil {
-					argIdx := 1 + tp.ParameterIndex
-					if argIdx < len(cond.Children) {
-						arg := &cond.Children[argIdx]
-						if arg.Kind == "Identifier" && arg.Target > 0 {
-							cur := c.currentDeclType(arg.Target, env)
-							thenEnv[arg.Target] = c.eval.Narrow(cur, tp.Type)
-							elseEnv[arg.Target] = c.eval.Exclude(cur, tp.Type)
+				switch tp.Kind {
+				case "identifier":
+					if tp.Type != nil {
+						argIdx := 1 + tp.ParameterIndex
+						if argIdx < len(cond.Children) {
+							arg := &cond.Children[argIdx]
+							if arg.Kind == "Identifier" && arg.Target > 0 {
+								cur := c.currentDeclType(arg.Target, env)
+								thenEnv[arg.Target] = c.eval.Narrow(cur, tp.Type)
+								elseEnv[arg.Target] = c.eval.Exclude(cur, tp.Type)
+							}
+						}
+					}
+				case "this":
+					if tp.Type != nil && calleeNode.Kind == "PropertyAccessExpression" && len(calleeNode.Children) == 1 {
+						recv := &calleeNode.Children[0]
+						if recv.Kind == "Identifier" && recv.Target > 0 {
+							cur := c.currentDeclType(recv.Target, env)
+							thenEnv[recv.Target] = c.eval.Narrow(cur, tp.Type)
+							elseEnv[recv.Target] = c.eval.Exclude(cur, tp.Type)
 						}
 					}
 				}
@@ -1968,7 +2064,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		if calleeID := c.resolveCallDeclID(n, env); calleeID > 0 {
 			if callee, ok := c.decls[calleeID]; ok && callee.TypePredicate != nil {
 				preserveNarrowing = true
-				if callee.TypePredicate.Kind == "asserts-identifier" {
+				if callee.TypePredicate.Kind == "asserts-identifier" || callee.TypePredicate.Kind == "asserts-this" {
 					assertsDecl = callee
 				}
 			} else if eff, ok := c.effects[calleeID]; ok && eff.IsPure() {
@@ -1994,17 +2090,28 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		}
 		if assertsDecl != nil && assertsDecl.TypePredicate != nil {
 			tp := assertsDecl.TypePredicate
-			argIdx := 1 + tp.ParameterIndex
-			if argIdx < len(n.Children) {
-				arg := &n.Children[argIdx]
-				if tp.Type != nil {
-					if arg.Kind == "Identifier" && arg.Target > 0 {
-						cur := c.currentDeclType(arg.Target, env)
-						env[arg.Target] = c.eval.Narrow(cur, tp.Type)
+			switch tp.Kind {
+			case "asserts-identifier":
+				argIdx := 1 + tp.ParameterIndex
+				if argIdx < len(n.Children) {
+					arg := &n.Children[argIdx]
+					if tp.Type != nil {
+						if arg.Kind == "Identifier" && arg.Target > 0 {
+							cur := c.currentDeclType(arg.Target, env)
+							env[arg.Target] = c.eval.Narrow(cur, tp.Type)
+						}
+					} else {
+						thenEnv, _ := c.extractNarrowings(arg, env)
+						c.copyEnvInto(env, thenEnv)
 					}
-				} else {
-					thenEnv, _ := c.extractNarrowings(arg, env)
-					c.copyEnvInto(env, thenEnv)
+				}
+			case "asserts-this":
+				if tp.Type != nil && len(n.Children) >= 1 && n.Children[0].Kind == "PropertyAccessExpression" && len(n.Children[0].Children) == 1 {
+					recv := &n.Children[0].Children[0]
+					if recv.Kind == "Identifier" && recv.Target > 0 {
+						cur := c.currentDeclType(recv.Target, env)
+						env[recv.Target] = c.eval.Narrow(cur, tp.Type)
+					}
 				}
 			}
 		}

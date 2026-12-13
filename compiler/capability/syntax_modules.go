@@ -427,9 +427,6 @@ func (c *checker) namespaceField(n *frontend.Node) bool {
 // directFunctionCall 核对直接函数调用的参数个数、默认参数与剩余参数形状。
 func (c *checker) directFunctionCall(n *frontend.Node, decl *frontend.Declaration, args []frontend.Node) {
 	if len(c.facts.TypeParametersOf(decl)) > 0 {
-		if !c.checkNoSpreadArgs(args) {
-			return
-		}
 		c.genericCall(n, decl, args)
 		return
 	}

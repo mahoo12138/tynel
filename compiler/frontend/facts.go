@@ -66,6 +66,7 @@ type Node struct {
 	ImportKind string `json:"importKind,omitempty"`
 	Type       *Type  `json:"type,omitempty"`
 	TargetType *Type  `json:"targetType,omitempty"`
+	TypeArgs   []Type `json:"typeArgs,omitempty"`
 	Children   []Node `json:"children,omitempty"`
 }
 
@@ -465,6 +466,12 @@ func remapNodeTypeRefs(n *Node, offset int) *Node {
 	out := *n
 	out.Type = RemapTypePtrRefs(n.Type, offset)
 	out.TargetType = RemapTypePtrRefs(n.TargetType, offset)
+	if len(n.TypeArgs) > 0 {
+		out.TypeArgs = make([]Type, len(n.TypeArgs))
+		for i := range n.TypeArgs {
+			out.TypeArgs[i] = RemapTypeRefs(n.TypeArgs[i], offset)
+		}
+	}
 	if len(n.Children) > 0 {
 		out.Children = make([]Node, len(n.Children))
 		for i := range n.Children {

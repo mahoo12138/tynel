@@ -186,13 +186,21 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 				continue
 			}
 			resolved := c.facts.ResolveType(alias.Type)
-			if resolved.Kind != frontend.KindObject {
-				c.report(alias.Start, "cap.interface", "接口 %q 最终是 %s，本阶段只支持对象形状", alias.Name, describeType(resolved))
-				restoreParams()
-				continue
-			}
-			if reason := c.objectProblem(alias.Type, 0); reason != "" {
-				c.report(alias.Start, "cap.bad-type", "接口 %q 的%s", alias.Name, reason)
+			switch resolved.Kind {
+			case frontend.KindObject:
+				if reason := c.objectProblem(alias.Type, 0); reason != "" {
+					c.report(alias.Start, "cap.bad-type", "接口 %q 的%s", alias.Name, reason)
+				}
+			case frontend.KindFunction:
+				if reason := c.functionProblem(alias.Type, 0); reason != "" {
+					c.report(alias.Start, "cap.bad-type", "可调用接口 %q 的%s", alias.Name, reason)
+				}
+			case frontend.KindConstructor:
+				if reason := c.constructorProblem(alias.Type, 0); reason != "" {
+					c.report(alias.Start, "cap.bad-type", "构造器接口 %q 的%s", alias.Name, reason)
+				}
+			default:
+				c.report(alias.Start, "cap.interface", "接口 %q 最终是 %s，本阶段只支持对象、函数或构造器形状", alias.Name, describeType(resolved))
 			}
 		case frontend.KindConditional, frontend.KindInfer, frontend.KindMapped,
 			frontend.KindKeyOf, frontend.KindIndexedAccess, frontend.KindTemplateLiteral,
@@ -218,6 +226,15 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 		}
 		restoreParams()
 	}
+	paramOwner := make(map[int]*frontend.Declaration)
+	for i := range facts.Declarations {
+		d := &facts.Declarations[i]
+		if (d.Kind == frontend.DeclMethod || d.Kind == frontend.DeclConstructor) && d.Owner != 0 {
+			for _, pid := range d.Parameters {
+				paramOwner[pid] = d
+			}
+		}
+	}
 	for i := range facts.Declarations {
 		decl := &facts.Declarations[i]
 		c.declaration(decl)
@@ -225,6 +242,10 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 		case frontend.DeclClass, frontend.DeclEnum:
 			// DeclClass.Body 与 DeclEnum.Body 存放不受支持特性标记，已在 declaration 阶段检查。
 		case frontend.DeclParameter:
+			if owner := paramOwner[decl.ID]; owner != nil {
+				c.currentClass = owner.Owner
+				c.inStaticMethod = owner.Static
+			}
 			if decl.Pattern != nil && decl.Type != nil {
 				c.inFunction = true
 				c.bindingPattern(decl.Pattern, decl.Type, "参数 "+decl.Name)
@@ -235,6 +256,8 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 				c.typedValue(decl.Body, decl.Type, "参数 "+decl.Name+" 的默认值")
 				c.inFunction = false
 			}
+			c.currentClass = 0
+			c.inStaticMethod = false
 		case frontend.DeclField:
 			if decl.Body != nil {
 				c.currentClass = decl.Owner
@@ -432,31 +455,15 @@ func (c *checker) declaration(d *frontend.Declaration) {
 			c.report(d.Start, "cap.unsupported-declaration", "函数 %q 只有声明没有实现（ambient 或重载签名），本阶段不支持", d.Name)
 			return
 		}
-		if d.TypePredicate != nil && d.TypePredicate.Kind == "asserts-this" {
-			c.report(d.Start, "cap.unsupported-syntax", "asserts this 类型谓词 %q 不在当前子集内", d.Name)
-			return
-		}
 		c.declaredType(d.Result, d.Start, "函数 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindConstructor, frontend.KindVoid)
 	case frontend.DeclParameter:
-		if d.HasDefault && c.genericParams[d.ID] {
-			c.report(d.Start, "cap.unsupported-parameter", "泛型函数的默认参数 %q 本阶段不支持", d.Name)
-			return
-		}
 		if d.Rest {
-			if c.genericParams[d.ID] {
-				c.report(d.Start, "cap.unsupported-parameter", "泛型函数的剩余参数 %q 本阶段不支持", d.Name)
-				return
-			}
 			if d.Type == nil || c.facts.ResolveType(d.Type).Kind != frontend.KindArray {
 				c.report(d.Start, "cap.bad-type", "剩余参数 %q 的类型是 %s，需要数组类型 T[]", d.Name, describeType(d.Type))
 				return
 			}
 		}
 		if d.Optional && !d.HasDefault {
-			if c.genericParams[d.ID] {
-				c.report(d.Start, "cap.unsupported-parameter", "泛型函数 %q 的可选参数需要调用点推断缺省类型，本阶段不支持", d.Name)
-				return
-			}
 			if d.Type == nil {
 				c.report(d.Start, "cap.bad-type", "可选参数 %q 缺少类型摘要", d.Name)
 				return
@@ -492,10 +499,6 @@ func (c *checker) declaration(d *frontend.Declaration) {
 	case frontend.DeclMethod:
 		if d.Body == nil && !d.Abstract {
 			c.report(d.Start, "cap.unsupported-declaration", "方法 %q 缺少实现体", d.Name)
-			return
-		}
-		if d.TypePredicate != nil && d.TypePredicate.Kind == "asserts-this" {
-			c.report(d.Start, "cap.unsupported-syntax", "asserts this 类型谓词 %q 不在当前子集内", d.Name)
 			return
 		}
 		c.declaredType(d.Result, d.Start, "方法 %q 的返回类型", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindConstructor, frontend.KindVoid)
@@ -2193,9 +2196,9 @@ func (c *checker) optionalCall(n *frontend.Node) {
 }
 
 // genericCall 从实参推断泛型函数的类型实参，再按实例化后的参数类型检查
-// 实参。类型参数无法推断或出现在不可推断的复合位置上时按能力限制拒绝。
+// 实参（支持可选、默认、剩余参数以及调用点展开 ...args）。
 func (c *checker) genericCall(n *frontend.Node, decl *frontend.Declaration, args []frontend.Node) {
-	var params []frontend.Type
+	params := make([]frontend.Type, 0, len(decl.Parameters))
 	for _, id := range decl.Parameters {
 		param, ok := c.facts.Declaration(id)
 		if !ok || param.Type == nil {
@@ -2206,13 +2209,17 @@ func (c *checker) genericCall(n *frontend.Node, decl *frontend.Declaration, args
 	}
 	actuals := make([]frontend.Type, len(args))
 	for i := range args {
-		if args[i].Type == nil {
+		argType := args[i].Type
+		if args[i].Kind == "SpreadElement" && len(args[i].Children) == 1 {
+			argType = args[i].Children[0].Type
+		}
+		if argType == nil {
 			c.report(args[i].Start, "cap.bad-type", "泛型调用 %q 的实参缺少类型摘要", decl.Name)
 			return
 		}
-		actuals[i] = *args[i].Type
+		actuals[i] = *argType
 	}
-	subst, ok := c.facts.InferTypeParams(params, actuals)
+	subst, ok := c.facts.InferGenericCallTypeParams(decl, params, args, actuals, n.Type, n.TypeArgs...)
 	if !ok {
 		c.report(decl.Start, "cap.bad-type", "无法从实参推断泛型函数 %q 的类型实参", decl.Name)
 		return
@@ -2231,7 +2238,55 @@ func (c *checker) genericCall(n *frontend.Node, decl *frontend.Declaration, args
 		c.report(n.Start, "cap.bad-type", "泛型调用 %q 的结果类型是 %s，与推断实例返回类型不一致", decl.Name, describeType(c.facts.ResolveType(n.Type)))
 		return
 	}
+	instParams := make([]*frontend.Type, len(decl.Parameters))
+	hasDefault := make([]bool, len(decl.Parameters))
+	optional := make([]bool, len(decl.Parameters))
+	restIdx := -1
+	var restElem *frontend.Type
+	for i, id := range decl.Parameters {
+		param, _ := c.facts.Declaration(id)
+		inst, err := frontend.SubstituteType(&params[i], subst)
+		if err != nil {
+			c.report(n.Start, "cap.bad-type", "泛型函数 %q 的第 %d 个参数实例化失败：%v", decl.Name, i+1, err)
+			return
+		}
+		instParams[i] = inst
+		hasDefault[i] = param.HasDefault
+		optional[i] = param.Optional
+		if param.Rest {
+			restIdx = i
+			if r := c.facts.ResolveType(inst); r != nil && r.Kind == frontend.KindArray {
+				restElem = r.Element
+			}
+		}
+	}
+	if hasSpreadArg(args) {
+		c.checkCallArgsWithSpread(n, instParams, hasDefault, optional, restIdx, restElem, decl.Name, args)
+		return
+	}
+	arity := c.facts.ArityOf(decl)
+	if !arity.Allows(len(args)) {
+		if arity.Variadic {
+			c.report(n.Start, "cap.arg-count", "调用 %q 给了 %d 个实参，函数声明至少需要 %d 个", decl.Name, len(args), arity.Required)
+		} else {
+			c.report(n.Start, "cap.arg-count", "调用 %q 给了 %d 个实参，函数声明需要 %d 到 %d 个", decl.Name, len(args), arity.Required, arity.Total)
+		}
+		return
+	}
 	for i := range args {
+		if restIdx >= 0 && i >= restIdx {
+			if args[i].Kind == "ObjectLiteralExpression" || args[i].Kind == "ArrayLiteralExpression" {
+				c.node(&args[i])
+				continue
+			}
+			c.typedValue(&args[i], restElem, "调用 "+decl.Name+" 的剩余实参")
+			continue
+		}
+		if hasDefault[i] {
+			if kind, ok := nullishKind(&args[i]); ok && kind == frontend.KindUndefined {
+				continue
+			}
+		}
 		if args[i].Kind == "ObjectLiteralExpression" || args[i].Kind == "ArrayLiteralExpression" {
 			c.node(&args[i])
 			continue

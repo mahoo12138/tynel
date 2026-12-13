@@ -14,18 +14,18 @@
 | 词法 Token / 运算符 / 关键字（`token`） | 167 | 含字面量、运算符、赋值、关键字与 Trivia |
 | JSDoc 节点（`jsdoc`） | 36 | 编译期擦除，供 `docgen` / `lsp` 消费 |
 | 上游内部合成节点（`internal`） | 7 | `SyntaxList`、错误恢复与转换器内部节点 |
-| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`71` 项 `supported`、`43` 项受限/拒绝/延期） |
+| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`73` 项 `supported`、`41` 项受限/拒绝/延期） |
 | 上游语法产生式映射数 | 115 | 覆盖 114/114 条 Form（`115` 条规范产生式，AST 核验 `43` 个 `typescript-go` 解析方法） |
-| 可执行测试证据绑定数 | 161 | 覆盖 114/114 条 Form（`86` 正向、`47` 负向、`27` C99 差分、`80` 条用例级 subtest 绑定；AST 核验 32 个测试文件 / 52 个测试函数） |
+| 可执行测试证据绑定数 | 162 | 覆盖 114/114 条 Form（`89` 正向、`45` 负向、`27` C99 差分、`82` 条用例级 subtest 绑定；AST 核验 33 个测试文件 / 53 个测试函数） |
 
 ### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）
 
 | 状态 | 数量 | 含义 |
 | --- | ---: | --- |
-| `supported` | 78 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
-| `partial` | 34 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
+| `supported` | 82 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
+| `partial` | 32 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
 | `planned` | 0 | 已识别的真实语法缺口，纳入当前路线图收敛候选 |
-| `deferred` | 19 | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型） |
+| `deferred` | 17 | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型） |
 | `rejected` | 3 | 明确永久拒绝的安全/静态性红线（`as`、`<T>x`、`x!`） |
 | `not-targeted` | 5 | 永久不纳入目标的 JS/CJS 历史语法（`with`、`delete`、`import = require`、`export as namespace`） |
 | `internal` | 2 | 上游合成或错误恢复占位节点（`SyntheticExpression`、`MissingDeclaration`） |
@@ -48,9 +48,7 @@
 | `BigIntKeyword` | `Contextual keywords` | `cap.bad-type` | bigint 标量类型已预留 KindBigInt，尚未实现 |
 | `DeferKeyword` | `Contextual keywords` | `cap.unsupported-syntax` | TS 5.9/7.0 `import defer * as ns` 延迟求值导入尚未支持 |
 | `Decorator` | `Signature elements` | `cap.unsupported-syntax` | Stage 18 S18.7 评估延期至独立 RFC；类/方法/字段/访问器/参数装饰器均由适配层显式保留并在能力层按 cap.unsupported-syntax 拒绝 |
-| `CallSignature` | `TypeMember` | `cap.bad-type` | 可调用对象接口签名 { (x: T): R } 尚未在 typeFromNode 中结构化提取，按不可执行对象类型拒绝（Stage 22 缺口） |
 | `IndexSignature` | `TypeMember` | `cap.bad-type` | 动态索引签名 { [k: string]: V } 与静态对象布局冲突，推荐改用 @tynel/collections 的 Map<K, V> |
-| `ImportType` | `Type` | `cap.bad-type` | 内联 import("./mod").Foo 类型语法未在 typeFromNode 建模，推荐使用顶层 import type |
 | `DebuggerStatement` | `Element` | `cap.unsupported-syntax` | debugger 语句尚未对接 tynel debug 断点，当前按 cap.unsupported-syntax 拒绝 |
 | `JsxElement` | `JSX` | `cap.unsupported-syntax` | JSX/TSX 语法保留给独立 UI/跨端 RFC，当前全量拒绝 |
 | `JsxSelfClosingElement` | `JSX` | `cap.unsupported-syntax` | JSX/TSX 自闭合元素，延期至独立 RFC |
@@ -89,7 +87,7 @@
 | `Parameter` | `param.optional-default-rest` | `OptionalParameter : BindingIdentifier ? TypeAnnotation? \| BindingIdentifier TypeAnnotation? Initializer` (`parseParameter`); `RestParameter : ... BindingIdentifier TypeAnnotation?` (`parseParameter`) | 非泛型函数的尾部可选、默认与 ...rest 剩余参数 | `supported` | — | `supported` | `supported` | `TestPhase3ADestructuringRestAndAssertionsEndToEnd` (positive), `TestDefaultAndOptionalParametersAreChecked` (positive) |
 | `Parameter` | `param.destructured` | `RequiredParameter : BindingPattern TypeAnnotation?` (`parseParameter`) | 对象/数组解构参数 | `supported` | — | `supported` | `supported` | `TestPhase3ADestructuringRestAndAssertionsEndToEnd` (positive) |
 | `Parameter` | `param.ctor-property` | `ParameterProperty : AccessibilityModifier? readonly? BindingIdentifierOrPattern TypeAnnotation? Initializer?` (`parseParameter`) | 类构造器参数属性（public/private/protected/readonly） | `supported` | — | `supported` | `supported` | `TestS73ClassCoreAndNodeDiff` (positive) |
-| `Parameter` | `param.generic-optional-default-rest` | `CallSignature : TypeParameters ( ParameterList[Optional/Default/Rest] )` (`parseParameter`) | 泛型函数中的可选、默认或剩余参数 | `deferred` | `capability` (cap.unsupported-parameter) | `unsupported` | `unsupported` | `TestErrors/optional-parameter` (negative) |
+| `Parameter` | `param.generic-optional-default-rest` | `CallSignature : TypeParameters ( ParameterList[Optional/Default/Rest] )` (`parseParameter`) | 泛型函数/方法中的可选、默认与剩余参数 | `supported` | — | `supported` | `supported` | `TestS283Wave3Expressiveness/generic-optional-default-rest` (positive) |
 | `MethodDeclaration` | `method-decl.class-instance` | `ClassElement : MethodDefinition (Instance)` (`parseMethodDeclaration`) | 类实例方法（含重载、abstract、override） | `supported` | — | `supported` | `supported` | `TestS73ClassCoreAndNodeDiff` (positive), `TestS74InheritanceVirtualAndSuperNodeDiff` (positive) |
 | `MethodDeclaration` | `method-decl.class-static` | `ClassElement : static MethodDefinition` (`parseMethodDeclaration`) | 类静态方法 | `supported` | — | `supported` | `supported` | `TestS73ClassCoreAndNodeDiff` (positive) |
 | `MethodDeclaration` | `method-decl.class-private` | `MethodDefinition : PrivateIdentifier ( UniqueFormalParameters ) { FunctionBody }` (`parseMethodDeclaration`) | 类 #private 私有方法 | `supported` | — | `supported` | `supported` | `TestS202GoForkVsC99Stage17To18Differential` (positive), `TestS202GoForkVsC99Stage17To18Differential` (diff-c99) |
@@ -107,7 +105,7 @@
 | `SetAccessor` | `set-accessor.object-literal` | `PropertyDefinition : set PropertyName ( PropertySetParameterList ) { FunctionBody }` (`parseAccessorDeclaration`) | 对象字面量 setter（{ set x(v) {} }） | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestErrors` (negative) |
 | `TypePredicate` | `type-predicate.param-is` | `TypePredicate : Identifier is Type` (`parseTypeOrTypePredicate`) | 参数类型守卫（x is T） | `supported` | — | `erased` | `erased` | `TestS92TypeGuardsAndNarrowing` (positive) |
 | `TypePredicate` | `type-predicate.asserts-param` | `TypePredicate : asserts Identifier (is Type)?` (`parseAssertsTypePredicate`) | 参数断言函数（asserts x / asserts x is T） | `supported` | — | `erased` | `erased` | `TestPhase3ADestructuringRestAndAssertionsEndToEnd` (positive) |
-| `TypePredicate` | `type-predicate.asserts-this` | `TypePredicate : asserts this (is Type)? \| this is Type` (`parseThisTypePredicate`) | 接收者类型谓词（asserts this / this is T） | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS92TypeGuardsAndNarrowing` (negative) |
+| `TypePredicate` | `type-predicate.asserts-this` | `TypePredicate : asserts this (is Type)? \| this is Type` (`parseThisTypePredicate`) | 接收者类型谓词（asserts this / this is T） | `supported` | — | `erased` | `erased` | `TestS283Wave3Expressiveness/receiver-type-predicates` (positive) |
 | `TupleType` | `tuple-type.fixed-and-variadic` | `TupleType : [ TupleElementTypes ]` (`parseTupleType`) | 非空定长元组与可变参数元组 [A, ...B] | `supported` | — | `supported` | `supported` | `TestPrograms/array` (positive), `TestS223IndependentSemaTypes` (positive) |
 | `TupleType` | `tuple-type.empty` | `TupleType : [ ]` (`parseTupleType`) | 空元组类型 [] | `rejected` | `capability` (cap.bad-type) | `unsupported` | `unsupported` | `TestErrors/tuple-empty` (negative) |
 | `TypeOperator` | `type-operator.keyof-readonly` | `TypeOperator : keyof Type \| readonly Type` (`parseTypeOperator`) | keyof T 与 readonly T[]/元组修饰 | `supported` | — | `erased` | `erased` | `TestS93AdvancedTypesAndUtilities` (positive), `TestTypeLevelProgrammingEndToEnd` (positive) |
@@ -129,8 +127,8 @@
 | `PostfixUnaryExpression` | `postfix-unary.value-inc-dec` | `UpdateExpression : LeftHandSideExpression (++ \| --) (Value Position)` (`parseUpdateExpression`) | 表达式值位置的 x++ / x-- | `rejected` | `capability` (cap.inc-dec) | `unsupported` | `unsupported` | `TestErrors/assign-inc` (negative) |
 | `YieldExpression` | `yield-expr.value-and-delegate` | `YieldExpression : yield *? AssignmentExpression?` (`parseYieldExpression`) | 同步/异步生成器内的 yield 与 yield* 委托 | `supported` | — | `supported` | `supported` | `TestPhase3CIteratorsAndGeneratorsEndToEnd` (positive) |
 | `YieldExpression` | `yield-expr.next-arg` | `YieldExpression : Generator.next(value) Bidirectional Resume` (`parseYieldExpression`) | Generator.next(arg) 双向传参恢复 yield 值 | `deferred` | `capability` (cap.arg-count) | `unsupported` | `unsupported` | `TestS185AsyncIteratorRejections` (negative) |
-| `SpreadElement` | `spread.array-tuple-and-call` | `SpreadElement : ... AssignmentExpression (ArrayLiteral / Arguments)` (`parseSpreadElement`) | 数组/元组字面量与普通函数调用点展开 | `supported` | — | `supported` | `supported` | `TestS75ArrayAndTupleSpreadNodeDiff` (positive), `TestS75CallSpreadNodeDiff` (positive) |
-| `SpreadElement` | `spread.generic-or-stdlib-call` | `Arguments : ( ... AssignmentExpression ) (Generic / Native Callee)` (`parseSpreadElement`) | 泛型函数或标准库原生调用点展开 | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS75NegativeRejects/cap-spread-in-stdlib-call` (negative) |
+| `SpreadElement` | `spread.array-tuple-and-call` | `SpreadElement : ... AssignmentExpression (ArrayLiteral / Arguments)` (`parseSpreadElement`) | 数组/元组字面量、普通函数与泛型函数调用点展开 | `supported` | — | `supported` | `supported` | `TestS75ArrayAndTupleSpreadNodeDiff` (positive), `TestS75CallSpreadNodeDiff` (positive), `TestS283Wave3Expressiveness/generic-spread-call` (positive) |
+| `SpreadElement` | `spread.generic-or-stdlib-call` | `Arguments : ( ... AssignmentExpression ) (Generic / Native Callee)` (`parseSpreadElement`) | 标准库原生调用点展开（泛型调用已支持） | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS75NegativeRejects/cap-spread-in-stdlib-call` (negative) |
 | `OmittedExpression` | `omitted.array-destructuring-hole` | `ArrayBindingPattern : [ Elision BindingElementList? ]` (`parseArrayBindingElement`) | 数组解构空槽（const [, b] = arr） | `supported` | — | `supported` | `supported` | `TestPhase3ADestructuringRestAndAssertionsEndToEnd` (positive) |
 | `OmittedExpression` | `omitted.sparse-array-hole` | `ElementList : Elision AssignmentExpression` (`parseArgumentOrArrayLiteralElement`) | 数组字面量稀疏空槽（[1, , 2]） | `rejected` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS75NegativeRejects` (negative) |
 | `MetaProperty` | `meta-prop.new-target` | `NewTarget : new . target (In Constructor)` (`parseNewExpressionOrNewDotTarget`) | 类构造器内的 new.target 元属性 | `supported` | — | `supported` | `supported` | `TestDynamicNewCallInstanceofAndNewTarget` (positive) |
@@ -193,7 +191,7 @@
 | 167 | `QualifiedName` | Names | `supported` | `extracted` | `checked` | `allowed` | `erased` | `erased` | `erased` | `erased` | 命名空间限定类型名（如 A.B.T）由前端解析并在类型空间展开；非命名空间限定值路径按语义规则处理 |
 | 168 | `ComputedPropertyName` | Names | `partial` | `extracted` | `checked` | `conditional (cap.unsupported-syntax)` | `lowered` | `call` | `supported` | `supported` | 仅支持内置协议键 [Symbol.iterator]、[Symbol.asyncIterator]、[Symbol.dispose]、[Symbol.asyncDispose]；任意动态计算属性名在适配层/能力层拒绝 |
 | 169 | `TypeParameter` | Signature elements | `supported` | `extracted` | `checked` | `allowed` | `erased` | `erased` | `erased` | `erased` | 支持泛型函数/接口/别名/类/方法的类型参数、extends 约束、默认类型参数与 in/out 型变标注，单态化后在 NIR 擦除 |
-| 170 | `Parameter` | Signature elements | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `param` | `supported` | `supported` | 支持必填参数、尾部可选参数、默认参数、尾部剩余参数 ...args、参数解构与构造器参数属性；泛型函数可选/默认/剩余参数按 cap.unsupported-parameter 拒绝 |
+| 170 | `Parameter` | Signature elements | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `param` | `supported` | `supported` | 支持必填参数、尾部可选参数、默认参数、尾部剩余参数 ...args、参数解构与构造器参数属性；泛型函数可选/默认/剩余参数按 cap.unsupported-parameter 拒绝 |
 | 171 | `Decorator` | Signature elements | `deferred` | `extracted` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | Stage 18 S18.7 评估延期至独立 RFC；类/方法/字段/访问器/参数装饰器均由适配层显式保留并在能力层按 cap.unsupported-syntax 拒绝 |
 | 172 | `PropertySignature` | TypeMember | `supported` | `extracted` | `checked` | `erased` | `erased` | `erased` | `erased` | `erased` | 接口与对象字面量类型中的属性签名（含 readonly 与可选 ?）由 SEMA 与类型表校验，编译期擦除 |
 | 173 | `PropertyDeclaration` | TypeMember | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `field`, `setField`, `global`, `setGlobal` … | `supported` | `supported` | 支持类实例字段、静态字段、readonly、private/protected/public 及 #private 私有字段 |
@@ -203,10 +201,10 @@
 | 177 | `Constructor` | TypeMember | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `alloc`, `call`, `setField`, `object` | `supported` | `supported` | 支持类构造器、参数属性、派生类 super(...) 调用与 Error 子类构造器 |
 | 178 | `GetAccessor` | TypeMember | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `object` | `supported` | `supported` | 支持类实例/静态 getter 及私有 get #x()；对象字面量 getter 仍按 cap.unsupported-syntax 拒绝 |
 | 179 | `SetAccessor` | TypeMember | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `object` | `supported` | `supported` | 支持类实例/静态 setter 及私有 set #x(v)；无 setter 的只读访问器写入报 cap.assign-immutable |
-| 180 | `CallSignature` | TypeMember | `deferred` | `passthrough` | `unhandled` | `rejected (cap.bad-type)` | `rejected` | — | `unsupported` | `unsupported` | 可调用对象接口签名 { (x: T): R } 尚未在 typeFromNode 中结构化提取，按不可执行对象类型拒绝（Stage 22 缺口） |
+| 180 | `CallSignature` | TypeMember | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `function` | `supported` | `supported` | Stage 28 Wave 3 落地：可调用接口与对象类型字面量签名 { (x: T): R }（含泛型别名）坍缩为函数类型并支持一等调用 |
 | 181 | `ConstructSignature` | TypeMember | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `construct`, `constructor` | `supported` | `supported` | Stage 23 落地：构造器接口签名 { new (...): T } 与重载签名由前端提取、SEMA 校验并降级为 NIR Schema 7 TypeKindConstructor |
 | 182 | `IndexSignature` | TypeMember | `deferred` | `passthrough` | `unhandled` | `rejected (cap.bad-type)` | `rejected` | — | `unsupported` | `unsupported` | 动态索引签名 { [k: string]: V } 与静态对象布局冲突，推荐改用 @tynel/collections 的 Map<K, V> |
-| 183 | `TypePredicate` | Type | `partial` | `extracted` | `checked` | `conditional (cap.unsupported-syntax)` | `erased` | `erased` | `erased` | `erased` | 支持 x is T、asserts x 与 asserts x is T；asserts this 按 cap.unsupported-syntax 拒绝 |
+| 183 | `TypePredicate` | Type | `supported` | `extracted` | `checked` | `allowed` | `erased` | `erased` | `erased` | `erased` | 支持 x is T、asserts x、asserts x is T 以及 Stage 28 Wave 3 落地的 this is T、asserts this 与 asserts this is T |
 | 184 | `TypeReference` | Type | `supported` | `extracted` | `checked` | `erased` | `erased` | `erased` | `erased` | `erased` | 支持命名类型、泛型实例化、递归类型表引用与标准工具类型 |
 | 185 | `FunctionType` | Type | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `function` | `supported` | `supported` | 一等函数类型 (a: T) => R，NIR 映射为 TypeKindFunction |
 | 186 | `ConstructorType` | Type | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `construct`, `constructor` | `supported` | `supported` | Stage 23 落地：一等构造器类型 new (...args) => T 与 abstract new (...args) => T，严格区分于 FunctionType |
@@ -229,7 +227,7 @@
 | 203 | `NamedTupleMember` | Type | `supported` | `extracted` | `checked` | `erased` | `erased` | `tuple` | `supported` | `supported` | Stage 22 S22.3 落地：typeFromNode 显式解包具名元组标签（含 [x: T]、可选 [y?: U] 与定长展开 [...tail: V]），编译期擦除标签 |
 | 204 | `TemplateLiteralType` | Type | `supported` | `extracted` | `checked` | `erased` | `erased` | `erased` | `erased` | `erased` | 支持模板字面量类型与内置字符串变换，笛卡尔积上限 128 |
 | 205 | `TemplateLiteralTypeSpan` | Type | `supported` | `extracted` | `checked` | `erased` | `erased` | `erased` | `erased` | `erased` | TemplateLiteralType 的插值片段子节点 |
-| 206 | `ImportType` | Type | `deferred` | `passthrough` | `unhandled` | `rejected (cap.bad-type)` | `rejected` | — | `unsupported` | `unsupported` | 内联 import("./mod").Foo 类型语法未在 typeFromNode 建模，推荐使用顶层 import type |
+| 206 | `ImportType` | Type | `supported` | `extracted` | `checked` | `erased` | `erased` | `erased` | `erased` | `erased` | Stage 28 Wave 3 落地：支持内联 import("./mod").Foo 类型引用，自动纳入模块类型依赖图并结构化解析 |
 | 207 | `ObjectBindingPattern` | Binding patterns | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `let`, `field`, `object`, `object` | `supported` | `supported` | 支持变量与参数对象解构（含重命名、默认值与 ...rest 剩余对象构造） |
 | 208 | `ArrayBindingPattern` | Binding patterns | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `let`, `index`, `array`, `array` … | `supported` | `supported` | 支持数组与元组解构（含空槽跳过、默认值与 ...rest 剩余切片） |
 | 209 | `BindingElement` | Binding patterns | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `let` | `supported` | `supported` | 对象/数组解构中的单个绑定项 |

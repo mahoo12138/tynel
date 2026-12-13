@@ -93,8 +93,9 @@ var parseTreeSpecs = map[string]NodeSpec{
 		Notes: "支持类实例/静态 setter 及私有 set #x(v)；无 setter 的只读访问器写入报 cap.assign-immutable",
 	},
 	"CallSignature": {
-		Status: "deferred", Parser: "passthrough", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.bad-type", Lowering: "rejected",
-		Notes: "可调用对象接口签名 { (x: T): R } 尚未在 typeFromNode 中结构化提取，按不可执行对象类型拒绝（Stage 22 缺口）",
+		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
+		NIRRequires: []string{nir.OpCall}, NIRTypes: []string{nir.TypeKindFunction},
+		Notes: "Stage 28 Wave 3 落地：可调用接口与对象类型字面量签名 { (x: T): R }（含泛型别名）坍缩为函数类型并支持一等调用",
 	},
 	"ConstructSignature": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
@@ -108,8 +109,8 @@ var parseTreeSpecs = map[string]NodeSpec{
 
 	// --- Type (24) ---
 	"TypePredicate": {
-		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "conditional", DiagCode: "cap.unsupported-syntax", Lowering: "erased",
-		Notes: "支持 x is T、asserts x 与 asserts x is T；asserts this 按 cap.unsupported-syntax 拒绝",
+		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "erased",
+		Notes: "支持 x is T、asserts x、asserts x is T 以及 Stage 28 Wave 3 落地的 this is T、asserts this 与 asserts this is T",
 	},
 	"TypeReference": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "erased", Lowering: "erased",
@@ -209,8 +210,8 @@ var parseTreeSpecs = map[string]NodeSpec{
 		Notes: "TemplateLiteralType 的插值片段子节点",
 	},
 	"ImportType": {
-		Status: "deferred", Parser: "passthrough", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.bad-type", Lowering: "rejected",
-		Notes: "内联 import(\"./mod\").Foo 类型语法未在 typeFromNode 建模，推荐使用顶层 import type",
+		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "erased", Lowering: "erased",
+		Notes: "Stage 28 Wave 3 落地：支持内联 import(\"./mod\").Foo 类型引用，自动纳入模块类型依赖图并结构化解析",
 	},
 
 	// --- Binding patterns (3) ---

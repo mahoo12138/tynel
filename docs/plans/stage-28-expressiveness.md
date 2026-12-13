@@ -1,6 +1,6 @@
 # Stage 28 开发计划：高频 TypeScript 表达力补全（零 NIR / 零 ABI 改动）
 
-> 状态：进行中（2026-12-13）  
+> 状态：已完成（2026-12-13）  
 > 适用基线：`tynel 0.1.0`（`tynel-lang/1.0` / NIR Schema 7 `tynel-nir/7` / Runtime ABI v4 `tynel-runtime-abi/4`）  
 > 核心约束：全程保持 NIR Schema 7 与 Runtime ABI v4 零变更、GoFork 与 C99 双后端行为完全对齐、`default` 与 `TYNEL_CHECKER=sema` 双检查器一致，并通过 `grammar-inventory --check` 与全量回归测试。
 
@@ -25,10 +25,10 @@
 
 ### Wave 3（`S28.3`）：泛型参数与类型系统表达力（4 项）
 
-- [ ] `param.generic-optional-default-rest`：泛型函数/方法的可选、默认与 `...rest` 剩余参数。
-- [ ] `spread.generic-or-stdlib-call`：泛型函数调用点展开 `fn(...args)`。
-- [ ] `type-predicate.asserts-this`：`this is T` 与 `asserts this` / `asserts this is T` 接收者类型谓词。
-- [ ] `CallSignature`（`{ (x: T): R }`）与 `ImportType`（`import("./mod").Foo`）。
+- [x] `param.generic-optional-default-rest`：泛型函数/方法的可选、默认与 `...rest` 剩余参数（含显式类型实参 `fn<T>()` 与方法默认参数 `this` 上下文）。
+- [x] `spread.generic-or-stdlib-call`：泛型函数与泛型类方法调用点展开 `fn(...args)`（支持元组展开至固定参数与数组展开至 `...rest`）。
+- [x] `type-predicate.asserts-this`：`this is T` 与 `asserts this` / `asserts this is T` 接收者类型谓词（含 SEMA 接收者流敏感缩窄与继承树对象布局 `defByID` 修复）。
+- [x] `CallSignature`（`{ (x: T): R }`）与 `ImportType`（`import("./mod").Foo`）。
 
 ## 3. 验收标准
 

@@ -179,6 +179,7 @@ type factNode struct {
 	ImportKind string     `json:"importKind,omitempty"`
 	Type       *factType  `json:"type,omitempty"`
 	TargetType *factType  `json:"targetType,omitempty"`
+	TypeArgs   []factType `json:"typeArgs,omitempty"`
 	Children   []factNode `json:"children,omitempty"`
 }
 
@@ -3500,7 +3501,16 @@ func (b *factBuilder) typeFromNode(node *ast.Node, typeParams map[string]bool, d
 				}
 			}
 		}
+		if len(callSigs) == 1 && len(constructSigs) == 0 && len(props) == 0 {
+			return factType{
+				Kind:   "function",
+				Params: callSigs[0].Params,
+				Result: callSigs[0].Result,
+			}
+		}
 		return factType{Kind: "object", Properties: props, ConstructSignatures: constructSigs, CallSignatures: callSigs}
+	case ast.KindImportType:
+		return b.typeOf(b.checker.GetTypeAtLocation(node))
 	default:
 		return b.typeOf(b.checker.GetTypeAtLocation(node))
 	}
@@ -4218,8 +4228,14 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 			out.Op = "?."
 		}
 	case ast.IsCallExpression(node):
-		if node.AsCallExpression().QuestionDotToken != nil {
+		ce := node.AsCallExpression()
+		if ce.QuestionDotToken != nil {
 			out.Op = "?."
+		}
+		if ce.TypeArguments != nil {
+			for _, ta := range ce.TypeArguments.Nodes {
+				out.TypeArgs = append(out.TypeArgs, b.typeOf(b.checker.GetTypeAtLocation(ta)))
+			}
 		}
 	}
 	switch {

@@ -127,6 +127,7 @@ func (l *lowerer) registerHierarchyTypes() error {
 			Kind: nir.TypeKindObject,
 			Name: rootCls.Name,
 		})
+		l.types.defByID[nirID] = slots[rootID]
 		if l.classIsError[rootID] {
 			l.errorObjIDs[nirID] = true
 		}
@@ -1934,10 +1935,22 @@ func (l *lowerer) tryClassMethodCall(n, callee *frontend.Node, sc *scope, depth 
 		recvName := l.tempName()
 		pre := append(recvPre, l.emitTemp(sc, recvName, recvVal, l.pos(base.Start), instTypeID))
 		paramIDs := make([]int, len(inst.fn.Params)-1)
+		hasDefault := make([]bool, len(meth.Parameters))
+		optional := make([]bool, len(meth.Parameters))
+		restIdx := -1
 		for i := 1; i < len(inst.fn.Params); i++ {
 			paramIDs[i-1] = inst.fn.Params[i].Type
 		}
-		argExprs, argPre, err := l.callArguments(args, paramIDs, sc, depth)
+		for i, pid := range meth.Parameters {
+			if p, ok := l.facts.Declaration(pid); ok {
+				hasDefault[i] = p.HasDefault
+				optional[i] = p.Optional
+				if p.Rest {
+					restIdx = i
+				}
+			}
+		}
+		argExprs, argPre, err := l.lowerCallWithDefaultsAndRest(args, paramIDs, hasDefault, optional, restIdx, sc, depth, n.Start)
 		if err != nil {
 			return nil, nil, true, err
 		}

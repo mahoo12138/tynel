@@ -57,9 +57,9 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Status: "supported", NIRRequires: []string{nir.OpParam, nir.OpSetField}, NIRTypes: []string{nir.TypeKindObject},
 		},
 		{
-			ID: "param.generic-optional-default-rest", Form: "generic-optional-default-rest-parameter", Context: "泛型函数中的可选、默认或剩余参数",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-parameter",
-			Notes: "泛型单态化暂未开放可选/默认/剩余参数组合，按 cap.unsupported-parameter 拒绝",
+			ID: "param.generic-optional-default-rest", Form: "generic-optional-default-rest-parameter", Context: "泛型函数/方法中的可选、默认与剩余参数",
+			Status: "supported", NIRRequires: []string{nir.OpParam, nir.OpArray, nir.OpWrap},
+			Notes: "Stage 28 Wave 3 落地：泛型函数与类方法支持可选、默认与 ...rest 剩余参数及显式类型实参单态化",
 		},
 	},
 	"MethodDeclaration": {
@@ -143,8 +143,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "type-predicate.asserts-this", Form: "asserts-this", Context: "接收者类型谓词（asserts this / this is T）",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "asserts this 与 this is T 尚未支持，按 cap.unsupported-syntax 拒绝",
+			Status: "supported", Lowering: "erased",
+			Notes: "Stage 28 Wave 3 落地：支持 this is T、asserts this 与 asserts this is T 接收者流敏感缩窄",
 		},
 	},
 	"TypeOperator": {
@@ -230,13 +230,14 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 	},
 	"SpreadElement": {
 		{
-			ID: "spread.array-tuple-and-call", Form: "array-tuple-and-regular-call-spread", Context: "数组/元组字面量与普通函数调用点展开",
+			ID: "spread.array-tuple-and-call", Form: "array-tuple-and-regular-call-spread", Context: "数组/元组字面量、普通函数与泛型函数调用点展开",
 			Status: "supported", NIRAlternatives: []string{nir.OpArray, nir.OpTuple, nir.OpCall},
+			Notes: "Stage 28 Wave 3 扩展支持泛型函数与泛型类方法调用点 ...args 展开与类型推断",
 		},
 		{
-			ID: "spread.generic-or-stdlib-call", Form: "generic-or-stdlib-call-spread", Context: "泛型函数或标准库原生调用点展开",
+			ID: "spread.generic-or-stdlib-call", Form: "generic-or-stdlib-call-spread", Context: "标准库原生调用点展开（泛型调用已支持）",
 			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "泛型实参推导与原生 ABI 绑定暂不支持调用点展开",
+			Notes: "泛型函数调用展开已于 Stage 28 Wave 3 落地；标准库原生 ABI 绑定因定长签名暂不支持调用点展开",
 		},
 	},
 	"OmittedExpression": {

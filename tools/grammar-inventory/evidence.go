@@ -46,7 +46,7 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/classes_test.go", Test: "TestS73ClassCoreAndNodeDiff", Kind: "positive"},
 	},
 	"param.generic-optional-default-rest": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "optional-parameter", Kind: "negative", DiagCode: "cap.unsupported-parameter"},
+		{File: "tests/source/stage28_wave3_test.go", Test: "TestS283Wave3Expressiveness", Subtest: "generic-optional-default-rest", Kind: "positive"},
 	},
 
 	// MethodDeclaration
@@ -113,7 +113,7 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/phase3a_destructure_asserts_test.go", Test: "TestPhase3ADestructuringRestAndAssertionsEndToEnd", Kind: "positive"},
 	},
 	"type-predicate.asserts-this": {
-		{File: "tests/source/type_guards_test.go", Test: "TestS92TypeGuardsAndNarrowing", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage28_wave3_test.go", Test: "TestS283Wave3Expressiveness", Subtest: "receiver-type-predicates", Kind: "positive"},
 	},
 
 	// TypeOperator
@@ -190,6 +190,7 @@ var formEvidence = map[string][]TestEvidence{
 	"spread.array-tuple-and-call": {
 		{File: "tests/source/spread_in_test.go", Test: "TestS75ArrayAndTupleSpreadNodeDiff", Kind: "positive"},
 		{File: "tests/source/spread_in_test.go", Test: "TestS75CallSpreadNodeDiff", Kind: "positive"},
+		{File: "tests/source/stage28_wave3_test.go", Test: "TestS283Wave3Expressiveness", Subtest: "generic-spread-call", Kind: "positive"},
 	},
 	"spread.generic-or-stdlib-call": {
 		{File: "tests/source/spread_in_test.go", Test: "TestS75NegativeRejects", Subtest: "cap-spread-in-stdlib-call", Kind: "negative", DiagCode: "cap.unsupported-syntax"},

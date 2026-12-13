@@ -195,6 +195,142 @@ func (f *Facts) InferTypeParams(params, args []Type) (map[string]Type, bool) {
 	return subst, true
 }
 
+// InferGenericCallTypeParams 从支持可选、默认、剩余参数、显式类型实参（callNode.TypeArgs）
+// 与展开实参（SpreadElement）的泛型调用推断类型参数；若仍未覆盖全部类型参数，再尝试从调用结果类型回推。
+func (f *Facts) InferGenericCallTypeParams(decl *Declaration, params []Type, args []Node, actuals []Type, callResult *Type, explicitTypeArgs ...Type) (map[string]Type, bool) {
+	if decl == nil || len(params) != len(decl.Parameters) || len(args) != len(actuals) {
+		return nil, false
+	}
+	subst := make(map[string]Type)
+	tpNames := f.TypeParametersOf(decl)
+	for i := 0; i < len(explicitTypeArgs) && i < len(tpNames); i++ {
+		subst[tpNames[i]] = explicitTypeArgs[i]
+	}
+	paramDecls := make([]*Declaration, len(decl.Parameters))
+	restIdx := -1
+	var restElem *Type
+	for i, pid := range decl.Parameters {
+		pd, ok := f.Declaration(pid)
+		if !ok {
+			return nil, false
+		}
+		paramDecls[i] = pd
+		if pd.Rest {
+			restIdx = i
+			if rp := f.ResolveType(&params[i]); rp != nil && rp.Kind == KindArray && rp.Element != nil {
+				restElem = rp.Element
+			}
+		}
+	}
+
+	unwrapParamForArg := func(pIdx int, actual *Type) (Type, bool) {
+		pd := paramDecls[pIdx]
+		pt := params[pIdx]
+		actualRes := f.ResolveType(actual)
+		if (pd.Optional || pd.HasDefault) && actualRes != nil && actualRes.Kind == KindUndefined {
+			return Type{}, false
+		}
+		if pd.Optional && !pd.HasDefault {
+			if pPayload, nullish, ok := splitNullableUnion(f.ResolveType(&pt)); ok && nullish == KindUndefined {
+				if actualRes != nil && actualRes.Kind != KindUnion {
+					return *pPayload, true
+				}
+			}
+		}
+		return pt, true
+	}
+
+	type pair struct {
+		param  Type
+		actual Type
+	}
+	var pairs []pair
+	pIdx := 0
+	for i := range args {
+		if args[i].Kind == "SpreadElement" {
+			sType := f.ResolveType(&actuals[i])
+			if sType == nil {
+				return nil, false
+			}
+			switch sType.Kind {
+			case KindTuple:
+				for _, el := range sType.Elements {
+					if restIdx >= 0 && pIdx >= restIdx {
+						if restElem != nil {
+							pairs = append(pairs, pair{param: *restElem, actual: el})
+						}
+					} else if pIdx < len(params) {
+						if pt, ok := unwrapParamForArg(pIdx, &el); ok {
+							pairs = append(pairs, pair{param: pt, actual: el})
+						}
+					}
+					pIdx++
+				}
+			case KindArray:
+				if sType.Element == nil {
+					return nil, false
+				}
+				if restIdx >= 0 && pIdx >= restIdx {
+					if restElem != nil {
+						pairs = append(pairs, pair{param: *restElem, actual: *sType.Element})
+					}
+				} else if restIdx >= 0 {
+					for k := pIdx; k < restIdx; k++ {
+						if pt, ok := unwrapParamForArg(k, sType.Element); ok {
+							pairs = append(pairs, pair{param: pt, actual: *sType.Element})
+						}
+					}
+					if restElem != nil {
+						pairs = append(pairs, pair{param: *restElem, actual: *sType.Element})
+					}
+					pIdx = restIdx
+				} else {
+					for k := pIdx; k < len(params); k++ {
+						if pt, ok := unwrapParamForArg(k, sType.Element); ok {
+							pairs = append(pairs, pair{param: pt, actual: *sType.Element})
+						}
+					}
+					pIdx = len(params)
+				}
+			default:
+				return nil, false
+			}
+			continue
+		}
+		if restIdx >= 0 && pIdx >= restIdx {
+			if restElem != nil {
+				pairs = append(pairs, pair{param: *restElem, actual: actuals[i]})
+			}
+		} else if pIdx < len(params) {
+			if pt, ok := unwrapParamForArg(pIdx, &actuals[i]); ok {
+				pairs = append(pairs, pair{param: pt, actual: actuals[i]})
+			}
+		}
+		pIdx++
+	}
+
+	seen := make(map[samePair]bool)
+	for i := range pairs {
+		if !f.unifyType(&pairs[i].param, &pairs[i].actual, subst, seen, 0) {
+			return nil, false
+		}
+	}
+	if decl.Result != nil && callResult != nil {
+		needResult := false
+		for _, tp := range tpNames {
+			if _, ok := subst[tp]; !ok {
+				needResult = true
+				break
+			}
+		}
+		if needResult {
+			resSeen := make(map[samePair]bool)
+			_ = f.unifyType(decl.Result, callResult, subst, resSeen, 0)
+		}
+	}
+	return subst, true
+}
+
 func (f *Facts) unifyType(param, actual *Type, subst map[string]Type, seen map[samePair]bool, depth int) bool {
 	if param == nil || actual == nil {
 		return param == actual

@@ -4421,11 +4421,13 @@ func (l *lowerer) fillOptionalArgs(decl *frontend.Declaration, provided int, par
 }
 
 // genericDirectCall 在调用点推断类型实参，取得（或创建）对应的单态化实例，
-// 再按实例的具体参数类型降低实参。
+// 再按实例的具体参数类型降低实参（支持可选、默认、剩余参数与展开 ...args）。
 func (l *lowerer) genericDirectCall(n *frontend.Node, decl *frontend.Declaration, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	args := n.Children[1:]
-	if len(args) != len(decl.Parameters) {
-		return nil, nil, l.fail(n.Start, "lower.bad-arity", "调用 %q 给了 %d 个实参，声明有 %d 个参数", decl.Name, len(args), len(decl.Parameters))
+	if !hasSpreadNode(args) {
+		if arity := l.facts.ArityOf(decl); !arity.Allows(len(args)) {
+			return nil, nil, l.fail(n.Start, "lower.bad-arity", "调用 %q 给了 %d 个实参，声明需要 %d 到 %d 个", decl.Name, len(args), arity.Required, arity.Total)
+		}
 	}
 	params := make([]frontend.Type, 0, len(decl.Parameters))
 	names := l.facts.TypeParametersOf(decl)
@@ -4451,16 +4453,32 @@ func (l *lowerer) genericDirectCall(n *frontend.Node, decl *frontend.Declaration
 	}
 	actuals := make([]frontend.Type, len(args))
 	for i := range args {
-		if args[i].Type == nil {
+		argType := args[i].Type
+		if args[i].Kind == "SpreadElement" && len(args[i].Children) == 1 {
+			argType = args[i].Children[0].Type
+		}
+		if argType == nil {
 			return nil, nil, l.fail(args[i].Start, "lower.bad-type", "泛型调用 %q 的实参缺少类型摘要", decl.Name)
 		}
-		resolved, err := l.substituteCurrent(args[i].Type)
+		resolved, err := l.substituteCurrent(argType)
 		if err != nil {
 			return nil, nil, l.fail(args[i].Start, "lower.bad-type", "泛型调用 %q 的实参：%v", decl.Name, err)
 		}
 		actuals[i] = *resolved
 	}
-	subst, ok := l.facts.InferTypeParams(params, actuals)
+	var callResult *frontend.Type
+	if n.Type != nil {
+		if resolved, err := l.substituteCurrent(n.Type); err == nil {
+			callResult = resolved
+		}
+	}
+	var explicitTypeArgs []frontend.Type
+	for i := range n.TypeArgs {
+		if resolved, err := l.substituteCurrent(&n.TypeArgs[i]); err == nil && resolved != nil {
+			explicitTypeArgs = append(explicitTypeArgs, *resolved)
+		}
+	}
+	subst, ok := l.facts.InferGenericCallTypeParams(decl, params, args, actuals, callResult, explicitTypeArgs...)
 	if !ok {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "无法从实参推断泛型函数 %q 的类型实参", decl.Name)
 	}
@@ -4481,10 +4499,22 @@ func (l *lowerer) genericDirectCall(n *frontend.Node, decl *frontend.Declaration
 		return nil, nil, err
 	}
 	paramIDs := make([]int, len(instance.fn.Params))
+	hasDefault := make([]bool, len(decl.Parameters))
+	optional := make([]bool, len(decl.Parameters))
+	restIdx := -1
 	for i := range instance.fn.Params {
 		paramIDs[i] = instance.fn.Params[i].Type
 	}
-	exprs, pre, err := l.callArguments(args, paramIDs, sc, depth)
+	for i, id := range decl.Parameters {
+		if param, ok := l.facts.Declaration(id); ok {
+			hasDefault[i] = param.HasDefault
+			optional[i] = param.Optional
+			if param.Rest {
+				restIdx = i
+			}
+		}
+	}
+	exprs, pre, err := l.lowerCallWithDefaultsAndRest(args, paramIDs, hasDefault, optional, restIdx, sc, depth, n.Start)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -4585,6 +4615,13 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 	}
 	sc := l.rootScope(decl.Start, decl.Length)
 	sc.params = make(map[int]string, len(decl.Parameters))
+	type genericParamEntry struct {
+		decl    *frontend.Declaration
+		rawName string
+		rawType int
+		valType int
+	}
+	entries := make([]genericParamEntry, 0, len(decl.Parameters))
 	for _, id := range decl.Parameters {
 		param, ok := l.facts.Declaration(id)
 		if !ok || param.Type == nil {
@@ -4598,9 +4635,18 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 			restore()
 			return nil, l.fail(param.Start, "lower.bad-type", "泛型函数 %q 的参数 %q：%v", decl.Name, param.Name, err)
 		}
-		fn.Params = append(fn.Params, nir.Param{Name: param.Name, Type: paramID, Pos: l.pos(param.Start)})
-		sc.params[id] = param.Name
-		l.addDebugLocal(sc, param.Name, param.Name, nir.DebugLocalParameter, paramID, l.pos(param.Start), false)
+		rawName := param.Name
+		rawType := paramID
+		if param.HasDefault {
+			rawName = l.uniqueRawParamName(param.Name)
+			rawType = l.types.unionWithUndefined(paramID)
+		}
+		fn.Params = append(fn.Params, nir.Param{Name: rawName, Type: rawType, Pos: l.pos(param.Start)})
+		if !param.HasDefault && param.Pattern == nil {
+			sc.params[id] = rawName
+		}
+		l.addDebugLocal(sc, rawName, param.Name, nir.DebugLocalParameter, rawType, l.pos(param.Start), false)
+		entries = append(entries, genericParamEntry{decl: param, rawName: rawName, rawType: rawType, valType: paramID})
 	}
 	savedGen, savedGenBuf, savedGenElem, savedGenRes := l.inGenerator, l.genBufName, l.genElemType, l.genResultType
 	l.result = bodyResult
@@ -4613,6 +4659,40 @@ func (l *lowerer) instantiate(decl *frontend.Declaration, subst map[string]front
 		bufName, bufStmt := l.emitGeneratorPrologue(sc, genElemID, decl.Start)
 		l.genBufName = bufName
 		prologue = append(prologue, bufStmt)
+	}
+	for _, pe := range entries {
+		param := pe.decl
+		var valExpr *nir.Expr
+		if param.HasDefault {
+			targetName := param.Name
+			if param.Pattern != nil {
+				targetName = l.tempName()
+			}
+			stmts, err := l.lowerDefaultParamPrologue(pe.rawName, pe.rawType, pe.valType, param.Body, targetName, param.Name, sc, param.Start)
+			if err != nil {
+				l.inGenerator, l.genBufName, l.genElemType, l.genResultType = savedGen, savedGenBuf, savedGenElem, savedGenRes
+				l.finishDebugFunction()
+				restore()
+				return nil, err
+			}
+			prologue = append(prologue, stmts...)
+			if param.Pattern == nil {
+				sc.define(param.ID, targetName, false)
+			}
+			valExpr = localExpr(targetName, l.pos(param.Start))
+		} else {
+			valExpr = &nir.Expr{Op: nir.OpParam, Name: pe.rawName, Pos: l.pos(param.Start)}
+		}
+		if param.Pattern != nil {
+			bindStmts, err := l.lowerBindingPattern(param.Pattern, valExpr, pe.valType, sc)
+			if err != nil {
+				l.inGenerator, l.genBufName, l.genElemType, l.genResultType = savedGen, savedGenBuf, savedGenElem, savedGenRes
+				l.finishDebugFunction()
+				restore()
+				return nil, err
+			}
+			prologue = append(prologue, bindStmts...)
+		}
 	}
 	var body []nir.Stmt
 	if decl.Generator {

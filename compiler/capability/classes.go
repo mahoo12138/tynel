@@ -804,28 +804,36 @@ func (c *checker) methodTypeSubst(cls *frontend.Declaration, baseType *frontend.
 	if subst == nil {
 		subst = make(map[string]frontend.Type)
 	}
-	if len(meth.TypeParams) > 0 && len(args) == len(meth.Parameters) {
+	if len(meth.TypeParams) > 0 {
 		params := make([]frontend.Type, 0, len(meth.Parameters))
-		actuals := make([]frontend.Type, 0, len(args))
-		for i, pid := range meth.Parameters {
+		okParams := true
+		for _, pid := range meth.Parameters {
 			p, ok := c.facts.Declaration(pid)
-			if !ok || p.Type == nil || args[i].Type == nil {
-				return subst
+			if !ok || p.Type == nil {
+				okParams = false
+				break
 			}
 			params = append(params, *p.Type)
-			actuals = append(actuals, *args[i].Type)
 		}
-		if inferred, ok := c.facts.InferTypeParams(params, actuals); ok {
-			for k, v := range inferred {
-				subst[k] = v
+		actuals := make([]frontend.Type, 0, len(args))
+		okArgs := okParams
+		if okArgs {
+			for i := range args {
+				at := args[i].Type
+				if args[i].Kind == "SpreadElement" && len(args[i].Children) == 1 {
+					at = args[i].Children[0].Type
+				}
+				if at == nil {
+					okArgs = false
+					break
+				}
+				actuals = append(actuals, *at)
 			}
 		}
-		if callRes != nil && meth.Result != nil {
-			if inferred, ok := c.facts.InferTypeParams([]frontend.Type{*meth.Result}, []frontend.Type{*callRes}); ok {
+		if okArgs {
+			if inferred, ok := c.facts.InferGenericCallTypeParams(meth, params, args, actuals, callRes); ok {
 				for k, v := range inferred {
-					if _, exists := subst[k]; !exists {
-						subst[k] = v
-					}
+					subst[k] = v
 				}
 			}
 		}
@@ -838,12 +846,66 @@ func (c *checker) checkCallableArgsSubst(n *frontend.Node, decl *frontend.Declar
 		c.checkCallableArgs(n, decl, label, args)
 		return
 	}
+	if hasSpreadArg(args) {
+		instParams := make([]*frontend.Type, len(decl.Parameters))
+		hasDefault := make([]bool, len(decl.Parameters))
+		optional := make([]bool, len(decl.Parameters))
+		restIdx := -1
+		var restElem *frontend.Type
+		for i, pid := range decl.Parameters {
+			p, ok := c.facts.Declaration(pid)
+			if !ok || p.Type == nil {
+				c.report(n.Start, "cap.bad-type", "调用 %q 的第 %d 个参数缺少类型摘要", label, i+1)
+				return
+			}
+			inst, err := frontend.SubstituteType(p.Type, subst)
+			if err != nil {
+				c.report(n.Start, "cap.bad-type", "调用 %q 的第 %d 个参数实例化失败：%v", label, i+1, err)
+				return
+			}
+			instParams[i] = inst
+			hasDefault[i] = p.HasDefault
+			optional[i] = p.Optional
+			if p.Rest {
+				restIdx = i
+				if r := c.facts.ResolveType(inst); r != nil && r.Kind == frontend.KindArray {
+					restElem = r.Element
+				}
+			}
+		}
+		c.checkCallArgsWithSpread(n, instParams, hasDefault, optional, restIdx, restElem, label, args)
+		return
+	}
 	arity := c.facts.ArityOf(decl)
 	if !arity.Allows(len(args)) {
 		c.report(n.Start, "cap.arg-count", "调用 %q 给了 %d 个实参，需要 %d 到 %d 个", label, len(args), arity.Required, arity.Total)
 		return
 	}
+	restIdx := -1
+	var restElem *frontend.Type
+	if len(decl.Parameters) > 0 {
+		if last, ok := c.facts.Declaration(decl.Parameters[len(decl.Parameters)-1]); ok && last.Rest && last.Type != nil {
+			restIdx = len(decl.Parameters) - 1
+			if inst, err := frontend.SubstituteType(last.Type, subst); err == nil {
+				if r := c.facts.ResolveType(inst); r != nil && r.Kind == frontend.KindArray {
+					restElem = r.Element
+				}
+			}
+		}
+	}
 	for i := range args {
+		if restIdx >= 0 && i >= restIdx {
+			if args[i].Kind == "ObjectLiteralExpression" || args[i].Kind == "ArrayLiteralExpression" {
+				c.node(&args[i])
+				continue
+			}
+			if restElem != nil {
+				c.typedValue(&args[i], restElem, "调用 "+label+" 的剩余实参")
+			} else {
+				c.valueNode(&args[i], "调用 "+label+" 的剩余实参")
+			}
+			continue
+		}
 		if i >= len(decl.Parameters) {
 			c.valueNode(&args[i], "调用 "+label+" 的实参")
 			continue
@@ -852,6 +914,11 @@ func (c *checker) checkCallableArgsSubst(n *frontend.Node, decl *frontend.Declar
 		if !ok || p.Type == nil {
 			c.valueNode(&args[i], "调用 "+label+" 的实参")
 			continue
+		}
+		if p.HasDefault {
+			if kind, ok := nullishKind(&args[i]); ok && kind == frontend.KindUndefined {
+				continue
+			}
 		}
 		if args[i].Kind == "ObjectLiteralExpression" || args[i].Kind == "ArrayLiteralExpression" {
 			c.node(&args[i])

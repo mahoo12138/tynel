@@ -14,22 +14,22 @@
       "token": 167
     },
     "byStatus": {
-      "deferred": 26,
+      "deferred": 24,
       "erased": 36,
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
-      "partial": 40,
+      "partial": 38,
       "rejected": 7,
-      "supported": 129
+      "supported": 133
     },
     "parseTreeByStatus": {
-      "deferred": 19,
+      "deferred": 17,
       "internal": 2,
       "not-targeted": 5,
-      "partial": 34,
+      "partial": 32,
       "rejected": 3,
-      "supported": 78
+      "supported": 82
     },
     "semanticTokenByStatus": {
       "deferred": 7,
@@ -41,13 +41,13 @@
       "totalForms": 114,
       "multiFormKinds": 46,
       "byStatus": {
-        "deferred": 21,
+        "deferred": 19,
         "not-targeted": 1,
         "rejected": 21,
-        "supported": 71
+        "supported": 73
       },
-      "supportedForms": 71,
-      "restrictedForms": 43,
+      "supportedForms": 73,
+      "restrictedForms": 41,
       "productions": {
         "totalMappings": 115,
         "formsWithProductions": 114,
@@ -55,17 +55,17 @@
         "verifiedParserFuncs": 43
       },
       "evidence": {
-        "totalBindings": 161,
-        "subtestBindings": 80,
+        "totalBindings": 162,
+        "subtestBindings": 82,
         "formsWithEvidence": 114,
-        "positiveBindings": 86,
-        "negativeBindings": 47,
+        "positiveBindings": 89,
+        "negativeBindings": 45,
         "diffC99Bindings": 27,
-        "verifiedTestFiles": 32,
-        "verifiedTestFuncs": 52
+        "verifiedTestFiles": 33,
+        "verifiedTestFuncs": 53
       }
     },
-    "gapCount": 26,
+    "gapCount": 24,
     "plannedGaps": null,
     "deferredGaps": [
       "BigIntLiteral",
@@ -76,9 +76,7 @@
       "BigIntKeyword",
       "DeferKeyword",
       "Decorator",
-      "CallSignature",
       "IndexSignature",
-      "ImportType",
       "DebuggerStatement",
       "JsxElement",
       "JsxSelfClosingElement",
@@ -4335,7 +4333,7 @@
       "name": "Parameter",
       "group": "parse-tree",
       "section": "Signature elements",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -4473,12 +4471,15 @@
         {
           "id": "param.generic-optional-default-rest",
           "form": "generic-optional-default-rest-parameter",
-          "context": "泛型函数中的可选、默认或剩余参数",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-parameter",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "context": "泛型函数/方法中的可选、默认与剩余参数",
+          "status": "supported",
+          "nirRequires": [
+            "param",
+            "array",
+            "wrap"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "CallSignature : TypeParameters ( ParameterList[Optional/Default/Rest] )",
@@ -4488,14 +4489,13 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "subtest": "optional-parameter",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-parameter"
+              "file": "tests/source/stage28_wave3_test.go",
+              "test": "TestS283Wave3Expressiveness",
+              "subtest": "generic-optional-default-rest",
+              "kind": "positive"
             }
           ],
-          "notes": "泛型单态化暂未开放可选/默认/剩余参数组合，按 cap.unsupported-parameter 拒绝"
+          "notes": "Stage 28 Wave 3 落地：泛型函数与类方法支持可选、默认与 ...rest 剩余参数及显式类型实参单态化"
         }
       ],
       "sourceLocations": {
@@ -5253,22 +5253,27 @@
       "name": "CallSignature",
       "group": "parse-tree",
       "section": "TypeMember",
-      "status": "deferred",
+      "status": "supported",
       "layers": {
-        "parser": "passthrough",
-        "sema": "unhandled",
-        "capability": "rejected",
-        "diagCode": "cap.bad-type",
-        "lowering": "rejected",
-        "gofork": "unsupported",
-        "c99": "unsupported"
+        "parser": "extracted",
+        "sema": "checked",
+        "capability": "allowed",
+        "lowering": "lowered",
+        "nirRequires": [
+          "call"
+        ],
+        "nirTypes": [
+          "function"
+        ],
+        "gofork": "supported",
+        "c99": "supported"
       },
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ]
       },
-      "notes": "可调用对象接口签名 { (x: T): R } 尚未在 typeFromNode 中结构化提取，按不可执行对象类型拒绝（Stage 22 缺口）"
+      "notes": "Stage 28 Wave 3 落地：可调用接口与对象类型字面量签名 { (x: T): R }（含泛型别名）坍缩为函数类型并支持一等调用"
     },
     {
       "id": 181,
@@ -5323,12 +5328,11 @@
       "name": "TypePredicate",
       "group": "parse-tree",
       "section": "Type",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
-        "capability": "conditional",
-        "diagCode": "cap.unsupported-syntax",
+        "capability": "allowed",
         "lowering": "erased",
         "gofork": "erased",
         "c99": "erased"
@@ -5382,11 +5386,9 @@
           "id": "type-predicate.asserts-this",
           "form": "asserts-this",
           "context": "接收者类型谓词（asserts this / this is T）",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "gofork": "erased",
+          "c99": "erased",
           "productions": [
             {
               "production": "TypePredicate : asserts this (is Type)? | this is Type",
@@ -5396,17 +5398,17 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/type_guards_test.go",
-              "test": "TestS92TypeGuardsAndNarrowing",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage28_wave3_test.go",
+              "test": "TestS283Wave3Expressiveness",
+              "subtest": "receiver-type-predicates",
+              "kind": "positive"
             }
           ],
-          "notes": "asserts this 与 this is T 尚未支持，按 cap.unsupported-syntax 拒绝"
+          "notes": "Stage 28 Wave 3 落地：支持 this is T、asserts this 与 asserts this is T 接收者流敏感缩窄"
         }
       ],
       "sourceLocations": {},
-      "notes": "支持 x is T、asserts x 与 asserts x is T；asserts this 按 cap.unsupported-syntax 拒绝"
+      "notes": "支持 x is T、asserts x、asserts x is T 以及 Stage 28 Wave 3 落地的 this is T、asserts this 与 asserts this is T"
     },
     {
       "id": 184,
@@ -6015,6 +6017,7 @@
       ],
       "sourceLocations": {
         "adapter": [
+          "bridge/tsgo/_adapter/adapter.go",
           "bridge/tsgo/_adapter/facts.go"
         ]
       },
@@ -6095,18 +6098,22 @@
       "name": "ImportType",
       "group": "parse-tree",
       "section": "Type",
-      "status": "deferred",
+      "status": "supported",
       "layers": {
-        "parser": "passthrough",
-        "sema": "unhandled",
-        "capability": "rejected",
-        "diagCode": "cap.bad-type",
-        "lowering": "rejected",
-        "gofork": "unsupported",
-        "c99": "unsupported"
+        "parser": "extracted",
+        "sema": "checked",
+        "capability": "erased",
+        "lowering": "erased",
+        "gofork": "erased",
+        "c99": "erased"
       },
-      "sourceLocations": {},
-      "notes": "内联 import(\"./mod\").Foo 类型语法未在 typeFromNode 建模，推荐使用顶层 import type"
+      "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/adapter.go",
+          "bridge/tsgo/_adapter/facts.go"
+        ]
+      },
+      "notes": "Stage 28 Wave 3 落地：支持内联 import(\"./mod\").Foo 类型引用，自动纳入模块类型依赖图并结构化解析"
     },
     {
       "id": 207,
@@ -7495,7 +7502,7 @@
         {
           "id": "spread.array-tuple-and-call",
           "form": "array-tuple-and-regular-call-spread",
-          "context": "数组/元组字面量与普通函数调用点展开",
+          "context": "数组/元组字面量、普通函数与泛型函数调用点展开",
           "status": "supported",
           "nirAlternatives": [
             "array",
@@ -7521,13 +7528,20 @@
               "file": "tests/source/spread_in_test.go",
               "test": "TestS75CallSpreadNodeDiff",
               "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage28_wave3_test.go",
+              "test": "TestS283Wave3Expressiveness",
+              "subtest": "generic-spread-call",
+              "kind": "positive"
             }
-          ]
+          ],
+          "notes": "Stage 28 Wave 3 扩展支持泛型函数与泛型类方法调用点 ...args 展开与类型推断"
         },
         {
           "id": "spread.generic-or-stdlib-call",
           "form": "generic-or-stdlib-call-spread",
-          "context": "泛型函数或标准库原生调用点展开",
+          "context": "标准库原生调用点展开（泛型调用已支持）",
           "status": "deferred",
           "blockingLayer": "capability",
           "diagCode": "cap.unsupported-syntax",
@@ -7549,19 +7563,24 @@
               "diagCode": "cap.unsupported-syntax"
             }
           ],
-          "notes": "泛型实参推导与原生 ABI 绑定暂不支持调用点展开"
+          "notes": "泛型函数调用展开已于 Stage 28 Wave 3 落地；标准库原生 ABI 绑定因定长签名暂不支持调用点展开"
         }
       ],
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
         ],
+        "sema": [
+          "compiler/sema/check.go"
+        ],
         "capability": [
           "compiler/capability/capability.go",
+          "compiler/capability/classes.go",
           "compiler/capability/spread_in.go",
           "compiler/capability/syntax_modules.go"
         ],
         "lowering": [
+          "compiler/lower/generic_classes.go",
           "compiler/lower/lower.go",
           "compiler/lower/spread_in.go"
         ]

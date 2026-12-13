@@ -357,6 +357,24 @@ func (s *Session) Imports() ([]Import, error) {
 					Resolved:  resolved,
 				})
 			}
+		} else if node.Kind == ast.KindImportType {
+			it := node.AsImportTypeNode()
+			if it.Argument != nil && it.Argument.Kind == ast.KindLiteralType {
+				if lit := it.Argument.AsLiteralTypeNode().Literal; lit != nil && ast.IsStringLiteralLike(lit) {
+					literal := lit.AsStringLiteral()
+					resolved := ""
+					if m := s.program.GetResolvedModuleFromModuleSpecifier(s.file, lit); m != nil {
+						resolved = s.normalizeModulePath(m.ResolvedFileName)
+					}
+					out = append(out, Import{
+						Specifier: literal.Text,
+						Start:     lit.Pos(),
+						Length:    lit.End() - lit.Pos(),
+						TypeOnly:  true,
+						Resolved:  resolved,
+					})
+				}
+			}
 		}
 		node.ForEachChild(func(child *ast.Node) bool {
 			walk(child)
