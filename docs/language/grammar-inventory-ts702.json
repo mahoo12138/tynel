@@ -19,17 +19,17 @@
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
-      "partial": 46,
+      "partial": 43,
       "rejected": 7,
-      "supported": 123
+      "supported": 126
     },
     "parseTreeByStatus": {
       "deferred": 19,
       "internal": 2,
       "not-targeted": 5,
-      "partial": 40,
+      "partial": 37,
       "rejected": 3,
-      "supported": 72
+      "supported": 75
     },
     "semanticTokenByStatus": {
       "deferred": 7,
@@ -41,13 +41,13 @@
       "totalForms": 114,
       "multiFormKinds": 46,
       "byStatus": {
-        "deferred": 29,
+        "deferred": 24,
         "not-targeted": 1,
         "rejected": 21,
-        "supported": 63
+        "supported": 68
       },
-      "supportedForms": 63,
-      "restrictedForms": 51,
+      "supportedForms": 68,
+      "restrictedForms": 46,
       "productions": {
         "totalMappings": 115,
         "formsWithProductions": 114,
@@ -55,14 +55,14 @@
         "verifiedParserFuncs": 43
       },
       "evidence": {
-        "totalBindings": 152,
-        "subtestBindings": 68,
+        "totalBindings": 158,
+        "subtestBindings": 75,
         "formsWithEvidence": 114,
-        "positiveBindings": 78,
-        "negativeBindings": 54,
-        "diffC99Bindings": 19,
-        "verifiedTestFiles": 30,
-        "verifiedTestFuncs": 51
+        "positiveBindings": 83,
+        "negativeBindings": 50,
+        "diffC99Bindings": 24,
+        "verifiedTestFiles": 31,
+        "verifiedTestFuncs": 52
       }
     },
     "gapCount": 26,
@@ -781,7 +781,11 @@
         "gofork": "n/a",
         "c99": "n/a"
       },
-      "sourceLocations": {},
+      "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ]
+      },
       "notes": "词法分隔符、空白/注释 Trivia 或纯语法上下文关键字，不构成独立 AST 语义节点"
     },
     {
@@ -6444,7 +6448,7 @@
       "name": "ElementAccessExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -6496,12 +6500,14 @@
         {
           "id": "elem-access.string-index",
           "form": "string-index-access",
-          "context": "字符串下标访问（str[i]）",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "context": "字符串下标访问（str[i] 与 str?.[i]）",
+          "status": "supported",
+          "nirAlternatives": [
+            "native",
+            "select"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "MemberExpression : StringExpression [ NumericExpression ]",
@@ -6511,13 +6517,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage28_wave1_test.go",
+              "test": "TestS281Wave1Expressiveness",
+              "subtest": "string-index-and-optional-index",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage28_wave1_test.go",
+              "test": "TestS281Wave1Expressiveness",
+              "subtest": "string-index-and-optional-index",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "字符串下标访问暂拒绝，请使用 @tynel/text 的 charAt/charCodeAt"
+          "notes": "Stage 28 S28.1 复用 tynel.text.char_at 降级字符串下标与可选下标访问"
         }
       ],
       "sourceLocations": {
@@ -8147,11 +8159,13 @@
           "id": "var-stmt.multi-declarator",
           "form": "multi-declarator-statement",
           "context": "单语句多变量声明（const a = 1, b = 2）",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirAlternatives": [
+            "let",
+            "setGlobal"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "BindingList : LexicalBinding , LexicalBinding",
@@ -8161,14 +8175,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "subtest": "for-multi",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage28_wave1_test.go",
+              "test": "TestS281Wave1Expressiveness",
+              "subtest": "multi-declarator-statements",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage28_wave1_test.go",
+              "test": "TestS281Wave1Expressiveness",
+              "subtest": "multi-declarator-statements",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "除 using 外普通变量语句一次仅支持一个声明项"
+          "notes": "Stage 28 S28.1 放行普通变量语句的多声明项"
         }
       ],
       "sourceLocations": {
@@ -8554,12 +8573,13 @@
         {
           "id": "for-stmt.omitted-cond",
           "form": "for-omitted-condition",
-          "context": "省略条件的无限循环 for (;;)",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "context": "省略任意子句的 for 循环（含 for (;;)）",
+          "status": "supported",
+          "nirRequires": [
+            "while"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "ForStatement : for ( LexicalDeclaration? ; ; Expression? ) Statement",
@@ -8569,14 +8589,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "subtest": "for-no-condition",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage28_wave1_test.go",
+              "test": "TestS281Wave1Expressiveness",
+              "subtest": "for-omitted-clauses-and-multi-var",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage28_wave1_test.go",
+              "test": "TestS281Wave1Expressiveness",
+              "subtest": "for-omitted-clauses-and-multi-var",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "省略条件子句的 for(;;) 暂拒绝（请使用 while (true)）"
+          "notes": "Stage 28 S28.1 支持省略 init/cond/update 任意组合，无条件时降级为恒真 OpWhile"
         },
         {
           "id": "for-stmt.module-top-level",
@@ -8606,6 +8631,9 @@
         }
       ],
       "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ],
         "sema": [
           "compiler/sema/check.go",
           "compiler/sema/flow.go"
@@ -9381,7 +9409,7 @@
       "name": "VariableDeclaration",
       "group": "parse-tree",
       "section": "Element",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -9432,11 +9460,12 @@
           "id": "var-decl.uninitialized-local",
           "form": "uninitialized-local-var-decl",
           "context": "未初始化局部变量声明（let x: T;）",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirRequires": [
+            "let"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "LexicalBinding : BindingIdentifier TypeAnnotation? (No Initializer)",
@@ -9446,14 +9475,26 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "subtest": "let-uninitialized",
+              "file": "tests/source/stage28_wave1_test.go",
+              "test": "TestS281Wave1Expressiveness",
+              "subtest": "uninitialized-let-all-types",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage28_wave1_test.go",
+              "test": "TestS281Wave1Expressiveness",
+              "subtest": "uninitialized-let-all-types",
+              "kind": "diff-c99"
+            },
+            {
+              "file": "tests/source/stage28_wave1_test.go",
+              "test": "TestS281Wave1Expressiveness",
+              "subtest": "negative-definite-assignment-sema",
               "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "diagCode": "sema.definite-assignment"
             }
           ],
-          "notes": "未初始化局部变量在能力层显式拒绝"
+          "notes": "Stage 28 S28.1 通过双检查器必然赋值分析 + 零值初始化支持未初始化 let"
         }
       ],
       "sourceLocations": {
@@ -9481,7 +9522,7 @@
       "name": "VariableDeclarationList",
       "group": "parse-tree",
       "section": "Element",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -9517,11 +9558,12 @@
           "id": "var-decl-list.multi-non-using",
           "form": "multi-non-using-decl-list",
           "context": "普通语句或 for 初始化中的多声明项（let a = 1, b = 2）",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirRequires": [
+            "let"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "BindingList : BindingList , LexicalBinding (Non-Using)",
@@ -9531,14 +9573,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "subtest": "for-multi",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage28_wave1_test.go",
+              "test": "TestS281Wave1Expressiveness",
+              "subtest": "for-omitted-clauses-and-multi-var",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage28_wave1_test.go",
+              "test": "TestS281Wave1Expressiveness",
+              "subtest": "for-omitted-clauses-and-multi-var",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "除 using 外单语句仅支持一个变量声明项"
+          "notes": "Stage 28 S28.1 支持普通变量语句与 for 初始化中的多声明项"
         }
       ],
       "sourceLocations": {

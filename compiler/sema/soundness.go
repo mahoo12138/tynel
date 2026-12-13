@@ -175,5 +175,9 @@ func (c *checker) checkElementAccess(start int, base, index *frontend.Type) {
 		if !c.isSkippableOperand(index) && !c.eval.AssignableTo(index, &frontend.Type{Kind: frontend.KindNumber}) {
 			c.report(start, "sema.type-mismatch", "数组/元组索引必须为 number，实际为 %s", index.String())
 		}
+	case frontend.KindString:
+		if !c.isSkippableOperand(index) && !c.eval.AssignableTo(index, &frontend.Type{Kind: frontend.KindNumber}) {
+			c.report(start, "sema.type-mismatch", "字符串索引必须为 number，实际为 %s", index.String())
+		}
 	}
 }

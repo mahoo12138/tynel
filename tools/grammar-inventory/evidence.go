@@ -151,7 +151,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "objects_arrays_strings_unions", Kind: "diff-c99"},
 	},
 	"elem-access.string-index": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage28_wave1_test.go", Test: "TestS281Wave1Expressiveness", Subtest: "string-index-and-optional-index", Kind: "positive"},
+		{File: "tests/source/stage28_wave1_test.go", Test: "TestS281Wave1Expressiveness", Subtest: "string-index-and-optional-index", Kind: "diff-c99"},
 	},
 
 	// FunctionExpression
@@ -218,7 +219,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "let-var", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 	"var-stmt.multi-declarator": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "for-multi", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage28_wave1_test.go", Test: "TestS281Wave1Expressiveness", Subtest: "multi-declarator-statements", Kind: "positive"},
+		{File: "tests/source/stage28_wave1_test.go", Test: "TestS281Wave1Expressiveness", Subtest: "multi-declarator-statements", Kind: "diff-c99"},
 	},
 
 	// IfStatement
@@ -236,7 +238,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "arithmetic_and_recursion", Kind: "diff-c99"},
 	},
 	"for-stmt.omitted-cond": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "for-no-condition", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage28_wave1_test.go", Test: "TestS281Wave1Expressiveness", Subtest: "for-omitted-clauses-and-multi-var", Kind: "positive"},
+		{File: "tests/source/stage28_wave1_test.go", Test: "TestS281Wave1Expressiveness", Subtest: "for-omitted-clauses-and-multi-var", Kind: "diff-c99"},
 	},
 	"for-stmt.module-top-level": {
 		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "labeled-module", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
@@ -408,7 +411,9 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "destructuring", Kind: "positive"},
 	},
 	"var-decl.uninitialized-local": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "let-uninitialized", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage28_wave1_test.go", Test: "TestS281Wave1Expressiveness", Subtest: "uninitialized-let-all-types", Kind: "positive"},
+		{File: "tests/source/stage28_wave1_test.go", Test: "TestS281Wave1Expressiveness", Subtest: "uninitialized-let-all-types", Kind: "diff-c99"},
+		{File: "tests/source/stage28_wave1_test.go", Test: "TestS281Wave1Expressiveness", Subtest: "negative-definite-assignment-sema", Kind: "negative", DiagCode: "sema.definite-assignment"},
 	},
 
 	// VariableDeclarationList (Grammar Inventory 2.1 closure)
@@ -416,7 +421,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/using_resource_test.go", Test: "TestS186ExplicitResourceManagement", Kind: "positive"},
 	},
 	"var-decl-list.multi-non-using": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "for-multi", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage28_wave1_test.go", Test: "TestS281Wave1Expressiveness", Subtest: "for-omitted-clauses-and-multi-var", Kind: "positive"},
+		{File: "tests/source/stage28_wave1_test.go", Test: "TestS281Wave1Expressiveness", Subtest: "for-omitted-clauses-and-multi-var", Kind: "diff-c99"},
 	},
 
 	// ModuleDeclaration (Grammar Inventory 2.1 closure)

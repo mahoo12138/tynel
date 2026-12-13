@@ -304,16 +304,20 @@ type lowerer struct {
 // 以便在 continue 跳转前补执行一次。for...of 没有源码更新表达式，用
 // continues 保存隐藏下标的递增语句。do...while 用 check 保存尾部条件，
 // continue 跳转前要先检查条件。
+type boxedForVar struct {
+	name string // 堆单元指针局部名
+	cell int    // 对应堆单元类型 ID
+	elem int    // 对应循环变量值类型 ID
+}
+
 type loopFrame struct {
-	id         int
-	labels     []string
-	update     *frontend.Node
-	continues  []nir.Stmt
-	check      *frontend.Node
-	isSwitch   bool
-	boxedFor   string // 若经典 for 的循环变量被闭包捕获，记录其堆单元指针局部名
-	boxedCell  int    // 对应堆单元类型 ID
-	boxedElem  int    // 对应循环变量值类型 ID
+	id        int
+	labels    []string
+	update    *frontend.Node
+	continues []nir.Stmt
+	check     *frontend.Node
+	isSwitch  bool
+	boxedFor  []boxedForVar // 若经典 for 的循环变量被闭包捕获，记录每个堆单元指针局部名与类型
 }
 
 // takeLabels 取走悬挂在循环语句上的标签。标签语句在降低内层语句之前登记，
@@ -1071,50 +1075,59 @@ func (l *lowerer) doStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error
 	}}, nil
 }
 
-// forStatement 降低经典 for。初始化先执行一次，条件和准备语句进入 while 的
-// CondPre，循环体末尾追加更新；continue 的位置由 jumpStatement 补更新。
+// forStatement 降低经典 for (init?; cond?; update?) body。初始化可选，条件省略时
+// 降级为恒真 OpWhile，循环体末尾追加更新；continue 的位置由 jumpStatement 补更新。
 func (l *lowerer) forStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 	labels := l.takeLabels()
-	if len(stmt.Children) != 3 && len(stmt.Children) != 4 {
-		return nil, l.fail(stmt.Start, "lower.bad-arity", "for 有 %d 个子节点；需要初始化和条件", len(stmt.Children))
+	initNode, condNode, update, bodyNode, ok := frontend.ParseForParts(stmt)
+	if !ok {
+		return nil, l.fail(stmt.Start, "lower.bad-arity", "for 有 %d 个子节点，结构非法", len(stmt.Children))
 	}
-	initNode, condNode := &stmt.Children[0], &stmt.Children[1]
-	bodyNode := &stmt.Children[len(stmt.Children)-1]
-	var update *frontend.Node
-	if len(stmt.Children) == 4 {
-		update = &stmt.Children[2]
-		if !isSupportedForUpdate(update) {
-			return nil, l.fail(update.Start, "lower.bad-operator", "for 的更新表达式只支持赋值、复合赋值与自增自减")
+	if update != nil && !isSupportedForUpdate(update) {
+		return nil, l.fail(update.Start, "lower.bad-operator", "for 的更新表达式只支持赋值、复合赋值与自增自减")
+	}
+	if condNode != nil {
+		if err := l.typedOperand(condNode, frontend.KindBoolean, "for 的条件"); err != nil {
+			return nil, err
 		}
 	}
-	if err := l.typedOperand(condNode, frontend.KindBoolean, "for 的条件"); err != nil {
-		return nil, err
-	}
 	headerScope := l.childScope(sc, nir.DebugScopeBranch, stmt)
-	init, boxedFor, boxedCell, boxedElem, err := l.forInit(initNode, headerScope)
-	if err != nil {
-		return nil, err
+	var init []nir.Stmt
+	var boxedFor []boxedForVar
+	if initNode != nil {
+		var err error
+		init, boxedFor, err = l.forInit(initNode, headerScope)
+		if err != nil {
+			return nil, err
+		}
 	}
-	condScope := l.childScope(headerScope, nir.DebugScopePrelude, condNode)
-	cond, condPre, err := l.expr(condNode, condScope, 1)
-	if err != nil {
-		return nil, err
+	var cond *nir.Expr
+	var condPre []nir.Stmt
+	if condNode != nil {
+		condScope := l.childScope(headerScope, nir.DebugScopePrelude, condNode)
+		var err error
+		cond, condPre, err = l.expr(condNode, condScope, 1)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		t := nir.Bool(true)
+		t.Pos = l.pos(stmt.Start)
+		cond = &t
 	}
 	id := l.nextLoop + 1
 	l.nextLoop = id
 	l.loops = append(l.loops, loopFrame{
-		id:        id,
-		labels:    labels,
-		update:    update,
-		boxedFor:  boxedFor,
-		boxedCell: boxedCell,
-		boxedElem: boxedElem,
+		id:       id,
+		labels:   labels,
+		update:   update,
+		boxedFor: boxedFor,
 	})
 	bodyScope := l.childScope(headerScope, nir.DebugScopeLoop, bodyNode)
 	body, err := l.branchStmts(bodyNode, bodyScope)
 	if err == nil {
-		if boxedFor != "" {
-			body = append(body, l.cloneBoxedForVar(boxedFor, boxedCell, boxedElem, bodyScope, stmt.Start)...)
+		for _, bf := range boxedFor {
+			body = append(body, l.cloneBoxedForVar(bf.name, bf.cell, bf.elem, bodyScope, stmt.Start)...)
 		}
 		if update != nil {
 			var updateStmts []nir.Stmt
@@ -1136,52 +1149,78 @@ func (l *lowerer) forStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, erro
 	}), nil
 }
 
-// forInit 降低 for 的初始化声明。循环变量只在 for 头部和循环体内可见；NIR
-// 没有语句级的块作用域包住初始化，所以使用带 $forN 后缀的唯一名字，循环
-// 结束后同名局部值不会与它冲突。若循环变量被闭包捕获，则装箱为堆单元并
-// 返回其指针槽位与类型信息，供每轮迭代更新前复制独立环境。
-func (l *lowerer) forInit(list *frontend.Node, sc *scope) ([]nir.Stmt, string, int, int, error) {
-	if list.Kind != "VariableDeclarationList" || len(list.Children) != 1 {
-		return nil, "", 0, 0, l.fail(list.Start, "lower.bad-declaration", "for 的初始化只支持一个 let 声明")
+// forInit 降低 for 的初始化声明或初始化表达式。支持多个 let 循环变量（含未初始化 let）
+// 以及普通赋值/复合赋值/自增自减初始化；被闭包捕获的循环变量各自装箱为独立堆单元。
+func (l *lowerer) forInit(list *frontend.Node, sc *scope) ([]nir.Stmt, []boxedForVar, error) {
+	if list.Kind != "VariableDeclarationList" {
+		stmts, err := l.forUpdate(list, sc)
+		return stmts, nil, err
 	}
-	declNode := &list.Children[0]
-	if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
-		return nil, "", 0, 0, l.fail(declNode.Start, "lower.bad-declaration", "for 的初始化缺少声明身份")
+	if len(list.Children) == 0 {
+		return nil, nil, l.fail(list.Start, "lower.bad-declaration", "for 的初始化声明列表为空")
 	}
-	decl, ok := l.facts.Declaration(declNode.Decl)
-	if !ok || decl.Kind != frontend.DeclLet {
-		return nil, "", 0, 0, l.fail(declNode.Start, "lower.bad-declaration", "for 的循环变量必须是 let")
-	}
-	wantID, err := l.valueTypeID(decl.Type)
-	if err != nil {
-		return nil, "", 0, 0, l.fail(decl.Start, "lower.bad-type", "for 的循环变量 %q：%v", decl.Name, err)
-	}
-	if len(declNode.Children) != 1 {
-		return nil, "", 0, 0, l.fail(declNode.Start, "lower.missing-value", "for 的循环变量 %q 缺少初始值", decl.Name)
-	}
-	value, pre, err := l.valueAs(&declNode.Children[0], wantID, "for 的循环变量 "+decl.Name, sc, 1)
-	if err != nil {
-		return nil, "", 0, 0, err
-	}
-	l.nextFor++
-	name := fmt.Sprintf("%s$for%d", decl.Name, l.nextFor)
-	if l.boxedDecls[decl.ID] {
-		boxStmts, err := l.emitBoxedDecl(sc, decl, name, value, wantID, declNode.Start, true)
-		if err != nil {
-			return nil, "", 0, 0, err
+	var out []nir.Stmt
+	var boxed []boxedForVar
+	for i := range list.Children {
+		declNode := &list.Children[i]
+		if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
+			return nil, nil, l.fail(declNode.Start, "lower.bad-declaration", "for 的初始化缺少声明身份")
 		}
-		return append(pre, boxStmts...), name, l.types.cellType(wantID), wantID, nil
+		decl, ok := l.facts.Declaration(declNode.Decl)
+		if !ok || decl.Kind != frontend.DeclLet {
+			return nil, nil, l.fail(declNode.Start, "lower.bad-declaration", "for 的循环变量必须是 let")
+		}
+		wantID, err := l.valueTypeID(decl.Type)
+		if err != nil {
+			return nil, nil, l.fail(decl.Start, "lower.bad-type", "for 的循环变量 %q：%v", decl.Name, err)
+		}
+		var value *nir.Expr
+		var pre []nir.Stmt
+		switch len(declNode.Children) {
+		case 0:
+			value, pre, err = l.zeroValue(wantID, sc, declNode.Start)
+		case 1:
+			value, pre, err = l.valueAs(&declNode.Children[0], wantID, "for 的循环变量 "+decl.Name, sc, 1)
+		default:
+			return nil, nil, l.fail(declNode.Start, "lower.missing-value", "for 的循环变量 %q 初始值数量非法", decl.Name)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		out = append(out, pre...)
+		l.nextFor++
+		name := fmt.Sprintf("%s$for%d", decl.Name, l.nextFor)
+		if l.boxedDecls[decl.ID] {
+			boxStmts, err := l.emitBoxedDecl(sc, decl, name, value, wantID, declNode.Start, true)
+			if err != nil {
+				return nil, nil, err
+			}
+			out = append(out, boxStmts...)
+			boxed = append(boxed, boxedForVar{name: name, cell: l.types.cellType(wantID), elem: wantID})
+			continue
+		}
+		if !sc.define(decl.ID, name, true) {
+			return nil, nil, l.fail(decl.Start, "lower.duplicate-name", "for 的循环变量 %q 重复定义", decl.Name)
+		}
+		out = append(out, l.emitLet(sc, name, value, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, wantID, true))
 	}
-	if !sc.define(decl.ID, name, true) {
-		return nil, "", 0, 0, l.fail(decl.Start, "lower.duplicate-name", "for 的循环变量 %q 重复定义", decl.Name)
-	}
-	return append(pre, l.emitLet(sc, name, value, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, wantID, true)), "", 0, 0, nil
+	return out, boxed, nil
 }
 
-// forUpdate 降低 for 的更新表达式。支持简单赋值、+= / -= / *= / /= 和 ++ / --，
-// 与独立语句共用同一套目标、可变性和类型检查。
+// forUpdate 降低 for 的更新表达式。支持简单赋值、+= / -= / *= / /=、++ / --
+// 以及逗号分隔的多个更新表达式，与独立语句共用同一套目标、可变性和类型检查。
 func (l *lowerer) forUpdate(n *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 	switch {
+	case n.Kind == "BinaryExpression" && n.Op == "," && len(n.Children) == 2:
+		left, err := l.forUpdate(&n.Children[0], sc)
+		if err != nil {
+			return nil, err
+		}
+		right, err := l.forUpdate(&n.Children[1], sc)
+		if err != nil {
+			return nil, err
+		}
+		return append(left, right...), nil
 	case n.Kind == "BinaryExpression" && n.Op == "=":
 		return l.assignment(n, sc)
 	case n.Kind == "BinaryExpression" && isSupportedCompoundAssignment(n.Op):
@@ -1755,8 +1794,8 @@ func (l *lowerer) jumpTarget(stmt *frontend.Node) (loopFrame, error) {
 // 与正常路径的更新冲突。
 func (l *lowerer) continueSteps(frame loopFrame, sc *scope, offset int) ([]nir.Stmt, error) {
 	var out []nir.Stmt
-	if frame.boxedFor != "" {
-		out = append(out, l.cloneBoxedForVar(frame.boxedFor, frame.boxedCell, frame.boxedElem, sc, offset)...)
+	for _, bf := range frame.boxedFor {
+		out = append(out, l.cloneBoxedForVar(bf.name, bf.cell, bf.elem, sc, offset)...)
 	}
 	if frame.update != nil {
 		update, err := l.forUpdate(frame.update, sc)
@@ -2442,50 +2481,150 @@ func (l *lowerer) incDecStatement(n *frontend.Node, sc *scope) ([]nir.Stmt, erro
 }
 
 // localDeclaration 降低分支里的局部 const。骨架是
-// VariableStatement → VariableDeclarationList → VariableDeclaration，声明本身
-// 只带一个初始化表达式。
+// VariableStatement → VariableDeclarationList → VariableDeclaration（支持单条或多条声明、
+// 解构绑定以及未初始化的 let x: T;）。
 func (l *lowerer) localDeclaration(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 	list := variableList(stmt)
 	if list == nil {
 		return nil, l.fail(stmt.Start, "lower.bad-declaration", "局部变量语句缺少声明列表")
 	}
-	if len(list.Children) != 1 || list.Children[0].Kind != "VariableDeclaration" {
-		return nil, l.fail(stmt.Start, "lower.bad-declaration", "本阶段只支持一次声明一个局部值")
+	if len(list.Children) == 0 {
+		return nil, l.fail(stmt.Start, "lower.bad-declaration", "局部变量声明列表为空")
 	}
-	declNode := &list.Children[0]
-	if len(declNode.Children) == 2 && (declNode.Children[0].Kind == "ObjectBindingPattern" || declNode.Children[0].Kind == "ArrayBindingPattern") {
-		return l.lowerDestructuringDecl(declNode, sc)
-	}
-	if declNode.Decl == 0 {
-		return nil, l.fail(declNode.Start, "lower.bad-declaration", "局部变量缺少声明身份；只支持 const")
-	}
-	decl, ok := l.facts.Declaration(declNode.Decl)
-	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
-		return nil, l.fail(declNode.Start, "lower.bad-declaration", "局部变量的声明身份 %d 不对", declNode.Decl)
-	}
-	wantID, err := l.valueTypeID(decl.Type)
-	if err != nil {
-		return nil, l.fail(decl.Start, "lower.bad-type", "局部值 %q：%v", decl.Name, err)
-	}
-	if len(declNode.Children) != 1 {
-		return nil, l.fail(declNode.Start, "lower.missing-value", "局部值 %q 缺少初始值", decl.Name)
-	}
-	init := &declNode.Children[0]
-	value, pre, err := l.valueAs(init, wantID, "局部值 "+decl.Name, sc, 1)
-	if err != nil {
-		return nil, err
-	}
-	if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
-		boxStmts, err := l.emitBoxedDecl(sc, decl, decl.Name, value, wantID, stmt.Start, false)
+	var out []nir.Stmt
+	for i := range list.Children {
+		declNode := &list.Children[i]
+		if declNode.Kind != "VariableDeclaration" {
+			return nil, l.fail(declNode.Start, "lower.bad-declaration", "局部变量声明节点类型异常：%s", declNode.Kind)
+		}
+		if len(declNode.Children) == 2 && (declNode.Children[0].Kind == "ObjectBindingPattern" || declNode.Children[0].Kind == "ArrayBindingPattern") {
+			dStmts, err := l.lowerDestructuringDecl(declNode, sc)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, dStmts...)
+			continue
+		}
+		if declNode.Decl == 0 {
+			return nil, l.fail(declNode.Start, "lower.bad-declaration", "局部变量缺少声明身份；只支持 const 与 let")
+		}
+		decl, ok := l.facts.Declaration(declNode.Decl)
+		if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
+			return nil, l.fail(declNode.Start, "lower.bad-declaration", "局部变量的声明身份 %d 不对", declNode.Decl)
+		}
+		wantID, err := l.valueTypeID(decl.Type)
+		if err != nil {
+			return nil, l.fail(decl.Start, "lower.bad-type", "局部值 %q：%v", decl.Name, err)
+		}
+		var value *nir.Expr
+		var pre []nir.Stmt
+		switch len(declNode.Children) {
+		case 0:
+			if decl.Kind != frontend.DeclLet {
+				return nil, l.fail(declNode.Start, "lower.missing-value", "局部值 %q 缺少初始值", decl.Name)
+			}
+			value, pre, err = l.zeroValue(wantID, sc, declNode.Start)
+		case 1:
+			value, pre, err = l.valueAs(&declNode.Children[0], wantID, "局部值 "+decl.Name, sc, 1)
+		default:
+			return nil, l.fail(declNode.Start, "lower.missing-value", "局部值 %q 初始值数量非法", decl.Name)
+		}
 		if err != nil {
 			return nil, err
 		}
-		return append(pre, boxStmts...), nil
+		out = append(out, pre...)
+		if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
+			boxStmts, err := l.emitBoxedDecl(sc, decl, decl.Name, value, wantID, declNode.Start, false)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, boxStmts...)
+			continue
+		}
+		if !sc.define(decl.ID, decl.Name, decl.Mutable) {
+			return nil, l.fail(decl.Start, "lower.duplicate-name", "局部值 %q 在同一个块里重复定义", decl.Name)
+		}
+		out = append(out, l.emitLet(sc, decl.Name, value, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, wantID, decl.Mutable))
 	}
-	if !sc.define(decl.ID, decl.Name, decl.Mutable) {
-		return nil, l.fail(decl.Start, "lower.duplicate-name", "局部值 %q 在同一个块里重复定义", decl.Name)
+	return out, nil
+}
+
+// zeroValue 为未初始化的 `let x: T;` 生成类型精确且 GC 安全的零值表达式（零 NIR/ABI 变更）。
+// TS 与 SEMA 的必然赋值分析确保该零值在首次显式赋值前不会被读取。
+func (l *lowerer) zeroValue(wantID int, sc *scope, offset int) (*nir.Expr, []nir.Stmt, error) {
+	pos := l.pos(offset)
+	switch wantID {
+	case nir.TypeNumber:
+		e := nir.Number(0)
+		e.Pos = pos
+		return &e, nil, nil
+	case nir.TypeBool:
+		e := nir.Bool(false)
+		e.Pos = pos
+		return &e, nil, nil
+	case nir.TypeString:
+		e := nir.String("")
+		e.Pos = pos
+		return &e, nil, nil
+	case nir.TypeNull:
+		return &nir.Expr{Op: nir.OpNull, Pos: pos}, nil, nil
+	case nir.TypeUndefined:
+		return &nir.Expr{Op: nir.OpUndefined, Pos: pos}, nil, nil
 	}
-	return append(pre, l.emitLet(sc, decl.Name, value, l.pos(stmt.Start), decl.Name, nir.DebugLocalLocal, wantID, decl.Mutable)), nil
+	if l.types.arrayDef(wantID) != nil {
+		name := l.tempName()
+		l.addTempBinding(sc, name, wantID, pos)
+		return localExpr(name, pos), []nir.Stmt{{Op: nir.OpArray, Name: name, Type: wantID, Pos: pos}}, nil
+	}
+	if l.types.objectDef(wantID) != nil {
+		name := l.tempName()
+		l.addTempBinding(sc, name, wantID, pos)
+		return localExpr(name, pos), []nir.Stmt{{Op: nir.OpAlloc, Name: name, Type: wantID, Pos: pos}}, nil
+	}
+	if def := l.types.tupleDef(wantID); def != nil {
+		var pre []nir.Stmt
+		items := make([]nir.Expr, len(def.Elements))
+		for i, elemID := range def.Elements {
+			ev, ep, err := l.zeroValue(elemID, sc, offset)
+			if err != nil {
+				return nil, nil, err
+			}
+			pre = append(pre, ep...)
+			items[i] = *ev
+		}
+		name := l.tempName()
+		l.addTempBinding(sc, name, wantID, pos)
+		pre = append(pre, nir.Stmt{Op: nir.OpTuple, Name: name, Type: wantID, Items: items, Pos: pos})
+		return localExpr(name, pos), pre, nil
+	}
+	if def := l.types.unionDef(wantID); def != nil && len(def.Members) > 0 {
+		memberID := def.Members[0]
+		for _, m := range def.Members {
+			if m == nir.TypeUndefined || m == nir.TypeNull {
+				memberID = m
+				break
+			}
+		}
+		mv, mp, err := l.zeroValue(memberID, sc, offset)
+		if err != nil {
+			return nil, nil, err
+		}
+		name := l.tempName()
+		l.addTempBinding(sc, name, wantID, pos)
+		mp = append(mp, nir.Stmt{Op: nir.OpWrap, Name: name, Type: wantID, Value: mv, Pos: pos})
+		return localExpr(name, pos), mp, nil
+	}
+	// 其余不透明/引用类型（Function/List/Map/Set/Error/Promise/Bytes/StringBuilder 等）：
+	// 通过 OpAlloc 分配零初始化单字段容器 `{ v: wantID }` 再读取 `.v`，双后端均 GC 安全。
+	cellID := l.types.cellType(wantID)
+	cellName := l.tempName()
+	l.addTempBinding(sc, cellName, cellID, pos)
+	valName := l.tempName()
+	pre := []nir.Stmt{
+		{Op: nir.OpAlloc, Name: cellName, Type: cellID, Pos: pos},
+		l.emitTemp(sc, valName, &nir.Expr{Op: nir.OpField, Name: "v", Operand: localExpr(cellName, pos), Pos: pos}, pos, wantID),
+	}
+	return localExpr(valName, pos), pre, nil
 }
 
 func variableList(stmt *frontend.Node) *frontend.Node {
@@ -3189,12 +3328,20 @@ func (l *lowerer) optionalIndex(n *frontend.Node, sc *scope, depth int) (*nir.Ex
 	if !ok {
 		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选元素访问的左侧需要两成员可空联合")
 	}
-	array := l.types.arrayDef(basePayloadID)
-	if array == nil {
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "可选元素访问只支持数组")
-	}
-	if array.Element != payloadID {
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "数组元素类型与可选元素访问结果不一致")
+	isString := false
+	if basePayloadID == nir.TypeString {
+		if payloadID != nir.TypeString {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "可选字符串索引结果必须为 string | undefined")
+		}
+		isString = true
+	} else {
+		array := l.types.arrayDef(basePayloadID)
+		if array == nil {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "可选元素访问只支持数组或字符串")
+		}
+		if array.Element != payloadID {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "数组元素类型与可选元素访问结果不一致")
+		}
 	}
 	if err := l.typedValue(index, nir.TypeNumber, "可选元素访问的下标"); err != nil {
 		return nil, nil, err
@@ -3225,15 +3372,25 @@ func (l *lowerer) optionalIndex(n *frontend.Node, sc *scope, depth int) (*nir.Ex
 	indexName := l.tempName()
 	thenPre = append(thenPre, l.emitTemp(thenScope, indexName, indexValue, l.pos(index.Start), nir.TypeNumber))
 	elementName := l.tempName()
-	l.addTempBinding(thenScope, elementName, payloadID, l.pos(n.Start))
-	thenPre = append(thenPre, nir.Stmt{
-		Op:    nir.OpIndex,
-		Name:  elementName,
-		Type:  payloadID,
-		Value: localExpr(arrayName, l.pos(n.Start)),
-		Index: localExpr(indexName, l.pos(index.Start)),
-		Pos:   l.pos(n.Start),
-	})
+	if isString {
+		thenPre = append(thenPre, l.emitTemp(thenScope, elementName, &nir.Expr{
+			Op:       nir.OpNative,
+			Function: "tynel.text.char_at",
+			Args:     []nir.Expr{*localExpr(arrayName, l.pos(n.Start)), *localExpr(indexName, l.pos(index.Start))},
+			Type:     nir.TypeString,
+			Pos:      l.pos(n.Start),
+		}, l.pos(n.Start), nir.TypeString))
+	} else {
+		l.addTempBinding(thenScope, elementName, payloadID, l.pos(n.Start))
+		thenPre = append(thenPre, nir.Stmt{
+			Op:    nir.OpIndex,
+			Name:  elementName,
+			Type:  payloadID,
+			Value: localExpr(arrayName, l.pos(n.Start)),
+			Index: localExpr(indexName, l.pos(index.Start)),
+			Pos:   l.pos(n.Start),
+		})
+	}
 	accessName := l.tempName()
 	l.addTempBinding(thenScope, accessName, resultID, l.pos(n.Start))
 	thenPre = append(thenPre, nir.Stmt{
@@ -3400,7 +3557,8 @@ func (l *lowerer) indexAccess(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 	}
 	var resultID int
 	var indexNode nir.Expr
-	isArray := false
+	isDynamicIndex := false
+	isString := false
 	switch baseType.Kind {
 	case frontend.KindArray:
 		def := l.types.arrayDef(baseID)
@@ -3413,7 +3571,7 @@ func (l *lowerer) indexAccess(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 		if err := l.typedValue(n, def.Element, "数组索引结果"); err != nil {
 			return nil, nil, err
 		}
-		isArray = true
+		isDynamicIndex = true
 		resultID = def.Element
 	case frontend.KindTuple:
 		def := l.types.tupleDef(baseID)
@@ -3432,16 +3590,26 @@ func (l *lowerer) indexAccess(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 		}
 		indexNode = nir.Number(float64(slot))
 		resultID = def.Elements[slot]
+	case frontend.KindString:
+		if err := l.typedValue(index, nir.TypeNumber, "字符串索引"); err != nil {
+			return nil, nil, err
+		}
+		if err := l.typedValue(n, nir.TypeString, "字符串索引结果"); err != nil {
+			return nil, nil, err
+		}
+		isDynamicIndex = true
+		isString = true
+		resultID = nir.TypeString
 	default:
-		return nil, nil, l.fail(n.Start, "lower.bad-type", "索引访问只支持数组和元组，实际为 %s", baseType.Kind)
+		return nil, nil, l.fail(n.Start, "lower.bad-type", "索引访问只支持数组、元组和字符串，实际为 %s", baseType.Kind)
 	}
 
 	baseValue, pre, err := l.expr(base, sc, depth+1)
 	if err != nil {
 		return nil, nil, err
 	}
-	if isArray {
-		// 数组下标可能带准备语句；先把对象物化，保证对象在源码里先于下标求值。
+	if isDynamicIndex {
+		// 动态下标可能带准备语句；先把对象物化，保证对象在源码里先于下标求值。
 		baseName := l.tempName()
 		pre = append(pre, l.emitTemp(sc, baseName, baseValue, l.pos(base.Start), baseID))
 		baseValue = localExpr(baseName, l.pos(base.Start))
@@ -3456,6 +3624,16 @@ func (l *lowerer) indexAccess(n *frontend.Node, sc *scope, depth int) (*nir.Expr
 		indexNode = *localExpr(indexName, l.pos(index.Start))
 	}
 	name := l.tempName()
+	if isString {
+		pre = append(pre, l.emitTemp(sc, name, &nir.Expr{
+			Op:       nir.OpNative,
+			Function: "tynel.text.char_at",
+			Args:     []nir.Expr{*baseValue, indexNode},
+			Type:     nir.TypeString,
+			Pos:      l.pos(n.Start),
+		}, l.pos(n.Start), nir.TypeString))
+		return localExpr(name, l.pos(n.Start)), pre, nil
+	}
 	l.addTempBinding(sc, name, resultID, l.pos(n.Start))
 	pre = append(pre, nir.Stmt{
 		Op:    nir.OpIndex,
@@ -5533,6 +5711,9 @@ func isIncDec(n *frontend.Node) bool {
 func isSupportedForUpdate(n *frontend.Node) bool {
 	if n == nil {
 		return false
+	}
+	if n.Kind == "BinaryExpression" && n.Op == "," && len(n.Children) == 2 {
+		return isSupportedForUpdate(&n.Children[0]) && isSupportedForUpdate(&n.Children[1])
 	}
 	if n.Kind == "BinaryExpression" && (n.Op == "=" || isSupportedCompoundAssignment(n.Op)) {
 		return true

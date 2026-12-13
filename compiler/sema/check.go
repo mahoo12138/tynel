@@ -1460,7 +1460,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		}
 		if n.Decl > 0 {
 			if len(n.Children) == 0 {
-				if targetDecl, ok := c.decls[n.Decl]; ok && targetDecl.Kind == frontend.DeclLocal && targetDecl.Mutable {
+				if targetDecl, ok := c.decls[n.Decl]; ok && (targetDecl.Kind == frontend.DeclLet || (targetDecl.Kind == frontend.DeclLocal && targetDecl.Mutable)) {
 					state.Assigned[n.Decl] = false
 				}
 			} else if len(n.Children) == 1 {
@@ -1732,6 +1732,28 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 					if assigned {
 						state.Assigned[id] = true
 					}
+				}
+			}
+		} else if n.Kind == "ForStatement" {
+			if fInit, fCond, fUpdate, fBody, ok := frontend.ParseForParts(n); ok {
+				if fInit != nil {
+					c.checkNode(fInit, expectedRet, isAsync, loopState)
+				}
+				bodyState := loopState.Clone()
+				if fCond != nil {
+					c.checkNode(fCond, expectedRet, isAsync, loopState)
+					bodyState = loopState.Clone()
+					bodyState.Types, _ = c.extractNarrowings(fCond, loopState.Types)
+				}
+				if fBody != nil {
+					c.checkNode(fBody, expectedRet, isAsync, bodyState)
+				}
+				if fUpdate != nil {
+					c.checkNode(fUpdate, expectedRet, isAsync, bodyState)
+				}
+			} else {
+				for i := range n.Children {
+					c.checkNode(&n.Children[i], expectedRet, isAsync, loopState)
 				}
 			}
 		} else {

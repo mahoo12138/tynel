@@ -473,3 +473,55 @@ func remapNodeTypeRefs(n *Node, offset int) *Node {
 	}
 	return &out
 }
+
+// ParseForParts 解析 ForStatement 的子节点为 (init, cond, update, body)。
+// 当 n.Op 为 "for:icu"（i/c/u 为 '0' 或 '1'）时按位掩码精确解包；
+// 兼容旧格式或手写单测中 Op == "" 的 1/3/4 子节点布局。
+func ParseForParts(n *Node) (init, cond, update, body *Node, ok bool) {
+	if n == nil || n.Kind != "ForStatement" || len(n.Children) == 0 {
+		return nil, nil, nil, nil, false
+	}
+	if len(n.Op) == 7 && n.Op[:4] == "for:" {
+		hasInit := n.Op[4] == '1'
+		hasCond := n.Op[5] == '1'
+		hasUpdate := n.Op[6] == '1'
+		want := 1
+		if hasInit {
+			want++
+		}
+		if hasCond {
+			want++
+		}
+		if hasUpdate {
+			want++
+		}
+		if len(n.Children) != want {
+			return nil, nil, nil, nil, false
+		}
+		idx := 0
+		if hasInit {
+			init = &n.Children[idx]
+			idx++
+		}
+		if hasCond {
+			cond = &n.Children[idx]
+			idx++
+		}
+		if hasUpdate {
+			update = &n.Children[idx]
+			idx++
+		}
+		body = &n.Children[idx]
+		return init, cond, update, body, true
+	}
+	switch len(n.Children) {
+	case 1:
+		return nil, nil, nil, &n.Children[0], true
+	case 3:
+		return &n.Children[0], &n.Children[1], nil, &n.Children[2], true
+	case 4:
+		return &n.Children[0], &n.Children[1], &n.Children[2], &n.Children[3], true
+	default:
+		return nil, nil, nil, nil, false
+	}
+}

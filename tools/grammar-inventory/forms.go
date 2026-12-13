@@ -186,9 +186,9 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Status: "supported", NIRAlternatives: []string{nir.OpIndex, nir.OpSetIndex, nir.OpSelect},
 		},
 		{
-			ID: "elem-access.string-index", Form: "string-index-access", Context: "字符串下标访问（str[i]）",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "字符串下标访问暂拒绝，请使用 @tynel/text 的 charAt/charCodeAt",
+			ID: "elem-access.string-index", Form: "string-index-access", Context: "字符串下标访问（str[i] 与 str?.[i]）",
+			Status: "supported", NIRAlternatives: []string{nir.OpNative, nir.OpSelect},
+			Notes: "Stage 28 S28.1 复用 tynel.text.char_at 降级字符串下标与可选下标访问",
 		},
 	},
 	"FunctionExpression": {
@@ -271,8 +271,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "var-stmt.multi-declarator", Form: "multi-declarator-statement", Context: "单语句多变量声明（const a = 1, b = 2）",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "除 using 外普通变量语句一次仅支持一个声明项",
+			Status: "supported", NIRAlternatives: []string{nir.OpLet, nir.OpSetGlobal},
+			Notes: "Stage 28 S28.1 放行普通变量语句的多声明项",
 		},
 	},
 	"IfStatement": {
@@ -292,9 +292,9 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Status: "supported", NIRRequires: []string{nir.OpWhile, nir.OpLet, nir.OpSet},
 		},
 		{
-			ID: "for-stmt.omitted-cond", Form: "for-omitted-condition", Context: "省略条件的无限循环 for (;;)",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "省略条件子句的 for(;;) 暂拒绝（请使用 while (true)）",
+			ID: "for-stmt.omitted-cond", Form: "for-omitted-condition", Context: "省略任意子句的 for 循环（含 for (;;)）",
+			Status: "supported", NIRRequires: []string{nir.OpWhile},
+			Notes: "Stage 28 S28.1 支持省略 init/cond/update 任意组合，无条件时降级为恒真 OpWhile",
 		},
 		{
 			ID: "for-stmt.module-top-level", Form: "module-top-level-for", Context: "模块顶层 for 循环",
@@ -510,8 +510,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "var-decl.uninitialized-local", Form: "uninitialized-local-var-decl", Context: "未初始化局部变量声明（let x: T;）",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "未初始化局部变量在能力层显式拒绝",
+			Status: "supported", NIRRequires: []string{nir.OpLet},
+			Notes: "Stage 28 S28.1 通过双检查器必然赋值分析 + 零值初始化支持未初始化 let",
 		},
 	},
 	"VariableDeclarationList": {
@@ -521,8 +521,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "var-decl-list.multi-non-using", Form: "multi-non-using-decl-list", Context: "普通语句或 for 初始化中的多声明项（let a = 1, b = 2）",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "除 using 外单语句仅支持一个变量声明项",
+			Status: "supported", NIRRequires: []string{nir.OpLet},
+			Notes: "Stage 28 S28.1 支持普通变量语句与 for 初始化中的多声明项",
 		},
 	},
 	"ModuleDeclaration": {

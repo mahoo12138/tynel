@@ -732,8 +732,8 @@ func (c *checker) node(n *frontend.Node) {
 			c.usingStatement(n, list)
 			return
 		}
-		if len(list.Children) != 1 {
-			c.report(n.Start, "cap.unsupported-syntax", "本阶段一次只支持声明一个局部值")
+		if len(list.Children) == 0 {
+			c.report(n.Start, "cap.unsupported-syntax", "局部变量声明列表为空")
 			return
 		}
 		c.node(list)
@@ -753,12 +753,22 @@ func (c *checker) node(n *frontend.Node) {
 			c.report(n.Start, "cap.unknown-name", "局部变量没有对应的声明")
 			return
 		}
-		if len(n.Children) != 1 {
-			c.report(n.Start, "cap.unsupported-syntax", "局部值 %q 必须有且只有一个初始值", decl.Name)
-			return
-		}
 		if decl.Type == nil {
 			c.report(n.Start, "cap.bad-type", "局部值 %q 缺少类型摘要", decl.Name)
+			return
+		}
+		if len(n.Children) == 0 {
+			if decl.Kind != frontend.DeclLet {
+				c.report(n.Start, "cap.unsupported-syntax", "局部值 %q 必须有初始值", decl.Name)
+				return
+			}
+			if reason := c.valueProblem(decl.Type, 0); reason != "" {
+				c.report(n.Start, "cap.bad-type", "未初始化局部值 %q 的%s", decl.Name, reason)
+			}
+			return
+		}
+		if len(n.Children) != 1 {
+			c.report(n.Start, "cap.unsupported-syntax", "局部值 %q 必须有且只有一个初始值", decl.Name)
 			return
 		}
 		if n.Children[0].Kind != "ObjectLiteralExpression" && n.Children[0].Kind != "ArrayLiteralExpression" {
@@ -1604,62 +1614,68 @@ func (c *checker) doStatement(n *frontend.Node) {
 	c.loopDepth--
 }
 
-// forStatement 检查经典 for。初始化必须是单个可变的 let，条件必须存在且为
-// boolean；更新可选，支持简单赋值、+= / -= / *= / /= 和 ++ / --。for...in 和
-// 省略条件的写法仍按能力限制拒绝。
+// forStatement 检查经典 for (init?; cond?; update?) body。
+// 支持省略任意 init/cond/update（含 for (;;)）、多 let 初始化声明、表达式初始化以及逗号分隔更新。
 func (c *checker) forStatement(n *frontend.Node) {
 	if !c.inFunction {
 		c.report(n.Start, "cap.unsupported-syntax", "模块级 for 不在本阶段子集内")
 		return
 	}
-	if len(n.Children) != 3 && len(n.Children) != 4 {
-		c.report(n.Start, "cap.unsupported-syntax", "for 有 %d 个子节点；需要初始化和条件", len(n.Children))
+	init, cond, update, body, ok := frontend.ParseForParts(n)
+	if !ok {
+		c.report(n.Start, "cap.unsupported-syntax", "for 有 %d 个子节点，结构非法", len(n.Children))
 		return
 	}
-	init := &n.Children[0]
-	if init.Kind != "VariableDeclarationList" || len(init.Children) != 1 {
-		c.report(init.Start, "cap.unsupported-syntax", "for 的初始化只支持一个 let 声明")
-		return
-	}
-	declNode := &init.Children[0]
-	if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
-		c.report(declNode.Start, "cap.unsupported-syntax", "for 的初始化缺少局部声明")
-		return
-	}
-	decl, ok := c.facts.Declaration(declNode.Decl)
-	if !ok || decl.Kind != frontend.DeclLet {
-		c.report(declNode.Start, "cap.unsupported-syntax", "for 的循环变量必须是可变的 let")
-		return
-	}
-	c.node(init)
-	if len(n.Children) == 3 && isForUpdateCandidate(&n.Children[1]) {
-		// 三个子节点既可能是「初始化、条件、循环体」，也可能是「初始化、更新、
-		// 循环体」。更新是赋值或自增自减，条件要求 boolean；先按更新把省略条件
-		// 的写法明确拒绝，避免把更新误报成类型不对的条件。
-		c.report(n.Children[1].Start, "cap.unsupported-syntax", "for 必须带条件；省略条件的无限循环不在本阶段子集内")
-		return
-	}
-	c.boolOperand(&n.Children[1], "for 的条件")
-	if len(n.Children) == 4 {
-		update := &n.Children[2]
-		switch {
-		case update.Kind == "BinaryExpression" && update.Op == "=":
-			c.assignment(update)
-		case update.Kind == "BinaryExpression" && isSupportedCompoundAssignment(update.Op):
-			c.compoundAssignment(update)
-		case update.Kind == "BinaryExpression" && isCompoundAssignment(update.Op):
-			c.report(update.Start, "cap.compound-assignment", "复合赋值 %q 不在本阶段子集内；只支持 +=、-=、*=、/=", update.Op)
-			return
-		case isIncDec(update):
-			c.incDecStatement(update)
-		default:
-			c.report(update.Start, "cap.unsupported-syntax", "for 的更新表达式只支持赋值、复合赋值与自增自减")
-			return
+	if init != nil {
+		if init.Kind == "VariableDeclarationList" {
+			if len(init.Children) == 0 {
+				c.report(init.Start, "cap.unsupported-syntax", "for 的初始化声明列表为空")
+				return
+			}
+			for i := range init.Children {
+				declNode := &init.Children[i]
+				if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
+					c.report(declNode.Start, "cap.unsupported-syntax", "for 的初始化缺少局部声明")
+					return
+				}
+				decl, ok := c.facts.Declaration(declNode.Decl)
+				if !ok || decl.Kind != frontend.DeclLet {
+					c.report(declNode.Start, "cap.unsupported-syntax", "for 的循环变量必须是可变的 let")
+					return
+				}
+			}
+			c.node(init)
+		} else {
+			c.forUpdateExpr(init, "for 的初始化表达式")
 		}
 	}
+	if cond != nil {
+		c.boolOperand(cond, "for 的条件")
+	}
+	if update != nil {
+		c.forUpdateExpr(update, "for 的更新表达式")
+	}
 	c.loopDepth++
-	c.node(&n.Children[len(n.Children)-1])
+	c.node(body)
 	c.loopDepth--
+}
+
+func (c *checker) forUpdateExpr(n *frontend.Node, label string) {
+	switch {
+	case n.Kind == "BinaryExpression" && n.Op == "," && len(n.Children) == 2:
+		c.forUpdateExpr(&n.Children[0], label)
+		c.forUpdateExpr(&n.Children[1], label)
+	case n.Kind == "BinaryExpression" && n.Op == "=":
+		c.assignment(n)
+	case n.Kind == "BinaryExpression" && isSupportedCompoundAssignment(n.Op):
+		c.compoundAssignment(n)
+	case n.Kind == "BinaryExpression" && isCompoundAssignment(n.Op):
+		c.report(n.Start, "cap.compound-assignment", "复合赋值 %q 不在本阶段子集内；只支持 +=、-=、*=、/=", n.Op)
+	case isIncDec(n):
+		c.incDecStatement(n)
+	default:
+		c.report(n.Start, "cap.unsupported-syntax", "%s只支持赋值、复合赋值与自增自减", label)
+	}
 }
 
 // forOfStatement 检查 for (const x of xs) 以及解构循环变量 for (const [k, v] of pairs)。
@@ -3446,12 +3462,19 @@ func (c *checker) indexAccess(n *frontend.Node) {
 			return
 		}
 		c.node(base)
+	case frontend.KindString:
+		c.numberOperand(index, "字符串索引")
+		if c.facts.ResolveType(n.Type).Kind != frontend.KindString {
+			c.report(n.Start, "cap.bad-type", "字符串索引结果应为 string，实际为 %s", describeType(n.Type))
+			return
+		}
+		c.node(base)
 	default:
-		c.report(n.Start, "cap.unsupported-syntax", "索引访问只支持数组和元组；字符串索引等待 S2.4 的空值表示")
+		c.report(n.Start, "cap.unsupported-syntax", "索引访问只支持数组、元组和字符串")
 	}
 }
 
-// optionalIndex 检查 xs?.[i]。左侧必须是可空联合，可执行成员是数组，结果必须
+// optionalIndex 检查 xs?.[i]。左侧必须是可空联合，可执行成员是数组或字符串，结果必须
 // 是 T | undefined；下标只在左侧非空时求值，但仍要接受能力检查。
 func (c *checker) optionalIndex(n *frontend.Node) {
 	if len(n.Children) != 2 || n.Type == nil {
@@ -3469,25 +3492,32 @@ func (c *checker) optionalIndex(n *frontend.Node) {
 	}
 	payload, _, ok := nullableUnion(baseType)
 	if !ok {
-		c.report(n.Start, "cap.bad-type", "可选元素访问的左侧需要 T[] | null 或 T[] | undefined，实际为 %s", describeType(baseType))
+		c.report(n.Start, "cap.bad-type", "可选元素访问的左侧需要 T[] | null/undefined 或 string | null/undefined，实际为 %s", describeType(baseType))
 		return
 	}
 	payload = c.facts.ResolveType(payload)
-	if payload.Kind != frontend.KindArray {
-		c.report(n.Start, "cap.bad-type", "可选元素访问只支持数组，实际为 %s", describeType(payload))
-		return
-	}
-	if reason := c.arrayProblem(payload, 0); reason != "" {
-		c.report(n.Start, "cap.bad-type", "可选元素访问数组的%s", reason)
-		return
-	}
 	resultPayload, nullish, ok := nullableUnion(c.facts.ResolveType(n.Type))
 	if !ok || nullish != frontend.KindUndefined {
 		c.report(n.Start, "cap.bad-type", "可选元素访问的结果需要 T | undefined，实际为 %s", describeType(n.Type))
 		return
 	}
-	if !c.facts.SameType(c.facts.ResolveType(resultPayload), c.facts.ResolveType(payload.Element)) {
-		c.report(n.Start, "cap.bad-type", "可选元素访问结果是 %s，数组元素是 %s", describeType(resultPayload), describeType(payload.Element))
+	switch payload.Kind {
+	case frontend.KindArray:
+		if reason := c.arrayProblem(payload, 0); reason != "" {
+			c.report(n.Start, "cap.bad-type", "可选元素访问数组的%s", reason)
+			return
+		}
+		if !c.facts.SameType(c.facts.ResolveType(resultPayload), c.facts.ResolveType(payload.Element)) {
+			c.report(n.Start, "cap.bad-type", "可选元素访问结果是 %s，数组元素是 %s", describeType(resultPayload), describeType(payload.Element))
+			return
+		}
+	case frontend.KindString:
+		if c.facts.ResolveType(resultPayload).Kind != frontend.KindString {
+			c.report(n.Start, "cap.bad-type", "可选字符串索引结果应为 string | undefined，实际为 %s", describeType(n.Type))
+			return
+		}
+	default:
+		c.report(n.Start, "cap.bad-type", "可选元素访问只支持数组或字符串，实际为 %s", describeType(payload))
 		return
 	}
 	c.numberOperand(index, "可选元素访问的下标")

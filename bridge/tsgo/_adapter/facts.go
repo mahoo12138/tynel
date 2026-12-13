@@ -4530,6 +4530,34 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 			}
 		}
 		return out
+	case ast.IsForStatement(node):
+		fs := node.AsForStatement()
+		bits := [3]byte{'0', '0', '0'}
+		if fs.Initializer != nil {
+			if child := b.bodyNode(fs.Initializer); child != nil {
+				bits[0] = '1'
+				out.Children = append(out.Children, *child)
+			}
+		}
+		if fs.Condition != nil {
+			if child := b.bodyNode(fs.Condition); child != nil {
+				bits[1] = '1'
+				out.Children = append(out.Children, *child)
+			}
+		}
+		if fs.Incrementor != nil {
+			if child := b.bodyNode(fs.Incrementor); child != nil {
+				bits[2] = '1'
+				out.Children = append(out.Children, *child)
+			}
+		}
+		if fs.Statement != nil {
+			if child := b.bodyNode(fs.Statement); child != nil {
+				out.Children = append(out.Children, *child)
+			}
+		}
+		out.Op = "for:" + string(bits[:])
+		return out
 	case ast.IsVariableDeclaration(node):
 		name := node.Name()
 		if name != nil && ast.IsBindingPattern(name) {
@@ -4667,6 +4695,8 @@ func kindName(k ast.Kind) string {
 // 未知的运算符保留种类名，能力检查会按「不在支持范围内」拒绝。
 func operatorText(k ast.Kind) string {
 	switch k {
+	case ast.KindCommaToken:
+		return ","
 	case ast.KindPlusToken:
 		return "+"
 	case ast.KindMinusToken:
