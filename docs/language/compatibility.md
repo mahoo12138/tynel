@@ -50,14 +50,14 @@
 <!-- grammar-inventory:compatibility-summary:start -->
 | 分组 | 数量 | `supported` | `partial` | `planned` | `deferred` | `rejected` | `not-targeted` | `erased` / `lexical` / `internal` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 语法树 AST 节点（`parse-tree`） | 141 | 91 | 23 | 0 | 17 | 3 | 5 | 2（`internal`） |
-| 具独立语义的 Token / 运算符 / 关键字 | 68 | 51 | 6 | 0 | 7 | 4 | 0 | 0 |
+| 语法树 AST 节点（`parse-tree`） | 141 | 92 | 22 | 0 | 17 | 3 | 5 | 2（`internal`） |
+| 具独立语义的 Token / 运算符 / 关键字 | 68 | 52 | 6 | 0 | 6 | 4 | 0 | 0 |
 | 纯词法分隔符 / Trivia / 上下文关键字 | 99 | — | — | — | — | — | — | 99（`lexical`） |
 | JSDoc 节点（`jsdoc`） | 36 | — | — | — | — | — | — | 36（`erased`） |
 | 上游内部合成节点（`internal`） | 7 | — | — | — | — | — | — | 7（`internal`） |
-| **合计** | **351** | **142** | **29** | **0** | **24** | **7** | **5** | **144** |
+| **合计** | **351** | **144** | **28** | **0** | **23** | **7** | **5** | **144** |
 
-> 细粒度 Grammar Form（Schema v2）：已为 **46** 个多上下文 `ast.Kind` 拆出 **114** 条独立 `GrammarForm`（`83` 条 `supported`、`31` 条显式受限/拒绝/延期），全部 **114/114** 条 Form 均已绑定并经 AST 核验可执行测试证据（共 **172** 条绑定，覆盖 `34` 个测试文件 / `54` 个测试函数），详见 [grammar-inventory-ts702.md](grammar-inventory-ts702.md#3-多上下文-ast-kind-的-grammar-form-细粒度矩阵)。
+> 细粒度 Grammar Form（Schema v2）：已为 **46** 个多上下文 `ast.Kind` 拆出 **114** 条独立 `GrammarForm`（`84` 条 `supported`、`30` 条显式受限/拒绝/延期），全部 **114/114** 条 Form 均已绑定并经 AST 核验可执行测试证据（共 **174** 条绑定，覆盖 `35` 个测试文件 / `55` 个测试函数），详见 [grammar-inventory-ts702.md](grammar-inventory-ts702.md#3-多上下文-ast-kind-的-grammar-form-细粒度矩阵)。
 <!-- grammar-inventory:compatibility-summary:end -->
 
 ### 3.2 Stage 22–25 `planned` 缺口清零与特性演进结论（0 项剩余）

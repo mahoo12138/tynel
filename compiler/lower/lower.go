@@ -5050,8 +5050,26 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 	}
 
 	isAsync := strings.Contains(n.Op, "async")
+	isGen := strings.Contains(n.Op, "*")
 	bodyResult := def.Result
-	if isAsync {
+	genElemID := 0
+	genResultID := def.Result
+	if isGen && isAsync {
+		genObjID, elemID, ok := l.types.asyncGeneratorElemID(def.Result)
+		if !ok {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "异步生成器%s返回类型必须是 AsyncGenerator<T>", label)
+		}
+		genElemID = elemID
+		genResultID = genObjID
+		bodyResult = nir.TypeVoid
+	} else if isGen {
+		elemID, ok := l.types.generatorElemID(def.Result)
+		if !ok {
+			return nil, nil, l.fail(n.Start, "lower.bad-type", "生成器%s返回类型必须是 Generator<T>", label)
+		}
+		genElemID = elemID
+		bodyResult = nir.TypeVoid
+	} else if isAsync {
 		pDef := l.types.promiseDef(def.Result)
 		if pDef == nil {
 			return nil, nil, l.fail(n.Start, "lower.bad-type", "async %s返回类型必须是 Promise<T>", label)
@@ -5070,9 +5088,15 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 	paramBindings := make(map[string]arrowParamBinding, len(resolved.Params)+len(captures))
 
 	savedThisName, savedThisParam, savedThisType, savedInCtor := l.thisName, l.thisIsParam, l.thisType, l.inConstructor
+	savedInGen, savedGenBuf, savedGenElem, savedGenRes := l.inGenerator, l.genBufName, l.genElemType, l.genResultType
 	l.inConstructor = false
+	l.inGenerator = isGen
+	l.genBufName = ""
+	l.genElemType = genElemID
+	l.genResultType = genResultID
 	defer func() {
 		l.thisName, l.thisIsParam, l.thisType, l.inConstructor = savedThisName, savedThisParam, savedThisType, savedInCtor
+		l.inGenerator, l.genBufName, l.genElemType, l.genResultType = savedInGen, savedGenBuf, savedGenElem, savedGenRes
 	}()
 	// 捕获参数置于提升函数形参列表前端。
 	for _, capItem := range captures {
@@ -5201,8 +5225,22 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 			prologue = append(prologue, bindStmts...)
 		}
 	}
+	if isGen {
+		bufName, bufStmt := l.emitGeneratorPrologue(sc, genElemID, n.Start)
+		l.genBufName = bufName
+		prologue = append(prologue, bufStmt)
+	}
 	if bodyNode.Kind == "Block" {
-		body, err := l.block(bodyNode, sc, bodyResult)
+		var body []nir.Stmt
+		var err error
+		if isGen {
+			body, err = l.blockStmts(bodyNode, sc)
+			if err == nil && !nir.BlockReturns(body) {
+				body = append(body, l.emitGeneratorReturn(sc, n.Start)...)
+			}
+		} else {
+			body, err = l.block(bodyNode, sc, bodyResult)
+		}
 		popArrow()
 		if err != nil {
 			l.finishDebugFunction()

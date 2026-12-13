@@ -260,6 +260,7 @@ func (s *Session) Facts() ([]byte, error) {
 		ids:                make(map[*ast.Symbol]int),
 		declByNode:         make(map[*ast.Node]int),
 		classIDByNode:      make(map[*ast.Node]int),
+		classExprDeclared:  make(map[*ast.Node]bool),
 		declNameNodes:      make(map[*ast.Node]bool),
 		namespaceDecls:     make(map[int]bool),
 		exportedNamespaces: make(map[string]int),
@@ -287,6 +288,7 @@ type factBuilder struct {
 	ids                map[*ast.Symbol]int
 	declByNode         map[*ast.Node]int
 	classIDByNode      map[*ast.Node]int
+	classExprDeclared  map[*ast.Node]bool
 	declNameNodes      map[*ast.Node]bool
 	namespaceDecls     map[int]bool
 	exportedNamespaces map[string]int
@@ -319,6 +321,12 @@ func (b *factBuilder) classIDOfNode(clsNode *ast.Node) int {
 	}
 	if sym := b.checker.GetSymbolAtLocation(clsNode); sym != nil {
 		id := b.declare(sym)
+		b.classIDByNode[clsNode] = id
+		return id
+	}
+	if ast.IsClassExpression(clsNode) {
+		b.nextID++
+		id := b.nextID
 		b.classIDByNode[clsNode] = id
 		return id
 	}
@@ -1260,9 +1268,18 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 				}
 				isStatic := ast.HasSyntacticModifier(m, ast.ModifierFlagsStatic)
 				isReadonly := ast.HasSyntacticModifier(m, ast.ModifierFlagsReadonly)
-				pID := b.declare(b.checker.GetSymbolAtLocation(pNameNode))
+				isAccessor := ast.HasSyntacticModifier(m, ast.ModifierFlagsAccessor)
+				isAbstractProp := ast.HasSyntacticModifier(m, ast.ModifierFlagsAbstract)
 				b.declNameNodes[pNameNode] = true
 				pType := b.typeOf(b.checker.GetTypeAtLocation(m))
+				if isAccessor {
+					backingIdx := b.emitAutoAccessor(node, classID, className, instType, m, pName, pType, isStatic, isAbstractProp)
+					if backingIdx >= 0 && prop.Initializer != nil {
+						items = append(items, pending{index: backingIdx, node: m, isProp: true})
+					}
+					continue
+				}
+				pID := b.declare(b.checker.GetSymbolAtLocation(pNameNode))
 				dKind := "field"
 				if isStatic {
 					dKind = "static-field"
@@ -1586,9 +1603,10 @@ func (b *factBuilder) declareClass(node *ast.Node, exported, isDefault bool) (in
 // declareClassExpression 登记表达式位置出现的类表达式（ClassExpression），将其声明、成员与
 // 继承关系直接物化到 Declarations 表并返回唯一类 ID，供能力检查、SEMA 与 Lowering 统一处理。
 func (b *factBuilder) declareClassExpression(node *ast.Node) int {
-	if id := b.classIDByNode[node]; id != 0 {
-		return id
+	if b.classExprDeclared[node] {
+		return b.classIDByNode[node]
 	}
+	b.classExprDeclared[node] = true
 	var name *ast.Node
 	var heritageClauses *ast.NodeList
 	var members *ast.NodeList
@@ -1613,7 +1631,9 @@ func (b *factBuilder) declareClassExpression(node *ast.Node) int {
 		b.declNameNodes[name] = true
 	} else {
 		sym = b.checker.GetSymbolAtLocation(node)
-		if sym != nil {
+		if existing := b.classIDByNode[node]; existing != 0 {
+			classID = existing
+		} else if sym != nil {
 			classID = b.declare(sym)
 		} else {
 			b.nextID++
@@ -1685,9 +1705,20 @@ func (b *factBuilder) declareClassExpression(node *ast.Node) int {
 				}
 				isStatic := ast.HasSyntacticModifier(m, ast.ModifierFlagsStatic)
 				isReadonly := ast.HasSyntacticModifier(m, ast.ModifierFlagsReadonly)
-				pID := b.declare(b.checker.GetSymbolAtLocation(pNameNode))
+				isAccessor := ast.HasSyntacticModifier(m, ast.ModifierFlagsAccessor)
+				isAbstractProp := ast.HasSyntacticModifier(m, ast.ModifierFlagsAbstract)
 				b.declNameNodes[pNameNode] = true
 				pType := b.typeOf(b.checker.GetTypeAtLocation(m))
+				if isAccessor {
+					backingIdx := b.emitAutoAccessor(node, classID, className, instType, m, pName, pType, isStatic, isAbstractProp)
+					if backingIdx >= 0 && prop.Initializer != nil {
+						b.declareLocals(prop.Initializer)
+						b.payload.Declarations[backingIdx].Body = b.bodyNode(prop.Initializer)
+						b.walk(prop.Initializer)
+					}
+					continue
+				}
+				pID := b.declare(b.checker.GetSymbolAtLocation(pNameNode))
 				dKind := "field"
 				if isStatic {
 					dKind = "static-field"
@@ -3626,6 +3657,22 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 				Readonly: prop.CheckFlags&ast.CheckFlagsReadonly != 0,
 				Type:     propType,
 			})
+			for _, decl := range prop.Declarations {
+				if ast.IsPropertyDeclaration(decl) && ast.HasSyntacticModifier(decl, ast.ModifierFlagsAccessor) && ast.HasSyntacticModifier(decl, ast.ModifierFlagsStatic) && !ast.HasSyntacticModifier(decl, ast.ModifierFlagsAbstract) {
+					for p := decl.Parent; p != nil; p = p.Parent {
+						if ast.IsClassLike(p) {
+							if ownerID := b.parent.classIDOfNode(p); ownerID > 0 && len(out.Properties) < maxFactTypeProperties {
+								out.Properties = append(out.Properties, factProperty{
+									Name: fmt.Sprintf("$priv$%d$__acc_%s", ownerID, propName),
+									Type: propType,
+								})
+							}
+							break
+						}
+					}
+					break
+				}
+			}
 		}
 		return out
 	}
@@ -3716,8 +3763,183 @@ func (b *factTypeBuilder) object(t *checker.Type, depth int) factType {
 			Readonly: readonlyProp,
 			Type:     propType,
 		})
+		for _, decl := range prop.Declarations {
+			if ast.IsPropertyDeclaration(decl) && ast.HasSyntacticModifier(decl, ast.ModifierFlagsAccessor) && !ast.HasSyntacticModifier(decl, ast.ModifierFlagsStatic) && !ast.HasSyntacticModifier(decl, ast.ModifierFlagsAbstract) {
+				for p := decl.Parent; p != nil; p = p.Parent {
+					if ast.IsClassLike(p) {
+						if ownerID := b.parent.classIDOfNode(p); ownerID > 0 && len(out.Properties) < maxFactTypeProperties {
+							out.Properties = append(out.Properties, factProperty{
+								Name: fmt.Sprintf("$priv$%d$__acc_%s", ownerID, propName),
+								Type: propType,
+							})
+						}
+						break
+					}
+				}
+				break
+			}
+		}
 	}
 	return out
+}
+
+func (b *factBuilder) emitAutoAccessor(classNode *ast.Node, classID int, className string, instType factType, m *ast.Node, pName string, pType factType, isStatic, isAbstractProp bool) int {
+	start := b.startOf(m)
+	length := m.End() - start
+	backingName := fmt.Sprintf("$priv$%d$__acc_%s", classID, pName)
+	backingIdx := -1
+	if !isAbstractProp {
+		b.nextID++
+		backingID := b.nextID
+		dKind := "field"
+		if isStatic {
+			dKind = "static-field"
+		}
+		pTypeCopy := pType
+		backingIdx = len(b.payload.Declarations)
+		b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
+			ID:      backingID,
+			Module:  b.file.FileName(),
+			Owner:   classID,
+			Static:  isStatic,
+			Kind:    dKind,
+			Name:    backingName,
+			Start:   start,
+			Length:  length,
+			Type:    &pTypeCopy,
+			Mutable: true,
+		})
+	}
+	var recvNode factNode
+	if isStatic {
+		ctorType := b.typeOf(b.checker.GetTypeAtLocation(classNode))
+		recvNode = factNode{
+			Kind:   "Identifier",
+			Name:   className,
+			Target: classID,
+			Type:   &ctorType,
+			Start:  start,
+			Length: length,
+		}
+	} else {
+		instCopy := instType
+		recvNode = factNode{
+			Kind:   "ThisKeyword",
+			Type:   &instCopy,
+			Start:  start,
+			Length: length,
+		}
+	}
+	b.nextID++
+	getID := b.nextID
+	getRes := pType
+	getDecl := factDeclaration{
+		ID:       getID,
+		Module:   b.file.FileName(),
+		Owner:    classID,
+		Static:   isStatic,
+		Abstract: isAbstractProp,
+		Accessor: "get",
+		Kind:     "method",
+		Name:     pName,
+		Start:    start,
+		Length:   length,
+		Result:   &getRes,
+	}
+	if !isAbstractProp {
+		propTypeCopy := pType
+		getDecl.Body = &factNode{
+			Kind:   "Block",
+			Start:  start,
+			Length: length,
+			Children: []factNode{{
+				Kind:   "ReturnStatement",
+				Start:  start,
+				Length: length,
+				Children: []factNode{{
+					Kind:     "PropertyAccessExpression",
+					Name:     backingName,
+					Type:     &propTypeCopy,
+					Start:    start,
+					Length:   length,
+					Children: []factNode{recvNode},
+				}},
+			}},
+		}
+	}
+	b.payload.Declarations = append(b.payload.Declarations, getDecl)
+
+	b.nextID++
+	paramID := b.nextID
+	paramTypeCopy := pType
+	b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
+		ID:     paramID,
+		Module: b.file.FileName(),
+		Kind:   "parameter",
+		Name:   "$v",
+		Start:  start,
+		Length: length,
+		Type:   &paramTypeCopy,
+	})
+	b.nextID++
+	setID := b.nextID
+	voidT := factType{Kind: "void"}
+	setDecl := factDeclaration{
+		ID:         setID,
+		Module:     b.file.FileName(),
+		Owner:      classID,
+		Static:     isStatic,
+		Abstract:   isAbstractProp,
+		Accessor:   "set",
+		Kind:       "method",
+		Name:       pName,
+		Start:      start,
+		Length:     length,
+		Result:     &voidT,
+		Parameters: []int{paramID},
+	}
+	if !isAbstractProp {
+		lhsTypeCopy := pType
+		rhsTypeCopy := pType
+		assignTypeCopy := pType
+		setDecl.Body = &factNode{
+			Kind:   "Block",
+			Start:  start,
+			Length: length,
+			Children: []factNode{{
+				Kind:   "ExpressionStatement",
+				Start:  start,
+				Length: length,
+				Children: []factNode{{
+					Kind:   "BinaryExpression",
+					Op:     "=",
+					Type:   &assignTypeCopy,
+					Start:  start,
+					Length: length,
+					Children: []factNode{
+						{
+							Kind:     "PropertyAccessExpression",
+							Name:     backingName,
+							Type:     &lhsTypeCopy,
+							Start:    start,
+							Length:   length,
+							Children: []factNode{recvNode},
+						},
+						{
+							Kind:   "Identifier",
+							Name:   "$v",
+							Target: paramID,
+							Type:   &rhsTypeCopy,
+							Start:  start,
+							Length: length,
+						},
+					},
+				}},
+			}},
+		}
+	}
+	b.payload.Declarations = append(b.payload.Declarations, setDecl)
+	return backingIdx
 }
 
 func isSymbolIteratorName(nameNode *ast.Node) bool {

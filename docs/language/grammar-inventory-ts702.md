@@ -14,16 +14,16 @@
 | 词法 Token / 运算符 / 关键字（`token`） | 167 | 含字面量、运算符、赋值、关键字与 Trivia |
 | JSDoc 节点（`jsdoc`） | 36 | 编译期擦除，供 `docgen` / `lsp` 消费 |
 | 上游内部合成节点（`internal`） | 7 | `SyntaxList`、错误恢复与转换器内部节点 |
-| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`83` 项 `supported`、`31` 项受限/拒绝/延期） |
+| 细粒度 Grammar Form 拆分数 | 114 | 覆盖 46 个多上下文 `ast.Kind`（`84` 项 `supported`、`30` 项受限/拒绝/延期） |
 | 上游语法产生式映射数 | 115 | 覆盖 114/114 条 Form（`115` 条规范产生式，AST 核验 `43` 个 `typescript-go` 解析方法） |
-| 可执行测试证据绑定数 | 172 | 覆盖 114/114 条 Form（`99` 正向、`35` 负向、`37` C99 差分、`97` 条用例级 subtest 绑定；AST 核验 34 个测试文件 / 54 个测试函数） |
+| 可执行测试证据绑定数 | 174 | 覆盖 114/114 条 Form（`101` 正向、`34` 负向、`38` C99 差分、`100` 条用例级 subtest 绑定；AST 核验 35 个测试文件 / 55 个测试函数） |
 
 ### 1.1 语法树 AST 节点状态分布（141 个 `parse-tree` 节点）
 
 | 状态 | 数量 | 含义 |
 | --- | ---: | --- |
-| `supported` | 91 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
-| `partial` | 23 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
+| `supported` | 92 | Grammar、SEMA、Capability、Lowering、NIR 与 GoFork 完整打通，无未拆分上下文限制 |
+| `partial` | 22 | 多上下文 AST Kind：已拆分为独立 `GrammarForm`，同时包含 `supported` 与显式 `rejected`/`deferred`/`not-targeted` 语法形式 |
 | `planned` | 0 | 已识别的真实语法缺口，纳入当前路线图收敛候选 |
 | `deferred` | 17 | 技术方向或运行时模型待独立 RFC 评估（如 JSX、Decorators、动态索引/构造器类型） |
 | `rejected` | 3 | 明确永久拒绝的安全/静态性红线（`as`、`<T>x`、`x!`） |
@@ -43,7 +43,6 @@
 | `BigIntLiteral` | `Core` | `cap.bad-type` | BigInt 字面量 123n 暂未实现，类型枚举已预留 KindBigInt |
 | `JsxText` | `Core` | `cap.unsupported-syntax` | JSX 文本节点，随 JSX 延期至独立 RFC |
 | `JsxTextAllWhiteSpaces` | `Core` | `cap.unsupported-syntax` | JSX 空白文本节点，随 JSX 延期至独立 RFC |
-| `AccessorKeyword` | `Contextual keywords` | `cap.unsupported-syntax` | TS 4.9 auto-accessor `accessor x: T` 尚未支持 |
 | `SymbolKeyword` | `Contextual keywords` | `cap.bad-type` | 除内置 Symbol.iterator/asyncIterator/dispose/asyncDispose 协议外，通用 symbol 类型尚未实现 |
 | `BigIntKeyword` | `Contextual keywords` | `cap.bad-type` | bigint 标量类型已预留 KindBigInt，尚未实现 |
 | `DeferKeyword` | `Contextual keywords` | `cap.unsupported-syntax` | TS 5.9/7.0 `import defer * as ns` 延迟求值导入尚未支持 |
@@ -119,7 +118,7 @@
 | `ElementAccessExpression` | `elem-access.array-tuple-optional` | `MemberExpression : MemberExpression [ Expression ] \| OptionalChain : ?. [ Expression ]` (`parseElementAccessExpressionRest`) | 数组索引、元组常量索引与可选索引 ?.[] | `supported` | — | `supported` | `supported` | `TestS103DifferentialGoForkVsC99Backend/objects_arrays_strings_unions` (positive), `TestS103DifferentialGoForkVsC99Backend/objects_arrays_strings_unions` (diff-c99) |
 | `ElementAccessExpression` | `elem-access.string-index` | `MemberExpression : StringExpression [ NumericExpression ]` (`parseElementAccessExpressionRest`) | 字符串下标访问（str[i] 与 str?.[i]） | `supported` | — | `supported` | `supported` | `TestS281Wave1Expressiveness/string-index-and-optional-index` (positive), `TestS281Wave1Expressiveness/string-index-and-optional-index` (diff-c99) |
 | `FunctionExpression` | `func-expr.standard-and-async` | `FunctionExpression : async? function BindingIdentifier? ( FormalParameters ) { FunctionBody }` (`parseFunctionExpression`) | 普通与 async 函数表达式（含闭包捕获） | `supported` | — | `supported` | `supported` | `TestS103DifferentialGoForkVsC99Backend/first_class_functions_and_closures` (positive), `TestS103DifferentialGoForkVsC99Backend/first_class_functions_and_closures` (diff-c99) |
-| `FunctionExpression` | `func-expr.generator` | `GeneratorExpression : async? function * BindingIdentifier? ( FormalParameters ) { GeneratorBody }` (`parseFunctionExpression`) | 生成器函数表达式（function*() {}） | `deferred` | `capability` (cap.unsupported-syntax) | `unsupported` | `unsupported` | `TestS185AsyncIteratorRejections` (negative) |
+| `FunctionExpression` | `func-expr.generator` | `GeneratorExpression : async? function * BindingIdentifier? ( FormalParameters ) { GeneratorBody }` (`parseFunctionExpression`) | 生成器函数表达式（function*() {} / async function*() {}） | `supported` | — | `supported` | `supported` | `TestS292Wave2Expressiveness/generator-function-expression-sync` (positive), `TestS292Wave2Expressiveness/generator-function-expression-sync` (diff-c99), `TestS292Wave2Expressiveness/generator-function-expression-async` (positive) |
 | `PrefixUnaryExpression` | `prefix-unary.value-ops` | `UnaryExpression : (+ \| - \| ~ \| !) UnaryExpression` (`parsePrefixUnaryExpression`) | 值位置一元运算符（!、-、+、~） | `supported` | — | `supported` | `supported` | `TestS103DifferentialGoForkVsC99Backend/arithmetic_and_recursion` (positive), `TestUnaryNumericOperators` (positive) |
 | `PrefixUnaryExpression` | `prefix-unary.stmt-inc-dec` | `UpdateExpression : (++ \| --) UnaryExpression (Statement / ForUpdate)` (`parsePrefixUnaryExpression`) | 独立语句与 for 更新位置的 ++x / --x | `supported` | — | `supported` | `supported` | `TestPrograms/compound-assign` (positive) |
 | `PrefixUnaryExpression` | `prefix-unary.value-inc-dec` | `UpdateExpression : (++ \| --) UnaryExpression (Value Position)` (`parsePrefixUnaryExpression`) | 表达式值位置的 ++x / --x | `rejected` | `capability` (cap.inc-dec) | `unsupported` | `unsupported` | `TestErrors/assign-inc` (negative) |
@@ -240,7 +239,7 @@
 | 216 | `TaggedTemplateExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `array`, `array` | `supported` | `supported` | 标签模板 tag`...${x}...` 按静态 cooked string[] 与插值实参降低为函数/方法调用，支持 TemplateStringsArray（S22.4 已完成） |
 | 217 | `TypeAssertionExpression` | Expression | `rejected` | `passthrough` | `rejected` | `rejected (cap.type-escape)` | `rejected` | — | `unsupported` | `unsupported` | 尖括号类型断言 <T>x 永久按 cap.type-escape 拒绝，保持零不安全类型逃逸红线 |
 | 218 | `ParenthesizedExpression` | Expression | `supported` | `erased` | `passthrough` | `erased` | `erased` | `erased` | `erased` | `erased` | 括号表达式在适配层 bodyNode 中直接解包，不占骨架层级 |
-| 219 | `FunctionExpression` | Expression | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `func`, `closure`, `function` | `supported` | `supported` | 支持匿名/async 函数表达式与词法闭包捕获；生成器函数表达式 function*(){} 按 cap.unsupported-syntax 拒绝 |
+| 219 | `FunctionExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `func`, `closure`, `function` | `supported` | `supported` | 支持匿名/具名、async 与生成器（function* / async function*）函数表达式及词法闭包捕获（Stage 29 S29.2 补齐生成器函数表达式） |
 | 220 | `ArrowFunction` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `func`, `closure`, `function` | `supported` | `supported` | 支持表达式体、块体、void、async 箭头函数与可变 let 堆装箱闭包捕获 |
 | 221 | `DeleteExpression` | Expression | `not-targeted` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | delete obj.prop 破坏静态对象形状契约，不纳入 Tynel 语言目标 |
 | 222 | `TypeOfExpression` | Expression | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `is`, `string` | `supported` | `supported` | 支持静态类型与联合缩窄上的 typeof 表达式（含 switch (typeof x)） |
@@ -393,7 +392,7 @@
 | 109 | `ThisKeyword` | Reserved words | `partial` | `extracted` | `checked` | `allowed` | `lowered` | `param` | `supported` | `supported` | 类构造器、字段初始化与方法内 this 引用；类外按 cap.unsupported-syntax 拒绝 |
 | 111 | `TrueKeyword` | Reserved words | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `bool` | `supported` | `supported` | 布尔字面量 true |
 | 114 | `VarKeyword` | Reserved words | `rejected` | `extracted` | `checked` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | var 声明明确拒绝，仅支持块级作用域 const / let |
-| 128 | `AccessorKeyword` | Contextual keywords | `deferred` | `passthrough` | `unhandled` | `rejected (cap.unsupported-syntax)` | `rejected` | — | `unsupported` | `unsupported` | TS 4.9 auto-accessor `accessor x: T` 尚未支持 |
+| 128 | `AccessorKeyword` | Contextual keywords | `supported` | `extracted` | `checked` | `allowed` | `lowered` | `call`, `field`, `setField`, `global` … | `supported` | `supported` | Stage 29 S29.2 落地：TS 4.9 auto-accessor（实例/静态/私有 #x/abstract/override 及类表达式）由前端脱糖为隐藏私有 backing 字段与合成 getter/setter，GoFork 与 C99 双后端均支持 |
 | 132 | `AnyKeyword` | Contextual keywords | `rejected` | `extracted` | `rejected` | `rejected (cap.any)` | `rejected` | — | `unsupported` | `unsupported` | Tynel 永久禁止 any 类型逃逸（cap.any） |
 | 141 | `IntrinsicKeyword` | Contextual keywords | `supported` | `erased` | `checked` | `erased` | `erased` | `erased` | `erased` | `erased` | 内置字符串变换类型（Uppercase/Lowercase/Capitalize/Uncapitalize）由 SEMA 独立求值 |
 | 151 | `ObjectKeyword` | Contextual keywords | `partial` | `extracted` | `checked` | `conditional (cap.bad-type)` | `erased` | `erased` | `erased` | `erased` | 非原始类型约束 object 在类型空间由 SEMA 支持，运行时值槽位需静态形状对象 |

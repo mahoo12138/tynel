@@ -197,9 +197,9 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 			Status: "supported", NIRAlternatives: []string{nir.OpFunc, nir.OpClosure}, NIRTypes: []string{nir.TypeKindFunction}, NIRFeature: "closures",
 		},
 		{
-			ID: "func-expr.generator", Form: "generator-function-expr", Context: "生成器函数表达式（function*() {}）",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "仅支持顶层 function* 声明与类生成器方法，生成器函数表达式拒绝",
+			ID: "func-expr.generator", Form: "generator-function-expr", Context: "生成器函数表达式（function*() {} / async function*() {}）",
+			Status: "supported", NIRAlternatives: []string{nir.OpFunc, nir.OpClosure}, NIRTypes: []string{nir.TypeKindFunction}, NIRFeature: "closures",
+			Notes: "Stage 29 S29.2 支持同步与异步生成器函数表达式（含闭包捕获、yield/yield*、.next() 与 for...of / for await...of）",
 		},
 	},
 	"PrefixUnaryExpression": {

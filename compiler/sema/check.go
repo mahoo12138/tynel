@@ -2188,11 +2188,14 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		var innerRet *frontend.Type
 		params := make(map[string]bool)
 		innerAsync := strings.Contains(n.Op, "async")
+		innerGen := strings.Contains(n.Op, "*")
 		if n.Type != nil {
 			r := c.eval.Resolve(n.Type)
 			if r != nil && r.Kind == frontend.KindFunction {
 				innerRet = r.Result
-				if innerAsync && innerRet != nil {
+				if innerGen {
+					innerRet = &frontend.Type{Kind: frontend.KindVoid}
+				} else if innerAsync && innerRet != nil {
 					if pr := c.eval.Resolve(innerRet); pr != nil && pr.Kind == frontend.KindPromise {
 						innerRet = pr.Element
 					}

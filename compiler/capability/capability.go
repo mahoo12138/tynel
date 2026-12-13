@@ -3391,7 +3391,8 @@ func (c *checker) anonymousFunction(n *frontend.Node) {
 	if n.Kind == "FunctionExpression" {
 		label = "函数表达式"
 	}
-	if strings.Contains(n.Op, "*") {
+	isGen := strings.Contains(n.Op, "*")
+	if isGen && n.Kind != "FunctionExpression" {
 		c.report(n.Start, "cap.unsupported-syntax", "生成器%s不在当前子集内", label)
 		return
 	}
@@ -3447,18 +3448,35 @@ func (c *checker) anonymousFunction(n *frontend.Node) {
 	}
 	isAsync := strings.Contains(n.Op, "async")
 	bodyResult := resolved.Result
-	if isAsync {
+	var genElem *frontend.Type
+	if isGen {
+		if isAsync {
+			if resolved.Result == nil || c.facts.ResolveType(resolved.Result).Kind != frontend.KindAsyncGenerator {
+				c.report(n.Start, "cap.bad-type", "异步生成器%s返回类型必须是 AsyncGenerator<T>", label)
+				return
+			}
+		} else {
+			if resolved.Result == nil || c.facts.ResolveType(resolved.Result).Kind != frontend.KindGenerator {
+				c.report(n.Start, "cap.bad-type", "生成器%s返回类型必须是 Generator<T>", label)
+				return
+			}
+		}
+		genElem = c.generatorUnwrapElement(resolved.Result)
+		bodyResult = &frontend.Type{Kind: frontend.KindVoid}
+	} else if isAsync {
 		bodyResult = c.asyncUnwrapResult(resolved.Result)
 	}
-	savedResult, savedInFunction, savedInAsync, savedLoopDepth, savedSwitchDepth, savedLabels := c.resultType, c.inFunction, c.inAsync, c.loopDepth, c.switchDepth, c.labels
+	savedResult, savedInFunction, savedInAsync, savedInGen, savedGenElem, savedLoopDepth, savedSwitchDepth, savedLabels := c.resultType, c.inFunction, c.inAsync, c.inGenerator, c.genElemType, c.loopDepth, c.switchDepth, c.labels
 	c.resultType = bodyResult
 	c.inFunction = true
 	c.inAsync = isAsync
+	c.inGenerator = isGen
+	c.genElemType = genElem
 	c.loopDepth = 0
 	c.switchDepth = 0
 	c.labels = nil
 	defer func() {
-		c.resultType, c.inFunction, c.inAsync, c.loopDepth, c.switchDepth, c.labels = savedResult, savedInFunction, savedInAsync, savedLoopDepth, savedSwitchDepth, savedLabels
+		c.resultType, c.inFunction, c.inAsync, c.inGenerator, c.genElemType, c.loopDepth, c.switchDepth, c.labels = savedResult, savedInFunction, savedInAsync, savedInGen, savedGenElem, savedLoopDepth, savedSwitchDepth, savedLabels
 	}()
 	if body.Kind == "Block" {
 		c.node(body)

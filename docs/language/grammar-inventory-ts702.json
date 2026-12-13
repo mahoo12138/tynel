@@ -14,40 +14,40 @@
       "token": 167
     },
     "byStatus": {
-      "deferred": 24,
+      "deferred": 23,
       "erased": 36,
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
-      "partial": 29,
+      "partial": 28,
       "rejected": 7,
-      "supported": 142
+      "supported": 144
     },
     "parseTreeByStatus": {
       "deferred": 17,
       "internal": 2,
       "not-targeted": 5,
-      "partial": 23,
+      "partial": 22,
       "rejected": 3,
-      "supported": 91
+      "supported": 92
     },
     "semanticTokenByStatus": {
-      "deferred": 7,
+      "deferred": 6,
       "partial": 6,
       "rejected": 4,
-      "supported": 51
+      "supported": 52
     },
     "forms": {
       "totalForms": 114,
       "multiFormKinds": 46,
       "byStatus": {
-        "deferred": 9,
+        "deferred": 8,
         "not-targeted": 1,
         "rejected": 21,
-        "supported": 83
+        "supported": 84
       },
-      "supportedForms": 83,
-      "restrictedForms": 31,
+      "supportedForms": 84,
+      "restrictedForms": 30,
       "productions": {
         "totalMappings": 115,
         "formsWithProductions": 114,
@@ -55,23 +55,22 @@
         "verifiedParserFuncs": 43
       },
       "evidence": {
-        "totalBindings": 172,
-        "subtestBindings": 97,
+        "totalBindings": 174,
+        "subtestBindings": 100,
         "formsWithEvidence": 114,
-        "positiveBindings": 99,
-        "negativeBindings": 35,
-        "diffC99Bindings": 37,
-        "verifiedTestFiles": 34,
-        "verifiedTestFuncs": 54
+        "positiveBindings": 101,
+        "negativeBindings": 34,
+        "diffC99Bindings": 38,
+        "verifiedTestFiles": 35,
+        "verifiedTestFuncs": 55
       }
     },
-    "gapCount": 24,
+    "gapCount": 23,
     "plannedGaps": null,
     "deferredGaps": [
       "BigIntLiteral",
       "JsxText",
       "JsxTextAllWhiteSpaces",
-      "AccessorKeyword",
       "SymbolKeyword",
       "BigIntKeyword",
       "DeferKeyword",
@@ -2951,6 +2950,9 @@
         }
       ],
       "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ],
         "sema": [
           "compiler/sema/check.go",
           "compiler/sema/flow.go"
@@ -3322,18 +3324,24 @@
       "name": "AccessorKeyword",
       "group": "token",
       "section": "Contextual keywords",
-      "status": "deferred",
+      "status": "supported",
       "layers": {
-        "parser": "passthrough",
-        "sema": "unhandled",
-        "capability": "rejected",
-        "diagCode": "cap.unsupported-syntax",
-        "lowering": "rejected",
-        "gofork": "unsupported",
-        "c99": "unsupported"
+        "parser": "extracted",
+        "sema": "checked",
+        "capability": "allowed",
+        "lowering": "lowered",
+        "nirAlternatives": [
+          "call",
+          "field",
+          "setField",
+          "global",
+          "setGlobal"
+        ],
+        "gofork": "supported",
+        "c99": "supported"
       },
       "sourceLocations": {},
-      "notes": "TS 4.9 auto-accessor `accessor x: T` 尚未支持"
+      "notes": "Stage 29 S29.2 落地：TS 4.9 auto-accessor（实例/静态/私有 #x/abstract/override 及类表达式）由前端脱糖为隐藏私有 backing 字段与合成 getter/setter，GoFork 与 C99 双后端均支持"
     },
     {
       "id": 129,
@@ -6815,7 +6823,7 @@
       "name": "FunctionExpression",
       "group": "parse-tree",
       "section": "Expression",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -6873,12 +6881,18 @@
         {
           "id": "func-expr.generator",
           "form": "generator-function-expr",
-          "context": "生成器函数表达式（function*() {}）",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "context": "生成器函数表达式（function*() {} / async function*() {}）",
+          "status": "supported",
+          "nirAlternatives": [
+            "func",
+            "closure"
+          ],
+          "nirTypes": [
+            "function"
+          ],
+          "nirFeature": "closures",
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "GeneratorExpression : async? function * BindingIdentifier? ( FormalParameters ) { GeneratorBody }",
@@ -6888,13 +6902,25 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/async_iterators_test.go",
-              "test": "TestS185AsyncIteratorRejections",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage29_wave2_test.go",
+              "test": "TestS292Wave2Expressiveness",
+              "subtest": "generator-function-expression-sync",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage29_wave2_test.go",
+              "test": "TestS292Wave2Expressiveness",
+              "subtest": "generator-function-expression-sync",
+              "kind": "diff-c99"
+            },
+            {
+              "file": "tests/source/stage29_wave2_test.go",
+              "test": "TestS292Wave2Expressiveness",
+              "subtest": "generator-function-expression-async",
+              "kind": "positive"
             }
           ],
-          "notes": "仅支持顶层 function* 声明与类生成器方法，生成器函数表达式拒绝"
+          "notes": "Stage 29 S29.2 支持同步与异步生成器函数表达式（含闭包捕获、yield/yield*、.next() 与 for...of / for await...of）"
         }
       ],
       "sourceLocations": {
@@ -6915,7 +6941,7 @@
           "compiler/lower/tdz.go"
         ]
       },
-      "notes": "支持匿名/async 函数表达式与词法闭包捕获；生成器函数表达式 function*(){} 按 cap.unsupported-syntax 拒绝"
+      "notes": "支持匿名/具名、async 与生成器（function* / async function*）函数表达式及词法闭包捕获（Stage 29 S29.2 补齐生成器函数表达式）"
     },
     {
       "id": 220,
@@ -8327,6 +8353,9 @@
         "c99": "supported"
       },
       "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ],
         "capability": [
           "compiler/capability/capability.go",
           "compiler/capability/tdz.go"
@@ -9181,6 +9210,9 @@
         "c99": "supported"
       },
       "sourceLocations": {
+        "adapter": [
+          "bridge/tsgo/_adapter/facts.go"
+        ],
         "sema": [
           "compiler/sema/check.go"
         ],

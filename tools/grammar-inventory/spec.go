@@ -278,7 +278,7 @@ var parseTreeSpecs = map[string]NodeSpec{
 	"FunctionExpression": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
 		NIRAlternatives: []string{nir.OpFunc, nir.OpClosure}, NIRTypes: []string{nir.TypeKindFunction}, NIRFeature: "closures",
-		Notes: "支持匿名/async 函数表达式与词法闭包捕获；生成器函数表达式 function*(){} 按 cap.unsupported-syntax 拒绝",
+		Notes: "支持匿名/具名、async 与生成器（function* / async function*）函数表达式及词法闭包捕获（Stage 29 S29.2 补齐生成器函数表达式）",
 	},
 	"ArrowFunction": {
 		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
@@ -857,8 +857,9 @@ var semanticTokenSpecs = map[string]NodeSpec{
 		Notes: "非原始类型约束 object 在类型空间由 SEMA 支持，运行时值槽位需静态形状对象",
 	},
 	"AccessorKeyword": {
-		Status: "deferred", Parser: "passthrough", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.unsupported-syntax", Lowering: "rejected",
-		Notes: "TS 4.9 auto-accessor `accessor x: T` 尚未支持",
+		Status: "supported", Parser: "extracted", SEMA: "checked", Capability: "allowed", Lowering: "lowered",
+		NIRAlternatives: []string{nir.OpCall, nir.OpField, nir.OpSetField, nir.OpGlobal, nir.OpSetGlobal},
+		Notes: "Stage 29 S29.2 落地：TS 4.9 auto-accessor（实例/静态/私有 #x/abstract/override 及类表达式）由前端脱糖为隐藏私有 backing 字段与合成 getter/setter，GoFork 与 C99 双后端均支持",
 	},
 	"DeferKeyword": {
 		Status: "deferred", Parser: "passthrough", SEMA: "unhandled", Capability: "rejected", DiagCode: "cap.unsupported-syntax", Lowering: "rejected",

@@ -2,6 +2,7 @@ package lower
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 	"github.com/Mahoo12138/tynel/compiler/nir"
@@ -37,9 +38,24 @@ func (l *lowerer) resolveReceiverClass(base *frontend.Node, resolvedBase *fronte
 	if base != nil && base.Kind == "ThisKeyword" && l.currentClass != 0 && !l.inStaticMethod {
 		return l.classesByID[l.currentClass]
 	}
-	if resolvedBase != nil && resolvedBase.Kind == frontend.KindObject && resolvedBase.Name != "" {
-		if cands := l.classByName[resolvedBase.Name]; len(cands) > 0 {
-			return cands[0]
+	if resolvedBase != nil && resolvedBase.Kind == frontend.KindObject {
+		if resolvedBase.Name != "" {
+			if cands := l.classByName[resolvedBase.Name]; len(cands) > 0 {
+				return cands[0]
+			}
+		}
+		for i := range resolvedBase.Properties {
+			pName := resolvedBase.Properties[i].Name
+			if !strings.HasPrefix(pName, "$priv$") {
+				continue
+			}
+			for cid := range l.classExprIDs {
+				for _, m := range l.classMembers[cid] {
+					if m.Kind == frontend.DeclField && m.Name == pName {
+						return l.classesByID[cid]
+					}
+				}
+			}
 		}
 	}
 	return nil
@@ -545,6 +561,13 @@ func (l *lowerer) resolveAccessorFnName(recvCls, ownerCls, acc *frontend.Declara
 		return inst.name, inst.fn.Result, paramType, nil
 	}
 	fnName := l.classMethodName(ownerCls, acc)
+	if !acc.Static {
+		if rootID := l.classRoot[ownerCls.ID]; rootID != 0 {
+			if vName, isVirt := l.virtualMethods[rootID][virtualMethodKey(acc)]; isVirt {
+				fnName = vName
+			}
+		}
+	}
 	resType := nir.TypeVoid
 	if acc.Result != nil {
 		if id, err := l.types.id(acc.Result); err == nil {

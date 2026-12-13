@@ -292,6 +292,23 @@ func (l *lowerer) findClassMethodChain(classID int, name string, isStatic bool) 
 	return nil, nil
 }
 
+func virtualMethodKey(m *frontend.Declaration) string {
+	if m.Accessor != "" {
+		return "$" + m.Accessor + "$" + m.Name
+	}
+	return m.Name
+}
+
+func parseVirtualMethodKey(key string) (accessor, name string) {
+	if strings.HasPrefix(key, "$get$") {
+		return "get", strings.TrimPrefix(key, "$get$")
+	}
+	if strings.HasPrefix(key, "$set$") {
+		return "set", strings.TrimPrefix(key, "$set$")
+	}
+	return "", key
+}
+
 func (l *lowerer) findConcreteMethodChain(classID int, name string) (*frontend.Declaration, *frontend.Declaration) {
 	visited := make(map[int]bool)
 	cur := classID
@@ -302,6 +319,23 @@ func (l *lowerer) findConcreteMethodChain(classID int, name string) (*frontend.D
 			return nil, nil
 		}
 		if m := l.findClassMethod(cur, name, false); m != nil && !m.Abstract && m.Body != nil {
+			return cls, m
+		}
+		cur = cls.BaseClass
+	}
+	return nil, nil
+}
+
+func (l *lowerer) findConcreteAccessorChain(classID int, name, accessor string) (*frontend.Declaration, *frontend.Declaration) {
+	visited := make(map[int]bool)
+	cur := classID
+	for cur != 0 && !visited[cur] {
+		visited[cur] = true
+		cls := l.classesByID[cur]
+		if cls == nil {
+			return nil, nil
+		}
+		if m := l.findClassAccessor(cur, name, accessor, false); m != nil && !m.Abstract && m.Body != nil {
 			return cls, m
 		}
 		cur = cls.BaseClass
@@ -339,10 +373,11 @@ func (l *lowerer) analyzeVirtualMethods() {
 		hasAbstract := make(map[string]bool)
 		for _, cid := range l.classSubtree[id] {
 			for _, m := range l.classMembers[cid] {
-				if m.Kind == frontend.DeclMethod && m.Accessor == "" && !m.Static {
-					counts[m.Name]++
+				if m.Kind == frontend.DeclMethod && !m.Static {
+					key := virtualMethodKey(m)
+					counts[key]++
 					if m.Abstract {
-						hasAbstract[m.Name] = true
+						hasAbstract[key] = true
 					}
 				}
 			}
@@ -1199,7 +1234,8 @@ func (l *lowerer) lowerStandaloneConstructorNamed(cls *frontend.Declaration, fnN
 
 // lowerVirtualDispatch 为继承树中被覆写或声明为 abstract 的实例方法生成受控虚分派函数：
 // 按 $this.$classId 静态分支到最派生具体实现，零 reflect / 零 unsafe。
-func (l *lowerer) lowerVirtualDispatch(rootCls *frontend.Declaration, methodName, vcallName string) (*nir.Function, error) {
+func (l *lowerer) lowerVirtualDispatch(rootCls *frontend.Declaration, methodKey, vcallName string) (*nir.Function, error) {
+	accessor, methodName := parseVirtualMethodKey(methodKey)
 	l.currentModule = rootCls.Module
 	if snapshot := l.snapshots[rootCls.Module]; snapshot != nil {
 		l.snapshot = snapshot
@@ -1211,7 +1247,13 @@ func (l *lowerer) lowerVirtualDispatch(rootCls *frontend.Declaration, methodName
 	// 找到基类侧（最顶层）声明的签名作为 vcall 统一签名
 	var sigMeth *frontend.Declaration
 	for _, cid := range l.classSubtree[rootCls.ID] {
-		if m := l.findClassMethod(cid, methodName, false); m != nil {
+		var m *frontend.Declaration
+		if accessor != "" {
+			m = l.findClassAccessor(cid, methodName, accessor, false)
+		} else {
+			m = l.findClassMethod(cid, methodName, false)
+		}
+		if m != nil {
 			sigMeth = m
 			break
 		}
@@ -1262,7 +1304,12 @@ func (l *lowerer) lowerVirtualDispatch(rootCls *frontend.Declaration, methodName
 		if c == nil || c.Abstract {
 			continue
 		}
-		implCls, implMeth := l.findConcreteMethodChain(cid, methodName)
+		var implCls, implMeth *frontend.Declaration
+		if accessor != "" {
+			implCls, implMeth = l.findConcreteAccessorChain(cid, methodName, accessor)
+		} else {
+			implCls, implMeth = l.findConcreteMethodChain(cid, methodName)
+		}
 		if implCls == nil || implMeth == nil {
 			continue
 		}

@@ -165,7 +165,9 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "first_class_functions_and_closures", Kind: "diff-c99"},
 	},
 	"func-expr.generator": {
-		{File: "tests/source/async_iterators_test.go", Test: "TestS185AsyncIteratorRejections", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage29_wave2_test.go", Test: "TestS292Wave2Expressiveness", Subtest: "generator-function-expression-sync", Kind: "positive"},
+		{File: "tests/source/stage29_wave2_test.go", Test: "TestS292Wave2Expressiveness", Subtest: "generator-function-expression-sync", Kind: "diff-c99"},
+		{File: "tests/source/stage29_wave2_test.go", Test: "TestS292Wave2Expressiveness", Subtest: "generator-function-expression-async", Kind: "positive"},
 	},
 
 	// PrefixUnaryExpression
