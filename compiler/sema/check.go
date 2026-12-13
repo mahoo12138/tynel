@@ -1521,7 +1521,19 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 	switch n.Kind {
 	case "LabeledStatement":
 		if len(n.Children) >= 2 {
-			c.checkNode(&n.Children[1], expectedRet, isAsync, state)
+			inner := &n.Children[1]
+			innerState := state.Clone()
+			c.checkNode(inner, expectedRet, isAsync, innerState)
+			if !innerState.Reachable && !c.definitelyTerminates(inner) {
+				mut := make(map[int]bool)
+				collectAssignedTargets(inner, mut)
+				for id := range mut {
+					c.invalidateFlow(state.Types, id)
+				}
+				state.Reachable = true
+			} else {
+				state.CopyFrom(innerState)
+			}
 		}
 		return
 	case "BreakStatement", "ContinueStatement":

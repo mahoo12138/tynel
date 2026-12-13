@@ -90,8 +90,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "method-decl.object-literal", Form: "object-literal-method", Context: "对象字面量方法 { m() {} }",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "对象字面量方法仍按 cap.unsupported-syntax 拒绝（推荐使用字段函数属性或 class）",
+			Status: "supported", NIRRequires: []string{nir.OpObject, nir.OpCall}, NIRTypes: []string{nir.TypeKindObject},
+			Notes: "Stage 28 S28.2 支持对象字面量同步/异步方法及 this 绑定",
 		},
 	},
 	"GetAccessor": {
@@ -109,8 +109,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "get-accessor.object-literal", Form: "object-literal-getter", Context: "对象字面量 getter（{ get x() {} }）",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "对象字面量 getter 按 cap.unsupported-syntax 拒绝",
+			Status: "supported", NIRRequires: []string{nir.OpObject, nir.OpCall}, NIRTypes: []string{nir.TypeKindObject},
+			Notes: "Stage 28 S28.2 支持对象字面量 getter 访问器与 this 绑定",
 		},
 	},
 	"SetAccessor": {
@@ -128,8 +128,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "set-accessor.object-literal", Form: "object-literal-setter", Context: "对象字面量 setter（{ set x(v) {} }）",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "对象字面量 setter 按 cap.unsupported-syntax 拒绝",
+			Status: "supported", NIRRequires: []string{nir.OpObject, nir.OpCall}, NIRTypes: []string{nir.TypeKindObject},
+			Notes: "Stage 28 S28.2 支持对象字面量 setter 访问器与 this 绑定",
 		},
 	},
 	"TypePredicate": {
@@ -283,8 +283,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "if-stmt.module-top-level", Form: "module-top-level-if", Context: "模块顶层 if 语句",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "模块顶层控制流暂限制在函数体与 static 块内",
+			Status: "supported", NIRRequires: []string{nir.OpIf},
+			Notes: "Stage 29 S29.1 支持模块顶层 if/else 语句与块级局部变量及 TDZ 检查",
 		},
 	},
 	"ForStatement": {
@@ -299,7 +299,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "for-stmt.module-top-level", Form: "module-top-level-for", Context: "模块顶层 for 循环",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			Status: "supported", NIRRequires: []string{nir.OpWhile, nir.OpLet, nir.OpSet},
+			Notes: "Stage 29 S29.1 支持模块顶层 for 循环（含循环局部 let 与标签）",
 		},
 	},
 	"ForInStatement": {
@@ -314,7 +315,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "for-in.module-top-level", Form: "module-top-level-for-in", Context: "模块顶层 for...in",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			Status: "supported", NIRRequires: []string{nir.OpWhile, nir.OpArray, nir.OpIndex, nir.OpString},
+			Notes: "Stage 29 S29.1 支持模块顶层静态对象/类实例 for...in",
 		},
 	},
 	"ForOfStatement": {
@@ -334,7 +336,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "for-of.module-top-level", Form: "module-top-level-for-of", Context: "模块顶层 for...of",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			Status: "supported", NIRRequires: []string{nir.OpWhile}, NIRAlternatives: []string{nir.OpIndex, nir.OpCall},
+			Notes: "Stage 29 S29.1 支持模块顶层 for...of 循环",
 		},
 	},
 	"SwitchStatement": {
@@ -355,7 +358,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "labeled-stmt.block-or-if", Form: "block-or-if-label", Context: "普通语句块或 if 标签",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
+			Status: "supported", NIRRequires: []string{nir.OpWhile, nir.OpBreak},
+			Notes: "Stage 29 S29.1 支持语句块与 if 标签（1-shot OpWhile 零 NIR 改动降低，continue 非循环标签仍拒绝）",
 		},
 	},
 	"FunctionDeclaration": {
@@ -478,8 +482,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "do-stmt.module-top-level", Form: "module-top-level-do-while", Context: "模块顶层 do...while 语句",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "模块顶层控制流限制在函数体与 static 块内",
+			Status: "supported", NIRRequires: []string{nir.OpWhile, nir.OpIf, nir.OpBreak},
+			Notes: "Stage 29 S29.1 支持模块顶层 do...while 语句",
 		},
 	},
 	"WhileStatement": {
@@ -489,8 +493,8 @@ var kindFormSpecs = map[string][]GrammarFormSpec{
 		},
 		{
 			ID: "while-stmt.module-top-level", Form: "module-top-level-while", Context: "模块顶层 while 语句",
-			Status: "deferred", BlockingLayer: "capability", DiagCode: "cap.unsupported-syntax",
-			Notes: "模块顶层控制流限制在函数体与 static 块内",
+			Status: "supported", NIRRequires: []string{nir.OpWhile},
+			Notes: "Stage 29 S29.1 支持模块顶层 while 语句",
 		},
 	},
 	"ThrowStatement": {

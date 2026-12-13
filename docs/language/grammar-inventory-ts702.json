@@ -19,17 +19,17 @@
       "internal": 9,
       "lexical": 99,
       "not-targeted": 5,
-      "partial": 38,
+      "partial": 29,
       "rejected": 7,
-      "supported": 133
+      "supported": 142
     },
     "parseTreeByStatus": {
       "deferred": 17,
       "internal": 2,
       "not-targeted": 5,
-      "partial": 32,
+      "partial": 23,
       "rejected": 3,
-      "supported": 82
+      "supported": 91
     },
     "semanticTokenByStatus": {
       "deferred": 7,
@@ -41,13 +41,13 @@
       "totalForms": 114,
       "multiFormKinds": 46,
       "byStatus": {
-        "deferred": 19,
+        "deferred": 9,
         "not-targeted": 1,
         "rejected": 21,
-        "supported": 73
+        "supported": 83
       },
-      "supportedForms": 73,
-      "restrictedForms": 41,
+      "supportedForms": 83,
+      "restrictedForms": 31,
       "productions": {
         "totalMappings": 115,
         "formsWithProductions": 114,
@@ -55,14 +55,14 @@
         "verifiedParserFuncs": 43
       },
       "evidence": {
-        "totalBindings": 162,
-        "subtestBindings": 82,
+        "totalBindings": 172,
+        "subtestBindings": 97,
         "formsWithEvidence": 114,
-        "positiveBindings": 89,
-        "negativeBindings": 45,
-        "diffC99Bindings": 27,
-        "verifiedTestFiles": 33,
-        "verifiedTestFuncs": 53
+        "positiveBindings": 99,
+        "negativeBindings": 35,
+        "diffC99Bindings": 37,
+        "verifiedTestFiles": 34,
+        "verifiedTestFuncs": 54
       }
     },
     "gapCount": 24,
@@ -4614,7 +4614,7 @@
       "name": "MethodDeclaration",
       "group": "parse-tree",
       "section": "TypeMember",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -4828,11 +4828,16 @@
           "id": "method-decl.object-literal",
           "form": "object-literal-method",
           "context": "对象字面量方法 { m() {} }",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirRequires": [
+            "object",
+            "call"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "PropertyDefinition : MethodDefinition (ObjectLiteral)",
@@ -4842,13 +4847,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage28_wave2_test.go",
+              "test": "TestS282Wave2Expressiveness",
+              "subtest": "object-literal-methods-and-accessors",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage28_wave2_test.go",
+              "test": "TestS282Wave2Expressiveness",
+              "subtest": "object-literal-methods-and-accessors",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "对象字面量方法仍按 cap.unsupported-syntax 拒绝（推荐使用字段函数属性或 class）"
+          "notes": "Stage 28 S28.2 支持对象字面量同步/异步方法及 this 绑定"
         }
       ],
       "sourceLocations": {
@@ -4934,7 +4945,7 @@
       "name": "GetAccessor",
       "group": "parse-tree",
       "section": "TypeMember",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -5043,11 +5054,16 @@
           "id": "get-accessor.object-literal",
           "form": "object-literal-getter",
           "context": "对象字面量 getter（{ get x() {} }）",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirRequires": [
+            "object",
+            "call"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "PropertyDefinition : get PropertyName ( ) { FunctionBody }",
@@ -5057,13 +5073,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage28_wave2_test.go",
+              "test": "TestS282Wave2Expressiveness",
+              "subtest": "object-literal-methods-and-accessors",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage28_wave2_test.go",
+              "test": "TestS282Wave2Expressiveness",
+              "subtest": "object-literal-methods-and-accessors",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "对象字面量 getter 按 cap.unsupported-syntax 拒绝"
+          "notes": "Stage 28 S28.2 支持对象字面量 getter 访问器与 this 绑定"
         }
       ],
       "sourceLocations": {
@@ -5091,7 +5113,7 @@
       "name": "SetAccessor",
       "group": "parse-tree",
       "section": "TypeMember",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -5205,11 +5227,16 @@
           "id": "set-accessor.object-literal",
           "form": "object-literal-setter",
           "context": "对象字面量 setter（{ set x(v) {} }）",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirRequires": [
+            "object",
+            "call"
+          ],
+          "nirTypes": [
+            "object"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "PropertyDefinition : set PropertyName ( PropertySetParameterList ) { FunctionBody }",
@@ -5219,13 +5246,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage28_wave2_test.go",
+              "test": "TestS282Wave2Expressiveness",
+              "subtest": "object-literal-methods-and-accessors",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage28_wave2_test.go",
+              "test": "TestS282Wave2Expressiveness",
+              "subtest": "object-literal-methods-and-accessors",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "对象字面量 setter 按 cap.unsupported-syntax 拒绝"
+          "notes": "Stage 28 S28.2 支持对象字面量 setter 访问器与 this 绑定"
         }
       ],
       "sourceLocations": {
@@ -8045,7 +8078,8 @@
         "capability": [
           "compiler/capability/capability.go",
           "compiler/capability/errors.go",
-          "compiler/capability/switch_union.go"
+          "compiler/capability/switch_union.go",
+          "compiler/capability/tdz.go"
         ],
         "lowering": [
           "compiler/lower/classes.go",
@@ -8311,7 +8345,7 @@
       "name": "IfStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -8359,11 +8393,12 @@
           "id": "if-stmt.module-top-level",
           "form": "module-top-level-if",
           "context": "模块顶层 if 语句",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirRequires": [
+            "if"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "IfStatement : if ( Expression ) Statement (Module Top-Level)",
@@ -8373,14 +8408,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "subtest": "module-if",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "module-top-level-control-flow",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "module-top-level-control-flow",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "模块顶层控制流暂限制在函数体与 static 块内"
+          "notes": "Stage 29 S29.1 支持模块顶层 if/else 语句与块级局部变量及 TDZ 检查"
         }
       ],
       "sourceLocations": {
@@ -8389,7 +8429,8 @@
         ],
         "capability": [
           "compiler/capability/capability.go",
-          "compiler/capability/switch_union.go"
+          "compiler/capability/switch_union.go",
+          "compiler/capability/tdz.go"
         ],
         "lowering": [
           "compiler/lower/lower.go"
@@ -8403,7 +8444,7 @@
       "name": "DoStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -8450,11 +8491,14 @@
           "id": "do-stmt.module-top-level",
           "form": "module-top-level-do-while",
           "context": "模块顶层 do...while 语句",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirRequires": [
+            "while",
+            "if",
+            "break"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "DoWhileStatement : do Statement while ( Expression ) ; (Module Top-Level)",
@@ -8464,14 +8508,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "subtest": "do-while-module",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "module-top-level-control-flow",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "module-top-level-control-flow",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "模块顶层控制流限制在函数体与 static 块内"
+          "notes": "Stage 29 S29.1 支持模块顶层 do...while 语句"
         }
       ],
       "sourceLocations": {
@@ -8480,7 +8529,8 @@
           "compiler/sema/flow.go"
         ],
         "capability": [
-          "compiler/capability/capability.go"
+          "compiler/capability/capability.go",
+          "compiler/capability/tdz.go"
         ],
         "lowering": [
           "compiler/lower/lower.go"
@@ -8494,7 +8544,7 @@
       "name": "WhileStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -8543,11 +8593,12 @@
           "id": "while-stmt.module-top-level",
           "form": "module-top-level-while",
           "context": "模块顶层 while 语句",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirRequires": [
+            "while"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "WhileStatement : while ( Expression ) Statement (Module Top-Level)",
@@ -8557,14 +8608,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "subtest": "while-module",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "module-top-level-control-flow",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "module-top-level-control-flow",
+              "kind": "diff-c99"
             }
           ],
-          "notes": "模块顶层控制流限制在函数体与 static 块内"
+          "notes": "Stage 29 S29.1 支持模块顶层 while 语句"
         }
       ],
       "sourceLocations": {
@@ -8573,7 +8629,8 @@
           "compiler/sema/flow.go"
         ],
         "capability": [
-          "compiler/capability/capability.go"
+          "compiler/capability/capability.go",
+          "compiler/capability/tdz.go"
         ],
         "lowering": [
           "compiler/lower/lower.go"
@@ -8587,7 +8644,7 @@
       "name": "ForStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -8673,11 +8730,14 @@
           "id": "for-stmt.module-top-level",
           "form": "module-top-level-for",
           "context": "模块顶层 for 循环",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirRequires": [
+            "while",
+            "let",
+            "set"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "ForStatement : for ( ... ) Statement (Module Top-Level)",
@@ -8687,13 +8747,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "subtest": "labeled-module",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "module-top-level-control-flow",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "module-top-level-control-flow",
+              "kind": "diff-c99"
             }
-          ]
+          ],
+          "notes": "Stage 29 S29.1 支持模块顶层 for 循环（含循环局部 let 与标签）"
         }
       ],
       "sourceLocations": {
@@ -8705,7 +8771,8 @@
           "compiler/sema/flow.go"
         ],
         "capability": [
-          "compiler/capability/capability.go"
+          "compiler/capability/capability.go",
+          "compiler/capability/tdz.go"
         ],
         "lowering": [
           "compiler/lower/lower.go"
@@ -8793,11 +8860,15 @@
           "id": "for-in.module-top-level",
           "form": "module-top-level-for-in",
           "context": "模块顶层 for...in",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirRequires": [
+            "while",
+            "array",
+            "index",
+            "string"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "ForInOfStatement : for ( ForDeclaration in Expression ) Statement (Module Top-Level)",
@@ -8807,12 +8878,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/for_in_decorators_test.go",
-              "test": "TestS187ForInAndDecorators",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "module-top-level-control-flow",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "module-top-level-control-flow",
+              "kind": "diff-c99"
             }
-          ]
+          ],
+          "notes": "Stage 29 S29.1 支持模块顶层静态对象/类实例 for...in"
         }
       ],
       "sourceLocations": {
@@ -8820,7 +8898,8 @@
           "compiler/sema/check.go"
         ],
         "capability": [
-          "compiler/capability/capability.go"
+          "compiler/capability/capability.go",
+          "compiler/capability/tdz.go"
         ],
         "lowering": [
           "compiler/lower/lower.go"
@@ -8834,7 +8913,7 @@
       "name": "ForOfStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -8966,11 +9045,16 @@
           "id": "for-of.module-top-level",
           "form": "module-top-level-for-of",
           "context": "模块顶层 for...of",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirRequires": [
+            "while"
+          ],
+          "nirAlternatives": [
+            "index",
+            "call"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "ForInOfStatement : for await? ( ForDeclaration of AssignmentExpression ) Statement (Module Top-Level)",
@@ -8980,12 +9064,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/async_iterators_test.go",
-              "test": "TestS185AsyncIteratorRejections",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "module-top-level-control-flow",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "module-top-level-control-flow",
+              "kind": "diff-c99"
             }
-          ]
+          ],
+          "notes": "Stage 29 S29.1 支持模块顶层 for...of 循环"
         }
       ],
       "sourceLocations": {
@@ -8997,7 +9088,8 @@
           "compiler/sema/flow.go"
         ],
         "capability": [
-          "compiler/capability/capability.go"
+          "compiler/capability/capability.go",
+          "compiler/capability/tdz.go"
         ],
         "lowering": [
           "compiler/lower/lower.go"
@@ -9224,7 +9316,7 @@
       "name": "LabeledStatement",
       "group": "parse-tree",
       "section": "Element",
-      "status": "partial",
+      "status": "supported",
       "layers": {
         "parser": "extracted",
         "sema": "checked",
@@ -9276,11 +9368,13 @@
           "id": "labeled-stmt.block-or-if",
           "form": "block-or-if-label",
           "context": "普通语句块或 if 标签",
-          "status": "deferred",
-          "blockingLayer": "capability",
-          "diagCode": "cap.unsupported-syntax",
-          "gofork": "unsupported",
-          "c99": "unsupported",
+          "status": "supported",
+          "nirRequires": [
+            "while",
+            "break"
+          ],
+          "gofork": "supported",
+          "c99": "supported",
           "productions": [
             {
               "production": "LabelledStatement : LabelIdentifier : (BlockStatement | IfStatement)",
@@ -9290,13 +9384,19 @@
           ],
           "evidence": [
             {
-              "file": "tests/source/source_test.go",
-              "test": "TestErrors",
-              "subtest": "labeled-block",
-              "kind": "negative",
-              "diagCode": "cap.unsupported-syntax"
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "labeled-block-and-if",
+              "kind": "positive"
+            },
+            {
+              "file": "tests/source/stage29_wave1_test.go",
+              "test": "TestS291Wave1Expressiveness",
+              "subtest": "labeled-block-and-if",
+              "kind": "diff-c99"
             }
-          ]
+          ],
+          "notes": "Stage 29 S29.1 支持语句块与 if 标签（1-shot OpWhile 零 NIR 改动降低，continue 非循环标签仍拒绝）"
         }
       ],
       "sourceLocations": {
@@ -9304,7 +9404,8 @@
           "compiler/sema/check.go"
         ],
         "capability": [
-          "compiler/capability/capability.go"
+          "compiler/capability/capability.go",
+          "compiler/capability/tdz.go"
         ],
         "lowering": [
           "compiler/lower/lower.go"

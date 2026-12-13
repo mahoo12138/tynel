@@ -319,6 +319,7 @@ type loopFrame struct {
 	continues []nir.Stmt
 	check     *frontend.Node
 	isSwitch  bool
+	isBlock   bool
 	boxedFor  []boxedForVar // 若经典 for 的循环变量被闭包捕获，记录每个堆单元指针局部名与类型
 }
 
@@ -802,7 +803,8 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 			out = append(out, pre...)
 			out = append(out, nir.Stmt{Op: nir.OpSetGlobal, Name: name, Value: value, Pos: l.pos(stmt.Start)})
 			l.initializedGlobals[decl.ID] = true
-		case "ExpressionStatement":
+		case "ExpressionStatement", "IfStatement", "WhileStatement", "DoStatement",
+			"ForStatement", "ForOfStatement", "ForInStatement", "LabeledStatement", "Block":
 			s, err := l.statement(stmt, sc)
 			if err != nil {
 				return nil, err
@@ -1712,8 +1714,8 @@ func (l *lowerer) forInStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, er
 	}), nil
 }
 
-// labeledStatement 降低 `label: 语句`。本阶段只接受循环标签；标签不产生
-// 运行时值，只在降低内层循环期间登记，由循环构造器建立循环帧时消费。
+// labeledStatement 降低 `label: 语句`。循环与 switch 标签由对应构造器消费；
+// 块与 if 标签降低为一次执行的 OpWhile(true) + 尾部 OpBreak，零 NIR 扩展支持 break label。
 func (l *lowerer) labeledStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, error) {
 	if len(stmt.Children) != 2 {
 		return nil, l.fail(stmt.Start, "lower.bad-arity", "标签语句有 %d 个子节点；需要标签名和一条语句", len(stmt.Children))
@@ -1724,15 +1726,35 @@ func (l *lowerer) labeledStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, 
 	}
 	inner := &stmt.Children[1]
 	switch inner.Kind {
-	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "ForInStatement", "SwitchStatement":
+	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "ForInStatement", "SwitchStatement", "Block", "IfStatement":
 	default:
-		return nil, l.fail(inner.Start, "lower.bad-label", "标签 %q 只能用于循环或 switch 语句", label.Name)
+		return nil, l.fail(inner.Start, "lower.bad-label", "标签 %q 只能用于循环、switch、语句块或 if 语句", label.Name)
 	}
 	prev := l.nextLoopLabels
 	l.nextLoopLabels = append(append([]string(nil), prev...), label.Name)
-	stmts, err := l.statement(inner, sc)
-	l.nextLoopLabels = prev
-	return stmts, err
+	defer func() { l.nextLoopLabels = prev }()
+	if inner.Kind == "Block" || inner.Kind == "IfStatement" {
+		labels := l.takeLabels()
+		id := l.nextLoop + 1
+		l.nextLoop = id
+		l.loops = append(l.loops, loopFrame{id: id, labels: labels, isBlock: true})
+		body, err := l.branchStmts(inner, l.childScope(sc, nir.DebugScopeBranch, inner))
+		l.loops = l.loops[:len(l.loops)-1]
+		if err != nil {
+			return nil, err
+		}
+		if !nir.BlockReturns(body) {
+			body = append(body, nir.Stmt{Op: nir.OpBreak, Target: id, Pos: l.pos(stmt.Start)})
+		}
+		return []nir.Stmt{{
+			Op:   nir.OpWhile,
+			ID:   id,
+			Cond: boolExpr(true, l.pos(stmt.Start)),
+			Body: body,
+			Pos:  l.pos(stmt.Start),
+		}}, nil
+	}
+	return l.statement(inner, sc)
 }
 
 // jumpStatement 降低 break / continue。不带标签时目标是当前最内层循环；
@@ -1760,22 +1782,24 @@ func (l *lowerer) jumpStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, err
 	}), nil
 }
 
-// jumpTarget 解析跳转目标。无标签 break 指向栈顶循环或 switch；无标签 continue
-// 跳过 switch 指向最近的外层循环；带标签时从内向外匹配 labels。
+// jumpTarget 解析跳转目标。无标签 break 跳过块标签指向栈顶循环或 switch；无标签 continue
+// 跳过 switch 与块标签指向最近的外层循环；带标签时从内向外匹配 labels，continue 拒绝非循环目标。
 func (l *lowerer) jumpTarget(stmt *frontend.Node) (loopFrame, error) {
 	if len(stmt.Children) == 0 {
 		if stmt.Kind == "ContinueStatement" {
 			for i := len(l.loops) - 1; i >= 0; i-- {
-				if !l.loops[i].isSwitch {
+				if !l.loops[i].isSwitch && !l.loops[i].isBlock {
 					return l.loops[i], nil
 				}
 			}
 			return loopFrame{}, l.fail(stmt.Start, "lower.loop-target", "continue 不在循环里")
 		}
-		if len(l.loops) == 0 {
-			return loopFrame{}, l.fail(stmt.Start, "lower.loop-target", "%s 不在循环或 switch 里", stmt.Kind)
+		for i := len(l.loops) - 1; i >= 0; i-- {
+			if !l.loops[i].isBlock {
+				return l.loops[i], nil
+			}
 		}
-		return l.loops[len(l.loops)-1], nil
+		return loopFrame{}, l.fail(stmt.Start, "lower.loop-target", "%s 不在循环或 switch 里", stmt.Kind)
 	}
 	if len(stmt.Children) != 1 {
 		return loopFrame{}, l.fail(stmt.Start, "lower.bad-arity", "%s 有 %d 个标签子节点", stmt.Kind, len(stmt.Children))
@@ -1787,6 +1811,9 @@ func (l *lowerer) jumpTarget(stmt *frontend.Node) (loopFrame, error) {
 	for i := len(l.loops) - 1; i >= 0; i-- {
 		for _, name := range l.loops[i].labels {
 			if name == label.Name {
+				if stmt.Kind == "ContinueStatement" && (l.loops[i].isSwitch || l.loops[i].isBlock) {
+					return loopFrame{}, l.fail(label.Start, "lower.bad-label", "continue 的目标标签 %q 不是循环语句", label.Name)
+				}
 				return l.loops[i], nil
 			}
 		}

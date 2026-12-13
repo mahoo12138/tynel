@@ -623,6 +623,7 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 			b.declareExportAssignment(item.node, module, item.index, &queue)
 			continue
 		}
+		b.declareLocals(item.node)
 		if node := b.bodyNode(item.node); node != nil {
 			module.Children[item.index] = *node
 		}

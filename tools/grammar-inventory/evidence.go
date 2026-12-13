@@ -71,7 +71,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/phase3c_iterators_generators_test.go", Test: "TestPhase3CIteratorsAndGeneratorsEndToEnd", Kind: "positive"},
 	},
 	"method-decl.object-literal": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage28_wave2_test.go", Test: "TestS282Wave2Expressiveness", Subtest: "object-literal-methods-and-accessors", Kind: "positive"},
+		{File: "tests/source/stage28_wave2_test.go", Test: "TestS282Wave2Expressiveness", Subtest: "object-literal-methods-and-accessors", Kind: "diff-c99"},
 	},
 
 	// GetAccessor
@@ -86,7 +87,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/s202_contract_diff_test.go", Test: "TestS202GoForkVsC99Stage17To18Differential", Kind: "diff-c99"},
 	},
 	"get-accessor.object-literal": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage28_wave2_test.go", Test: "TestS282Wave2Expressiveness", Subtest: "object-literal-methods-and-accessors", Kind: "positive"},
+		{File: "tests/source/stage28_wave2_test.go", Test: "TestS282Wave2Expressiveness", Subtest: "object-literal-methods-and-accessors", Kind: "diff-c99"},
 	},
 
 	// SetAccessor
@@ -102,7 +104,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/s202_contract_diff_test.go", Test: "TestS202GoForkVsC99Stage17To18Differential", Kind: "diff-c99"},
 	},
 	"set-accessor.object-literal": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage28_wave2_test.go", Test: "TestS282Wave2Expressiveness", Subtest: "object-literal-methods-and-accessors", Kind: "positive"},
+		{File: "tests/source/stage28_wave2_test.go", Test: "TestS282Wave2Expressiveness", Subtest: "object-literal-methods-and-accessors", Kind: "diff-c99"},
 	},
 
 	// TypePredicate
@@ -231,7 +234,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/backend_diff_test.go", Test: "TestS103DifferentialGoForkVsC99Backend", Subtest: "arithmetic_and_recursion", Kind: "diff-c99"},
 	},
 	"if-stmt.module-top-level": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "module-if", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "module-top-level-control-flow", Kind: "positive"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "module-top-level-control-flow", Kind: "diff-c99"},
 	},
 
 	// ForStatement
@@ -244,7 +248,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/stage28_wave1_test.go", Test: "TestS281Wave1Expressiveness", Subtest: "for-omitted-clauses-and-multi-var", Kind: "diff-c99"},
 	},
 	"for-stmt.module-top-level": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "labeled-module", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "module-top-level-control-flow", Kind: "positive"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "module-top-level-control-flow", Kind: "diff-c99"},
 	},
 
 	// ForInStatement
@@ -255,7 +260,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/for_in_decorators_test.go", Test: "TestS187ForInAndDecorators", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
 	},
 	"for-in.module-top-level": {
-		{File: "tests/source/for_in_decorators_test.go", Test: "TestS187ForInAndDecorators", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "module-top-level-control-flow", Kind: "positive"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "module-top-level-control-flow", Kind: "diff-c99"},
 	},
 
 	// ForOfStatement
@@ -272,7 +278,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/conformance/runner_test.go", Test: "TestConformanceSuite", Subtest: "async/for-await-of-destructuring", Kind: "diff-c99"},
 	},
 	"for-of.module-top-level": {
-		{File: "tests/source/async_iterators_test.go", Test: "TestS185AsyncIteratorRejections", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "module-top-level-control-flow", Kind: "positive"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "module-top-level-control-flow", Kind: "diff-c99"},
 	},
 
 	// SwitchStatement
@@ -290,7 +297,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "labeled-loop", Kind: "positive"},
 	},
 	"labeled-stmt.block-or-if": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "labeled-block", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "labeled-block-and-if", Kind: "positive"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "labeled-block-and-if", Kind: "diff-c99"},
 	},
 
 	// FunctionDeclaration
@@ -388,7 +396,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "do-while", Kind: "positive"},
 	},
 	"do-stmt.module-top-level": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "do-while-module", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "module-top-level-control-flow", Kind: "positive"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "module-top-level-control-flow", Kind: "diff-c99"},
 	},
 
 	// WhileStatement (Grammar Inventory 2.1 closure)
@@ -397,7 +406,8 @@ var formEvidence = map[string][]TestEvidence{
 		{File: "tests/source/source_test.go", Test: "TestPrograms", Subtest: "while-cond", Kind: "positive"},
 	},
 	"while-stmt.module-top-level": {
-		{File: "tests/source/source_test.go", Test: "TestErrors", Subtest: "while-module", Kind: "negative", DiagCode: "cap.unsupported-syntax"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "module-top-level-control-flow", Kind: "positive"},
+		{File: "tests/source/stage29_wave1_test.go", Test: "TestS291Wave1Expressiveness", Subtest: "module-top-level-control-flow", Kind: "diff-c99"},
 	},
 
 	// ThrowStatement (Grammar Inventory 2.1 closure)

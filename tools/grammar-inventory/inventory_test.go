@@ -207,9 +207,8 @@ func TestGrammarFormsIntegrity(t *testing.T) {
 	}
 
 	for _, partialKind := range []string{
-		"MethodDeclaration", "GetAccessor", "SetAccessor",
 		"ComputedPropertyName",
-		"TupleType", "DoStatement", "WhileStatement",
+		"TupleType",
 		"ThrowStatement", "LiteralType", "YieldExpression",
 		"SatisfiesExpression",
 		"ModuleDeclaration", "ImportDeclaration", "NamespaceImport",
@@ -226,13 +225,17 @@ func TestGrammarFormsIntegrity(t *testing.T) {
 			t.Fatalf("expected node %s to have >=2 GrammarForms, got %d", partialKind, len(n.Forms))
 		}
 	}
-	for _, fullKind := range []string{"ElementAccessExpression", "VariableDeclaration", "VariableDeclarationList", "Parameter", "TypePredicate"} {
+	for _, fullKind := range []string{
+		"ElementAccessExpression", "VariableDeclaration", "VariableDeclarationList", "Parameter", "TypePredicate",
+		"MethodDeclaration", "GetAccessor", "SetAccessor",
+		"IfStatement", "ForStatement", "DoStatement", "WhileStatement", "LabeledStatement",
+	} {
 		n, ok := byName[fullKind]
 		if !ok {
 			t.Fatalf("missing node %q", fullKind)
 		}
 		if n.Status != "supported" {
-			t.Fatalf("expected Stage 28 node %s to aggregate as supported, got %q", fullKind, n.Status)
+			t.Fatalf("expected Stage 28/29 node %s to aggregate as supported, got %q", fullKind, n.Status)
 		}
 	}
 

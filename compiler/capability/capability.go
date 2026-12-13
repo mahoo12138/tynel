@@ -389,7 +389,7 @@ type checker struct {
 	genElemType    *frontend.Type
 	loopDepth      int
 	switchDepth    int
-	labels         []string
+	labels         []labelInfo
 	resultType     *frontend.Type
 	arrowParams    []map[string]bool
 	typeParams     map[string]bool
@@ -404,6 +404,11 @@ type checker struct {
 	inObjectMethod    bool
 	inStaticMethod    bool
 	inConstructor     bool
+}
+
+type labelInfo struct {
+	name   string
+	isLoop bool
 }
 
 // importKey 是一条值导入绑定的完整身份：目标模块的解析后路径、那个模块
@@ -665,10 +670,6 @@ func (c *checker) node(n *frontend.Node) {
 		}
 		c.node(inner)
 	case "IfStatement":
-		if !c.inFunction {
-			c.report(n.Start, "cap.unsupported-syntax", "模块级 if 不在本阶段子集内")
-			return
-		}
 		if len(n.Children) < 2 || len(n.Children) > 3 {
 			c.report(n.Start, "cap.unsupported-syntax", "if 有 %d 个子节点", len(n.Children))
 			return
@@ -678,10 +679,6 @@ func (c *checker) node(n *frontend.Node) {
 			c.node(&n.Children[i])
 		}
 	case "WhileStatement":
-		if !c.inFunction {
-			c.report(n.Start, "cap.unsupported-syntax", "模块级 while 不在本阶段子集内")
-			return
-		}
 		if len(n.Children) != 2 {
 			c.report(n.Start, "cap.unsupported-syntax", "while 有 %d 个子节点", len(n.Children))
 			return
@@ -703,8 +700,13 @@ func (c *checker) node(n *frontend.Node) {
 				c.report(n.Start, "cap.bad-label", "%s 的标签名缺失", n.Kind)
 				return
 			}
-			if !c.hasLabel(label.Name) {
+			info, ok := c.lookupLabel(label.Name)
+			if !ok {
 				c.report(label.Start, "cap.bad-label", "%s 引用了未知标签 %q", n.Kind, label.Name)
+				return
+			}
+			if n.Kind == "ContinueStatement" && !info.isLoop {
+				c.report(label.Start, "cap.bad-label", "continue 的目标标签 %q 不是循环语句", label.Name)
 			}
 			return
 		}
@@ -1573,8 +1575,8 @@ func (c *checker) incDecStatement(n *frontend.Node) {
 	}
 }
 
-// labeledStatement 检查 `label: 语句`。本阶段只接受循环标签：标签让 break /
-// continue 能跨层指向某个循环，而块标签没有循环目标，按能力限制拒绝。
+// labeledStatement 检查 `label: 语句`。支持循环、switch、语句块与 if 标签；
+// 其中仅循环标签允许作为 continue 的目标。
 func (c *checker) labeledStatement(n *frontend.Node) {
 	if len(n.Children) != 2 {
 		c.report(n.Start, "cap.unsupported-syntax", "标签语句有 %d 个子节点；需要标签名和一条语句", len(n.Children))
@@ -1587,33 +1589,38 @@ func (c *checker) labeledStatement(n *frontend.Node) {
 	}
 	inner := &n.Children[1]
 	switch inner.Kind {
-	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "ForInStatement", "SwitchStatement":
+	case "LabeledStatement", "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "ForInStatement", "SwitchStatement", "Block", "IfStatement":
 	default:
-		c.report(n.Start, "cap.unsupported-syntax", "标签 %q 只能用于循环或 switch 语句；块和 if 标签不在本阶段子集内", label.Name)
+		c.report(n.Start, "cap.unsupported-syntax", "标签 %q 只能用于循环、switch、语句块或 if 语句", label.Name)
 		return
 	}
-	c.labels = append(c.labels, label.Name)
+	target := inner
+	for target.Kind == "LabeledStatement" && len(target.Children) == 2 {
+		target = &target.Children[1]
+	}
+	isLoop := false
+	switch target.Kind {
+	case "WhileStatement", "DoStatement", "ForStatement", "ForOfStatement", "ForInStatement":
+		isLoop = true
+	}
+	c.labels = append(c.labels, labelInfo{name: label.Name, isLoop: isLoop})
 	c.node(inner)
 	c.labels = c.labels[:len(c.labels)-1]
 }
 
-// hasLabel 在当前函数的标签栈里由内向外查找。
-func (c *checker) hasLabel(name string) bool {
+// lookupLabel 在当前标签栈里由内向外查找标签及其是否为循环标签。
+func (c *checker) lookupLabel(name string) (labelInfo, bool) {
 	for i := len(c.labels) - 1; i >= 0; i-- {
-		if c.labels[i] == name {
-			return true
+		if c.labels[i].name == name {
+			return c.labels[i], true
 		}
 	}
-	return false
+	return labelInfo{}, false
 }
 
 // doStatement 检查 do { body } while (cond)。循环体至少执行一次；条件必须是
 // boolean，循环体按普通语句检查，break / continue 由 loopDepth 约束。
 func (c *checker) doStatement(n *frontend.Node) {
-	if !c.inFunction {
-		c.report(n.Start, "cap.unsupported-syntax", "模块级 do...while 不在本阶段子集内")
-		return
-	}
 	if len(n.Children) != 2 {
 		c.report(n.Start, "cap.unsupported-syntax", "do...while 有 %d 个子节点；需要循环体和条件", len(n.Children))
 		return
@@ -1628,10 +1635,6 @@ func (c *checker) doStatement(n *frontend.Node) {
 // forStatement 检查经典 for (init?; cond?; update?) body。
 // 支持省略任意 init/cond/update（含 for (;;)）、多 let 初始化声明、表达式初始化以及逗号分隔更新。
 func (c *checker) forStatement(n *frontend.Node) {
-	if !c.inFunction {
-		c.report(n.Start, "cap.unsupported-syntax", "模块级 for 不在本阶段子集内")
-		return
-	}
 	init, cond, update, body, ok := frontend.ParseForParts(n)
 	if !ok {
 		c.report(n.Start, "cap.unsupported-syntax", "for 有 %d 个子节点，结构非法", len(n.Children))
@@ -1694,10 +1697,6 @@ func (c *checker) forUpdateExpr(n *frontend.Node, label string) {
 // 循环变量必须是单个 const/let 标识符或对象/数组解构模式；循环体按普通语句检查。
 func (c *checker) forOfStatement(n *frontend.Node) {
 	isForAwait := n.Op == "await"
-	if !c.inFunction {
-		c.report(n.Start, "cap.unsupported-syntax", "模块级 for...of 不在本阶段子集内")
-		return
-	}
 	if isForAwait && !c.inAsync {
 		c.report(n.Start, "cap.unsupported-syntax", "for await...of 只能在 async 函数、方法或异步生成器内部使用")
 		return
@@ -1763,10 +1762,6 @@ func (c *checker) forOfStatement(n *frontend.Node) {
 // 或对象交叉类型；循环变量必须是单个 string 类型的 const 或 let，循环体按
 // 普通语句检查，break / continue / 标签均受支持。
 func (c *checker) forInStatement(n *frontend.Node) {
-	if !c.inFunction {
-		c.report(n.Start, "cap.unsupported-syntax", "模块级 for...in 不在本阶段子集内")
-		return
-	}
 	if len(n.Children) != 3 {
 		c.report(n.Start, "cap.unsupported-syntax", "for...in 有 %d 个子节点；需要循环变量、目标对象和循环体", len(n.Children))
 		return

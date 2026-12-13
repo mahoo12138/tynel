@@ -191,7 +191,8 @@ func (c *checker) checkModuleConstTDZ() {
 				checkInitExpr(decl.Body, make(map[int]bool))
 			}
 			initialized[decl.ID] = true
-		case "ExpressionStatement":
+		case "ExpressionStatement", "IfStatement", "WhileStatement", "DoStatement",
+			"ForStatement", "ForOfStatement", "ForInStatement", "LabeledStatement", "Block":
 			checkInitExpr(stmt, make(map[int]bool))
 		}
 	}
