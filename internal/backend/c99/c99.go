@@ -505,7 +505,7 @@ func (e *emitter) materializeExprInto(b *strings.Builder, indent string, ex *nir
 
 func (e *emitter) emit() (string, error) {
 	var b strings.Builder
-	b.WriteString("#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n")
+	b.WriteString("#ifdef __linux__\n#ifndef _XOPEN_SOURCE\n#define _XOPEN_SOURCE 700\n#endif\n#endif\n#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n")
 	b.WriteString(abi.EmitCHeaderV4())
 	b.WriteString("\n#ifdef _WIN32\n#ifndef _WIN32_WINNT\n#define _WIN32_WINNT 0x0600\n#endif\n#ifndef WIN32_LEAN_AND_MEAN\n#define WIN32_LEAN_AND_MEAN\n#endif\n#include <winsock2.h>\n#include <ws2tcpip.h>\n#include <windows.h>\n#include <process.h>\n#include <shellapi.h>\n#include <fcntl.h>\n#include <io.h>\n#include <direct.h>\n#include <sys/stat.h>\n#endif\n#include <math.h>\n#include <setjmp.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#if defined(_WIN64) && defined(__MINGW32__)\n#define TYNEL_SETJMP(env) _setjmp((env), NULL)\n#else\n#define TYNEL_SETJMP(env) setjmp((env))\n#endif\n\n")
 	b.WriteString(c99GCHelpers)

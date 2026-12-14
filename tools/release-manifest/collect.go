@@ -24,8 +24,8 @@ import (
 
 const (
 	compilerVersion      = "0.1.0"
-	compilerStage        = "Stage 25"
-	compilerStageSummary = "全仓加固、RE2 正则字面量与 for-of 解构循环变量（冻结 NIR Schema 7 / Runtime ABI v4）"
+	compilerStage        = "Stage 30"
+	compilerStageSummary = "Stage 28–30 表达力扩展与代码审查加固（冻结 NIR Schema 7 / Runtime ABI v4）"
 	languageSpecVersion  = "tynel-lang/1.0"
 )
 

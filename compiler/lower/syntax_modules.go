@@ -632,16 +632,18 @@ func (l *lowerer) lowerBindingElement(elem *frontend.Node, val *nir.Expr, valID 
 		}
 	}
 	if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
-		boxStmts, err := l.emitBoxedDecl(sc, decl, decl.Name, curVal, wantID, elem.Start, false)
+		nirName := l.uniqueLocalName(decl.Name)
+		boxStmts, err := l.emitBoxedDecl(sc, decl, nirName, curVal, wantID, elem.Start, false)
 		if err != nil {
 			return nil, err
 		}
 		return append(out, boxStmts...), nil
 	}
-	if !sc.define(decl.ID, decl.Name, decl.Mutable) {
+	nirName := l.uniqueLocalName(decl.Name)
+	if !sc.define(decl.ID, nirName, decl.Mutable) {
 		return nil, l.fail(decl.Start, "lower.duplicate-name", "局部值 %q 在同一个块里重复定义", decl.Name)
 	}
-	out = append(out, l.emitLet(sc, decl.Name, curVal, l.pos(elem.Start), decl.Name, nir.DebugLocalLocal, wantID, decl.Mutable))
+	out = append(out, l.emitLet(sc, nirName, curVal, l.pos(elem.Start), decl.Name, nir.DebugLocalLocal, wantID, decl.Mutable))
 	return out, nil
 }
 

@@ -1167,6 +1167,25 @@ func (t *typeTable) ensureObjectField(objTypeID int, fieldName string, fieldType
 	})
 }
 
+// ensureOptionalObjectField 确保对象类型定义包含指定可选隐藏字段（例如对象字面量访问器的 $get_*/$set_*）。
+func (t *typeTable) ensureOptionalObjectField(objTypeID int, fieldName string, fieldTypeID int) {
+	def := t.objectDef(objTypeID)
+	if def == nil {
+		return
+	}
+	for i := range def.Properties {
+		if def.Properties[i].Name == fieldName {
+			def.Properties[i].Optional = true
+			return
+		}
+	}
+	def.Properties = append(def.Properties, nir.TypeProperty{
+		Name:     fieldName,
+		Type:     fieldTypeID,
+		Optional: true,
+	})
+}
+
 // ctorCellType 返回用于回填 ClassExpression 自身构造器描述符的单字段 cell 对象类型。
 func (t *typeTable) ctorCellType(ctorTypeID int) int {
 	key := fmt.Sprintf("ctorcell{%d}", ctorTypeID)

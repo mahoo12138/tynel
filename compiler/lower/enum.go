@@ -38,6 +38,11 @@ func (l *lowerer) enumMemberValueExpr(decl *frontend.Declaration, memberName str
 			continue
 		}
 		if m.Init != nil {
+			if params := l.enumParams[decl.ID]; params != nil {
+				if pName, ok := params[m.Name]; ok {
+					return &nir.Expr{Op: nir.OpParam, Name: pName, Pos: l.pos(start)}, true, nil
+				}
+			}
 			if locals := l.enumLocals[decl.ID]; locals != nil {
 				if localName, ok := locals[m.Name]; ok {
 					return localExpr(localName, l.pos(start)), true, nil

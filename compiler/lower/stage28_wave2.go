@@ -6,9 +6,10 @@ import (
 )
 
 type objAccessorSlot struct {
-	field   string
-	fnType  int
-	valType int
+	field     string
+	fnType    int
+	optFnType int
+	valType   int
 }
 
 func nodeRefsDecl(n *frontend.Node, declID int) bool {
@@ -26,20 +27,172 @@ func nodeRefsDecl(n *frontend.Node, declID int) bool {
 	return false
 }
 
+// scanObjectLiteralAccessors 在降级任何函数体之前预扫描全模块与函数声明中的对象字面量，
+// 将带 get/set 访问器的对象类型的隐藏槽位 `$get_<prop>` / `$set_<prop>` 注册为可选字段
+// (`fnType | undefined`)，使声明顺序无关且同结构类型的普通对象与访问器对象可安全混用。
+func (l *lowerer) scanObjectLiteralAccessors(roots []*frontend.Node) {
+	registerOnType := func(objNode *frontend.Node, ft *frontend.Type) {
+		if ft == nil {
+			return
+		}
+		typeID, err := l.types.id(ft)
+		if err != nil {
+			return
+		}
+		def := l.types.objectDef(typeID)
+		if def == nil {
+			return
+		}
+		props := make(map[string]*nir.TypeProperty, len(def.Properties))
+		for i := range def.Properties {
+			props[def.Properties[i].Name] = &def.Properties[i]
+		}
+		for i := range objNode.Children {
+			child := &objNode.Children[i]
+			switch child.Kind {
+			case "GetAccessor":
+				prop := props[child.Name]
+				if prop == nil || child.Type == nil {
+					continue
+				}
+				fnTypeID, err := l.types.id(child.Type)
+				if err != nil {
+					continue
+				}
+				l.registerObjLitAccessorSlot(typeID, child.Name, true, fnTypeID, prop.Type)
+			case "SetAccessor":
+				prop := props[child.Name]
+				if prop == nil || child.Type == nil {
+					continue
+				}
+				fnTypeID, err := l.types.id(child.Type)
+				if err != nil {
+					continue
+				}
+				l.registerObjLitAccessorSlot(typeID, child.Name, false, fnTypeID, prop.Type)
+			}
+		}
+	}
+
+	var walk func(n *frontend.Node, ctxType *frontend.Type, retType *frontend.Type)
+	walk = func(n *frontend.Node, ctxType *frontend.Type, retType *frontend.Type) {
+		if n == nil {
+			return
+		}
+		nextRet := retType
+		if n.Kind == "FunctionDeclaration" || n.Kind == "FunctionExpression" || n.Kind == "ArrowFunction" || n.Kind == "MethodDeclaration" {
+			if n.Type != nil {
+				resolved := l.facts.ResolveType(n.Type)
+				if resolved != nil && resolved.Kind == frontend.KindFunction && resolved.Result != nil {
+					nextRet = resolved.Result
+				}
+			}
+		}
+		switch n.Kind {
+		case "ObjectLiteralExpression":
+			hasAcc := false
+			for i := range n.Children {
+				if n.Children[i].Kind == "GetAccessor" || n.Children[i].Kind == "SetAccessor" {
+					hasAcc = true
+					break
+				}
+			}
+			if hasAcc {
+				registerOnType(n, n.Type)
+				if ctxType != nil {
+					registerOnType(n, ctxType)
+				}
+			}
+			for i := range n.Children {
+				walk(&n.Children[i], nil, nextRet)
+			}
+			return
+		case "VariableDeclaration":
+			var declType *frontend.Type
+			if n.Decl != 0 {
+				if decl, ok := l.facts.Declaration(n.Decl); ok {
+					declType = decl.Type
+				}
+			}
+			for i := range n.Children {
+				walk(&n.Children[i], declType, nextRet)
+			}
+			return
+		case "ReturnStatement":
+			for i := range n.Children {
+				walk(&n.Children[i], nextRet, nextRet)
+			}
+			return
+		}
+		for i := range n.Children {
+			walk(&n.Children[i], nil, nextRet)
+		}
+	}
+
+	for _, r := range roots {
+		walk(r, nil, nil)
+	}
+	for i := range l.facts.Declarations {
+		decl := &l.facts.Declarations[i]
+		if decl.Body != nil {
+			var ret *frontend.Type
+			if decl.Type != nil {
+				if resolved := l.facts.ResolveType(decl.Type); resolved != nil && resolved.Kind == frontend.KindFunction {
+					ret = resolved.Result
+				}
+			}
+			walk(decl.Body, nil, ret)
+		}
+	}
+}
+
+func (l *lowerer) registerObjLitAccessorSlot(typeID int, propName string, isGetter bool, fnTypeID, valTypeID int) objAccessorSlot {
+	optFnType := l.types.unionWithUndefined(fnTypeID)
+	if isGetter {
+		fieldName := "$get_" + propName
+		l.types.ensureOptionalObjectField(typeID, fieldName, optFnType)
+		if l.objLitGetters == nil {
+			l.objLitGetters = make(map[int]map[string]objAccessorSlot)
+		}
+		if l.objLitGetters[typeID] == nil {
+			l.objLitGetters[typeID] = make(map[string]objAccessorSlot)
+		}
+		slot := objAccessorSlot{field: fieldName, fnType: fnTypeID, optFnType: optFnType, valType: valTypeID}
+		l.objLitGetters[typeID][propName] = slot
+		return slot
+	}
+	fieldName := "$set_" + propName
+	l.types.ensureOptionalObjectField(typeID, fieldName, optFnType)
+	if l.objLitSetters == nil {
+		l.objLitSetters = make(map[int]map[string]objAccessorSlot)
+	}
+	if l.objLitSetters[typeID] == nil {
+		l.objLitSetters[typeID] = make(map[string]objAccessorSlot)
+	}
+	slot := objAccessorSlot{field: fieldName, fnType: fnTypeID, optFnType: optFnType, valType: valTypeID}
+	l.objLitSetters[typeID][propName] = slot
+	return slot
+}
+
 // prebindNestedFunctions 在块级语句降级前扫描同块内的嵌套 FunctionDeclaration：
-// - 若函数被同块内靠前的普通语句引用（词法提升），预先装箱并提前降级到块首；
+// - 计算同块内嵌套函数的直接及传递提升依赖，将所有被提前调用的嵌套函数（含其传递依赖的同块函数）
+//   预先装箱并提前降级到块首；
+// - 若被提前降级的嵌套函数捕获了同块内后声明的 const/let 变量，预先在块首为其分配零值堆单元，
+//   并在后续声明语句执行到该变量时回填真实值；
 // - 若函数直接自递归或被同块内靠前的另一嵌套函数相互递归引用，预先在作用域分配堆单元，
 //   使闭包能安全捕获自身/对方的堆单元并在声明点回填。
 func (l *lowerer) prebindNestedFunctions(stmts []frontend.Node, sc *scope) ([]nir.Stmt, map[int]bool, error) {
 	type fnEntry struct {
-		idx           int
-		node          *frontend.Node
-		decl          *frontend.Declaration
-		fnTypeID      int
-		needsBox      bool
-		hoistToTop    bool
+		idx            int
+		node           *frontend.Node
+		decl           *frontend.Declaration
+		fnTypeID       int
+		selfRec        bool
+		refByEarlierFn bool
+		hoistToTop     bool
+		needsBox       bool
 	}
-	var entries []fnEntry
+	var allFns []fnEntry
 	for i := range stmts {
 		st := &stmts[i]
 		if st.Kind != "FunctionDeclaration" || st.Decl == 0 {
@@ -65,15 +218,50 @@ func (l *lowerer) prebindNestedFunctions(stmts []frontend.Node, sc *scope) ([]ni
 				}
 			}
 		}
-		if selfRec || refByEarlierFn || refByEarlierStmt {
-			entries = append(entries, fnEntry{
-				idx:        i,
-				node:       st,
-				decl:       decl,
-				fnTypeID:   fnTypeID,
-				needsBox:   selfRec || refByEarlierFn,
-				hoistToTop: refByEarlierStmt,
-			})
+		allFns = append(allFns, fnEntry{
+			idx:            i,
+			node:           st,
+			decl:           decl,
+			fnTypeID:       fnTypeID,
+			selfRec:        selfRec,
+			refByEarlierFn: refByEarlierFn,
+			hoistToTop:     refByEarlierStmt,
+		})
+	}
+	if len(allFns) == 0 {
+		return nil, nil, nil
+	}
+
+	// 传递传播 hoistToTop：若提前提升的函数引用了同块中其他嵌套函数，则后者也必须一并提前提升并初始化。
+	changed := true
+	for changed {
+		changed = false
+		for i := range allFns {
+			if !allFns[i].hoistToTop {
+				continue
+			}
+			for j := range allFns {
+				if i == j || allFns[j].hoistToTop {
+					continue
+				}
+				if nodeRefsDecl(allFns[i].node, allFns[j].decl.ID) {
+					allFns[j].hoistToTop = true
+					changed = true
+				}
+			}
+		}
+	}
+
+	var entries []fnEntry
+	hasHoisted := false
+	for i := range allFns {
+		e := allFns[i]
+		e.needsBox = e.selfRec || e.refByEarlierFn || e.hoistToTop
+		if e.needsBox || e.hoistToTop {
+			entries = append(entries, e)
+			if e.hoistToTop {
+				hasHoisted = true
+			}
 		}
 	}
 	if len(entries) == 0 {
@@ -83,7 +271,62 @@ func (l *lowerer) prebindNestedFunctions(stmts []frontend.Node, sc *scope) ([]ni
 	var pre []nir.Stmt
 	hoisted := make(map[int]bool)
 
-	// 第一步：为需要自递归/相互递归的嵌套函数预分配零值堆单元并登记到 sc。
+	// 第零步：若存在被提前降级的嵌套函数，扫描同块内被它们捕获的局部 const/let 变量，
+	// 提前为其分配零值堆单元，使闭包在块首即可合法捕获，待执行到原声明语句时回填真实值。
+	if hasHoisted {
+		for i := range stmts {
+			st := &stmts[i]
+			if st.Kind != "VariableStatement" {
+				continue
+			}
+			for j := range st.Children {
+				list := &st.Children[j]
+				if list.Kind != "VariableDeclarationList" {
+					continue
+				}
+				for k := range list.Children {
+					declNode := &list.Children[k]
+					if declNode.Kind != "VariableDeclaration" || declNode.Decl == 0 {
+						continue
+					}
+					decl, ok := l.facts.Declaration(declNode.Decl)
+					if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
+						continue
+					}
+					if _, already := sc.lookupBoxed(decl.ID); already {
+						continue
+					}
+					referenced := false
+					for _, e := range entries {
+						if e.hoistToTop && nodeRefsDecl(e.node, decl.ID) {
+							referenced = true
+							break
+						}
+					}
+					if !referenced {
+						continue
+					}
+					wantID, err := l.valueTypeID(decl.Type)
+					if err != nil {
+						return nil, nil, l.fail(decl.Start, "lower.bad-type", "局部值 %q：%v", decl.Name, err)
+					}
+					zVal, zPre, err := l.zeroValue(wantID, sc, declNode.Start)
+					if err != nil {
+						return nil, nil, err
+					}
+					pre = append(pre, zPre...)
+					nirName := l.uniqueLocalName(decl.Name)
+					boxStmts, err := l.emitBoxedDecl(sc, decl, nirName, zVal, wantID, declNode.Start, false)
+					if err != nil {
+						return nil, nil, err
+					}
+					pre = append(pre, boxStmts...)
+				}
+			}
+		}
+	}
+
+	// 第一步：为需要自递归/相互递归/提升的嵌套函数预分配零值堆单元并登记到 sc。
 	for _, e := range entries {
 		if !e.needsBox {
 			continue
@@ -93,14 +336,15 @@ func (l *lowerer) prebindNestedFunctions(stmts []frontend.Node, sc *scope) ([]ni
 			return nil, nil, err
 		}
 		pre = append(pre, zPre...)
-		boxStmts, err := l.emitBoxedDecl(sc, e.decl, e.decl.Name, zVal, e.fnTypeID, e.node.Start, false)
+		nirName := l.uniqueLocalName(e.decl.Name)
+		boxStmts, err := l.emitBoxedDecl(sc, e.decl, nirName, zVal, e.fnTypeID, e.node.Start, false)
 		if err != nil {
 			return nil, nil, err
 		}
 		pre = append(pre, boxStmts...)
 	}
 
-	// 第二步：为被靠前普通语句调用的嵌套函数提前降级并绑定/回填。
+	// 第二步：为被靠前普通语句调用（或被提升函数传递依赖）的嵌套函数提前降级并绑定/回填。
 	for _, e := range entries {
 		if !e.hoistToTop {
 			continue
@@ -144,10 +388,11 @@ func (l *lowerer) localFunctionDeclaration(stmt *frontend.Node, sc *scope) ([]ni
 		})
 		return pre, nil
 	}
-	if !sc.define(decl.ID, decl.Name, false) {
+	nirName := l.uniqueLocalName(decl.Name)
+	if !sc.define(decl.ID, nirName, false) {
 		return nil, l.fail(decl.Start, "lower.duplicate-name", "嵌套函数 %q 在同一个块里重复定义", decl.Name)
 	}
-	return append(pre, l.emitLet(sc, decl.Name, val, l.pos(stmt.Start), decl.Name, nir.DebugLocalLocal, fnTypeID, false)), nil
+	return append(pre, l.emitLet(sc, nirName, val, l.pos(stmt.Start), decl.Name, nir.DebugLocalLocal, fnTypeID, false)), nil
 }
 
 // localClassDeclaration 降低块内局部 class 声明（复用 ClassExpression 构造器值与闭包捕获机制）。
@@ -172,10 +417,11 @@ func (l *lowerer) localClassDeclaration(stmt *frontend.Node, sc *scope) ([]nir.S
 			return nil, err
 		}
 	}
-	if !sc.define(cls.ID, cls.Name, false) {
+	nirName := l.uniqueLocalName(cls.Name)
+	if !sc.define(cls.ID, nirName, false) {
 		return nil, l.fail(stmt.Start, "lower.duplicate-name", "局部类 %q 在同一个块里重复定义", cls.Name)
 	}
-	return append(pre, l.emitLet(sc, cls.Name, val, l.pos(stmt.Start), cls.Name, nir.DebugLocalLocal, ctorTypeID, false)), nil
+	return append(pre, l.emitLet(sc, nirName, val, l.pos(stmt.Start), cls.Name, nir.DebugLocalLocal, ctorTypeID, false)), nil
 }
 
 func objectLiteralHasMethodOrAccessor(children []frontend.Node) bool {
@@ -190,7 +436,8 @@ func objectLiteralHasMethodOrAccessor(children []frontend.Node) bool {
 
 // objectLiteralWithMethodsOrAccessors 降低带内联方法或 get/set 访问器的对象字面量：
 // 先用 OpAlloc 分配对象实例并将该实例绑定为方法/访问器体内的词法 this，再逐成员通过 OpSetField 写入；
-// get/set 访问器作为隐藏闭包字段 `$get_<prop>` / `$set_<prop>` 挂载在对象实例上，零 NIR Schema 变更。
+// 普通属性初始值按 JS 语义沿用外层词法 this；
+// get/set 访问器作为可选隐藏闭包字段 `$get_<prop>` / `$set_<prop>` 挂载在对象实例上，零 NIR Schema 变更。
 func (l *lowerer) objectLiteralWithMethodsOrAccessors(n *frontend.Node, typeID int, def *nir.TypeDef, sc *scope, depth int) (*nir.Expr, []nir.Stmt, error) {
 	props := make(map[string]*nir.TypeProperty, len(def.Properties))
 	for i := range def.Properties {
@@ -207,8 +454,10 @@ func (l *lowerer) objectLiteralWithMethodsOrAccessors(n *frontend.Node, typeID i
 		Pos:  pos,
 	}}
 
-	// 第一遍：预先登记所有 get/set 访问器的隐藏字段与分发表，使同一对象字面量内的
+	// 第一遍：预先登记所有 get/set 访问器的可选隐藏字段与分发表，使同一对象字面量内的
 	// 其他方法或访问器通过 `this.prop` 访问时也能正确走访问器调用。
+	getterSlots := make(map[string]objAccessorSlot)
+	setterSlots := make(map[string]objAccessorSlot)
 	for i := range n.Children {
 		child := &n.Children[i]
 		switch child.Kind {
@@ -221,15 +470,7 @@ func (l *lowerer) objectLiteralWithMethodsOrAccessors(n *frontend.Node, typeID i
 			if err != nil {
 				return nil, nil, l.fail(child.Start, "lower.bad-type", "对象 getter %q：%v", child.Name, err)
 			}
-			fieldName := "$get_" + child.Name
-			l.types.ensureObjectField(typeID, fieldName, fnTypeID)
-			if l.objLitGetters == nil {
-				l.objLitGetters = make(map[int]map[string]objAccessorSlot)
-			}
-			if l.objLitGetters[typeID] == nil {
-				l.objLitGetters[typeID] = make(map[string]objAccessorSlot)
-			}
-			l.objLitGetters[typeID][child.Name] = objAccessorSlot{field: fieldName, fnType: fnTypeID, valType: prop.Type}
+			getterSlots[child.Name] = l.registerObjLitAccessorSlot(typeID, child.Name, true, fnTypeID, prop.Type)
 		case "SetAccessor":
 			prop := props[child.Name]
 			if prop == nil {
@@ -239,15 +480,7 @@ func (l *lowerer) objectLiteralWithMethodsOrAccessors(n *frontend.Node, typeID i
 			if err != nil {
 				return nil, nil, l.fail(child.Start, "lower.bad-type", "对象 setter %q：%v", child.Name, err)
 			}
-			fieldName := "$set_" + child.Name
-			l.types.ensureObjectField(typeID, fieldName, fnTypeID)
-			if l.objLitSetters == nil {
-				l.objLitSetters = make(map[int]map[string]objAccessorSlot)
-			}
-			if l.objLitSetters[typeID] == nil {
-				l.objLitSetters[typeID] = make(map[string]objAccessorSlot)
-			}
-			l.objLitSetters[typeID][child.Name] = objAccessorSlot{field: fieldName, fnType: fnTypeID, valType: prop.Type}
+			setterSlots[child.Name] = l.registerObjLitAccessorSlot(typeID, child.Name, false, fnTypeID, prop.Type)
 		}
 	}
 
@@ -276,7 +509,10 @@ func (l *lowerer) objectLiteralWithMethodsOrAccessors(n *frontend.Node, typeID i
 			}
 			seen[child.Name] = true
 			valueNode := &child.Children[0]
+			// 普通属性初始值在外层词法 this 上下文中求值（不能指向尚未初始化的新对象）。
+			l.thisName, l.thisType, l.thisIsParam = savedThisName, savedThisType, savedThisIsParam
 			value, valuePre, err := l.valueAs(valueNode, prop.Type, "对象字段 "+child.Name, sc, depth+1)
+			l.thisName, l.thisType, l.thisIsParam = objName, typeID, false
 			if err != nil {
 				return nil, nil, err
 			}
@@ -309,33 +545,57 @@ func (l *lowerer) objectLiteralWithMethodsOrAccessors(n *frontend.Node, typeID i
 		case "GetAccessor":
 			seen[child.Name] = true
 			seen["$get_"+child.Name] = true
+			slot := getterSlots[child.Name]
 			getterVal, getterPre, err := l.liftArrow(child, sc, depth+1)
 			if err != nil {
 				return nil, nil, err
 			}
 			pre = append(pre, getterPre...)
-			pre = append(pre, nir.Stmt{
-				Op:     nir.OpSetField,
-				Object: localExpr(objName, cPos),
-				Name:   "$get_" + child.Name,
-				Value:  getterVal,
-				Pos:    cPos,
-			})
+			wName := l.tempName()
+			l.addTempBinding(sc, wName, slot.optFnType, cPos)
+			pre = append(pre,
+				nir.Stmt{
+					Op:    nir.OpWrap,
+					Name:  wName,
+					Type:  slot.optFnType,
+					Value: getterVal,
+					Pos:   cPos,
+				},
+				nir.Stmt{
+					Op:     nir.OpSetField,
+					Object: localExpr(objName, cPos),
+					Name:   slot.field,
+					Value:  localExpr(wName, cPos),
+					Pos:    cPos,
+				},
+			)
 		case "SetAccessor":
 			seen[child.Name] = true
 			seen["$set_"+child.Name] = true
+			slot := setterSlots[child.Name]
 			setterVal, setterPre, err := l.liftArrow(child, sc, depth+1)
 			if err != nil {
 				return nil, nil, err
 			}
 			pre = append(pre, setterPre...)
-			pre = append(pre, nir.Stmt{
-				Op:     nir.OpSetField,
-				Object: localExpr(objName, cPos),
-				Name:   "$set_" + child.Name,
-				Value:  setterVal,
-				Pos:    cPos,
-			})
+			wName := l.tempName()
+			l.addTempBinding(sc, wName, slot.optFnType, cPos)
+			pre = append(pre,
+				nir.Stmt{
+					Op:    nir.OpWrap,
+					Name:  wName,
+					Type:  slot.optFnType,
+					Value: setterVal,
+					Pos:   cPos,
+				},
+				nir.Stmt{
+					Op:     nir.OpSetField,
+					Object: localExpr(objName, cPos),
+					Name:   slot.field,
+					Value:  localExpr(wName, cPos),
+					Pos:    cPos,
+				},
+			)
 		default:
 			return nil, nil, l.fail(child.Start, "lower.unsupported-object", "对象字段必须是属性、方法或访问器形式")
 		}
@@ -371,20 +631,133 @@ func (l *lowerer) objectLiteralWithMethodsOrAccessors(n *frontend.Node, typeID i
 	return localExpr(objName, pos), pre, nil
 }
 
+func (l *lowerer) resolveObjLitRecvType(base *frontend.Node, resolvedBase *frontend.Type) (int, bool) {
+	if base.Kind == "ThisKeyword" && l.thisType != 0 {
+		return l.thisType, true
+	}
+	if resolvedBase != nil {
+		if id, err := l.types.id(resolvedBase); err == nil {
+			return id, true
+		}
+	}
+	return 0, false
+}
+
+// emitObjLitGetterRead 在已知 recvName 上动态派发对象字面量 getter：
+// 若 `$get_<prop>` 为 undefined（普通对象字面量）则直接读取字段 `prop`，否则拆箱并调用 getter。
+func (l *lowerer) emitObjLitGetterRead(recvName, propName string, slot objAccessorSlot, offset int, sc *scope) (*nir.Expr, []nir.Stmt, error) {
+	pos := l.pos(offset)
+	optFnName := l.tempName()
+	pre := []nir.Stmt{l.emitTemp(sc, optFnName, &nir.Expr{
+		Op:      nir.OpField,
+		Name:    slot.field,
+		Operand: localExpr(recvName, pos),
+		Pos:     pos,
+	}, pos, slot.optFnType)}
+
+	zVal, zPre, err := l.zeroValue(slot.valType, sc, offset)
+	if err != nil {
+		return nil, nil, err
+	}
+	pre = append(pre, zPre...)
+	resName := l.tempName()
+	pre = append(pre, l.emitLet(sc, resName, zVal, pos, "", nir.DebugLocalTemporary, slot.valType, true))
+
+	elseScope := l.childScope(sc, nir.DebugScopeBranch, nil)
+	fnName := l.tempName()
+	l.addTempBinding(elseScope, fnName, slot.fnType, pos)
+	pre = append(pre, nir.Stmt{
+		Op:   nir.OpIf,
+		Cond: &nir.Expr{Op: nir.OpIs, Type: nir.TypeUndefined, Operand: localExpr(optFnName, pos), Pos: pos},
+		Then: []nir.Stmt{{
+			Op:    nir.OpSet,
+			Name:  resName,
+			Value: &nir.Expr{Op: nir.OpField, Name: propName, Operand: localExpr(recvName, pos), Pos: pos},
+			Pos:   pos,
+		}},
+		Else: []nir.Stmt{
+			{
+				Op:    nir.OpUnwrap,
+				Name:  fnName,
+				Type:  slot.fnType,
+				Value: localExpr(optFnName, pos),
+				Pos:   pos,
+			},
+			{
+				Op:   nir.OpSet,
+				Name: resName,
+				Value: &nir.Expr{
+					Op:     nir.OpInvoke,
+					Callee: localExpr(fnName, pos),
+					Type:   slot.valType,
+					Pos:    pos,
+				},
+				Pos: pos,
+			},
+		},
+		Pos: pos,
+	})
+	return localExpr(resName, pos), pre, nil
+}
+
+// emitObjLitSetterWrite 在已知 recvName 与 valExpr 上动态派发对象字面量 setter：
+// 若 `$set_<prop>` 为 undefined（普通对象字面量）则直接写字段 `prop`，否则拆箱并调用 setter。
+func (l *lowerer) emitObjLitSetterWrite(recvName, propName string, slot objAccessorSlot, valExpr *nir.Expr, offset int, sc *scope) []nir.Stmt {
+	pos := l.pos(offset)
+	optFnName := l.tempName()
+	pre := []nir.Stmt{l.emitTemp(sc, optFnName, &nir.Expr{
+		Op:      nir.OpField,
+		Name:    slot.field,
+		Operand: localExpr(recvName, pos),
+		Pos:     pos,
+	}, pos, slot.optFnType)}
+
+	elseScope := l.childScope(sc, nir.DebugScopeBranch, nil)
+	fnName := l.tempName()
+	l.addTempBinding(elseScope, fnName, slot.fnType, pos)
+	pre = append(pre, nir.Stmt{
+		Op:   nir.OpIf,
+		Cond: &nir.Expr{Op: nir.OpIs, Type: nir.TypeUndefined, Operand: localExpr(optFnName, pos), Pos: pos},
+		Then: []nir.Stmt{{
+			Op:     nir.OpSetField,
+			Object: localExpr(recvName, pos),
+			Name:   propName,
+			Value:  valExpr,
+			Pos:    pos,
+		}},
+		Else: []nir.Stmt{
+			{
+				Op:    nir.OpUnwrap,
+				Name:  fnName,
+				Type:  slot.fnType,
+				Value: localExpr(optFnName, pos),
+				Pos:   pos,
+			},
+			{
+				Op: nir.OpDiscard,
+				Value: &nir.Expr{
+					Op:     nir.OpInvoke,
+					Callee: localExpr(fnName, pos),
+					Args:   []nir.Expr{*valExpr},
+					Type:   nir.TypeVoid,
+					Pos:    pos,
+				},
+				Pos: pos,
+			},
+		},
+		Pos: pos,
+	})
+	return pre
+}
+
 // tryObjectLiteralGetter 尝试按对象字面量隐藏 `$get_<prop>` 闭包字段降低属性读取。
 func (l *lowerer) tryObjectLiteralGetter(n, base *frontend.Node, resolvedBase *frontend.Type, sc *scope, depth int) (*nir.Expr, []nir.Stmt, bool, error) {
 	if len(l.objLitGetters) == 0 {
 		return nil, nil, false, nil
 	}
-	recvTypeID := 0
-	if base.Kind == "ThisKeyword" && l.thisType != 0 {
-		recvTypeID = l.thisType
-	} else if resolvedBase != nil {
-		id, err := l.types.id(resolvedBase)
-		if err != nil {
-			return nil, nil, false, nil
-		}
-		recvTypeID = id
+	recvTypeID, ok := l.resolveObjLitRecvType(base, resolvedBase)
+	if !ok {
+		return nil, nil, false, nil
 	}
 	slots := l.objLitGetters[recvTypeID]
 	if slots == nil {
@@ -394,26 +767,17 @@ func (l *lowerer) tryObjectLiteralGetter(n, base *frontend.Node, resolvedBase *f
 	if !ok {
 		return nil, nil, false, nil
 	}
-	pos := l.pos(n.Start)
 	recvVal, pre, err := l.expr(base, sc, depth+1)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	fnName := l.tempName()
-	pre = append(pre, l.emitTemp(sc, fnName, &nir.Expr{
-		Op:      nir.OpField,
-		Name:    slot.field,
-		Operand: recvVal,
-		Pos:     pos,
-	}, pos, slot.fnType))
-	resName := l.tempName()
-	pre = append(pre, l.emitTemp(sc, resName, &nir.Expr{
-		Op:     nir.OpInvoke,
-		Callee: localExpr(fnName, pos),
-		Type:   slot.valType,
-		Pos:    pos,
-	}, pos, slot.valType))
-	return localExpr(resName, pos), pre, true, nil
+	recvName := l.tempName()
+	pre = append(pre, l.emitTemp(sc, recvName, recvVal, l.pos(base.Start), recvTypeID))
+	resExpr, readPre, err := l.emitObjLitGetterRead(recvName, n.Name, slot, n.Start, sc)
+	if err != nil {
+		return nil, nil, true, err
+	}
+	return resExpr, append(pre, readPre...), true, nil
 }
 
 // tryObjectLiteralSetter 尝试按对象字面量隐藏 `$set_<prop>` 闭包字段降低属性写入。
@@ -421,15 +785,9 @@ func (l *lowerer) tryObjectLiteralSetter(n, target, base, rhs *frontend.Node, re
 	if len(l.objLitSetters) == 0 {
 		return nil, false, nil
 	}
-	recvTypeID := 0
-	if base.Kind == "ThisKeyword" && l.thisType != 0 {
-		recvTypeID = l.thisType
-	} else if resolvedBase != nil {
-		id, err := l.types.id(resolvedBase)
-		if err != nil {
-			return nil, false, nil
-		}
-		recvTypeID = id
+	recvTypeID, ok := l.resolveObjLitRecvType(base, resolvedBase)
+	if !ok {
+		return nil, false, nil
 	}
 	slots := l.objLitSetters[recvTypeID]
 	if slots == nil {
@@ -439,7 +797,6 @@ func (l *lowerer) tryObjectLiteralSetter(n, target, base, rhs *frontend.Node, re
 	if !ok {
 		return nil, false, nil
 	}
-	pos := l.pos(n.Start)
 	recvVal, pre, err := l.expr(base, sc, 1)
 	if err != nil {
 		return nil, true, err
@@ -451,23 +808,207 @@ func (l *lowerer) tryObjectLiteralSetter(n, target, base, rhs *frontend.Node, re
 		return nil, true, err
 	}
 	pre = append(pre, valPre...)
-	fnName := l.tempName()
-	pre = append(pre, l.emitTemp(sc, fnName, &nir.Expr{
-		Op:      nir.OpField,
-		Name:    slot.field,
-		Operand: localExpr(recvName, pos),
-		Pos:     pos,
-	}, pos, slot.fnType))
+	pre = append(pre, l.emitObjLitSetterWrite(recvName, target.Name, slot, valExpr, n.Start, sc)...)
+	return pre, true, nil
+}
+
+func (l *lowerer) lookupObjLitAccessors(base *frontend.Node, resolvedBase *frontend.Type, propName string) (recvTypeID int, gSlot objAccessorSlot, hasG bool, sSlot objAccessorSlot, hasS bool) {
+	recvTypeID, ok := l.resolveObjLitRecvType(base, resolvedBase)
+	if !ok {
+		return 0, objAccessorSlot{}, false, objAccessorSlot{}, false
+	}
+	if gs := l.objLitGetters[recvTypeID]; gs != nil {
+		gSlot, hasG = gs[propName]
+	}
+	if ss := l.objLitSetters[recvTypeID]; ss != nil {
+		sSlot, hasS = ss[propName]
+	}
+	return recvTypeID, gSlot, hasG, sSlot, hasS
+}
+
+// tryObjectLiteralCompoundWrite 将对象字面量访问器上的 `obj.prop += rhs` 降级为 getter + 运算 + setter。
+func (l *lowerer) tryObjectLiteralCompoundWrite(n, target, base, rhs *frontend.Node, op string, resolvedBase *frontend.Type, sc *scope) ([]nir.Stmt, bool, error) {
+	recvTypeID, gSlot, hasG, sSlot, hasS := l.lookupObjLitAccessors(base, resolvedBase, target.Name)
+	if !hasG && !hasS {
+		return nil, false, nil
+	}
+	valType := gSlot.valType
+	if !hasG {
+		valType = sSlot.valType
+	}
+	recvVal, pre, err := l.expr(base, sc, 1)
+	if err != nil {
+		return nil, true, err
+	}
+	recvName := l.tempName()
+	pre = append(pre, l.emitTemp(sc, recvName, recvVal, l.pos(base.Start), recvTypeID))
+
+	var oldExpr *nir.Expr
+	if hasG {
+		var readPre []nir.Stmt
+		oldExpr, readPre, err = l.emitObjLitGetterRead(recvName, target.Name, gSlot, target.Start, sc)
+		if err != nil {
+			return nil, true, err
+		}
+		pre = append(pre, readPre...)
+	} else {
+		oldName := l.tempName()
+		pre = append(pre, l.emitTemp(sc, oldName, &nir.Expr{
+			Op:      nir.OpField,
+			Name:    target.Name,
+			Operand: localExpr(recvName, l.pos(target.Start)),
+			Pos:     l.pos(target.Start),
+		}, l.pos(target.Start), valType))
+		oldExpr = localExpr(oldName, l.pos(target.Start))
+	}
+
+	newVal, rhsPre, err := l.compoundOpExpr(n, op, valType, oldExpr, rhs, sc)
+	if err != nil {
+		return nil, true, err
+	}
+	pre = append(pre, rhsPre...)
+
+	if hasS {
+		pre = append(pre, l.emitObjLitSetterWrite(recvName, target.Name, sSlot, newVal, n.Start, sc)...)
+	} else {
+		pre = append(pre, nir.Stmt{
+			Op:     nir.OpSetField,
+			Object: localExpr(recvName, l.pos(n.Start)),
+			Name:   target.Name,
+			Value:  newVal,
+			Pos:    l.pos(n.Start),
+		})
+	}
+	return pre, true, nil
+}
+
+// tryObjectLiteralLogicalCompoundWrite 将对象字面量访问器上的 ||=、&&=、??= 降级为 getter + 短路 + setter。
+func (l *lowerer) tryObjectLiteralLogicalCompoundWrite(n, target, base, rhs *frontend.Node, resolvedBase *frontend.Type, sc *scope) ([]nir.Stmt, bool, error) {
+	recvTypeID, gSlot, hasG, sSlot, hasS := l.lookupObjLitAccessors(base, resolvedBase, target.Name)
+	if !hasG && !hasS {
+		return nil, false, nil
+	}
+	valType := gSlot.valType
+	if !hasG {
+		valType = sSlot.valType
+	}
+	recvVal, pre, err := l.expr(base, sc, 1)
+	if err != nil {
+		return nil, true, err
+	}
+	recvName := l.tempName()
+	pre = append(pre, l.emitTemp(sc, recvName, recvVal, l.pos(base.Start), recvTypeID))
+
+	var oldExpr *nir.Expr
+	if hasG {
+		var readPre []nir.Stmt
+		oldExpr, readPre, err = l.emitObjLitGetterRead(recvName, target.Name, gSlot, target.Start, sc)
+		if err != nil {
+			return nil, true, err
+		}
+		pre = append(pre, readPre...)
+	} else {
+		oldName := l.tempName()
+		pre = append(pre, l.emitTemp(sc, oldName, &nir.Expr{
+			Op:      nir.OpField,
+			Name:    target.Name,
+			Operand: localExpr(recvName, l.pos(target.Start)),
+			Pos:     l.pos(target.Start),
+		}, l.pos(target.Start), valType))
+		oldExpr = localExpr(oldName, l.pos(target.Start))
+	}
+
+	cond, condPre, alwaysSkip, err := l.logicalAssignCond(n.Op, oldExpr, valType, n.Start, sc)
+	if err != nil {
+		return nil, true, err
+	}
+	pre = append(pre, condPre...)
+	if alwaysSkip {
+		return pre, true, nil
+	}
+	thenScope := l.childScope(sc, nir.DebugScopePrelude, rhs)
+	rhsVal, rhsPre, err := l.valueAs(rhs, valType, "复合赋值 "+n.Op+" 的右侧", thenScope, 1)
+	if err != nil {
+		return nil, true, err
+	}
+	var thenBody []nir.Stmt
+	thenBody = append(thenBody, rhsPre...)
+	if hasS {
+		thenBody = append(thenBody, l.emitObjLitSetterWrite(recvName, target.Name, sSlot, rhsVal, n.Start, thenScope)...)
+	} else {
+		thenBody = append(thenBody, nir.Stmt{
+			Op:     nir.OpSetField,
+			Object: localExpr(recvName, l.pos(n.Start)),
+			Name:   target.Name,
+			Value:  rhsVal,
+			Pos:    l.pos(n.Start),
+		})
+	}
 	pre = append(pre, nir.Stmt{
-		Op: nir.OpDiscard,
-		Value: &nir.Expr{
-			Op:     nir.OpInvoke,
-			Callee: localExpr(fnName, pos),
-			Args:   []nir.Expr{*valExpr},
-			Type:   nir.TypeVoid,
-			Pos:    pos,
-		},
-		Pos: pos,
+		Op:   nir.OpIf,
+		Cond: cond,
+		Then: thenBody,
+		Pos:  l.pos(n.Start),
 	})
+	return pre, true, nil
+}
+
+// tryObjectLiteralIncDec 将对象字面量访问器上的 `obj.prop++` / `obj.prop--` 降级为 getter + (+/-1) + setter。
+func (l *lowerer) tryObjectLiteralIncDec(n, target, base *frontend.Node, op string, resolvedBase *frontend.Type, sc *scope) ([]nir.Stmt, bool, error) {
+	recvTypeID, gSlot, hasG, sSlot, hasS := l.lookupObjLitAccessors(base, resolvedBase, target.Name)
+	if !hasG && !hasS {
+		return nil, false, nil
+	}
+	valType := gSlot.valType
+	if !hasG {
+		valType = sSlot.valType
+	}
+	if valType != nir.TypeNumber {
+		return nil, true, l.fail(target.Start, "lower.bad-type", "自增自减 %q 只支持 number，实际为 %s", n.Op, l.typeLabel(valType))
+	}
+	recvVal, pre, err := l.expr(base, sc, 1)
+	if err != nil {
+		return nil, true, err
+	}
+	recvName := l.tempName()
+	pre = append(pre, l.emitTemp(sc, recvName, recvVal, l.pos(base.Start), recvTypeID))
+
+	var oldExpr *nir.Expr
+	if hasG {
+		var readPre []nir.Stmt
+		oldExpr, readPre, err = l.emitObjLitGetterRead(recvName, target.Name, gSlot, target.Start, sc)
+		if err != nil {
+			return nil, true, err
+		}
+		pre = append(pre, readPre...)
+	} else {
+		oldName := l.tempName()
+		pre = append(pre, l.emitTemp(sc, oldName, &nir.Expr{
+			Op:      nir.OpField,
+			Name:    target.Name,
+			Operand: localExpr(recvName, l.pos(target.Start)),
+			Pos:     l.pos(target.Start),
+		}, l.pos(target.Start), valType))
+		oldExpr = localExpr(oldName, l.pos(target.Start))
+	}
+
+	newVal := &nir.Expr{
+		Op:       nir.OpBinary,
+		Operator: op,
+		Left:     oldExpr,
+		Right:    numberExpr(1, l.pos(n.Start)),
+		Pos:      l.pos(n.Start),
+	}
+	if hasS {
+		pre = append(pre, l.emitObjLitSetterWrite(recvName, target.Name, sSlot, newVal, n.Start, sc)...)
+	} else {
+		pre = append(pre, nir.Stmt{
+			Op:     nir.OpSetField,
+			Object: localExpr(recvName, l.pos(n.Start)),
+			Name:   target.Name,
+			Value:  newVal,
+			Pos:    l.pos(n.Start),
+		})
+	}
 	return pre, true, nil
 }

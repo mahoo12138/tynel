@@ -221,6 +221,16 @@ func runPipeline(snapshot *source.Snapshot, deps []*source.Snapshot, pathMap map
 				writeJSON(result)
 				return
 			}
+		} else {
+			for _, f := range sema.Check(snapshot, facts) {
+				if f.Code == "sema.definite-assignment" || f.Code == "sema.readonly-assign" {
+					result.Diagnostics = append(result.Diagnostics, semaFindingToPipeline(f))
+				}
+			}
+			if result.HasSourceErrors() {
+				writeJSON(result)
+				return
+			}
 		}
 	}
 	if want == "facts" {

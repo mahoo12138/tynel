@@ -492,6 +492,25 @@ func (b *factBuilder) hasMethodImplementation(nameNode *ast.Node) bool {
 //
 // 顺序不能反过来。函数声明会提升，调用可以出现在声明之前；如果边登记边遍历，
 // 前面那次调用查不到后面的函数，callee 就成了 0。
+func markDeepReadonly(t *factType) {
+	if t == nil {
+		return
+	}
+	for i := range t.Properties {
+		t.Properties[i].Readonly = true
+		markDeepReadonly(&t.Properties[i].Type)
+	}
+	if t.Element != nil {
+		markDeepReadonly(t.Element)
+	}
+	for i := range t.Elements {
+		markDeepReadonly(&t.Elements[i])
+	}
+	for i := range t.Members {
+		markDeepReadonly(&t.Members[i])
+	}
+}
+
 func (b *factBuilder) collect(file *ast.SourceFile) {
 	var queue []pending
 	var deferred []deferredNode
@@ -500,6 +519,7 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 		if file.Statements != nil && len(file.Statements.Nodes) == 1 && ast.IsExpressionStatement(file.Statements.Nodes[0]) {
 			rootExpr := file.Statements.Nodes[0].AsExpressionStatement().Expression
 			rootType := b.typeOf(b.checker.GetTypeAtLocation(rootExpr))
+			markDeepReadonly(&rootType)
 			b.nextID++
 			defaultID := b.nextID
 			bodyExpr := b.bodyNode(rootExpr)

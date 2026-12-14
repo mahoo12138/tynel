@@ -12,6 +12,7 @@ package lower
 import (
 	"fmt"
 	"math"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -62,6 +63,7 @@ func Lower(snapshot *source.Snapshot, facts *frontend.Facts) (*nir.Module, error
 	if err := l.registerHierarchyTypes(); err != nil {
 		return nil, err
 	}
+	l.scanObjectLiteralAccessors([]*frontend.Node{facts.Module})
 	module := &nir.Module{SchemaVersion: nir.SchemaVersion, Types: []nir.TypeDef{}, Entry: EntryName}
 
 	globals, err := l.registerGlobals(facts.Module, facts.ModulePath, "")
@@ -154,6 +156,11 @@ func LowerMerged(facts *frontend.Facts, snapshots map[string]*source.Snapshot, b
 	if err := l.registerHierarchyTypes(); err != nil {
 		return nil, err
 	}
+	var allRoots []*frontend.Node
+	for _, path := range order {
+		allRoots = append(allRoots, bodies[path])
+	}
+	l.scanObjectLiteralAccessors(allRoots)
 	if len(snapshots) > 0 {
 		l.snapshot = snapshots[order[0]]
 	}
@@ -308,6 +315,9 @@ type lowerer struct {
 	thisType              int
 	objLitGetters         map[int]map[string]objAccessorSlot
 	objLitSetters         map[int]map[string]objAccessorSlot
+	enumParams            map[int]map[string]string
+	usedLocals            map[string]bool
+	usedLocalsStack       []map[string]bool
 }
 
 // loopFrame 是当前函数里的一个循环。while 没有更新表达式；for 记录更新，
@@ -321,14 +331,15 @@ type boxedForVar struct {
 }
 
 type loopFrame struct {
-	id        int
-	labels    []string
-	update    *frontend.Node
-	continues []nir.Stmt
-	check     *frontend.Node
-	isSwitch  bool
-	isBlock   bool
-	boxedFor  []boxedForVar // 若经典 for 的循环变量被闭包捕获，记录每个堆单元指针局部名与类型
+	id          int
+	labels      []string
+	update      *frontend.Node
+	headerScope *scope
+	continues   []nir.Stmt
+	check       *frontend.Node
+	isSwitch    bool
+	isBlock     bool
+	boxedFor    []boxedForVar // 若经典 for 的循环变量被闭包捕获，记录每个堆单元指针局部名与类型
 }
 
 // takeLabels 取走悬挂在循环语句上的标签。标签语句在降低内层语句之前登记，
@@ -430,14 +441,40 @@ func (s *scope) isMutable(id int) bool {
 func (l *lowerer) beginDebugFunction(name string) {
 	l.debugFn = &nir.DebugFunction{Function: name}
 	l.nextScope = 0
+	l.usedLocalsStack = append(l.usedLocalsStack, l.usedLocals)
+	l.usedLocals = make(map[string]bool)
 }
 
 func (l *lowerer) finishDebugFunction() {
+	if len(l.usedLocalsStack) > 0 {
+		l.usedLocals = l.usedLocalsStack[len(l.usedLocalsStack)-1]
+		l.usedLocalsStack = l.usedLocalsStack[:len(l.usedLocalsStack)-1]
+	} else {
+		l.usedLocals = nil
+	}
 	if l.debugFn == nil {
 		return
 	}
 	l.debug.Functions = append(l.debug.Functions, *l.debugFn)
 	l.debugFn = nil
+}
+
+// uniqueLocalName 为当前函数内的局部变量分配不与已声明形参/外层同名局部冲突的 NIR 名称。
+func (l *lowerer) uniqueLocalName(base string) string {
+	if l.usedLocals == nil {
+		l.usedLocals = make(map[string]bool)
+	}
+	if !l.usedLocals[base] {
+		l.usedLocals[base] = true
+		return base
+	}
+	for i := 2; ; i++ {
+		cand := fmt.Sprintf("%s$%d", base, i)
+		if !l.usedLocals[cand] && !l.reserved[cand] {
+			l.usedLocals[cand] = true
+			return cand
+		}
+	}
 }
 
 // rootScope 建立函数根作用域，id 固定为 1。
@@ -492,6 +529,10 @@ func (l *lowerer) debugPath(parent *scope, kind string) string {
 }
 
 func (l *lowerer) addDebugLocal(sc *scope, name, sourceName, kind string, typ int, pos *nir.Pos, mutable bool) {
+	if l.usedLocals == nil {
+		l.usedLocals = make(map[string]bool)
+	}
+	l.usedLocals[name] = true
 	if l.debugFn == nil || sc == nil {
 		return
 	}
@@ -1166,10 +1207,11 @@ func (l *lowerer) forStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, erro
 	id := l.nextLoop + 1
 	l.nextLoop = id
 	l.loops = append(l.loops, loopFrame{
-		id:       id,
-		labels:   labels,
-		update:   update,
-		boxedFor: boxedFor,
+		id:          id,
+		labels:      labels,
+		update:      update,
+		headerScope: headerScope,
+		boxedFor:    boxedFor,
 	})
 	bodyScope := l.childScope(headerScope, nir.DebugScopeLoop, bodyNode)
 	body, err := l.branchStmts(bodyNode, bodyScope)
@@ -1179,7 +1221,7 @@ func (l *lowerer) forStatement(stmt *frontend.Node, sc *scope) ([]nir.Stmt, erro
 		}
 		if update != nil {
 			var updateStmts []nir.Stmt
-			updateStmts, err = l.forUpdate(update, bodyScope)
+			updateStmts, err = l.forUpdate(update, headerScope)
 			body = append(body, updateStmts...)
 		}
 	}
@@ -1871,7 +1913,11 @@ func (l *lowerer) continueSteps(frame loopFrame, sc *scope, offset int) ([]nir.S
 		out = append(out, l.cloneBoxedForVar(bf.name, bf.cell, bf.elem, sc, offset)...)
 	}
 	if frame.update != nil {
-		update, err := l.forUpdate(frame.update, sc)
+		updateScope := sc
+		if frame.headerScope != nil {
+			updateScope = frame.headerScope
+		}
+		update, err := l.forUpdate(frame.update, updateScope)
 		if err != nil {
 			return nil, err
 		}
@@ -2169,11 +2215,14 @@ func (l *lowerer) compoundAssignment(n *frontend.Node, sc *scope) ([]nir.Stmt, e
 	switch target.Kind {
 	case "Identifier":
 		if boxed, ok := l.mutableBoxedTarget(target, sc); ok {
+			oldName := l.tempName()
 			oldExpr := &nir.Expr{Op: nir.OpField, Name: "v", Operand: boxed.cellExpr(l.pos(target.Start)), Pos: l.pos(target.Start)}
-			value, pre, err := l.compoundOpExpr(n, op, boxed.elemType, oldExpr, rhs, sc)
+			pre := []nir.Stmt{l.emitTemp(sc, oldName, oldExpr, l.pos(target.Start), boxed.elemType)}
+			value, rhsPre, err := l.compoundOpExpr(n, op, boxed.elemType, localExpr(oldName, l.pos(target.Start)), rhs, sc)
 			if err != nil {
 				return nil, err
 			}
+			pre = append(pre, rhsPre...)
 			return append(pre, nir.Stmt{
 				Op:     nir.OpSetField,
 				Object: boxed.cellExpr(l.pos(target.Start)),
@@ -2186,10 +2235,13 @@ func (l *lowerer) compoundAssignment(n *frontend.Node, sc *scope) ([]nir.Stmt, e
 		if err != nil {
 			return nil, err
 		}
-		value, pre, err := l.compoundOpExpr(n, op, wantID, localExpr(name, l.pos(target.Start)), rhs, sc)
+		oldName := l.tempName()
+		pre := []nir.Stmt{l.emitTemp(sc, oldName, localExpr(name, l.pos(target.Start)), l.pos(target.Start), wantID)}
+		value, rhsPre, err := l.compoundOpExpr(n, op, wantID, localExpr(oldName, l.pos(target.Start)), rhs, sc)
 		if err != nil {
 			return nil, err
 		}
+		pre = append(pre, rhsPre...)
 		return append(pre, nir.Stmt{Op: nir.OpSet, Name: name, Value: value, Pos: l.pos(n.Start)}), nil
 	case "PropertyAccessExpression":
 		if stmts, handled, err := l.tryAccessorCompoundWrite(n, target, rhs, op, sc); handled {
@@ -2199,11 +2251,13 @@ func (l *lowerer) compoundAssignment(n *frontend.Node, sc *scope) ([]nir.Stmt, e
 			if err != nil {
 				return nil, err
 			}
-			oldExpr := st.readExpr(l.pos(target.Start))
-			value, pre, err := l.compoundOpExpr(n, op, st.wantID, oldExpr, rhs, sc)
+			oldName := l.tempName()
+			pre := []nir.Stmt{l.emitTemp(sc, oldName, st.readExpr(l.pos(target.Start)), l.pos(target.Start), st.wantID)}
+			value, rhsPre, err := l.compoundOpExpr(n, op, st.wantID, localExpr(oldName, l.pos(target.Start)), rhs, sc)
 			if err != nil {
 				return nil, err
 			}
+			pre = append(pre, rhsPre...)
 			return append(pre, st.writeStmt(value, l.pos(n.Start))), nil
 		}
 		baseName, prop, pre, err := l.lowerFieldTarget(target, sc)
@@ -2606,18 +2660,31 @@ func (l *lowerer) localDeclaration(stmt *frontend.Node, sc *scope) ([]nir.Stmt, 
 			return nil, err
 		}
 		out = append(out, pre...)
+		if boxed, ok := sc.lookupBoxed(decl.ID); ok {
+			pos := l.pos(declNode.Start)
+			out = append(out, nir.Stmt{
+				Op:     nir.OpSetField,
+				Object: boxed.cellExpr(pos),
+				Name:   "v",
+				Value:  value,
+				Pos:    pos,
+			})
+			continue
+		}
 		if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
-			boxStmts, err := l.emitBoxedDecl(sc, decl, decl.Name, value, wantID, declNode.Start, false)
+			nirName := l.uniqueLocalName(decl.Name)
+			boxStmts, err := l.emitBoxedDecl(sc, decl, nirName, value, wantID, declNode.Start, false)
 			if err != nil {
 				return nil, err
 			}
 			out = append(out, boxStmts...)
 			continue
 		}
-		if !sc.define(decl.ID, decl.Name, decl.Mutable) {
+		nirName := l.uniqueLocalName(decl.Name)
+		if !sc.define(decl.ID, nirName, decl.Mutable) {
 			return nil, l.fail(decl.Start, "lower.duplicate-name", "局部值 %q 在同一个块里重复定义", decl.Name)
 		}
-		out = append(out, l.emitLet(sc, decl.Name, value, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, wantID, decl.Mutable))
+		out = append(out, l.emitLet(sc, nirName, value, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, wantID, decl.Mutable))
 	}
 	return out, nil
 }
@@ -2893,11 +2960,10 @@ func (l *lowerer) expr(n *frontend.Node, sc *scope, depth int) (*nir.Expr, []nir
 			switch n.Name {
 			case "url":
 				slash := filepath.ToSlash(modPath)
-				if strings.HasPrefix(slash, "/") {
-					val = "file://" + slash
-				} else {
-					val = "file:///" + slash
+				if !strings.HasPrefix(slash, "/") {
+					slash = "/" + slash
 				}
+				val = (&url.URL{Scheme: "file", Path: slash}).String()
 			case "filename":
 				val = modPath
 			case "dirname":
@@ -5214,14 +5280,17 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 
 	savedThisName, savedThisParam, savedThisType, savedInCtor := l.thisName, l.thisIsParam, l.thisType, l.inConstructor
 	savedInGen, savedGenBuf, savedGenElem, savedGenRes := l.inGenerator, l.genBufName, l.genElemType, l.genResultType
+	savedEnumParams := l.enumParams
 	l.inConstructor = false
 	l.inGenerator = isGen
 	l.genBufName = ""
 	l.genElemType = genElemID
 	l.genResultType = genResultID
+	l.enumParams = make(map[int]map[string]string)
 	defer func() {
 		l.thisName, l.thisIsParam, l.thisType, l.inConstructor = savedThisName, savedThisParam, savedThisType, savedInCtor
 		l.inGenerator, l.genBufName, l.genElemType, l.genResultType = savedInGen, savedGenBuf, savedGenElem, savedGenRes
+		l.enumParams = savedEnumParams
 	}()
 	// 捕获参数置于提升函数形参列表前端。
 	for _, capItem := range captures {
@@ -5231,6 +5300,11 @@ func (l *lowerer) liftArrow(n *frontend.Node, outerSc *scope, depth int) (*nir.E
 			l.thisName = capItem.paramName
 			l.thisIsParam = true
 			l.thisType = capItem.typeID
+		} else if capItem.enumDeclID != 0 {
+			if l.enumParams[capItem.enumDeclID] == nil {
+				l.enumParams[capItem.enumDeclID] = make(map[string]string)
+			}
+			l.enumParams[capItem.enumDeclID][capItem.enumMember] = capItem.paramName
 		} else if capItem.declID != 0 {
 			if capItem.boxed {
 				sc.defineBoxed(capItem.declID, boxedBinding{

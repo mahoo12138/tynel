@@ -10,13 +10,13 @@
 <!-- release-manifest:freeze-versions:start -->
 | 契约维度 | 当前实测标识 / 版本（由 `docs/release-manifest.json` 同步） | 兼容性与治理说明 | 自动化守卫 |
 | --- | --- | --- | --- |
-| Compiler | `tynel 0.1.0`（Stage 25，SHA `96a4179`） | 精确版本与基线提交纳入统一 Release Manifest | `tools/release-manifest --check` |
+| Compiler | `tynel 0.1.0`（Stage 30，SHA `96a4179`） | 精确版本与基线提交纳入统一 Release Manifest | `tools/release-manifest --check` |
 | Language Spec | `tynel-lang/1.0`（`typescript-go` `typescript/v7.0.2` 基线） | 语法与语义由 Grammar Inventory（`351` `ast.Kind` / `114` `GrammarForm`）与 `compiler/sema` 守护 | `tools/grammar-inventory --check`、`compiler/sema` |
 | NIR Contract | `SchemaVersion = 7`（`tynel-nir/7`，已冻结） | 无损读取迁移 Schema `1..7`；严格拒绝未知字段与旧版静默降级 | `compiler/nir`、`internal/backend/nircheck` |
 | Runtime ABI | 最新 `tynel-runtime-abi/4`（`gofork`: `tynel-runtime-abi/4`，`c99`: `tynel-runtime-abi/4`） | 退出码 `0..8` 固定；v4 在 v3 基础上标准化可变容器句柄与 `TynelError.payload` 并于双后端统一冻结 | `compiler/abi`、`tests/native` |
 | Native ABI | `tynel-native-abi/1`（`401` 项绑定，摘要 `117a26aa32c5`） | 原生绑定以稳定 `NativeID` 与类型模式签名寻址，与宿主实现解耦 | `compiler/natives` |
 | Standard Library | `tynel-stdlib/1`（`20` 个 `@tynel/*` 模块，摘要 `ce35eb51c136`） | 仅允许向后兼容增补导出；公共 `.d.ts` 零 Go 内部类型泄漏 | `compiler/stdlib/governance_audit_test.go` |
-| Toolchain | `tynel-toolchain/1`（`go1.27.3`，补丁集 `462004ead5de`，运行时 `7a4b568f4ecb`） | 零 `src/runtime` 补丁；补丁集与运行时摘要纳入构建身份与密封发行校验 | `internal/toolchain`、`internal/release` |
+| Toolchain | `tynel-toolchain/1`（`go1.27.3`，补丁集 `462004ead5de`，运行时 `ea23e1e181b6`） | 零 `src/runtime` 补丁；补丁集与运行时摘要纳入构建身份与密封发行校验 | `internal/toolchain`、`internal/release` |
 | Release Manifest | `docs/release-manifest.json`（`schemaVersion = 1`）+ 发行包 `release.json`（`schemaVersion = 3`） | 统一仓库文档真源与密封发行包 SHA-256 供应链校验 | `tools/release-manifest`、`internal/release` |
 <!-- release-manifest:freeze-versions:end -->
 

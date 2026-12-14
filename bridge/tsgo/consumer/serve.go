@@ -16,6 +16,7 @@ import (
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 	"github.com/Mahoo12138/tynel/compiler/modules"
 	"github.com/Mahoo12138/tynel/compiler/pipeline"
+	"github.com/Mahoo12138/tynel/compiler/sema"
 	"github.com/Mahoo12138/tynel/compiler/source"
 	"github.com/Mahoo12138/tynel/compiler/stdlib"
 	"github.com/microsoft/typescript-go/tyneladapter"
@@ -364,6 +365,17 @@ func (s *serveState) collectDiagnostics(file string) (*serveDiagnostics, error) 
 	entryFacts, err := frontend.Decode(rawFacts)
 	if err != nil {
 		return nil, err
+	}
+
+	hasSemaErr := false
+	for _, f := range sema.Check(snap, entryFacts) {
+		if f.Code == "sema.definite-assignment" || f.Code == "sema.readonly-assign" {
+			out.Diagnostics = append(out.Diagnostics, semaFindingToPipeline(f))
+			hasSemaErr = true
+		}
+	}
+	if hasSemaErr {
+		return out, nil
 	}
 
 	findings, err := capability.Check(snap, entryFacts)

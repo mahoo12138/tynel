@@ -98,11 +98,20 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 	return c.findings
 }
 
+type unassignedRead struct {
+	target int
+	name   string
+	start  int
+}
+
 type checker struct {
 	snap              *source.Snapshot
 	facts             *frontend.Facts
 	eval              *Evaluator
 	effects           map[int]EffectSet
+	captureReads      []unassignedRead
+	pendingClosure    []unassignedRead
+	closureReads      map[int][]unassignedRead
 	decls             map[int]*frontend.Declaration
 	classesByID       map[int]*frontend.Declaration
 	classesByName     map[string]*frontend.Declaration
@@ -1572,7 +1581,11 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			c.report(n.Start, "sema.unresolved-identifier", "未解析的标识符 %q", n.Name)
 		} else if n.Target > 0 {
 			if assigned, tracked := state.Assigned[n.Target]; tracked && !assigned {
-				c.report(n.Start, "sema.definite-assignment", "变量 %q 在必然赋值前被读取", n.Name)
+				if c.captureReads != nil {
+					c.captureReads = append(c.captureReads, unassignedRead{target: n.Target, name: n.Name, start: n.Start})
+				} else {
+					c.report(n.Start, "sema.definite-assignment", "变量 %q 在必然赋值前被读取", n.Name)
+				}
 			}
 		}
 		return
@@ -1585,9 +1598,12 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		}
 		return
 	case "VariableDeclaration":
+		c.pendingClosure = nil
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
 		}
+		initReads := c.pendingClosure
+		c.pendingClosure = nil
 		if n.Decl > 0 {
 			if len(n.Children) == 0 {
 				if targetDecl, ok := c.decls[n.Decl]; ok && (targetDecl.Kind == frontend.DeclLet || (targetDecl.Kind == frontend.DeclLocal && targetDecl.Mutable)) {
@@ -1595,6 +1611,12 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				}
 			} else if len(n.Children) == 1 {
 				state.Assigned[n.Decl] = true
+				if len(initReads) > 0 {
+					if c.closureReads == nil {
+						c.closureReads = make(map[int][]unassignedRead)
+					}
+					c.closureReads[n.Decl] = initReads
+				}
 				if targetDecl, ok := c.decls[n.Decl]; ok && targetDecl.Type != nil {
 					if initType := c.effectiveType(&n.Children[0], env); initType != nil {
 						if !c.eval.AssignableTo(initType, targetDecl.Type) {
@@ -1962,12 +1984,23 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				}
 			} else {
 				// 先在当前环境下检查右值；对于直接赋值 `x = expr`，左值本身是写入点而非读取点。
+				c.pendingClosure = nil
 				c.checkNode(rhs, expectedRet, isAsync, state)
+				rhsClosureReads := c.pendingClosure
+				c.pendingClosure = nil
 				if !(n.Op == "=" && lhs.Kind == "Identifier" && lhs.Target > 0) {
 					c.checkNode(lhs, expectedRet, isAsync, state)
 				}
 				if n.Op != "=" {
 					c.checkBinaryOperandTypes(n.Start, n.Op, c.effectiveType(lhs, env), c.effectiveType(rhs, env))
+				}
+				if lhs.Kind == "Identifier" && lhs.Target > 0 && n.Op == "=" && len(rhsClosureReads) > 0 {
+					if c.closureReads == nil {
+						c.closureReads = make(map[int][]unassignedRead)
+					}
+					c.closureReads[lhs.Target] = rhsClosureReads
+				} else if len(rhsClosureReads) > 0 {
+					c.verifyClosureReads(rhsClosureReads, state)
 				}
 			}
 			if lhs.Kind == "Identifier" && lhs.Target > 0 {
@@ -1998,6 +2031,8 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 					// 属性路径写入（如 pet.kind = "cat"）：保守失效根对象的既有缩窄。
 					c.invalidateFlow(env, rootID)
 				}
+			} else if lhs.Kind == "ElementAccessExpression" && len(lhs.Children) >= 1 && c.isJSONImportNode(&lhs.Children[0]) {
+				c.report(n.Start, "sema.readonly-assign", "不能对只读 JSON 导入模块的元素赋值")
 			} else if rootID := rootIdentifierTarget(lhs); rootID > 0 {
 				// 索引路径写入（如 arr[0] = x）：保守失效根对象的既有缩窄。
 				c.invalidateFlow(env, rootID)
@@ -2094,7 +2129,16 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		return
 	case "CallExpression", "TaggedTemplateExpression":
 		for i := range n.Children {
+			c.pendingClosure = nil
 			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
+			if len(c.pendingClosure) > 0 {
+				reads := c.pendingClosure
+				c.pendingClosure = nil
+				c.verifyClosureReads(reads, state)
+			}
+			if n.Children[i].Kind == "Identifier" && n.Children[i].Target > 0 {
+				c.verifyClosureReads(c.closureReads[n.Children[i].Target], state)
+			}
 		}
 		if len(n.Children) >= 1 && n.Children[0].Kind != "SuperKeyword" {
 			if n.Children[0].Target > 0 {
@@ -2166,7 +2210,16 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		return
 	case "ReturnStatement":
 		for i := range n.Children {
+			c.pendingClosure = nil
 			c.checkNode(&n.Children[i], expectedRet, isAsync, state)
+			if len(c.pendingClosure) > 0 {
+				reads := c.pendingClosure
+				c.pendingClosure = nil
+				c.verifyClosureReads(reads, state)
+			}
+			if n.Children[i].Kind == "Identifier" && n.Children[i].Target > 0 {
+				c.verifyClosureReads(c.closureReads[n.Children[i].Target], state)
+			}
 		}
 		if expectedRet != nil {
 			if len(n.Children) == 0 {
@@ -2254,12 +2307,32 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			}
 		}
 		prevFn := c.inFunction
+		prevCap := c.captureReads
+		prevPending := c.pendingClosure
 		c.inFunction = true
+		c.captureReads = []unassignedRead{}
+		c.pendingClosure = nil
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], innerRet, innerAsync, closureState)
 		}
+		reads := c.captureReads
+		c.captureReads = prevCap
 		c.inFunction = prevFn
 		c.arrowParams = c.arrowParams[:len(c.arrowParams)-1]
+		if n.Kind == "FunctionDeclaration" && n.Decl > 0 {
+			if len(reads) > 0 {
+				if c.closureReads == nil {
+					c.closureReads = make(map[int][]unassignedRead)
+				}
+				c.closureReads[n.Decl] = reads
+			}
+			c.pendingClosure = prevPending
+		} else if prevCap != nil {
+			c.captureReads = append(c.captureReads, reads...)
+			c.pendingClosure = prevPending
+		} else {
+			c.pendingClosure = reads
+		}
 		return
 	}
 
@@ -2363,11 +2436,66 @@ func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName s
 	}
 }
 
+func (c *checker) verifyClosureReads(reads []unassignedRead, state *FlowState) {
+	if len(reads) == 0 || state == nil {
+		return
+	}
+	for _, r := range reads {
+		if assigned, tracked := state.Assigned[r.target]; tracked && !assigned {
+			if c.captureReads != nil {
+				c.captureReads = append(c.captureReads, r)
+			} else {
+				c.report(r.start, "sema.definite-assignment", "变量 %q 在必然赋值前被读取", r.name)
+			}
+		}
+	}
+}
+
+func (c *checker) isJSONImportNode(n *frontend.Node) bool {
+	cur := n
+	for cur != nil {
+		switch cur.Kind {
+		case "PropertyAccessExpression", "ElementAccessExpression":
+			if len(cur.Children) == 0 {
+				return false
+			}
+			cur = &cur.Children[0]
+		case "ParenthesizedExpression":
+			if len(cur.Children) == 0 {
+				return false
+			}
+			cur = &cur.Children[0]
+		case "Identifier":
+			if cur.Target > 0 {
+				if d, ok := c.decls[cur.Target]; ok && strings.HasSuffix(strings.ToLower(d.Module), ".json") {
+					return true
+				}
+			}
+			if cur.Name != "" && c.facts != nil {
+				for i := range c.facts.Imports {
+					imp := &c.facts.Imports[i]
+					if imp.Local == cur.Name && strings.HasSuffix(strings.ToLower(imp.Module), ".json") {
+						return true
+					}
+				}
+			}
+			return false
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 func (c *checker) checkPropertyWritable(start int, propAccess *frontend.Node, env map[int]*frontend.Type) {
 	if propAccess == nil || len(propAccess.Children) < 1 || propAccess.Name == "" {
 		return
 	}
 	if c.inConstructor && propAccess.Children[0].Kind == "ThisKeyword" {
+		return
+	}
+	if c.isJSONImportNode(&propAccess.Children[0]) {
+		c.report(start, "sema.readonly-assign", "不能对只读属性 %q 赋值", propAccess.Name)
 		return
 	}
 	baseType := c.effectiveType(&propAccess.Children[0], env)

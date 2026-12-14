@@ -6486,7 +6486,8 @@
           "compiler/capability/using.go"
         ],
         "lowering": [
-          "compiler/lower/lower.go"
+          "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "支持静态属性 name: value、简写属性 { x }（Stage 22 S22.1a）与对象展开 {...a}；字面量方法与字面量访问器仍拒绝"
@@ -6531,6 +6532,7 @@
         "lowering": [
           "compiler/lower/accessors_generic_base.go",
           "compiler/lower/classes.go",
+          "compiler/lower/closures.go",
           "compiler/lower/enum.go",
           "compiler/lower/first_class_classes.go",
           "compiler/lower/generators_iterators.go",
@@ -6943,6 +6945,7 @@
         "lowering": [
           "compiler/lower/closures.go",
           "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go",
           "compiler/lower/tdz.go"
         ]
       },
@@ -6986,6 +6989,7 @@
         "lowering": [
           "compiler/lower/closures.go",
           "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go",
           "compiler/lower/tdz.go"
         ]
       },
@@ -8346,6 +8350,7 @@
         ],
         "lowering": [
           "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go",
           "compiler/lower/using.go"
         ]
       },
@@ -9242,7 +9247,8 @@
           "compiler/capability/switch_union.go"
         ],
         "lowering": [
-          "compiler/lower/lower.go"
+          "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "支持带值与 void return，含 try/finally 与 using 清理穿透"
@@ -9740,6 +9746,7 @@
         ],
         "lowering": [
           "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go",
           "compiler/lower/using.go"
         ]
       },
@@ -9828,7 +9835,8 @@
           "compiler/capability/capability.go"
         ],
         "lowering": [
-          "compiler/lower/lower.go"
+          "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "区分 const、let、var、using 与 await using；普通语句一次仅支持一个声明（using 支持多声明 LIFO）"

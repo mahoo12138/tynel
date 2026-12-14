@@ -41,6 +41,8 @@ func (b arrowParamBinding) expr(pos *nir.Pos) *nir.Expr {
 type captureItem struct {
 	declID     int               // 非 0 表示捕获前端声明（DeclLocal / DeclLet / DeclParameter）
 	arrowName  string            // declID==0 时表示捕获外层匿名函数参数名
+	enumDeclID int               // 非 0 表示捕获外层局部计算枚举成员
+	enumMember string            // 与 enumDeclID 配套的成员名
 	isThis     bool              // 是否捕获词法外层的 this 实例
 	paramName  string            // 提升函数的前置形参名
 	typeID     int               // 传入提升函数的 NIR 类型 ID（可变 let 为 cellType，其余为值类型）
@@ -101,6 +103,7 @@ func (l *lowerer) analyzeCaptures(n *frontend.Node, ownParams map[string]bool, s
 	spanStart, spanEnd := n.Start, n.Start+n.Length
 	seenDecl := make(map[int]bool)
 	seenArrow := make(map[string]bool)
+	seenEnum := make(map[string]bool)
 	seenThis := false
 	var items []captureItem
 	usedNames := make(map[string]bool, len(ownParams))
@@ -151,6 +154,49 @@ func (l *lowerer) analyzeCaptures(n *frontend.Node, ownParams map[string]bool, s
 				valueExpr: valExpr,
 				pos:       l.pos(x.Start),
 			})
+		}
+		if x.Kind == "PropertyAccessExpression" && x.Op != "?." && x.Name != "" && len(x.Children) == 1 {
+			base := &x.Children[0]
+			if base.Kind == "Identifier" && base.Target != 0 {
+				if decl, ok := l.facts.Declaration(base.Target); ok && decl.Kind == frontend.DeclEnum {
+					if decl.Start < spanStart || decl.Start >= spanEnd {
+						key := fmt.Sprintf("%d:%s", decl.ID, x.Name)
+						if !seenEnum[key] {
+							var valExpr *nir.Expr
+							if params := l.enumParams[decl.ID]; params != nil {
+								if pName, ok := params[x.Name]; ok {
+									valExpr = &nir.Expr{Op: nir.OpParam, Name: pName, Pos: l.pos(x.Start)}
+								}
+							}
+							if valExpr == nil {
+								if locals := l.enumLocals[decl.ID]; locals != nil {
+									if lName, ok := locals[x.Name]; ok {
+										valExpr = localExpr(lName, l.pos(x.Start))
+									}
+								}
+							}
+							if valExpr != nil {
+								seenEnum[key] = true
+								typeID := nir.TypeNumber
+								for i := range decl.EnumMembers {
+									if decl.EnumMembers[i].Name == x.Name && decl.EnumMembers[i].Kind == frontend.KindString {
+										typeID = nir.TypeString
+										break
+									}
+								}
+								items = append(items, captureItem{
+									enumDeclID: decl.ID,
+									enumMember: x.Name,
+									paramName:  allocCapName(decl.Name + "_" + x.Name),
+									typeID:     typeID,
+									valueExpr:  valExpr,
+									pos:        l.pos(x.Start),
+								})
+							}
+						}
+					}
+				}
+			}
 		}
 		if x.Kind == "Identifier" {
 			if x.Target != 0 {

@@ -775,7 +775,7 @@ func (l *lowerer) tryAccessorCompoundWrite(n, target, rhs *frontend.Node, op str
 	recvCls, gOwner, getter := l.findInstanceAccessor(base, resolvedBase, target.Name, "get")
 	_, sOwner, setter := l.findInstanceAccessor(base, resolvedBase, target.Name, "set")
 	if getter == nil || setter == nil {
-		return nil, false, nil
+		return l.tryObjectLiteralCompoundWrite(n, target, base, rhs, op, resolvedBase, sc)
 	}
 	recvTypeID := 0
 	if base.Kind == "ThisKeyword" && l.thisType != 0 {
@@ -879,7 +879,7 @@ func (l *lowerer) tryAccessorLogicalCompoundWrite(n, target, rhs *frontend.Node,
 	recvCls, gOwner, getter := l.findInstanceAccessor(base, resolvedBase, target.Name, "get")
 	_, sOwner, setter := l.findInstanceAccessor(base, resolvedBase, target.Name, "set")
 	if getter == nil || setter == nil {
-		return nil, false, nil
+		return l.tryObjectLiteralLogicalCompoundWrite(n, target, base, rhs, resolvedBase, sc)
 	}
 	recvTypeID := 0
 	if base.Kind == "ThisKeyword" && l.thisType != 0 {
@@ -987,7 +987,7 @@ func (l *lowerer) tryAccessorIncDec(n, target *frontend.Node, op string, sc *sco
 	recvCls, gOwner, getter := l.findInstanceAccessor(base, resolvedBase, target.Name, "get")
 	_, sOwner, setter := l.findInstanceAccessor(base, resolvedBase, target.Name, "set")
 	if getter == nil || setter == nil {
-		return nil, false, nil
+		return l.tryObjectLiteralIncDec(n, target, base, op, resolvedBase, sc)
 	}
 	recvTypeID := 0
 	if base.Kind == "ThisKeyword" && l.thisType != 0 {

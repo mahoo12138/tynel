@@ -9,13 +9,13 @@ Tynel 是一门以 **TypeScript 语法为长期入口（TypeScript Syntax Supers
 <!-- release-manifest:readme-status:start -->
 | 维度 | 当前实测基线（由 `docs/release-manifest.json` 自动生成） |
 | --- | --- |
-| Compiler | `tynel 0.1.0`（**Stage 25**：全仓加固、RE2 正则字面量与 for-of 解构循环变量（冻结 NIR Schema 7 / Runtime ABI v4），基线 SHA `96a4179`） |
-| Language Spec | `tynel-lang/1.0`（TS 7.0.2 全量 `351` 个 `ast.Kind`：`parse-tree` `72` supported / `40` partial / `0` planned，`114` 条 `GrammarForm` 全部绑定 `152` 条测试证据） |
+| Compiler | `tynel 0.1.0`（**Stage 30**：Stage 28–30 表达力扩展与代码审查加固（冻结 NIR Schema 7 / Runtime ABI v4），基线 SHA `96a4179`） |
+| Language Spec | `tynel-lang/1.0`（TS 7.0.2 全量 `351` 个 `ast.Kind`：`parse-tree` `99` supported / `18` partial / `0` planned，`114` 条 `GrammarForm` 全部绑定 `178` 条测试证据） |
 | Frontend | `microsoft/typescript-go` `typescript/v7.0.2`（`2bd066d87f5b`，`Apache-2.0`） |
 | NIR | **Schema 7**（`tynel-nir/7`，冻结；兼容读取 Schema `1..7`；Go + 自举 Tynel 双验证器） |
 | Runtime ABI | 最新 `tynel-runtime-abi/4`（支持 `tynel-runtime-abi/1` / `tynel-runtime-abi/2` / `tynel-runtime-abi/3` / `tynel-runtime-abi/4`）；Native ABI `tynel-native-abi/1`（`401` 项绑定）；退出码 `0..8` |
 | Standard Library | `tynel-stdlib/1`（**20** 个 `@tynel/*` 模块，摘要 `ce35eb51c136`） |
-| Toolchain | `tynel-toolchain/1`（上游 `go1.27.3`，补丁集 `462004ead5de`，运行时 `7a4b568f4ecb`） |
+| Toolchain | `tynel-toolchain/1`（上游 `go1.27.3`，补丁集 `462004ead5de`，运行时 `ea23e1e181b6`） |
 | Backend & FeatureMatrix | `c99`（differential，`tynel-runtime-abi/4`，Types 13/13（+1 编译期擦除）、Stmts 28/28、Exprs 32/32）；`gofork`（production，`tynel-runtime-abi/4`，Types 13/13（+1 编译期擦除）、Stmts 28/28、Exprs 32/32） |
 | Validation & CI | `131` 份验收报告、最新决策 `docs/decisions/0012-darwin-native-ui-platform-abi.md`；CI 矩阵（`darwin/arm64`、`linux/amd64`、`linux/arm64`、`windows/amd64`）：[`tier1-matrix.yml`](.github/workflows/tier1-matrix.yml) |
 <!-- release-manifest:readme-status:end -->

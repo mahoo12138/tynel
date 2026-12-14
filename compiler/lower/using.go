@@ -61,10 +61,11 @@ func (l *lowerer) lowerUsingDecls(stmt *frontend.Node, isAwait bool, decls []fro
 	if err != nil {
 		return nil, err
 	}
-	if !sc.define(decl.ID, decl.Name, false) {
+	nirName := l.uniqueLocalName(decl.Name)
+	if !sc.define(decl.ID, nirName, false) {
 		return nil, l.fail(decl.Start, "lower.duplicate-name", "using 绑定 %q 在同一个块里重复定义", decl.Name)
 	}
-	out := append(pre, l.emitLet(sc, decl.Name, value, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, wantID, false))
+	out := append(pre, l.emitLet(sc, nirName, value, l.pos(declNode.Start), decl.Name, nir.DebugLocalLocal, wantID, false))
 
 	tryBody, err := l.lowerUsingDecls(stmt, isAwait, decls[1:], restStmts, sc)
 	if err != nil {
