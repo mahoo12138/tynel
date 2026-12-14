@@ -104,8 +104,8 @@ func (c *checker) bindingPattern(pat *frontend.Node, srcType *frontend.Type, wha
 					continue
 				}
 				decl, ok := c.facts.Declaration(elem.Decl)
-				if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) || decl.Type == nil {
-					c.report(elem.Start, "cap.unknown-name", "对象剩余属性 (...rest) 没有有效的局部声明或类型摘要")
+				if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet && decl.Kind != frontend.DeclConst) || decl.Type == nil {
+					c.report(elem.Start, "cap.unknown-name", "对象剩余属性 (...rest) 没有有效的声明或类型摘要")
 					continue
 				}
 				restType := c.facts.ResolveType(decl.Type)
@@ -258,8 +258,8 @@ func (c *checker) bindingElement(elem *frontend.Node, srcType *frontend.Type, wh
 		return
 	}
 	decl, ok := c.facts.Declaration(elem.Decl)
-	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
-		c.report(elem.Start, "cap.unknown-name", "解构绑定没有对应的局部声明")
+	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet && decl.Kind != frontend.DeclConst) {
+		c.report(elem.Start, "cap.unknown-name", "解构绑定没有对应的声明")
 	}
 }
 

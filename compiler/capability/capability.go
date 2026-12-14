@@ -55,10 +55,11 @@ func Check(snapshot *source.Snapshot, facts *frontend.Facts) ([]*diagnostic.Diag
 		imports:           valueImports(facts),
 		localValueImports: localValueImports,
 		refsByStart:       refsByStart,
-		callsByStart:      callsByStart,
-		namespaces:        namespaceImports(facts),
-		typeParams:        make(map[string]bool),
-		genericParams:     make(map[int]bool),
+		callsByStart:       callsByStart,
+		namespaces:         namespaceImports(facts),
+		typeParams:         make(map[string]bool),
+		genericParams:      make(map[int]bool),
+		destructuredConsts: collectDestructuredConsts(facts.Module),
 	}
 	for _, imp := range facts.Imports {
 		if !imp.TypeOnly && strings.HasSuffix(imp.Module, ".d.ts") {
@@ -397,14 +398,52 @@ type checker struct {
 	classesByID    map[int]*frontend.Declaration
 	classByName    map[string][]*frontend.Declaration
 	classMembers   map[int][]*frontend.Declaration
-	localValueImports map[string]bool
-	refsByStart       map[int][]*frontend.Reference
-	callsByStart      map[int][]*frontend.Call
-	currentClass      int
-	currentEnum       *frontend.Declaration
-	inObjectMethod    bool
-	inStaticMethod    bool
-	inConstructor     bool
+	localValueImports  map[string]bool
+	refsByStart        map[int][]*frontend.Reference
+	callsByStart       map[int][]*frontend.Call
+	destructuredConsts map[int]bool
+	currentClass       int
+	currentEnum        *frontend.Declaration
+	inObjectMethod     bool
+	inStaticMethod     bool
+	inConstructor      bool
+}
+
+func collectDestructuredConsts(mod *frontend.Node) map[int]bool {
+	out := make(map[int]bool)
+	if mod == nil {
+		return out
+	}
+	var walkPat func(n *frontend.Node)
+	walkPat = func(n *frontend.Node) {
+		if n == nil {
+			return
+		}
+		if n.Kind == "BindingElement" && n.Decl != 0 {
+			out[n.Decl] = true
+		}
+		for i := range n.Children {
+			ch := &n.Children[i]
+			if ch.Kind == "ObjectBindingPattern" || ch.Kind == "ArrayBindingPattern" || ch.Kind == "BindingElement" {
+				walkPat(ch)
+			}
+		}
+	}
+	for i := range mod.Children {
+		st := &mod.Children[i]
+		if st.Kind != "VariableStatement" {
+			continue
+		}
+		if list := variableList(st); list != nil {
+			for j := range list.Children {
+				dn := &list.Children[j]
+				if dn.Kind == "VariableDeclaration" && len(dn.Children) == 2 && (dn.Children[0].Kind == "ObjectBindingPattern" || dn.Children[0].Kind == "ArrayBindingPattern") {
+					walkPat(&dn.Children[0])
+				}
+			}
+		}
+	}
+	return out
 }
 
 type labelInfo struct {
@@ -481,13 +520,13 @@ func (c *checker) declaration(d *frontend.Declaration) {
 		}
 		c.declaredType(d.Type, d.Start, "参数 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindConstructor)
 	case frontend.DeclConst:
-		if d.Body == nil {
+		if d.Body == nil && !c.destructuredConsts[d.ID] {
 			// declare const 只有类型声明，没有初始化表达式；入口降低需要值。
 			c.report(d.Start, "cap.unsupported-declaration", "常量 %q 没有初始化表达式（ambient 声明），本阶段不支持", d.Name)
 			return
 		}
 		c.declaredType(d.Type, d.Start, "常量 %q ", d.Name, frontend.KindNumber, frontend.KindBoolean, frontend.KindString, frontend.KindObject, frontend.KindIntersection, frontend.KindArray, frontend.KindList, frontend.KindMap, frontend.KindSet, frontend.KindStringBuilder, frontend.KindBytes, frontend.KindError, frontend.KindPromise, frontend.KindGenerator, frontend.KindAsyncGenerator, frontend.KindTuple, frontend.KindUnion, frontend.KindFunction, frontend.KindConstructor)
-		if d.Body.Type != nil && d.Body.Type.Kind == frontend.KindVoid {
+		if d.Body != nil && d.Body.Type != nil && d.Body.Type.Kind == frontend.KindVoid {
 			c.report(d.Body.Start, "cap.void-value", "常量 %q 的初始值是 void 调用，没有可用的值", d.Name)
 		}
 	case frontend.DeclLocal, frontend.DeclLet:

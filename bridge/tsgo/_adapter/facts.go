@@ -440,8 +440,9 @@ func (b *factBuilder) lookup(sym *ast.Symbol) int {
 
 // deferredNode 是模块级语句在 Children 里的占位。
 type deferredNode struct {
-	index int
-	node  *ast.Node
+	index       int
+	node        *ast.Node
+	wrapVarStmt bool
 }
 
 // pending 记录一个已经登记、但函数体还没处理的声明。
@@ -512,6 +513,34 @@ func markDeepReadonly(t *factType) {
 	for i := range t.Members {
 		markDeepReadonly(&t.Members[i])
 	}
+}
+
+func factTypeContainsAny(t *factType) bool {
+	if t == nil {
+		return false
+	}
+	if t.Kind == "any" {
+		return true
+	}
+	if t.Element != nil && factTypeContainsAny(t.Element) {
+		return true
+	}
+	for i := range t.Elements {
+		if factTypeContainsAny(&t.Elements[i]) {
+			return true
+		}
+	}
+	for i := range t.Members {
+		if factTypeContainsAny(&t.Members[i]) {
+			return true
+		}
+	}
+	for i := range t.Properties {
+		if factTypeContainsAny(&t.Properties[i].Type) {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *factBuilder) collect(file *ast.SourceFile) {
@@ -611,6 +640,36 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 			constDecl := vk == "const"
 			exported := ast.HasSyntacticModifier(stmt, ast.ModifierFlagsExport)
 			for _, decl := range list.Declarations.Nodes {
+				if name := decl.AsVariableDeclaration().Name(); name != nil && ast.IsBindingPattern(name) {
+					kind := "const"
+					mutable := false
+					switch {
+					case ast.IsVarLet(decl):
+						kind = "module-let"
+						mutable = true
+					case !ast.IsVarConst(decl):
+						kind = "var"
+						mutable = true
+					}
+					declIDs, _ := b.declareTopLevelPatternBindings(name, kind, mutable, exported, "")
+					if constDecl {
+						index := len(module.Children)
+						module.Children = append(module.Children, factNode{})
+						deferred = append(deferred, deferredNode{index: index, node: decl, wrapVarStmt: true})
+					} else {
+						firstID := 0
+						if len(declIDs) > 0 {
+							firstID = declIDs[0]
+						}
+						module.Children = append(module.Children, factNode{
+							Kind:   "VariableStatement",
+							Start:  b.startOf(stmt),
+							Length: stmt.End() - b.startOf(stmt),
+							Decl:   firstID,
+						})
+					}
+					continue
+				}
 				item := b.declareVariable(decl, exported)
 				queue = append(queue, item)
 				if constDecl {
@@ -684,6 +743,30 @@ func (b *factBuilder) collect(file *ast.SourceFile) {
 		}
 	}
 	for _, item := range deferred {
+		if item.wrapVarStmt {
+			decl := item.node.AsVariableDeclaration()
+			if decl.Initializer != nil {
+				b.declareLocals(decl.Initializer)
+			}
+			b.declarePatternDefaultLocals(decl.Name())
+			if vdNode := b.bodyNode(item.node); vdNode != nil {
+				start := b.startOf(item.node)
+				length := item.node.End() - start
+				module.Children[item.index] = factNode{
+					Kind:   "VariableStatement",
+					Start:  start,
+					Length: length,
+					Children: []factNode{{
+						Kind:     "VariableDeclarationList",
+						Start:    start,
+						Length:   length,
+						Children: []factNode{*vdNode},
+					}},
+				}
+			}
+			b.walk(item.node)
+			continue
+		}
 		if ast.IsExportDeclaration(item.node) {
 			b.declareExport(item.node)
 			continue
@@ -912,6 +995,39 @@ func (b *factBuilder) collectModuleDeclaration(stmt *ast.Node, prefix []string, 
 					}
 					constDecl := vk == "const"
 					for _, decl := range list.Declarations.Nodes {
+						if name := decl.AsVariableDeclaration().Name(); name != nil && ast.IsBindingPattern(name) {
+							kind := "const"
+							mutable := false
+							switch {
+							case ast.IsVarLet(decl):
+								kind = "module-let"
+								mutable = true
+							case !ast.IsVarConst(decl):
+								kind = "var"
+								mutable = true
+							}
+							declIDs, exportedAny := b.declareTopLevelPatternBindings(name, kind, mutable, memberExported, nsPrefix)
+							if exportedAny {
+								hasValue = true
+							}
+							if constDecl {
+								index := len(module.Children)
+								module.Children = append(module.Children, factNode{})
+								*deferred = append(*deferred, deferredNode{index: index, node: decl, wrapVarStmt: true})
+							} else {
+								firstID := 0
+								if len(declIDs) > 0 {
+									firstID = declIDs[0]
+								}
+								module.Children = append(module.Children, factNode{
+									Kind:   "VariableStatement",
+									Start:  b.startOf(s),
+									Length: s.End() - b.startOf(s),
+									Decl:   firstID,
+								})
+							}
+							continue
+						}
 						prevExpLen := len(b.payload.Exports)
 						item := b.declareVariable(decl, memberExported)
 						d := &b.payload.Declarations[item.index]
@@ -2597,6 +2713,98 @@ func (b *factBuilder) declareLocals(node *ast.Node) {
 		b.declareLocals(child)
 		return false
 	})
+}
+
+func (b *factBuilder) declareTopLevelPatternBindings(pattern *ast.Node, kind string, mutable, exported bool, nsPrefix string) ([]int, bool) {
+	if pattern == nil {
+		return nil, false
+	}
+	var elements []*ast.Node
+	switch pattern.Kind {
+	case ast.KindObjectBindingPattern, ast.KindArrayBindingPattern:
+		if list := pattern.AsBindingPattern().Elements; list != nil {
+			elements = list.Nodes
+		}
+	default:
+		return nil, false
+	}
+	var ids []int
+	exportedAny := false
+	for _, elem := range elements {
+		if elem.Kind != ast.KindBindingElement {
+			continue
+		}
+		name := elem.Name()
+		if name == nil {
+			continue
+		}
+		if ast.IsBindingPattern(name) {
+			subIDs, subExp := b.declareTopLevelPatternBindings(name, kind, mutable, exported, nsPrefix)
+			ids = append(ids, subIDs...)
+			if subExp {
+				exportedAny = true
+			}
+			continue
+		}
+		if ast.IsIdentifier(name) {
+			typ := b.typeOf(b.checker.GetTypeAtLocation(name))
+			id := b.declare(b.checker.GetSymbolAtLocation(name))
+			declName := nsPrefix + name.Text()
+			b.payload.Declarations = append(b.payload.Declarations, factDeclaration{
+				ID:       id,
+				Module:   b.file.FileName(),
+				Exported: exported,
+				Kind:     kind,
+				Name:     declName,
+				Start:    b.startOf(elem),
+				Length:   elem.End() - b.startOf(elem),
+				Type:     &typ,
+				Mutable:  mutable,
+			})
+			if nsPrefix != "" {
+				b.namespaceDecls[id] = true
+			}
+			b.declNameNodes[name] = true
+			if exported {
+				b.payload.Exports = append(b.payload.Exports, factExport{
+					Name:   declName,
+					ID:     id,
+					Start:  b.startOf(elem),
+					Length: elem.End() - b.startOf(elem),
+				})
+				exportedAny = true
+			}
+			ids = append(ids, id)
+		}
+	}
+	return ids, exportedAny
+}
+
+func (b *factBuilder) declarePatternDefaultLocals(pattern *ast.Node) {
+	if pattern == nil {
+		return
+	}
+	var elements []*ast.Node
+	switch pattern.Kind {
+	case ast.KindObjectBindingPattern, ast.KindArrayBindingPattern:
+		if list := pattern.AsBindingPattern().Elements; list != nil {
+			elements = list.Nodes
+		}
+	default:
+		return
+	}
+	for _, elem := range elements {
+		if elem.Kind != ast.KindBindingElement {
+			continue
+		}
+		be := elem.AsBindingElement()
+		if be.Initializer != nil {
+			b.declareLocals(be.Initializer)
+		}
+		if name := elem.Name(); name != nil && ast.IsBindingPattern(name) {
+			b.declarePatternDefaultLocals(name)
+		}
+	}
 }
 
 func (b *factBuilder) declareVariable(node *ast.Node, exported bool) pending {
@@ -4476,7 +4684,7 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 		if ast.IsArrayLiteralExpression(node) {
 			if contextual := b.checker.GetContextualType(node, checker.ContextFlagsNone); contextual != nil {
 				candidate := b.typeOf(contextual)
-				if candidate.Kind == "array" || candidate.Kind == "tuple" {
+				if (candidate.Kind == "array" || candidate.Kind == "tuple") && !factTypeContainsAny(&candidate) {
 					typ = candidate
 				}
 			}

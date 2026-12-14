@@ -184,6 +184,54 @@ func (l *lowerer) checkInitTDZ(bodies []*frontend.Node, modules []string) error 
 					}
 				}
 				initialized[decl.ID] = true
+			case "VariableStatement":
+				for j := range stmt.Children {
+					list := &stmt.Children[j]
+					if list.Kind != "VariableDeclarationList" {
+						continue
+					}
+					for k := range list.Children {
+						dn := &list.Children[k]
+						if dn.Kind == "VariableDeclaration" && len(dn.Children) == 2 && (dn.Children[0].Kind == "ObjectBindingPattern" || dn.Children[0].Kind == "ArrayBindingPattern") {
+							if err := checkExpr(&dn.Children[1]); err != nil {
+								return err
+							}
+							var markPat func(p *frontend.Node) error
+							markPat = func(p *frontend.Node) error {
+								if p == nil {
+									return nil
+								}
+								if p.Kind == "BindingElement" {
+									for m := range p.Children {
+										ch := &p.Children[m]
+										if ch.Kind == "ObjectBindingPattern" || ch.Kind == "ArrayBindingPattern" {
+											if err := markPat(ch); err != nil {
+												return err
+											}
+										} else if err := checkExpr(ch); err != nil {
+											return err
+										}
+									}
+									if p.Decl != 0 {
+										if decl, ok := l.facts.Declaration(p.Decl); ok && decl.Kind == frontend.DeclConst {
+											initialized[decl.ID] = true
+										}
+									}
+									return nil
+								}
+								for m := range p.Children {
+									if err := markPat(&p.Children[m]); err != nil {
+										return err
+									}
+								}
+								return nil
+							}
+							if err := markPat(&dn.Children[0]); err != nil {
+								return err
+							}
+						}
+					}
+				}
 			case "ExpressionStatement":
 				if err := checkExpr(stmt); err != nil {
 					return err

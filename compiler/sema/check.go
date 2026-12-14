@@ -1202,6 +1202,11 @@ func (c *checker) effectiveType(n *frontend.Node, env map[int]*frontend.Type) *f
 			return inner
 		}
 	}
+	if n.Kind == "ObjectLiteralExpression" && len(n.Children) > 0 {
+		if synth := c.effectiveObjectLiteralType(n, env); synth != nil {
+			return synth
+		}
+	}
 	if n.Kind == "PropertyAccessExpression" && len(n.Children) == 1 && n.Name != "" {
 		if baseType := c.effectiveType(&n.Children[0], env); baseType != nil && c.hasReadonlyPart(baseType) {
 			if base, err := c.eval.Evaluate(baseType); err == nil && base != nil && base.Kind == frontend.KindObject {
@@ -1826,6 +1831,13 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 						merged.Assigned[id] = true
 					}
 				}
+				for id := range finallyMutated {
+					if reads, ok := finallyState.ClosureReads[id]; ok {
+						merged.ClosureReads[id] = reads
+					} else {
+						delete(merged.ClosureReads, id)
+					}
+				}
 				merged.Reachable = afterTryCatch.Reachable && finallyState.Reachable
 				state.CopyFrom(merged)
 				return
@@ -1936,6 +1948,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			bodyState := loopState.Clone()
 			bodyState.Types, _ = c.extractNarrowings(&n.Children[0], loopState.Types)
 			c.checkNode(&n.Children[1], expectedRet, isAsync, bodyState)
+			state.ClosureReads = mergeClosureReads(state.ClosureReads, bodyState.ClosureReads)
 		} else if n.Kind == "DoStatement" && len(n.Children) >= 2 {
 			// do { body } while (cond) 至少执行一次 body：若 body 内无提前 break 且必然赋值，则外层必然已赋值。
 			bodyState := loopState.Clone()
@@ -1947,6 +1960,9 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 						state.Assigned[id] = true
 					}
 				}
+				state.ClosureReads = bodyState.Clone().ClosureReads
+			} else {
+				state.ClosureReads = mergeClosureReads(state.ClosureReads, bodyState.ClosureReads)
 			}
 		} else if n.Kind == "ForStatement" {
 			if fInit, fCond, fUpdate, fBody, ok := frontend.ParseForParts(n); ok {
@@ -1965,10 +1981,12 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				if fUpdate != nil {
 					c.checkNode(fUpdate, expectedRet, isAsync, bodyState)
 				}
+				state.ClosureReads = mergeClosureReads(loopState.ClosureReads, bodyState.ClosureReads)
 			} else {
 				for i := range n.Children {
 					c.checkNode(&n.Children[i], expectedRet, isAsync, loopState)
 				}
+				state.ClosureReads = mergeClosureReads(state.ClosureReads, loopState.ClosureReads)
 			}
 		} else {
 			for i := range n.Children {
@@ -1977,12 +1995,20 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				}
 				c.checkNode(&n.Children[i], expectedRet, isAsync, loopState)
 			}
+			state.ClosureReads = mergeClosureReads(state.ClosureReads, loopState.ClosureReads)
 		}
 		// 循环结束后保守失效循环内可能被改写的变量缩窄。
 		for id := range mutated {
 			c.invalidateFlow(env, id)
 		}
 		return
+	case "ParenthesizedExpression":
+		if len(n.Children) == 1 {
+			c.pendingClosure = nil
+			c.checkNode(&n.Children[0], expectedRet, isAsync, state)
+			c.pendingClosure = c.exprClosureReads(&n.Children[0], state, c.pendingClosure)
+			return
+		}
 	case "ConditionalExpression":
 		if len(n.Children) == 3 {
 			c.checkNode(&n.Children[0], expectedRet, isAsync, state)
@@ -1991,23 +2017,40 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			thenState.Types = thenEnv
 			elseState := state.Clone()
 			elseState.Types = elseEnv
+			c.pendingClosure = nil
 			c.checkNode(&n.Children[1], expectedRet, isAsync, thenState)
+			thenReads := c.exprClosureReads(&n.Children[1], thenState, c.pendingClosure)
+			c.pendingClosure = nil
 			c.checkNode(&n.Children[2], expectedRet, isAsync, elseState)
+			elseReads := c.exprClosureReads(&n.Children[2], elseState, c.pendingClosure)
+			c.pendingClosure = appendUniqueReads(append([]UnassignedRead(nil), thenReads...), elseReads)
 			return
 		}
 	case "BinaryExpression":
 		if n.Op == "&&" && len(n.Children) == 2 {
+			c.pendingClosure = nil
 			c.checkNode(&n.Children[0], expectedRet, isAsync, state)
+			lhsReads := c.exprClosureReads(&n.Children[0], state, c.pendingClosure)
 			thenState := state.Clone()
 			thenState.Types, _ = c.extractNarrowings(&n.Children[0], env)
+			c.pendingClosure = nil
 			c.checkNode(&n.Children[1], expectedRet, isAsync, thenState)
+			rhsReads := c.exprClosureReads(&n.Children[1], thenState, c.pendingClosure)
+			c.pendingClosure = appendUniqueReads(append([]UnassignedRead(nil), lhsReads...), rhsReads)
 			return
 		}
-		if n.Op == "||" && len(n.Children) == 2 {
+		if (n.Op == "||" || n.Op == "??") && len(n.Children) == 2 {
+			c.pendingClosure = nil
 			c.checkNode(&n.Children[0], expectedRet, isAsync, state)
+			lhsReads := c.exprClosureReads(&n.Children[0], state, c.pendingClosure)
 			elseState := state.Clone()
-			_, elseState.Types = c.extractNarrowings(&n.Children[0], env)
+			if n.Op == "||" {
+				_, elseState.Types = c.extractNarrowings(&n.Children[0], env)
+			}
+			c.pendingClosure = nil
 			c.checkNode(&n.Children[1], expectedRet, isAsync, elseState)
+			rhsReads := c.exprClosureReads(&n.Children[1], elseState, c.pendingClosure)
+			c.pendingClosure = appendUniqueReads(append([]UnassignedRead(nil), lhsReads...), rhsReads)
 			return
 		}
 		if isAssignOperator(n.Op) && len(n.Children) >= 2 {
@@ -2312,6 +2355,8 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 					}
 				} else if !c.eval.AssignableTo(got, expectedRet) {
 					c.report(n.Start, "sema.type-mismatch", "返回值类型 %s 不能赋值给声明返回类型 %s", got.String(), expectedRet.String())
+				} else {
+					c.checkReadonlyDrop(n.Start, got, expectedRet)
 				}
 			}
 		}
@@ -2550,74 +2595,374 @@ func (c *checker) premarkBlockTDZAndHoisted(stmts []frontend.Node, state *FlowSt
 			}
 		}
 	}
-	// 2. 预收集同块提升 FunctionDeclaration 对未赋值变量的直接及传递读取。
+	// 2. 基于函数体控制流预收集同块提升 FunctionDeclaration「必须由调用者先初始化」的外部变量。
+	type hoistedCallSite struct {
+		callee   int
+		assigned map[int]bool
+	}
 	type fnEntry struct {
 		id    int
 		node  *frontend.Node
-		calls map[int]bool
+		calls []hoistedCallSite
 	}
 	var fns []fnEntry
 	fnIDs := make(map[int]bool)
 	for i := range stmts {
 		st := &stmts[i]
 		if st.Kind == "FunctionDeclaration" && st.Decl > 0 {
-			fns = append(fns, fnEntry{id: st.Decl, node: st, calls: make(map[int]bool)})
+			fns = append(fns, fnEntry{id: st.Decl, node: st})
 			fnIDs[st.Decl] = true
 		}
 	}
 	if len(fns) == 0 {
 		return
 	}
+	trackedUnassigned := make(map[int]bool)
+	for id, assigned := range state.Assigned {
+		if !assigned {
+			trackedUnassigned[id] = true
+		}
+	}
+	cloneBoolMap := func(m map[int]bool) map[int]bool {
+		out := make(map[int]bool, len(m))
+		for k, v := range m {
+			if v {
+				out[k] = true
+			}
+		}
+		return out
+	}
+	intersectBoolMap := func(a, b map[int]bool) map[int]bool {
+		out := make(map[int]bool)
+		for k, va := range a {
+			if va && b[k] {
+				out[k] = true
+			}
+		}
+		return out
+	}
 	for idx := range fns {
 		var direct []UnassignedRead
-		var walk func(x *frontend.Node)
-		walk = func(x *frontend.Node) {
+		var calls []hoistedCallSite
+		selfID := fns[idx].id
+		var walkExpr func(x *frontend.Node, assigned map[int]bool)
+		var walkStmt func(x *frontend.Node, assigned map[int]bool) bool
+		walkExpr = func(x *frontend.Node, assigned map[int]bool) {
 			if x == nil {
 				return
 			}
-			if x.Kind == "BinaryExpression" && x.Op == "=" && len(x.Children) == 2 && x.Children[0].Kind == "Identifier" && x.Children[0].Target > 0 {
-				walk(&x.Children[1])
+			switch x.Kind {
+			case "ArrowFunction", "FunctionExpression", "FunctionDeclaration":
+				// 嵌套闭包内部赋值不会让外层函数必然赋值，但读取仍沿用外层当前已赋值集合。
+				sub := cloneBoolMap(assigned)
+				for i := range x.Children {
+					walkStmt(&x.Children[i], sub)
+				}
+				return
+			case "BinaryExpression":
+				if x.Op == "=" && len(x.Children) == 2 {
+					walkExpr(&x.Children[1], assigned)
+					if x.Children[0].Kind == "Identifier" && x.Children[0].Target > 0 {
+						assigned[x.Children[0].Target] = true
+						return
+					}
+					walkExpr(&x.Children[0], assigned)
+					return
+				}
+				if (x.Op == "&&" || x.Op == "||" || x.Op == "??") && len(x.Children) == 2 {
+					walkExpr(&x.Children[0], assigned)
+					rhsA := cloneBoolMap(assigned)
+					walkExpr(&x.Children[1], rhsA)
+					return
+				}
+			case "ConditionalExpression":
+				if len(x.Children) == 3 {
+					walkExpr(&x.Children[0], assigned)
+					thenA := cloneBoolMap(assigned)
+					walkExpr(&x.Children[1], thenA)
+					elseA := cloneBoolMap(assigned)
+					walkExpr(&x.Children[2], elseA)
+					merged := intersectBoolMap(thenA, elseA)
+					for k := range assigned {
+						delete(assigned, k)
+					}
+					for k, v := range merged {
+						assigned[k] = v
+					}
+					return
+				}
+			case "Identifier":
+				if x.Target > 0 {
+					if fnIDs[x.Target] && x.Target != selfID {
+						calls = append(calls, hoistedCallSite{callee: x.Target, assigned: cloneBoolMap(assigned)})
+					}
+					if trackedUnassigned[x.Target] && !assigned[x.Target] {
+						direct = appendUniqueReads(direct, []UnassignedRead{{Target: x.Target, Name: x.Name, Start: x.Start}})
+					}
+				}
 				return
 			}
-			if x.Kind == "Identifier" && x.Target > 0 {
-				if fnIDs[x.Target] && x.Target != fns[idx].id {
-					fns[idx].calls[x.Target] = true
-				}
-				if assigned, tracked := state.Assigned[x.Target]; tracked && !assigned {
-					direct = append(direct, UnassignedRead{Target: x.Target, Name: x.Name, Start: x.Start})
-				}
-			}
 			for i := range x.Children {
-				walk(&x.Children[i])
+				walkExpr(&x.Children[i], assigned)
 			}
 		}
-		walk(fns[idx].node)
+		walkStmt = func(x *frontend.Node, assigned map[int]bool) bool {
+			if x == nil {
+				return false
+			}
+			switch x.Kind {
+			case "Block":
+				for i := range x.Children {
+					if walkStmt(&x.Children[i], assigned) {
+						return true
+					}
+				}
+				return false
+			case "IfStatement":
+				if len(x.Children) >= 2 {
+					walkExpr(&x.Children[0], assigned)
+					thenA := cloneBoolMap(assigned)
+					thenTerm := walkStmt(&x.Children[1], thenA)
+					elseA := cloneBoolMap(assigned)
+					elseTerm := false
+					if len(x.Children) >= 3 {
+						elseTerm = walkStmt(&x.Children[2], elseA)
+					}
+					if thenTerm && elseTerm {
+						return true
+					}
+					var next map[int]bool
+					switch {
+					case thenTerm:
+						next = elseA
+					case elseTerm:
+						next = thenA
+					default:
+						next = intersectBoolMap(thenA, elseA)
+					}
+					for k := range assigned {
+						delete(assigned, k)
+					}
+					for k, v := range next {
+						assigned[k] = v
+					}
+					return false
+				}
+			case "WhileStatement":
+				if len(x.Children) >= 2 {
+					walkExpr(&x.Children[0], assigned)
+					bodyA := cloneBoolMap(assigned)
+					walkStmt(&x.Children[1], bodyA)
+					return false
+				}
+			case "DoStatement":
+				if len(x.Children) >= 2 {
+					bodyA := cloneBoolMap(assigned)
+					term := walkStmt(&x.Children[0], bodyA)
+					walkExpr(&x.Children[1], bodyA)
+					if !containsSwitchBreak([]frontend.Node{x.Children[0]}) {
+						for k, v := range bodyA {
+							if v {
+								assigned[k] = true
+							}
+						}
+					}
+					return term
+				}
+			case "ForStatement":
+				if fInit, fCond, fUpdate, fBody, ok := frontend.ParseForParts(x); ok {
+					if fInit != nil {
+						walkStmt(fInit, assigned)
+					}
+					if fCond != nil {
+						walkExpr(fCond, assigned)
+					}
+					bodyA := cloneBoolMap(assigned)
+					if fBody != nil {
+						walkStmt(fBody, bodyA)
+					}
+					if fUpdate != nil {
+						walkExpr(fUpdate, bodyA)
+					}
+					return false
+				}
+			case "ForOfStatement", "ForInStatement":
+				bodyA := cloneBoolMap(assigned)
+				for i := range x.Children {
+					walkStmt(&x.Children[i], bodyA)
+				}
+				return false
+			case "TryStatement":
+				if len(x.Children) >= 1 {
+					tryA := cloneBoolMap(assigned)
+					walkStmt(&x.Children[0], tryA)
+					for i := 1; i < len(x.Children); i++ {
+						ch := &x.Children[i]
+						if ch.Kind == "CatchClause" {
+							catchA := cloneBoolMap(assigned)
+							walkStmt(ch, catchA)
+						} else {
+							walkStmt(ch, assigned)
+						}
+					}
+					return false
+				}
+			case "SwitchStatement":
+				if len(x.Children) >= 1 {
+					walkExpr(&x.Children[0], assigned)
+					for i := 1; i < len(x.Children); i++ {
+						caseA := cloneBoolMap(assigned)
+						walkStmt(&x.Children[i], caseA)
+					}
+					return false
+				}
+			case "ReturnStatement", "ThrowStatement":
+				for i := range x.Children {
+					walkExpr(&x.Children[i], assigned)
+				}
+				return true
+			default:
+				walkExpr(x, assigned)
+				return false
+			}
+			return false
+		}
+		assigned := make(map[int]bool)
+		for i := range fns[idx].node.Children {
+			walkStmt(&fns[idx].node.Children[i], assigned)
+		}
+		fns[idx].calls = calls
 		if len(direct) > 0 {
 			state.ClosureReads[fns[idx].id] = direct
 		}
 	}
-	// 传递闭合：若提升函数 A 调用提升函数 B，A 继承 B 的未赋值读取需求。
+	// 传递闭合：若提升函数 A 调用提升函数 B，仅继承在调用点尚未被 A 必然赋值的外部变量需求。
 	changed := true
 	for changed {
 		changed = false
 		for _, f := range fns {
-			for calleeID := range f.calls {
-				for _, r := range state.ClosureReads[calleeID] {
-					dup := false
-					for _, ex := range state.ClosureReads[f.id] {
-						if ex.Target == r.Target && ex.Start == r.Start {
-							dup = true
-							break
-						}
+			for _, cs := range f.calls {
+				for _, r := range state.ClosureReads[cs.callee] {
+					if cs.assigned[r.Target] {
+						continue
 					}
-					if !dup {
-						state.ClosureReads[f.id] = append(state.ClosureReads[f.id], r)
+					before := len(state.ClosureReads[f.id])
+					state.ClosureReads[f.id] = appendUniqueReads(state.ClosureReads[f.id], []UnassignedRead{r})
+					if len(state.ClosureReads[f.id]) > before {
 						changed = true
 					}
 				}
 			}
 		}
 	}
+}
+
+func appendUniqueReads(dst, src []UnassignedRead) []UnassignedRead {
+	for _, r := range src {
+		dup := false
+		for _, ex := range dst {
+			if ex.Target == r.Target && ex.Start == r.Start {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			dst = append(dst, r)
+		}
+	}
+	return dst
+}
+
+func (c *checker) exprClosureReads(n *frontend.Node, state *FlowState, pending []UnassignedRead) []UnassignedRead {
+	if len(pending) > 0 {
+		return pending
+	}
+	if n != nil && n.Kind == "Identifier" && n.Target > 0 && state != nil {
+		return state.ClosureReads[n.Target]
+	}
+	return nil
+}
+
+func (c *checker) effectiveObjectLiteralType(n *frontend.Node, env map[int]*frontend.Type) *frontend.Type {
+	type propSlot struct {
+		name string
+		typ  frontend.Type
+	}
+	var order []string
+	slots := make(map[string]propSlot)
+	setProp := func(name string, t *frontend.Type) {
+		if name == "" || t == nil {
+			return
+		}
+		if _, exists := slots[name]; !exists {
+			order = append(order, name)
+		}
+		slots[name] = propSlot{name: name, typ: *t}
+	}
+	for i := range n.Children {
+		ch := &n.Children[i]
+		switch ch.Kind {
+		case "SpreadAssignment":
+			if len(ch.Children) != 1 {
+				continue
+			}
+			srcType := c.effectiveType(&ch.Children[0], env)
+			if srcType == nil {
+				continue
+			}
+			srcObj, err := c.eval.Evaluate(srcType)
+			if err != nil || srcObj == nil || srcObj.Kind != frontend.KindObject {
+				continue
+			}
+			for j := range srcObj.Properties {
+				sp := &srcObj.Properties[j]
+				// 浅展开可使外层属性可写，但共享子对象的只读约束必须完整保留。
+				setProp(sp.Name, &sp.Type)
+			}
+		case "PropertyAssignment":
+			if len(ch.Children) == 1 {
+				setProp(ch.Name, c.effectiveType(&ch.Children[0], env))
+			}
+		case "ShorthandPropertyAssignment":
+			var vt *frontend.Type
+			if len(ch.Children) == 1 {
+				vt = c.effectiveType(&ch.Children[0], env)
+			} else if ch.Target > 0 {
+				if t, ok := env[ch.Target]; ok && t != nil {
+					vt = t
+				} else if t, ok := c.moduleTypes[ch.Target]; ok && t != nil {
+					vt = t
+				} else if d, ok := c.decls[ch.Target]; ok && d.Type != nil {
+					vt = d.Type
+				}
+			}
+			if vt == nil {
+				vt = ch.Type
+			}
+			setProp(ch.Name, vt)
+		}
+	}
+	hasNestedReadonly := false
+	for _, name := range order {
+		s := slots[name]
+		if c.hasReadonlyPart(&s.typ) {
+			hasNestedReadonly = true
+			break
+		}
+	}
+	if !hasNestedReadonly {
+		return nil
+	}
+	props := make([]frontend.Property, 0, len(order))
+	for _, name := range order {
+		s := slots[name]
+		props = append(props, frontend.Property{
+			Name:     name,
+			Type:     s.typ,
+			Readonly: false,
+		})
+	}
+	return &frontend.Type{Kind: frontend.KindObject, Properties: props}
 }
 
 func (c *checker) verifyClosureReads(reads []UnassignedRead, state *FlowState) {
@@ -2673,18 +3018,54 @@ func (c *checker) hasReadonlyPart(t *frontend.Type) bool {
 }
 
 func (c *checker) checkReadonlyDrop(start int, src, dst *frontend.Type) {
+	if msg, dropped := c.findReadonlyDrop(src, dst); dropped {
+		c.report(start, "sema.readonly-assign", "%s", msg)
+	}
+}
+
+func (c *checker) findReadonlyDrop(src, dst *frontend.Type) (string, bool) {
 	if src == nil || dst == nil || !c.hasReadonlyPart(src) {
-		return
+		return "", false
 	}
 	uSrc, err1 := c.eval.Evaluate(src)
 	uDst, err2 := c.eval.Evaluate(dst)
 	if err1 != nil || err2 != nil || uSrc == nil || uDst == nil {
-		return
+		return "", false
+	}
+	if uSrc.Kind == frontend.KindUnion {
+		for i := range uSrc.Members {
+			if msg, dropped := c.findReadonlyDrop(&uSrc.Members[i], uDst); dropped {
+				return msg, true
+			}
+		}
+		return "", false
+	}
+	if uDst.Kind == frontend.KindUnion {
+		matchedAny := false
+		firstMsg := ""
+		for i := range uDst.Members {
+			m := &uDst.Members[i]
+			if !c.eval.AssignableTo(uSrc, m) {
+				continue
+			}
+			matchedAny = true
+			msg, dropped := c.findReadonlyDrop(uSrc, m)
+			if !dropped {
+				return "", false
+			}
+			if firstMsg == "" {
+				firstMsg = msg
+			}
+		}
+		if matchedAny && firstMsg != "" {
+			return firstMsg, true
+		}
+		return "", false
 	}
 	switch uSrc.Kind {
 	case frontend.KindObject:
 		if uDst.Kind != frontend.KindObject {
-			return
+			return "", false
 		}
 		srcProps := make(map[string]*frontend.Property, len(uSrc.Properties))
 		for i := range uSrc.Properties {
@@ -2697,30 +3078,41 @@ func (c *checker) checkReadonlyDrop(start int, src, dst *frontend.Type) {
 				continue
 			}
 			if sp.Readonly && !dp.Readonly {
-				c.report(start, "sema.readonly-assign", "不能将包含只读属性 %q 的值传递给可变目标类型", dp.Name)
-				return
+				return fmt.Sprintf("不能将包含只读属性 %q 的值传递给可变目标类型", dp.Name), true
 			}
-			c.checkReadonlyDrop(start, &sp.Type, &dp.Type)
+			if msg, dropped := c.findReadonlyDrop(&sp.Type, &dp.Type); dropped {
+				return msg, true
+			}
 		}
 	case frontend.KindArray:
 		if uDst.Kind == frontend.KindArray {
 			if uSrc.ReadonlyMod == "readonly" && uDst.ReadonlyMod != "readonly" {
-				c.report(start, "sema.readonly-assign", "不能将只读数组传递给可变数组目标类型")
-				return
+				return "不能将只读数组传递给可变数组目标类型", true
 			}
-			c.checkReadonlyDrop(start, uSrc.Element, uDst.Element)
+			return c.findReadonlyDrop(uSrc.Element, uDst.Element)
 		}
 	case frontend.KindTuple:
 		if uDst.Kind == frontend.KindTuple {
 			if uSrc.ReadonlyMod == "readonly" && uDst.ReadonlyMod != "readonly" {
-				c.report(start, "sema.readonly-assign", "不能将只读元组传递给可变元组目标类型")
-				return
+				return "不能将只读元组传递给可变元组目标类型", true
 			}
 			for i := 0; i < len(uSrc.Elements) && i < len(uDst.Elements); i++ {
-				c.checkReadonlyDrop(start, &uSrc.Elements[i], &uDst.Elements[i])
+				if msg, dropped := c.findReadonlyDrop(&uSrc.Elements[i], &uDst.Elements[i]); dropped {
+					return msg, true
+				}
+			}
+		} else if uDst.Kind == frontend.KindArray {
+			if uSrc.ReadonlyMod == "readonly" && uDst.ReadonlyMod != "readonly" {
+				return "不能将只读元组传递给可变数组目标类型", true
+			}
+			for i := range uSrc.Elements {
+				if msg, dropped := c.findReadonlyDrop(&uSrc.Elements[i], uDst.Element); dropped {
+					return msg, true
+				}
 			}
 		}
 	}
+	return "", false
 }
 
 func (c *checker) checkElementWritable(start int, elemAccess *frontend.Node, env map[int]*frontend.Type) {

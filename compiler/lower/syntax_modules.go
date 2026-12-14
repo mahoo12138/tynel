@@ -140,7 +140,7 @@ func (l *lowerer) lowerBindingPattern(pat *frontend.Node, src *nir.Expr, srcID i
 			}
 			if elem.Op == "..." {
 				decl, ok := l.facts.Declaration(elem.Decl)
-				if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) || decl.Type == nil {
+				if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet && decl.Kind != frontend.DeclConst) || decl.Type == nil {
 					return nil, l.fail(elem.Start, "lower.bad-declaration", "对象剩余属性 (...rest) 缺少声明或类型")
 				}
 				wantID, err := l.valueTypeID(decl.Type)
@@ -155,7 +155,7 @@ func (l *lowerer) lowerBindingPattern(pat *frontend.Node, src *nir.Expr, srcID i
 				fields := make([]nir.ObjectField, 0, len(restDef.Properties))
 				for j := range restDef.Properties {
 					rp := &restDef.Properties[j]
-					if isHiddenAccessorField(rp.Name) {
+					if l.isHiddenAccessorField(wantID, rp.Name) {
 						uName := l.tempName()
 						l.addTempBinding(sc, uName, rp.Type, pos)
 						out = append(out, nir.Stmt{
@@ -635,12 +635,12 @@ func (l *lowerer) lowerBindingElement(elem *frontend.Node, val *nir.Expr, valID 
 		return append(out, subStmts...), nil
 	}
 	decl, ok := l.facts.Declaration(elem.Decl)
-	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet) {
+	if !ok || (decl.Kind != frontend.DeclLocal && decl.Kind != frontend.DeclLet && decl.Kind != frontend.DeclConst) {
 		return nil, l.fail(elem.Start, "lower.bad-declaration", "解构叶绑定缺少声明")
 	}
 	wantID, err := l.valueTypeID(decl.Type)
 	if err != nil {
-		return nil, l.fail(decl.Start, "lower.bad-type", "解构局部值 %q：%v", decl.Name, err)
+		return nil, l.fail(decl.Start, "lower.bad-type", "解构值 %q：%v", decl.Name, err)
 	}
 	if curID != wantID {
 		if l.types.isUnionMember(wantID, curID) {
@@ -658,6 +658,16 @@ func (l *lowerer) lowerBindingElement(elem *frontend.Node, val *nir.Expr, valID 
 			out = append(out, wPre...)
 			curVal = rewrapped
 		}
+	}
+	if decl.Kind == frontend.DeclConst {
+		name, exists := l.globals[decl.ID]
+		if !exists {
+			name = decl.Name
+			l.globals[decl.ID] = name
+		}
+		out = append(out, nir.Stmt{Op: nir.OpSetGlobal, Name: name, Value: curVal, Pos: l.pos(elem.Start)})
+		l.initializedGlobals[decl.ID] = true
+		return out, nil
 	}
 	if decl.Kind == frontend.DeclLet && l.boxedDecls[decl.ID] {
 		nirName := l.uniqueLocalName(decl.Name)

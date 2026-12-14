@@ -315,6 +315,7 @@ type lowerer struct {
 	thisType              int
 	objLitGetters         map[int]map[string]objAccessorSlot
 	objLitSetters         map[int]map[string]objAccessorSlot
+	objLitHiddenFields    map[int]map[string]bool
 	enumParams            map[int]map[string]string
 	usedLocals            map[string]bool
 	usedLocalsStack       []map[string]bool
@@ -785,6 +786,48 @@ func (l *lowerer) registerGlobals(body *frontend.Node, module, prefix string) ([
 			}
 			continue
 		}
+		if stmt.Kind == "VariableStatement" {
+			var walkPat func(n *frontend.Node) error
+			walkPat = func(n *frontend.Node) error {
+				if n == nil {
+					return nil
+				}
+				if n.Kind == "BindingElement" && n.Decl != 0 {
+					decl, ok := l.facts.Declaration(n.Decl)
+					if !ok || decl.Kind != frontend.DeclConst {
+						return nil
+					}
+					if _, exists := l.globals[decl.ID]; exists {
+						return l.fail(n.Start, "lower.duplicate-const", "常量 %q 重复定义", decl.Name)
+					}
+					if decl.Type == nil {
+						return l.fail(n.Start, "lower.bad-type", "常量 %q 缺少类型摘要", decl.Name)
+					}
+					wantID, err := l.valueTypeID(decl.Type)
+					if err != nil {
+						return l.fail(n.Start, "lower.bad-type", "常量 %q：%v", decl.Name, err)
+					}
+					name := prefix + decl.Name
+					l.globals[decl.ID] = name
+					l.reserved[name] = true
+					out = append(out, nir.Global{Name: name, Type: wantID, Pos: l.pos(n.Start)})
+					return nil
+				}
+				for j := range n.Children {
+					ch := &n.Children[j]
+					if ch.Kind == "VariableDeclarationList" || ch.Kind == "VariableDeclaration" || ch.Kind == "ObjectBindingPattern" || ch.Kind == "ArrayBindingPattern" || ch.Kind == "BindingElement" {
+						if err := walkPat(ch); err != nil {
+							return err
+						}
+					}
+				}
+				return nil
+			}
+			if err := walkPat(stmt); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if stmt.Kind != "Const" {
 			continue
 		}
@@ -882,7 +925,7 @@ func (l *lowerer) initBody(body *frontend.Node, module string, sc *scope, prefix
 			out = append(out, pre...)
 			out = append(out, nir.Stmt{Op: nir.OpSetGlobal, Name: name, Value: value, Pos: l.pos(stmt.Start)})
 			l.initializedGlobals[decl.ID] = true
-		case "ExpressionStatement", "IfStatement", "WhileStatement", "DoStatement",
+		case "VariableStatement", "ExpressionStatement", "IfStatement", "WhileStatement", "DoStatement",
 			"ForStatement", "ForOfStatement", "ForInStatement", "LabeledStatement", "Block":
 			s, err := l.statement(stmt, sc)
 			if err != nil {

@@ -191,6 +191,41 @@ func (c *checker) checkModuleConstTDZ() {
 				checkInitExpr(decl.Body, make(map[int]bool))
 			}
 			initialized[decl.ID] = true
+		case "VariableStatement":
+			if list := variableList(stmt); list != nil {
+				for j := range list.Children {
+					dn := &list.Children[j]
+					if dn.Kind == "VariableDeclaration" && len(dn.Children) == 2 && (dn.Children[0].Kind == "ObjectBindingPattern" || dn.Children[0].Kind == "ArrayBindingPattern") {
+						checkInitExpr(&dn.Children[1], make(map[int]bool))
+						var markPat func(p *frontend.Node)
+						markPat = func(p *frontend.Node) {
+							if p == nil {
+								return
+							}
+							if p.Kind == "BindingElement" {
+								for k := range p.Children {
+									ch := &p.Children[k]
+									if ch.Kind == "ObjectBindingPattern" || ch.Kind == "ArrayBindingPattern" {
+										markPat(ch)
+									} else {
+										checkInitExpr(ch, make(map[int]bool))
+									}
+								}
+								if p.Decl != 0 {
+									if decl, ok := c.facts.Declaration(p.Decl); ok && decl.Kind == frontend.DeclConst {
+										initialized[decl.ID] = true
+									}
+								}
+								return
+							}
+							for k := range p.Children {
+								markPat(&p.Children[k])
+							}
+						}
+						markPat(&dn.Children[0])
+					}
+				}
+			}
 		case "ExpressionStatement", "IfStatement", "WhileStatement", "DoStatement",
 			"ForStatement", "ForOfStatement", "ForInStatement", "LabeledStatement", "Block":
 			checkInitExpr(stmt, make(map[int]bool))

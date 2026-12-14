@@ -1,14 +1,36 @@
 package lower
 
 import (
-	"strings"
+	"fmt"
 
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 	"github.com/Mahoo12138/tynel/compiler/nir"
 )
 
-func isHiddenAccessorField(name string) bool {
-	return strings.HasPrefix(name, "$get_") || strings.HasPrefix(name, "$set_")
+func (l *lowerer) isHiddenAccessorField(typeID int, name string) bool {
+	if l == nil || l.objLitHiddenFields == nil {
+		return false
+	}
+	return l.objLitHiddenFields[typeID][name]
+}
+
+func (l *lowerer) allocHiddenAccessorFieldName(typeID int, base string) string {
+	def := l.types.objectDef(typeID)
+	used := make(map[string]bool)
+	if def != nil {
+		for i := range def.Properties {
+			used[def.Properties[i].Name] = true
+		}
+	}
+	if !used[base] {
+		return base
+	}
+	for idx := 1; ; idx++ {
+		cand := fmt.Sprintf("%s$%d", base, idx)
+		if !used[cand] {
+			return cand
+		}
+	}
 }
 
 type objAccessorSlot struct {
@@ -203,9 +225,22 @@ func (l *lowerer) scanObjectLiteralAccessors(roots []*frontend.Node) {
 
 func (l *lowerer) registerObjLitAccessorSlot(typeID int, propName string, isGetter bool, fnTypeID, valTypeID int) objAccessorSlot {
 	optFnType := l.types.unionWithUndefined(fnTypeID)
+	markHidden := func(fieldName string) {
+		if l.objLitHiddenFields == nil {
+			l.objLitHiddenFields = make(map[int]map[string]bool)
+		}
+		if l.objLitHiddenFields[typeID] == nil {
+			l.objLitHiddenFields[typeID] = make(map[string]bool)
+		}
+		l.objLitHiddenFields[typeID][fieldName] = true
+	}
 	if isGetter {
-		fieldName := "$get_" + propName
+		if existing, ok := l.objLitGetters[typeID][propName]; ok {
+			return existing
+		}
+		fieldName := l.allocHiddenAccessorFieldName(typeID, "$get_"+propName)
 		l.types.ensureOptionalObjectField(typeID, fieldName, optFnType)
+		markHidden(fieldName)
 		if l.objLitGetters == nil {
 			l.objLitGetters = make(map[int]map[string]objAccessorSlot)
 		}
@@ -216,8 +251,12 @@ func (l *lowerer) registerObjLitAccessorSlot(typeID int, propName string, isGett
 		l.objLitGetters[typeID][propName] = slot
 		return slot
 	}
-	fieldName := "$set_" + propName
+	if existing, ok := l.objLitSetters[typeID][propName]; ok {
+		return existing
+	}
+	fieldName := l.allocHiddenAccessorFieldName(typeID, "$set_"+propName)
 	l.types.ensureOptionalObjectField(typeID, fieldName, optFnType)
+	markHidden(fieldName)
 	if l.objLitSetters == nil {
 		l.objLitSetters = make(map[int]map[string]objAccessorSlot)
 	}
@@ -598,9 +637,9 @@ func (l *lowerer) objectLiteralWithMethodsOrAccessors(n *frontend.Node, typeID i
 				Pos:    cPos,
 			})
 		case "GetAccessor":
-			seen[child.Name] = true
-			seen["$get_"+child.Name] = true
 			slot := getterSlots[child.Name]
+			seen[child.Name] = true
+			seen[slot.field] = true
 			getterVal, getterPre, err := l.liftArrow(child, sc, depth+1)
 			if err != nil {
 				return nil, nil, err
@@ -625,9 +664,9 @@ func (l *lowerer) objectLiteralWithMethodsOrAccessors(n *frontend.Node, typeID i
 				},
 			)
 		case "SetAccessor":
-			seen[child.Name] = true
-			seen["$set_"+child.Name] = true
 			slot := setterSlots[child.Name]
+			seen[child.Name] = true
+			seen[slot.field] = true
 			setterVal, setterPre, err := l.liftArrow(child, sc, depth+1)
 			if err != nil {
 				return nil, nil, err

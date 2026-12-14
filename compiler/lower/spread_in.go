@@ -539,20 +539,43 @@ func (l *lowerer) objectLiteralSpreadAs(n *frontend.Node, typeID int, def *nir.T
 			srcName := l.tempName()
 			pre = append(pre, l.emitTemp(sc, srcName, srcVal, pos, srcID))
 
+			srcPropByName := make(map[string]*nir.TypeProperty, len(srcDef.Properties))
 			for j := range srcDef.Properties {
 				sp := &srcDef.Properties[j]
-				if isHiddenAccessorField(sp.Name) {
+				if l.isHiddenAccessorField(srcID, sp.Name) {
 					continue
 				}
-				prop := props[sp.Name]
-				if prop == nil {
+				srcPropByName[sp.Name] = sp
+			}
+			// 按源对象类型的源码声明/枚举顺序读取属性，而非 NIR 规范化排序后的物理布局顺序；
+			// 即使目标类型不保留该属性，也必须先求值以保留 getter 副作用。
+			orderedProps := make([]*nir.TypeProperty, 0, len(srcPropByName))
+			visitedProps := make(map[string]bool, len(srcPropByName))
+			for j := range srcType.Properties {
+				name := srcType.Properties[j].Name
+				if sp, ok := srcPropByName[name]; ok && !visitedProps[name] {
+					orderedProps = append(orderedProps, sp)
+					visitedProps[name] = true
+				}
+			}
+			for j := range srcDef.Properties {
+				sp := &srcDef.Properties[j]
+				if l.isHiddenAccessorField(srcID, sp.Name) || visitedProps[sp.Name] {
 					continue
 				}
+				orderedProps = append(orderedProps, sp)
+				visitedProps[sp.Name] = true
+			}
+			for _, sp := range orderedProps {
 				fieldExpr, readPre, err := l.readObjectField(srcName, srcID, sp.Name, child.Start, sc)
 				if err != nil {
 					return nil, nil, err
 				}
 				pre = append(pre, readPre...)
+				prop := props[sp.Name]
+				if prop == nil {
+					continue
+				}
 				prev := state[sp.Name]
 				if sp.Optional && prev != nil && prev.hasValue {
 					// 源属性为可选（T | undefined）且前面已有值：仅在源属性非 undefined 时覆盖。
