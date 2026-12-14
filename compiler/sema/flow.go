@@ -47,19 +47,28 @@ func (e EffectSet) String() string {
 	return strings.Join(parts, "|")
 }
 
-// FlowState 封装单个控制流点上的流敏感类型、确定性赋值状态与可达性。
+// UnassignedRead 记录闭包体内捕获到的尚未必然赋值外层变量读取点。
+type UnassignedRead struct {
+	Target int
+	Name   string
+	Start  int
+}
+
+// FlowState 封装单个控制流点上的流敏感类型、确定性赋值状态、闭包捕获需求与可达性。
 // DeclaredType 永远保存在 checker.decls 中不可变，FlowState 仅追踪动态收窄与赋值事实。
 type FlowState struct {
-	Types     map[int]*frontend.Type
-	Assigned  map[int]bool // 仅追踪无初始值声明的局部变量：false=尚未必然赋值，true=已必然赋值
-	Reachable bool
+	Types        map[int]*frontend.Type
+	Assigned     map[int]bool             // 追踪尚未必然赋值的局部/块级变量：false=尚未赋值，true=已赋值
+	ClosureReads map[int][]UnassignedRead // 变量/函数 declID -> 当前绑定的函数值依赖的未赋值外层变量读取
+	Reachable    bool
 }
 
 func newFlowState() *FlowState {
 	return &FlowState{
-		Types:     make(map[int]*frontend.Type),
-		Assigned:  make(map[int]bool),
-		Reachable: true,
+		Types:        make(map[int]*frontend.Type),
+		Assigned:     make(map[int]bool),
+		ClosureReads: make(map[int][]UnassignedRead),
+		Reachable:    true,
 	}
 }
 
@@ -68,15 +77,23 @@ func (fs *FlowState) Clone() *FlowState {
 		return newFlowState()
 	}
 	out := &FlowState{
-		Types:     make(map[int]*frontend.Type, len(fs.Types)),
-		Assigned:  make(map[int]bool, len(fs.Assigned)),
-		Reachable: fs.Reachable,
+		Types:        make(map[int]*frontend.Type, len(fs.Types)),
+		Assigned:     make(map[int]bool, len(fs.Assigned)),
+		ClosureReads: make(map[int][]UnassignedRead, len(fs.ClosureReads)),
+		Reachable:    fs.Reachable,
 	}
 	for k, v := range fs.Types {
 		out.Types[k] = v
 	}
 	for k, v := range fs.Assigned {
 		out.Assigned[k] = v
+	}
+	for k, v := range fs.ClosureReads {
+		if len(v) > 0 {
+			cp := make([]UnassignedRead, len(v))
+			copy(cp, v)
+			out.ClosureReads[k] = cp
+		}
 	}
 	return out
 }
@@ -96,6 +113,16 @@ func (fs *FlowState) CopyFrom(src *FlowState) {
 	}
 	for k, v := range src.Assigned {
 		fs.Assigned[k] = v
+	}
+	for k := range fs.ClosureReads {
+		delete(fs.ClosureReads, k)
+	}
+	for k, v := range src.ClosureReads {
+		if len(v) > 0 {
+			cp := make([]UnassignedRead, len(v))
+			copy(cp, v)
+			fs.ClosureReads[k] = cp
+		}
 	}
 	fs.Reachable = src.Reachable
 }
@@ -121,6 +148,30 @@ func mergeAssigned(a, b map[int]bool) map[int]bool {
 			out[id] = vb
 		}
 	}
+	return out
+}
+
+// mergeClosureReads 合并两条控制流路径上函数变量可能持有的闭包捕获需求（保守并集）。
+func mergeClosureReads(a, b map[int][]UnassignedRead) map[int][]UnassignedRead {
+	out := make(map[int][]UnassignedRead, len(a)+len(b))
+	addAll := func(m map[int][]UnassignedRead) {
+		for id, reads := range m {
+			for _, r := range reads {
+				dup := false
+				for _, ex := range out[id] {
+					if ex.Target == r.Target && ex.Start == r.Start {
+						dup = true
+						break
+					}
+				}
+				if !dup {
+					out[id] = append(out[id], r)
+				}
+			}
+		}
+	}
+	addAll(a)
+	addAll(b)
 	return out
 }
 

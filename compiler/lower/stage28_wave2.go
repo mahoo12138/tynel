@@ -1,9 +1,15 @@
 package lower
 
 import (
+	"strings"
+
 	"github.com/Mahoo12138/tynel/compiler/frontend"
 	"github.com/Mahoo12138/tynel/compiler/nir"
 )
+
+func isHiddenAccessorField(name string) bool {
+	return strings.HasPrefix(name, "$get_") || strings.HasPrefix(name, "$set_")
+}
 
 type objAccessorSlot struct {
 	field     string
@@ -121,6 +127,55 @@ func (l *lowerer) scanObjectLiteralAccessors(roots []*frontend.Node) {
 		case "ReturnStatement":
 			for i := range n.Children {
 				walk(&n.Children[i], nextRet, nextRet)
+			}
+			return
+		case "CallExpression":
+			if len(n.Children) >= 1 {
+				walk(&n.Children[0], nil, nextRet)
+				var fnType *frontend.Type
+				if n.Children[0].Type != nil {
+					fnType = l.facts.ResolveType(n.Children[0].Type)
+				}
+				if (fnType == nil || fnType.Kind != frontend.KindFunction) && n.Children[0].Target != 0 {
+					if decl, ok := l.facts.Declaration(n.Children[0].Target); ok && decl.Type != nil {
+						fnType = l.facts.ResolveType(decl.Type)
+					}
+				}
+				for i := 1; i < len(n.Children); i++ {
+					var paramCtx *frontend.Type
+					if fnType != nil && fnType.Kind == frontend.KindFunction && i-1 < len(fnType.Params) {
+						p := &fnType.Params[i-1].Type
+						paramCtx = p
+					}
+					walk(&n.Children[i], paramCtx, nextRet)
+				}
+			}
+			return
+		case "BinaryExpression":
+			if n.Op == "=" && len(n.Children) == 2 {
+				walk(&n.Children[0], nil, nextRet)
+				walk(&n.Children[1], n.Children[0].Type, nextRet)
+				return
+			}
+		case "ArrayLiteralExpression":
+			var elemCtx *frontend.Type
+			if ctxType != nil {
+				if r := l.facts.ResolveType(ctxType); r != nil && r.Kind == frontend.KindArray {
+					elemCtx = r.Element
+				}
+			}
+			if elemCtx == nil && n.Type != nil {
+				if r := l.facts.ResolveType(n.Type); r != nil && r.Kind == frontend.KindArray {
+					elemCtx = r.Element
+				}
+			}
+			for i := range n.Children {
+				walk(&n.Children[i], elemCtx, nextRet)
+			}
+			return
+		case "ParenthesizedExpression", "AsExpression", "SatisfiesExpression":
+			for i := range n.Children {
+				walk(&n.Children[i], ctxType, nextRet)
 			}
 			return
 		}
@@ -629,6 +684,17 @@ func (l *lowerer) objectLiteralWithMethodsOrAccessors(n *frontend.Node, typeID i
 		)
 	}
 	return localExpr(objName, pos), pre, nil
+}
+
+// readObjectField 按统一路径读取对象字段：若该对象类型登记了对象字面量 getter 槽位则动态派发，否则直接 OpField。
+func (l *lowerer) readObjectField(recvName string, recvTypeID int, propName string, offset int, sc *scope) (*nir.Expr, []nir.Stmt, error) {
+	if slots := l.objLitGetters[recvTypeID]; slots != nil {
+		if slot, ok := slots[propName]; ok {
+			return l.emitObjLitGetterRead(recvName, propName, slot, offset, sc)
+		}
+	}
+	pos := l.pos(offset)
+	return &nir.Expr{Op: nir.OpField, Name: propName, Operand: localExpr(recvName, pos), Pos: pos}, nil, nil
 }
 
 func (l *lowerer) resolveObjLitRecvType(base *frontend.Node, resolvedBase *frontend.Type) (int, bool) {

@@ -6377,7 +6377,8 @@
           "compiler/capability/using.go"
         ],
         "lowering": [
-          "compiler/lower/lower.go"
+          "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "支持同质数组、定长元组及展开 [...xs]；稀疏空槽 [1,,2] 按 cap.unsupported-syntax 拒绝"
@@ -6693,6 +6694,7 @@
           "compiler/lower/classes.go",
           "compiler/lower/lower.go",
           "compiler/lower/promises.go",
+          "compiler/lower/stage28_wave2.go",
           "compiler/lower/tdz.go"
         ]
       },
@@ -6820,6 +6822,9 @@
         ],
         "sema": [
           "compiler/sema/check.go"
+        ],
+        "lowering": [
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "括号表达式在适配层 bodyNode 中直接解包，不占骨架层级"
@@ -7387,7 +7392,8 @@
         ],
         "lowering": [
           "compiler/lower/first_class_classes.go",
-          "compiler/lower/lower.go"
+          "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "支持算术/位运算/比较/短路/??/in/instanceof、独立赋值及逻辑复合赋值（||=、&&=、??=）；**、**=、==、!=、逗号运算符与值位置赋值见对应运算符 Token 条目"
@@ -7824,6 +7830,9 @@
       "sourceLocations": {
         "capability": [
           "compiler/capability/capability.go"
+        ],
+        "lowering": [
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "x as T 类型断言永久按 cap.type-escape 拒绝（保持零不安全类型逃逸红线）"
@@ -8052,7 +8061,8 @@
           "compiler/capability/capability.go"
         ],
         "lowering": [
-          "compiler/lower/lower.go"
+          "compiler/lower/lower.go",
+          "compiler/lower/stage28_wave2.go"
         ]
       },
       "notes": "Stage 17 S17.1 落地：SEMA 独立约束校验，保留原精确类型，NIR 零开销擦除；satisfies any 报 cap.any"
@@ -8344,6 +8354,9 @@
       "sourceLocations": {
         "adapter": [
           "bridge/tsgo/_adapter/facts.go"
+        ],
+        "sema": [
+          "compiler/sema/check.go"
         ],
         "capability": [
           "compiler/capability/capability.go"

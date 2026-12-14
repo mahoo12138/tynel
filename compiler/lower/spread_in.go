@@ -538,15 +538,21 @@ func (l *lowerer) objectLiteralSpreadAs(n *frontend.Node, typeID int, def *nir.T
 			pre = append(pre, srcPre...)
 			srcName := l.tempName()
 			pre = append(pre, l.emitTemp(sc, srcName, srcVal, pos, srcID))
-			srcRef := localExpr(srcName, pos)
 
 			for j := range srcDef.Properties {
 				sp := &srcDef.Properties[j]
+				if isHiddenAccessorField(sp.Name) {
+					continue
+				}
 				prop := props[sp.Name]
 				if prop == nil {
 					continue
 				}
-				fieldExpr := &nir.Expr{Op: nir.OpField, Name: sp.Name, Operand: srcRef, Pos: pos}
+				fieldExpr, readPre, err := l.readObjectField(srcName, srcID, sp.Name, child.Start, sc)
+				if err != nil {
+					return nil, nil, err
+				}
+				pre = append(pre, readPre...)
 				prev := state[sp.Name]
 				if sp.Optional && prev != nil && prev.hasValue {
 					// 源属性为可选（T | undefined）且前面已有值：仅在源属性非 undefined 时覆盖。

@@ -100,6 +100,10 @@ jobs:
           TYNEL_CHECKER: sema
         run: go test -count=1 ./tests/source -run "TestTypeLevelProgrammingEndToEnd|TestS185|TestS186|TestS191|TestS192|TestS193|TestS194|TestS195|TestS196|TestS201|TestS202|TestS203|TestS214|TestS215|TestS217|TestS220|TestS221|TestS222|TestS223|TestS224|TestS281|TestS282|TestS283|TestS291|TestS292|TestS293|TestS301|TestS302|TestS303"
 
+      - name: 11b. Code review 5ccdf8e targeted regressions (default/sema/dual x gofork/c99)
+        shell: bash
+        run: go test -count=1 ./tests/source -run "^TestReview5ccdf8eRegressions$"
+
       - name: 12. Real-world Dogfooding project (tynel check, test, build, run)
         shell: bash
         run: |

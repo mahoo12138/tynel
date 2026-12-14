@@ -496,6 +496,9 @@ func markDeepReadonly(t *factType) {
 	if t == nil {
 		return
 	}
+	if t.Kind == "array" || t.Kind == "tuple" {
+		t.ReadonlyMod = "readonly"
+	}
 	for i := range t.Properties {
 		t.Properties[i].Readonly = true
 		markDeepReadonly(&t.Properties[i].Type)
@@ -4736,10 +4739,16 @@ func (b *factBuilder) bodyNode(node *ast.Node) *factNode {
 	case ast.IsIdentifier(node):
 		out.Name = node.Text()
 		if !b.declNameNodes[node] {
-			out.Target = b.lookup(b.checker.GetSymbolAtLocation(node))
+			sym := b.checker.GetSymbolAtLocation(node)
+			out.Target = b.lookup(sym)
 			if out.Target != 0 && b.declIsError(out.Target) && (out.Type == nil || out.Type.Kind == "any") {
 				errTyp := factType{Kind: "error"}
 				out.Type = &errTyp
+			}
+			if out.Target == 0 && out.Type != nil {
+				if targetMod, _ := b.target(sym); strings.HasSuffix(strings.ToLower(targetMod), ".json") {
+					markDeepReadonly(out.Type)
+				}
 			}
 		}
 	case ast.IsBinaryExpression(node):

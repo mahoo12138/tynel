@@ -126,6 +126,13 @@ func (l *lowerer) lowerBindingPattern(pat *frontend.Node, src *nir.Expr, srcID i
 		if def == nil {
 			return nil, l.fail(pat.Start, "lower.bad-type", "对象解构目标不是静态对象类型")
 		}
+		srcName := ""
+		if src.Op == nir.OpLocal {
+			srcName = src.Name
+		} else {
+			srcName = l.tempName()
+			out = append(out, l.emitTemp(sc, srcName, src, l.pos(pat.Start), srcID))
+		}
 		for i := range pat.Children {
 			elem := &pat.Children[i]
 			if elem.Kind != "BindingElement" {
@@ -148,6 +155,19 @@ func (l *lowerer) lowerBindingPattern(pat *frontend.Node, src *nir.Expr, srcID i
 				fields := make([]nir.ObjectField, 0, len(restDef.Properties))
 				for j := range restDef.Properties {
 					rp := &restDef.Properties[j]
+					if isHiddenAccessorField(rp.Name) {
+						uName := l.tempName()
+						l.addTempBinding(sc, uName, rp.Type, pos)
+						out = append(out, nir.Stmt{
+							Op:    nir.OpWrap,
+							Name:  uName,
+							Type:  rp.Type,
+							Value: &nir.Expr{Op: nir.OpUndefined, Pos: pos},
+							Pos:   pos,
+						})
+						fields = append(fields, nir.ObjectField{Name: rp.Name, Value: *localExpr(uName, pos)})
+						continue
+					}
 					var sp *nir.TypeProperty
 					for k := range def.Properties {
 						if def.Properties[k].Name == rp.Name {
@@ -158,7 +178,11 @@ func (l *lowerer) lowerBindingPattern(pat *frontend.Node, src *nir.Expr, srcID i
 					if sp == nil {
 						return nil, l.fail(elem.Start, "lower.unknown-field", "类型 %s 没有剩余属性 %q", l.typeLabel(srcID), rp.Name)
 					}
-					fieldExpr := &nir.Expr{Op: nir.OpField, Name: sp.Name, Operand: src, Pos: pos}
+					fieldExpr, readPre, err := l.readObjectField(srcName, srcID, sp.Name, elem.Start, sc)
+					if err != nil {
+						return nil, err
+					}
+					out = append(out, readPre...)
 					convExpr, convPre, err := l.convertExprToType(fieldExpr, sp.Type, rp.Type, elem.Start, sc, nil)
 					if err != nil {
 						return nil, err
@@ -194,7 +218,11 @@ func (l *lowerer) lowerBindingPattern(pat *frontend.Node, src *nir.Expr, srcID i
 			if prop == nil {
 				return nil, l.fail(elem.Start, "lower.unknown-field", "类型 %s 没有属性 %q", l.typeLabel(srcID), elem.Name)
 			}
-			fieldExpr := &nir.Expr{Op: nir.OpField, Name: prop.Name, Operand: src, Pos: l.pos(elem.Start)}
+			fieldExpr, readPre, err := l.readObjectField(srcName, srcID, prop.Name, elem.Start, sc)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, readPre...)
 			stmts, err := l.lowerBindingElement(elem, fieldExpr, prop.Type, sc)
 			if err != nil {
 				return nil, err

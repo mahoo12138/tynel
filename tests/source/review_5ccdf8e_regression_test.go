@@ -24,14 +24,20 @@ func TestReview5ccdf8eRegressions(t *testing.T) {
 				t.Fatalf("[%s] check 失败: %v\n%s", mode, err, string(out))
 			}
 		}
+		outDir := t.TempDir()
 		for _, backend := range []string{"gofork", "c99"} {
-			cmd := exec.Command(tynel, "run", "--root", dir, entry)
+			binPath := filepath.Join(outDir, "app_"+backend)
+			buildCmd := exec.Command(tynel, "build", "--root", dir, "-o", binPath, entry)
 			if backend == "c99" {
-				cmd.Env = append(os.Environ(), "TYNEL_BACKEND=c99")
+				buildCmd.Env = append(os.Environ(), "TYNEL_BACKEND=c99")
 			}
-			out, err := cmd.CombinedOutput()
+			if bout, err := buildCmd.CombinedOutput(); err != nil {
+				t.Fatalf("[%s] build 失败: %v\n%s", backend, err, string(bout))
+			}
+			runCmd := exec.Command(binPath)
+			out, err := runCmd.CombinedOutput()
 			if err != nil {
-				t.Fatalf("[%s] run 失败: %v\n%s", backend, err, string(out))
+				t.Fatalf("[%s] 运行失败: %v\n%s", backend, err, string(out))
 			}
 			if string(out) != want {
 				t.Fatalf("[%s] 输出不匹配:\ngot:\n%s\nwant:\n%s", backend, string(out), want)
@@ -94,8 +100,8 @@ function withLateConst(): number {
 
 function withLateLet(): number {
   let n = 0;
-  const r1 = inc();
   let bonus = 20;
+  const r1 = inc();
   function inc(): number {
     n = n + 1;
     return n + bonus;
@@ -108,7 +114,7 @@ console.log(run());
 console.log(withLateConst());
 console.log(withLateLet());
 `)
-		runAllModes(t, dir, entry, "42\n15\n23\n")
+		runAllModes(t, dir, entry, "42\n15\n43\n")
 	})
 
 	// Cases 04-06: 对象字面量 get/set 访问器声明顺序无关 + 与普通对象混用
@@ -142,6 +148,47 @@ function run(): void {
 run();
 `)
 		runAllModes(t, dir, entry, "10\n7\n10\n9\n")
+	})
+
+	// P1 #2: getter 字面量直传可选属性结构类型、解构触发 getter、展开快照不复制隐藏 getter
+	t.Run("case04_06_obj_lit_getter_call_arg_destructure_spread", func(t *testing.T) {
+		dir, entry := writeSingle(t, `
+function readOpt(b: { x: number; y?: number }): number {
+  return b.x;
+}
+
+function run(): void {
+  console.log(readOpt({ get x(): number { return 42; } }));
+
+  let calls = 0;
+  const acc = {
+    get x(): number {
+      calls++;
+      return 40 + calls;
+    },
+    y: 7,
+  };
+
+  const { x } = acc;
+  console.log(x);
+  console.log(calls);
+
+  const copy = { ...acc };
+  console.log(calls);
+  console.log(copy.x);
+  console.log(copy.x);
+  console.log(calls);
+
+  const { y, ...rest } = acc;
+  console.log(y);
+  console.log(calls);
+  console.log(rest.x);
+  console.log(rest.x);
+  console.log(calls);
+}
+run();
+`)
+		runAllModes(t, dir, entry, "42\n41\n1\n2\n42\n42\n2\n7\n3\n43\n43\n3\n")
 	})
 
 	// Cases 07-08: 对象字面量访问器的复合赋值、逻辑复合赋值和自增自减
@@ -306,6 +353,86 @@ console.log(good());
 		runAllModes(t, dir, entry, "7\n")
 	})
 
+	// P1 #1: 先调用提升的嵌套函数、后初始化其读取的 const 必须拒绝
+	t.Run("case14_hoisted_nested_fn_before_const_init", func(t *testing.T) {
+		dir, entry := writeSingle(t, `
+function bad(): number {
+  const r = helper();
+  const k = 42;
+  function helper(): number {
+    return k;
+  }
+  return r;
+}
+console.log(bad());
+`)
+		expectCheckFailAllModes(t, dir, entry, "sema.definite-assignment")
+	})
+
+	// P1 #1: 通过别名调用闭包读取未初始化变量必须拒绝
+	t.Run("case14_closure_alias_before_init", func(t *testing.T) {
+		dir, entry := writeSingle(t, `
+function bad(): number {
+  let x: number;
+  const g = (): number => x;
+  const a = g;
+  const r = a();
+  x = 7;
+  return r;
+}
+console.log(bad());
+`)
+		expectCheckFailAllModes(t, dir, entry, "sema.definite-assignment")
+	})
+
+	// P1 #1: 闭包变量改绑为不捕获外部变量的函数后不应误报
+	t.Run("case14_closure_rebind_clears_stale_reads", func(t *testing.T) {
+		dir, entry := writeSingle(t, `
+function good(): number {
+  let x: number;
+  let f = (): number => x;
+  f = (): number => 1;
+  const r = f();
+  x = 9;
+  return r + x;
+}
+console.log(good());
+`)
+		runAllModes(t, dir, entry, "10\n")
+	})
+
+	// P1 #1: 闭包内读取自身未初始化局部变量应在函数体内直接报错
+	t.Run("case14_closure_own_unassigned_local", func(t *testing.T) {
+		dir, entry := writeSingle(t, `
+function bad(): void {
+  const f = (): number => {
+    let y: number;
+    return y;
+  };
+  console.log(1);
+}
+bad();
+`)
+		for _, mode := range []string{"default", "sema", "dual"} {
+			chk := exec.Command(tynel, "check", "--root", dir, entry)
+			if mode != "default" {
+				chk.Env = append(os.Environ(), "TYNEL_CHECKER="+mode)
+			}
+			out, err := chk.CombinedOutput()
+			if err == nil {
+				t.Fatalf("[%s] 预期 check 失败，但实际通过:\n%s", mode, string(out))
+			}
+			s := string(out)
+			if mode == "sema" {
+				if !strings.Contains(s, "sema.definite-assignment") {
+					t.Fatalf("[%s] 预期诊断包含 sema.definite-assignment，实际:\n%s", mode, s)
+				}
+			} else if !strings.Contains(s, "TS2454") && !strings.Contains(s, "sema.definite-assignment") {
+				t.Fatalf("[%s] 预期诊断包含 TS2454 或 sema.definite-assignment，实际:\n%s", mode, s)
+			}
+		}
+	})
+
 	// Case 15: 局部计算 enum 在箭头函数闭包内读取
 	t.Run("case15_local_computed_enum_captured_in_arrow", func(t *testing.T) {
 		dir, entry := writeSingle(t, `
@@ -339,6 +466,95 @@ console.log(cfg.port);
 			t.Fatal(err)
 		}
 		expectCheckFailAllModes(t, dir, entry, "sema.readonly-assign")
+	})
+
+	// P2 #3: JSON 深只读（数组自增、别名写入、传给可变参数拒绝；同名局部变量与只读参数放行）
+	t.Run("case16_json_import_deep_readonly_enforcement", func(t *testing.T) {
+		writeJSONCase := func(t *testing.T, tsSrc string) (string, string) {
+			t.Helper()
+			dir := t.TempDir()
+			if realDir, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = realDir
+			}
+			if err := os.WriteFile(filepath.Join(dir, "cfg.json"), []byte(`{"port": 8080, "items": [1, 2, 3], "nested": {"host": "localhost"}}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			entry := filepath.Join(dir, "main.ts")
+			if err := os.WriteFile(entry, []byte(tsSrc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return dir, entry
+		}
+
+		t.Run("array_elem_inc", func(t *testing.T) {
+			dir, entry := writeJSONCase(t, `
+import cfg from "./cfg.json" with { type: "json" };
+cfg.items[0]++;
+console.log(cfg.items[0]);
+`)
+			expectCheckFailAllModes(t, dir, entry, "sema.readonly-assign")
+		})
+
+		t.Run("alias_object_write", func(t *testing.T) {
+			dir, entry := writeJSONCase(t, `
+import cfg from "./cfg.json" with { type: "json" };
+const a = cfg;
+a.port = 99;
+console.log(a.port);
+`)
+			expectCheckFailAllModes(t, dir, entry, "sema.readonly-assign")
+		})
+
+		t.Run("alias_array_write", func(t *testing.T) {
+			dir, entry := writeJSONCase(t, `
+import cfg from "./cfg.json" with { type: "json" };
+const arr = cfg.items;
+arr[0] = 99;
+console.log(arr[0]);
+`)
+			expectCheckFailAllModes(t, dir, entry, "sema.readonly-assign")
+		})
+
+		t.Run("pass_to_mutable_param", func(t *testing.T) {
+			dir, entry := writeJSONCase(t, `
+import cfg from "./cfg.json" with { type: "json" };
+function mutate(x: { port: number }): void {
+  x.port = 99;
+}
+mutate(cfg);
+console.log(cfg.port);
+`)
+			expectCheckFailAllModes(t, dir, entry, "sema.readonly-assign")
+		})
+
+		t.Run("pass_array_to_mutable_param", func(t *testing.T) {
+			dir, entry := writeJSONCase(t, `
+import cfg from "./cfg.json" with { type: "json" };
+function mutateArr(xs: number[]): void {
+  xs[0] = 99;
+}
+mutateArr(cfg.items);
+console.log(cfg.items[0]);
+`)
+			expectCheckFailAllModes(t, dir, entry, "sema.readonly-assign")
+		})
+
+		t.Run("readonly_param_and_shadowed_local_allowed", func(t *testing.T) {
+			dir, entry := writeJSONCase(t, `
+import cfg from "./cfg.json" with { type: "json" };
+function readHost(x: { readonly host: string }): string {
+  return x.host;
+}
+function localShadow(): number {
+  const cfg = { port: 1 };
+  cfg.port = 2;
+  return cfg.port;
+}
+console.log(readHost(cfg.nested));
+console.log(localShadow());
+`)
+			runAllModes(t, dir, entry, "localhost\n2\n")
+		})
 	})
 
 	// Case 17: import.meta.url 对空格和 # 进行 URI 编码，filename/dirname 保持原始路径

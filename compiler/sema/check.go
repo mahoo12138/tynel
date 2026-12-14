@@ -50,6 +50,7 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 		classMembers:      make(map[int][]*frontend.Declaration),
 		callNodes:         make(map[int]*frontend.Node),
 		callCalleeByStart: make(map[int]int),
+		moduleTypes:       make(map[int]*frontend.Type),
 	}
 	for i := range facts.Declarations {
 		d := &facts.Declarations[i]
@@ -89,6 +90,7 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 	c.checkStdlibImports()
 	c.checkAliases()
 	c.checkClasses()
+	c.propagateModuleReadonlyTypes()
 	c.checkCalls()
 	c.checkDeclarations()
 	if facts.Module != nil {
@@ -98,26 +100,21 @@ func Check(snap *source.Snapshot, facts *frontend.Facts) []Finding {
 	return c.findings
 }
 
-type unassignedRead struct {
-	target int
-	name   string
-	start  int
-}
-
 type checker struct {
 	snap              *source.Snapshot
 	facts             *frontend.Facts
 	eval              *Evaluator
 	effects           map[int]EffectSet
-	captureReads      []unassignedRead
-	pendingClosure    []unassignedRead
-	closureReads      map[int][]unassignedRead
+	captureReads      []UnassignedRead
+	outerAssigned     map[int]bool
+	pendingClosure    []UnassignedRead
 	decls             map[int]*frontend.Declaration
 	classesByID       map[int]*frontend.Declaration
 	classesByName     map[string]*frontend.Declaration
 	classMembers      map[int][]*frontend.Declaration
 	callNodes         map[int]*frontend.Node
 	callCalleeByStart map[int]int
+	moduleTypes       map[int]*frontend.Type
 	arrowParams       []map[string]bool
 	currentClass      int
 	currentEnum       *frontend.Declaration
@@ -924,6 +921,27 @@ func (c *checker) paramAt(decl *frontend.Declaration, index int) *frontend.Decla
 	return nil
 }
 
+func (c *checker) propagateModuleReadonlyTypes() {
+	for pass := 0; pass < 4; pass++ {
+		changed := false
+		for i := range c.facts.Declarations {
+			d := &c.facts.Declarations[i]
+			if (d.Kind == frontend.DeclConst || d.Kind == frontend.DeclModuleLet || d.Kind == frontend.DeclVar) && d.Body != nil {
+				if _, exists := c.moduleTypes[d.ID]; exists {
+					continue
+				}
+				if initType := c.effectiveType(d.Body, c.moduleTypes); initType != nil && c.hasReadonlyPart(initType) {
+					c.moduleTypes[d.ID] = initType
+					changed = true
+				}
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+}
+
 func (c *checker) checkDeclarations() {
 	for i := range c.facts.Declarations {
 		d := &c.facts.Declarations[i]
@@ -1179,13 +1197,34 @@ func (c *checker) effectiveType(n *frontend.Node, env map[int]*frontend.Type) *f
 	if n == nil {
 		return nil
 	}
-	if n.Kind == "SatisfiesExpression" && len(n.Children) == 1 {
+	if (n.Kind == "SatisfiesExpression" || n.Kind == "ParenthesizedExpression") && len(n.Children) == 1 {
 		if inner := c.effectiveType(&n.Children[0], env); inner != nil {
 			return inner
 		}
 	}
+	if n.Kind == "PropertyAccessExpression" && len(n.Children) == 1 && n.Name != "" {
+		if baseType := c.effectiveType(&n.Children[0], env); baseType != nil && c.hasReadonlyPart(baseType) {
+			if base, err := c.eval.Evaluate(baseType); err == nil && base != nil && base.Kind == frontend.KindObject {
+				for i := range base.Properties {
+					if base.Properties[i].Name == n.Name {
+						return &base.Properties[i].Type
+					}
+				}
+			}
+		}
+	}
+	if n.Kind == "ElementAccessExpression" && len(n.Children) >= 1 {
+		if baseType := c.effectiveType(&n.Children[0], env); baseType != nil && c.hasReadonlyPart(baseType) {
+			if base, err := c.eval.Evaluate(baseType); err == nil && base != nil && base.Kind == frontend.KindArray && base.Element != nil {
+				return base.Element
+			}
+		}
+	}
 	if n.Kind == "Identifier" && n.Target > 0 {
 		if t, ok := env[n.Target]; ok && t != nil {
+			return t
+		}
+		if t, ok := c.moduleTypes[n.Target]; ok && t != nil {
 			return t
 		}
 		if d, ok := c.decls[n.Target]; ok {
@@ -1581,8 +1620,8 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			c.report(n.Start, "sema.unresolved-identifier", "未解析的标识符 %q", n.Name)
 		} else if n.Target > 0 {
 			if assigned, tracked := state.Assigned[n.Target]; tracked && !assigned {
-				if c.captureReads != nil {
-					c.captureReads = append(c.captureReads, unassignedRead{target: n.Target, name: n.Name, start: n.Start})
+				if c.captureReads != nil && c.outerAssigned[n.Target] {
+					c.captureReads = append(c.captureReads, UnassignedRead{Target: n.Target, Name: n.Name, Start: n.Start})
 				} else {
 					c.report(n.Start, "sema.definite-assignment", "变量 %q 在必然赋值前被读取", n.Name)
 				}
@@ -1609,16 +1648,22 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				if targetDecl, ok := c.decls[n.Decl]; ok && (targetDecl.Kind == frontend.DeclLet || (targetDecl.Kind == frontend.DeclLocal && targetDecl.Mutable)) {
 					state.Assigned[n.Decl] = false
 				}
+				delete(state.ClosureReads, n.Decl)
 			} else if len(n.Children) == 1 {
 				state.Assigned[n.Decl] = true
 				if len(initReads) > 0 {
-					if c.closureReads == nil {
-						c.closureReads = make(map[int][]unassignedRead)
-					}
-					c.closureReads[n.Decl] = initReads
+					state.ClosureReads[n.Decl] = initReads
+				} else if n.Children[0].Kind == "Identifier" && n.Children[0].Target > 0 && len(state.ClosureReads[n.Children[0].Target]) > 0 {
+					state.ClosureReads[n.Decl] = state.ClosureReads[n.Children[0].Target]
+				} else {
+					delete(state.ClosureReads, n.Decl)
+				}
+				initType := c.effectiveType(&n.Children[0], env)
+				if initType != nil && c.hasReadonlyPart(initType) {
+					env[n.Decl] = initType
 				}
 				if targetDecl, ok := c.decls[n.Decl]; ok && targetDecl.Type != nil {
-					if initType := c.effectiveType(&n.Children[0], env); initType != nil {
+					if initType != nil {
 						if !c.eval.AssignableTo(initType, targetDecl.Type) {
 							c.report(n.Start, "sema.type-mismatch", "不能将类型 %s 赋值给 %q（类型 %s）",
 								initType.String(), targetDecl.Name, targetDecl.Type.String())
@@ -1630,6 +1675,8 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		return
 	case "Block":
 		curState := state.Clone()
+		// 预标记同块内所有 const/let 声明进入块首 TDZ（未赋值状态），并预收集同块提升函数的捕获依赖。
+		c.premarkBlockTDZAndHoisted(n.Children, curState)
 		for i := range n.Children {
 			stmt := &n.Children[i]
 			if !curState.Reachable {
@@ -1671,6 +1718,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			case !thenTerm && !elseTerm:
 				c.copyEnvInto(env, c.mergeFlowEnv(thenState.Types, elseState.Types))
 				state.Assigned = mergeAssigned(thenState.Assigned, elseState.Assigned)
+				state.ClosureReads = mergeClosureReads(thenState.ClosureReads, elseState.ClosureReads)
 				state.Reachable = true
 			}
 			return
@@ -1735,6 +1783,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 					afterTryCatch = preState.Clone()
 					afterTryCatch.Types = c.mergeFlowEnv(tryState.Types, catchState.Types)
 					afterTryCatch.Assigned = mergeAssigned(tryState.Assigned, catchState.Assigned)
+					afterTryCatch.ClosureReads = mergeClosureReads(tryState.ClosureReads, catchState.ClosureReads)
 					afterTryCatch.Reachable = true
 				}
 			} else {
@@ -1860,6 +1909,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				for i := 1; i < len(exitStates); i++ {
 					merged.Types = c.mergeFlowEnv(merged.Types, exitStates[i].Types)
 					merged.Assigned = mergeAssigned(merged.Assigned, exitStates[i].Assigned)
+					merged.ClosureReads = mergeClosureReads(merged.ClosureReads, exitStates[i].ClosureReads)
 				}
 				merged.Reachable = true
 				state.CopyFrom(merged)
@@ -1994,11 +2044,14 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				if n.Op != "=" {
 					c.checkBinaryOperandTypes(n.Start, n.Op, c.effectiveType(lhs, env), c.effectiveType(rhs, env))
 				}
-				if lhs.Kind == "Identifier" && lhs.Target > 0 && n.Op == "=" && len(rhsClosureReads) > 0 {
-					if c.closureReads == nil {
-						c.closureReads = make(map[int][]unassignedRead)
+				if lhs.Kind == "Identifier" && lhs.Target > 0 && n.Op == "=" {
+					if len(rhsClosureReads) > 0 {
+						state.ClosureReads[lhs.Target] = rhsClosureReads
+					} else if rhs.Kind == "Identifier" && rhs.Target > 0 && len(state.ClosureReads[rhs.Target]) > 0 {
+						state.ClosureReads[lhs.Target] = state.ClosureReads[rhs.Target]
+					} else {
+						delete(state.ClosureReads, lhs.Target)
 					}
-					c.closureReads[lhs.Target] = rhsClosureReads
 				} else if len(rhsClosureReads) > 0 {
 					c.verifyClosureReads(rhsClosureReads, state)
 				}
@@ -2015,6 +2068,9 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 								rhsType.String(), targetDecl.Name, targetDecl.Type.String())
 							c.invalidateFlow(env, lhs.Target)
 						} else if rhsType != nil {
+							if targetDecl.Type != nil {
+								c.checkReadonlyDrop(n.Start, rhsType, targetDecl.Type)
+							}
 							// 直接赋值且右值类型合法：将流敏感类型更新为右值类型，同时不改写 targetDecl.Type（声明类型）。
 							env[lhs.Target] = rhsType
 						} else {
@@ -2031,8 +2087,11 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 					// 属性路径写入（如 pet.kind = "cat"）：保守失效根对象的既有缩窄。
 					c.invalidateFlow(env, rootID)
 				}
-			} else if lhs.Kind == "ElementAccessExpression" && len(lhs.Children) >= 1 && c.isJSONImportNode(&lhs.Children[0]) {
-				c.report(n.Start, "sema.readonly-assign", "不能对只读 JSON 导入模块的元素赋值")
+			} else if lhs.Kind == "ElementAccessExpression" {
+				c.checkElementWritable(n.Start, lhs, env)
+				if rootID := rootIdentifierTarget(lhs); rootID > 0 {
+					c.invalidateFlow(env, rootID)
+				}
 			} else if rootID := rootIdentifierTarget(lhs); rootID > 0 {
 				// 索引路径写入（如 arr[0] = x）：保守失效根对象的既有缩窄。
 				c.invalidateFlow(env, rootID)
@@ -2062,6 +2121,8 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 			} else {
 				if target.Kind == "PropertyAccessExpression" {
 					c.checkPropertyWritable(n.Start, target, env)
+				} else if target.Kind == "ElementAccessExpression" {
+					c.checkElementWritable(n.Start, target, env)
 				}
 				if rootID := rootIdentifierTarget(target); rootID > 0 {
 					c.invalidateFlow(env, rootID)
@@ -2137,7 +2198,25 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				c.verifyClosureReads(reads, state)
 			}
 			if n.Children[i].Kind == "Identifier" && n.Children[i].Target > 0 {
-				c.verifyClosureReads(c.closureReads[n.Children[i].Target], state)
+				c.verifyClosureReads(state.ClosureReads[n.Children[i].Target], state)
+			}
+		}
+		if len(n.Children) >= 2 && n.Kind == "CallExpression" {
+			var calleeType *frontend.Type
+			if ct := c.effectiveType(&n.Children[0], env); ct != nil {
+				calleeType = c.eval.Resolve(ct)
+			}
+			if (calleeType == nil || calleeType.Kind != frontend.KindFunction) && n.Children[0].Target > 0 {
+				if d, ok := c.decls[n.Children[0].Target]; ok && d.Type != nil {
+					calleeType = c.eval.Resolve(d.Type)
+				}
+			}
+			if calleeType != nil && calleeType.Kind == frontend.KindFunction {
+				for i := 1; i < len(n.Children) && i-1 < len(calleeType.Params); i++ {
+					arg := &n.Children[i]
+					argType := c.effectiveType(arg, env)
+					c.checkReadonlyDrop(arg.Start, argType, &calleeType.Params[i-1].Type)
+				}
 			}
 		}
 		if len(n.Children) >= 1 && n.Children[0].Kind != "SuperKeyword" {
@@ -2218,7 +2297,7 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 				c.verifyClosureReads(reads, state)
 			}
 			if n.Children[i].Kind == "Identifier" && n.Children[i].Target > 0 {
-				c.verifyClosureReads(c.closureReads[n.Children[i].Target], state)
+				c.verifyClosureReads(state.ClosureReads[n.Children[i].Target], state)
 			}
 		}
 		if expectedRet != nil {
@@ -2308,27 +2387,37 @@ func (c *checker) checkNode(n *frontend.Node, expectedRet *frontend.Type, isAsyn
 		}
 		prevFn := c.inFunction
 		prevCap := c.captureReads
+		prevOuter := c.outerAssigned
 		prevPending := c.pendingClosure
 		c.inFunction = true
-		c.captureReads = []unassignedRead{}
+		c.captureReads = []UnassignedRead{}
+		outerSnap := make(map[int]bool, len(state.Assigned))
+		for id := range state.Assigned {
+			outerSnap[id] = true
+		}
+		c.outerAssigned = outerSnap
 		c.pendingClosure = nil
 		for i := range n.Children {
 			c.checkNode(&n.Children[i], innerRet, innerAsync, closureState)
 		}
 		reads := c.captureReads
 		c.captureReads = prevCap
+		c.outerAssigned = prevOuter
 		c.inFunction = prevFn
 		c.arrowParams = c.arrowParams[:len(c.arrowParams)-1]
 		if n.Kind == "FunctionDeclaration" && n.Decl > 0 {
 			if len(reads) > 0 {
-				if c.closureReads == nil {
-					c.closureReads = make(map[int][]unassignedRead)
-				}
-				c.closureReads[n.Decl] = reads
+				state.ClosureReads[n.Decl] = reads
+			} else {
+				delete(state.ClosureReads, n.Decl)
 			}
 			c.pendingClosure = prevPending
 		} else if prevCap != nil {
-			c.captureReads = append(c.captureReads, reads...)
+			for _, r := range reads {
+				if prevOuter[r.Target] {
+					c.captureReads = append(c.captureReads, r)
+				}
+			}
 			c.pendingClosure = prevPending
 		} else {
 			c.pendingClosure = reads
@@ -2436,18 +2525,222 @@ func (c *checker) checkPropertyExists(start int, base *frontend.Type, propName s
 	}
 }
 
-func (c *checker) verifyClosureReads(reads []unassignedRead, state *FlowState) {
+func (c *checker) premarkBlockTDZAndHoisted(stmts []frontend.Node, state *FlowState) {
+	if state == nil {
+		return
+	}
+	// 1. 同块内所有 const / let 声明在执行到各自声明语句前处于未初始化（TDZ）状态。
+	for i := range stmts {
+		st := &stmts[i]
+		if st.Kind != "VariableStatement" {
+			continue
+		}
+		for j := range st.Children {
+			list := &st.Children[j]
+			if list.Kind != "VariableDeclarationList" {
+				continue
+			}
+			for k := range list.Children {
+				dn := &list.Children[k]
+				if dn.Kind == "VariableDeclaration" && dn.Decl > 0 {
+					if d, ok := c.decls[dn.Decl]; ok && (d.Kind == frontend.DeclLocal || d.Kind == frontend.DeclLet || d.Kind == frontend.DeclConst) {
+						state.Assigned[dn.Decl] = false
+					}
+				}
+			}
+		}
+	}
+	// 2. 预收集同块提升 FunctionDeclaration 对未赋值变量的直接及传递读取。
+	type fnEntry struct {
+		id    int
+		node  *frontend.Node
+		calls map[int]bool
+	}
+	var fns []fnEntry
+	fnIDs := make(map[int]bool)
+	for i := range stmts {
+		st := &stmts[i]
+		if st.Kind == "FunctionDeclaration" && st.Decl > 0 {
+			fns = append(fns, fnEntry{id: st.Decl, node: st, calls: make(map[int]bool)})
+			fnIDs[st.Decl] = true
+		}
+	}
+	if len(fns) == 0 {
+		return
+	}
+	for idx := range fns {
+		var direct []UnassignedRead
+		var walk func(x *frontend.Node)
+		walk = func(x *frontend.Node) {
+			if x == nil {
+				return
+			}
+			if x.Kind == "BinaryExpression" && x.Op == "=" && len(x.Children) == 2 && x.Children[0].Kind == "Identifier" && x.Children[0].Target > 0 {
+				walk(&x.Children[1])
+				return
+			}
+			if x.Kind == "Identifier" && x.Target > 0 {
+				if fnIDs[x.Target] && x.Target != fns[idx].id {
+					fns[idx].calls[x.Target] = true
+				}
+				if assigned, tracked := state.Assigned[x.Target]; tracked && !assigned {
+					direct = append(direct, UnassignedRead{Target: x.Target, Name: x.Name, Start: x.Start})
+				}
+			}
+			for i := range x.Children {
+				walk(&x.Children[i])
+			}
+		}
+		walk(fns[idx].node)
+		if len(direct) > 0 {
+			state.ClosureReads[fns[idx].id] = direct
+		}
+	}
+	// 传递闭合：若提升函数 A 调用提升函数 B，A 继承 B 的未赋值读取需求。
+	changed := true
+	for changed {
+		changed = false
+		for _, f := range fns {
+			for calleeID := range f.calls {
+				for _, r := range state.ClosureReads[calleeID] {
+					dup := false
+					for _, ex := range state.ClosureReads[f.id] {
+						if ex.Target == r.Target && ex.Start == r.Start {
+							dup = true
+							break
+						}
+					}
+					if !dup {
+						state.ClosureReads[f.id] = append(state.ClosureReads[f.id], r)
+						changed = true
+					}
+				}
+			}
+		}
+	}
+}
+
+func (c *checker) verifyClosureReads(reads []UnassignedRead, state *FlowState) {
 	if len(reads) == 0 || state == nil {
 		return
 	}
 	for _, r := range reads {
-		if assigned, tracked := state.Assigned[r.target]; tracked && !assigned {
-			if c.captureReads != nil {
+		if assigned, tracked := state.Assigned[r.Target]; tracked && !assigned {
+			if c.captureReads != nil && c.outerAssigned[r.Target] {
 				c.captureReads = append(c.captureReads, r)
 			} else {
-				c.report(r.start, "sema.definite-assignment", "变量 %q 在必然赋值前被读取", r.name)
+				c.report(r.Start, "sema.definite-assignment", "变量 %q 在必然赋值前被读取", r.Name)
 			}
 		}
+	}
+}
+
+func (c *checker) hasReadonlyPart(t *frontend.Type) bool {
+	if t == nil {
+		return false
+	}
+	u := c.eval.Resolve(t)
+	if u == nil {
+		return false
+	}
+	switch u.Kind {
+	case frontend.KindArray, frontend.KindTuple:
+		if u.ReadonlyMod == "readonly" {
+			return true
+		}
+		if u.Element != nil && c.hasReadonlyPart(u.Element) {
+			return true
+		}
+		for i := range u.Elements {
+			if c.hasReadonlyPart(&u.Elements[i]) {
+				return true
+			}
+		}
+	case frontend.KindObject:
+		for i := range u.Properties {
+			if u.Properties[i].Readonly || c.hasReadonlyPart(&u.Properties[i].Type) {
+				return true
+			}
+		}
+	case frontend.KindUnion:
+		for i := range u.Members {
+			if c.hasReadonlyPart(&u.Members[i]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *checker) checkReadonlyDrop(start int, src, dst *frontend.Type) {
+	if src == nil || dst == nil || !c.hasReadonlyPart(src) {
+		return
+	}
+	uSrc, err1 := c.eval.Evaluate(src)
+	uDst, err2 := c.eval.Evaluate(dst)
+	if err1 != nil || err2 != nil || uSrc == nil || uDst == nil {
+		return
+	}
+	switch uSrc.Kind {
+	case frontend.KindObject:
+		if uDst.Kind != frontend.KindObject {
+			return
+		}
+		srcProps := make(map[string]*frontend.Property, len(uSrc.Properties))
+		for i := range uSrc.Properties {
+			srcProps[uSrc.Properties[i].Name] = &uSrc.Properties[i]
+		}
+		for i := range uDst.Properties {
+			dp := &uDst.Properties[i]
+			sp := srcProps[dp.Name]
+			if sp == nil {
+				continue
+			}
+			if sp.Readonly && !dp.Readonly {
+				c.report(start, "sema.readonly-assign", "不能将包含只读属性 %q 的值传递给可变目标类型", dp.Name)
+				return
+			}
+			c.checkReadonlyDrop(start, &sp.Type, &dp.Type)
+		}
+	case frontend.KindArray:
+		if uDst.Kind == frontend.KindArray {
+			if uSrc.ReadonlyMod == "readonly" && uDst.ReadonlyMod != "readonly" {
+				c.report(start, "sema.readonly-assign", "不能将只读数组传递给可变数组目标类型")
+				return
+			}
+			c.checkReadonlyDrop(start, uSrc.Element, uDst.Element)
+		}
+	case frontend.KindTuple:
+		if uDst.Kind == frontend.KindTuple {
+			if uSrc.ReadonlyMod == "readonly" && uDst.ReadonlyMod != "readonly" {
+				c.report(start, "sema.readonly-assign", "不能将只读元组传递给可变元组目标类型")
+				return
+			}
+			for i := 0; i < len(uSrc.Elements) && i < len(uDst.Elements); i++ {
+				c.checkReadonlyDrop(start, &uSrc.Elements[i], &uDst.Elements[i])
+			}
+		}
+	}
+}
+
+func (c *checker) checkElementWritable(start int, elemAccess *frontend.Node, env map[int]*frontend.Type) {
+	if elemAccess == nil || len(elemAccess.Children) < 1 {
+		return
+	}
+	if c.isJSONImportNode(&elemAccess.Children[0]) {
+		c.report(start, "sema.readonly-assign", "不能对只读 JSON 导入模块的元素赋值")
+		return
+	}
+	baseType := c.effectiveType(&elemAccess.Children[0], env)
+	if baseType == nil {
+		return
+	}
+	base, err := c.eval.Evaluate(baseType)
+	if err != nil || base == nil {
+		return
+	}
+	if (base.Kind == frontend.KindArray || base.Kind == frontend.KindTuple) && base.ReadonlyMod == "readonly" {
+		c.report(start, "sema.readonly-assign", "不能对只读数组或元组元素赋值")
 	}
 }
 
@@ -2455,23 +2748,20 @@ func (c *checker) isJSONImportNode(n *frontend.Node) bool {
 	cur := n
 	for cur != nil {
 		switch cur.Kind {
-		case "PropertyAccessExpression", "ElementAccessExpression":
-			if len(cur.Children) == 0 {
-				return false
-			}
-			cur = &cur.Children[0]
-		case "ParenthesizedExpression":
+		case "PropertyAccessExpression", "ElementAccessExpression", "ParenthesizedExpression":
 			if len(cur.Children) == 0 {
 				return false
 			}
 			cur = &cur.Children[0]
 		case "Identifier":
+			// 若存在绑定 ID，仅当该绑定声明本身来自 .json 模块时才判定为 JSON 导入；绝不按同名误判局部遮蔽变量。
 			if cur.Target > 0 {
 				if d, ok := c.decls[cur.Target]; ok && strings.HasSuffix(strings.ToLower(d.Module), ".json") {
 					return true
 				}
+				return false
 			}
-			if cur.Name != "" && c.facts != nil {
+			if cur.Name != "" && !c.inArrowParams(cur.Name) && c.facts != nil {
 				for i := range c.facts.Imports {
 					imp := &c.facts.Imports[i]
 					if imp.Local == cur.Name && strings.HasSuffix(strings.ToLower(imp.Module), ".json") {
